@@ -23,6 +23,7 @@ import { setupTick } from "./setup";
 import { stepTurns } from "./turns";
 import type { BotTurns } from "./turnTypes";
 import type { ActionId, Bot, FleetEvent, Running, World } from "./types";
+import { viewTick } from "./viewing";
 
 const DAY = 24 * 3_600;
 /** How long a quick action's result is known, in real seconds: the longest a button shows it. */
@@ -45,7 +46,8 @@ export function tick(before: World, real: number, speed: number): World {
   }
   const world = paced(before, speed);
   const seconds = real * speed;
-  let next = roomTick(factsTick(setupTick(live(onward(world, seconds, null), real))), real);
+  let next = viewTick(setupTick(live(onward(world, seconds, null), real)), world);
+  next = roomTick(factsTick(next), real);
   for (const [key, running] of Object.entries(world.running)) {
     const over = next.clock - running.doneAt;
     if (running.result === null && over >= 0) {

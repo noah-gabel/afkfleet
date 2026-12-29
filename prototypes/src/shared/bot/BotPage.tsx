@@ -174,7 +174,13 @@ export function BotHeader({
             </Badge>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <div
+          className={cx(
+            "flex flex-wrap items-center gap-x-2 gap-y-0.5",
+            // In D7 others come and go in it, and longer words would take a line of their own by themselves.
+            dense && bot.gives === true && "basis-full",
+          )}
+        >
           <StatusLine tone={tone}>{word}</StatusLine>
           <span className="text-muted-foreground">
             {whose.filter((words) => words !== "").join(" · ")}
@@ -210,7 +216,7 @@ export function BotHeader({
           You can see {bot.name}, but not control it. {whoCan(bot)} can change that.
         </p>
       )}
-      {setup !== undefined && ends && bot.state === "taken" ? (
+      {setup !== undefined && ends && controls && bot.state === "taken" ? (
         <setup.EndsGame bot={bot} onDone={() => setEnds(false)} />
       ) : null}
     </header>

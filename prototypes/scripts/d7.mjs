@@ -1,0 +1,171 @@
+// What D7's scripts share: what the picture really shows, how much was drawn and whether all of it was given
+// back, a look at a picture's own pixels, and the presses in the app, in the bar and in the pretended game.
+import { app, named } from "./edge.mjs";
+
+export const NAMES = {
+  a: "A · Through its eyes",
+  b: "B · From outside",
+  c: "C · A map and a window",
+};
+export const WAYS = { page: "On the page", screen: "A screen of its own" };
+export const NEAR = "Fieldmouse";
+/** What draws the main picture in each option. */
+export const PICTURE = { a: "view-picture", b: "view-picture", c: "view-map" };
+
+/** A click on the part called `name`, the one with `words` in it. */
+export async function press(page, name, words = "") {
+  await named(page, name).filter({ hasText: words }).first().click({ timeout: 6_000 });
+  await page.waitForTimeout(350);
+}
+
+async function inThe(page, slot, name) {
+  await page
+    .locator(`[data-slot="${slot}"]`)
+    .getByRole("button", { name, exact: true })
+    .evaluate((one) => {
+      if (one.disabled) {
+        throw new Error(`"${one.textContent}" is off: ${one.title}`);
+      }
+      one.click();
+    });
+  await page.waitForTimeout(250);
+}
+/** Something out of the bar, without the pointer: it stays where it is, and the focus too. */
+export async function make(page, what) {
+  await inThe(page, "make-it-happen", "Make it happen");
+  await inThe(page, "make-it-happen", what);
+}
+/** What the person does in their own Minecraft. */
+export const game = (page, what) => inThe(page, "pretended-game", what);
+export const bar = (page, name) => inThe(page, "prototype-bar", name);
+
+/** The words of the first part called `name` in one line; null while there's none. */
+export async function wordsOf(page, name) {
+  const one = named(page, name).first();
+  return (await one.count()) === 0
+    ? null
+    : (await one.evaluate((part) => part.innerText)).replace(/\s+/g, " ").trim();
+}
+
+/** Until `read` gives something, for `seconds`. */
+export async function until(page, read, words, seconds = 8) {
+  for (let i = 0; i < seconds * 10; i += 1) {
+    const found = await read();
+    if (found) {
+      return found;
+    }
+    await page.waitForTimeout(100);
+  }
+  throw new Error(`${seconds} s went by and not: ${words}`);
+}
+
+/**
+ * Counts what the page draws, from before its first script on: every canvas that got a pen, how often a 3D one
+ * was drawn on, and how many of those were given back to the PC.
+ */
+export const watchDrawing = (page) =>
+  page.addInitScript(() => {
+    const drawn = { pens: [], calls: 0 };
+    window.drawn = drawn;
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...more) {
+      const pen = getContext.call(this, kind, ...more);
+      if (pen !== null && !drawn.pens.some((one) => one.pen === pen)) {
+        drawn.pens.push({ pen, canvas: this, isDeep: kind.startsWith("webgl") });
+      }
+      return pen;
+    };
+    for (const call of ["drawElements", "drawArrays"]) {
+      const does = WebGL2RenderingContext.prototype[call];
+      WebGL2RenderingContext.prototype[call] = function (...all) {
+        drawn.calls += 1;
+        return does.apply(this, all);
+      };
+    }
+  });
+/** What was drawn until now: 3D pens and how many of them are still the page's, their calls, and the pictures. */
+export const drawnOf = (page) =>
+  page.evaluate(() => {
+    const deep = window.drawn.pens.filter(({ isDeep }) => isDeep);
+    const views = window.drawn.pens.filter(({ canvas }) =>
+      canvas.dataset.name?.startsWith("view-"),
+    );
+    return {
+      calls: window.drawn.calls,
+      deep: deep.length,
+      kept: deep.filter(({ pen }) => !pen.isContextLost()).length,
+      pictures: views.length,
+      frames: views.reduce((sum, { canvas }) => sum + Number(canvas.dataset.frames ?? 0), 0),
+      there: document.querySelectorAll('canvas[data-name^="view-"]').length,
+    };
+  });
+
+/** The names in the pictures now: in the map, and in the picture in 3D. */
+export const seenIn = (page) =>
+  app(page).evaluate((frame) =>
+    Object.fromEntries(
+      [...frame.querySelectorAll("[data-sees]")].map((one) => [
+        one.dataset.name.replace("drawn-", ""),
+        one.dataset.sees.split(", ").filter((name) => name !== ""),
+      ]),
+    ),
+  );
+export async function isNear(page, name = NEAR) {
+  return Object.values(await seenIn(page)).some((names) => names.includes(name));
+}
+
+/** Until the option's picture has been drawn twice. */
+export const untilDrawn = (page, option) =>
+  until(
+    page,
+    async () => {
+      const one = named(page, PICTURE[option]).first();
+      return (await one.count()) > 0 && Number(await one.getAttribute("data-frames")) >= 2;
+    },
+    `${PICTURE[option]} is drawn`,
+    12,
+  );
+
+/**
+ * The colours of the picture called `name` alone, without what lies over it: how many there are (each of its
+ * three parts in 16 steps), and how much of the picture the commonest one takes. `pen` is an empty page.
+ */
+export async function coloursOf(page, pen, name) {
+  const canvas = named(page, name).first();
+  await page.evaluate((what) => {
+    const alone = new CSSStyleSheet();
+    alone.replaceSync(
+      `[data-slot="app-window"] *, [data-slot="app-window"] { visibility: hidden !important }
+       canvas[data-name="${what}"] { visibility: visible !important }`,
+    );
+    window.alone = alone;
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, alone];
+  }, name);
+  const picture = await canvas.screenshot({ timeout: 10_000 });
+  await page.evaluate(() => {
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((one) => one !== window.alone);
+  });
+  return pen.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const paper = Object.assign(document.createElement("canvas"), {
+      width: image.width,
+      height: image.height,
+    });
+    const on = paper.getContext("2d");
+    on.drawImage(image, 0, 0);
+    const { data: dots } = on.getImageData(0, 0, image.width, image.height);
+    const counts = new Map();
+    for (let i = 0; i < dots.length; i += 4) {
+      const key = ((dots[i] >> 4) << 8) | ((dots[i + 1] >> 4) << 4) | (dots[i + 2] >> 4);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return {
+      wide: image.width,
+      high: image.height,
+      colours: counts.size,
+      most: Math.max(...counts.values()) / (image.width * image.height),
+    };
+  }, picture.toString("base64"));
+}

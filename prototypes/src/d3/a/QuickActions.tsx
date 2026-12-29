@@ -5,6 +5,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useManages } from "../../frame/rights";
 import { useActivity } from "../../shared/activity";
 import { isHere, ONLY_ONLINE } from "../../shared/bot/state";
+import { LockedNote } from "../../shared/locked";
 import { Moves } from "../../shared/motion/Moves";
 import { useComing } from "../../shared/motion/useComing";
 import { NoPreset, PresetOff } from "../../shared/PresetOff";
@@ -28,7 +29,7 @@ const LABELS: Record<ActionId, string> = {
 
 export function QuickActions({ bot }: { bot: Bot }) {
   return (
-    <Panel name="quick-actions" title="Quick actions">
+    <Panel name="quick-actions" title="Quick actions" aside={<LockedNote bot={bot} />}>
       <QuickButtons bot={bot} />
     </Panel>
   );

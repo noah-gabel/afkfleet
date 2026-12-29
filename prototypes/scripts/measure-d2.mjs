@@ -7,7 +7,8 @@
 //
 // Run `pnpm single` first (and `pnpm mine` for the last part), then: `node scripts/measure-d2.mjs [part …]`,
 // with none of the parts for all: times turns clicks frames reduced controls textures. A part or a setting
-// that doesn't exist is an error. `--screens=D9` takes only the screens with that in their name, for `controls`.
+// that doesn't exist is an error. For `controls`, `--screens=D9` takes only the screens with that in their name (with "D9|D6", with one of them),
+// and `--column-once` presses the column's buttons on the first of them alone: they're the same on the others.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -134,10 +135,13 @@ const parts = {
   textures,
 };
 const only = process.argv.find((one) => one.startsWith("--screens="))?.split("=")[1] ?? "";
-if (!WALKS.some(([name]) => name.includes(only))) {
+const isAsked = (name) => only.split("|").some((part) => name.includes(part));
+if (!WALKS.some(([name]) => isAsked(name))) {
   throw new Error(`no screen with ${only}: ${WALKS.map(([name]) => name).join("; ")}`);
 }
-const asked = process.argv.slice(2).filter((one) => !one.startsWith("--screens="));
+/** The column's buttons are the same on every screen of a topic: with this, they're pressed on the first one only. */
+const isOnce = process.argv.includes("--column-once");
+const asked = process.argv.slice(2).filter((one) => !one.startsWith("--"));
 for (const name of askedOf(Object.keys(parts), asked)) {
   await parts[name]();
 }
@@ -147,7 +151,7 @@ writeFileSync(
     OUT,
     asked.length === 0 && only === ""
       ? "measured.md"
-      : `measured-${[...asked, only].filter(Boolean).join("-")}.md`,
+      : `measured-${[...asked, only.replaceAll("|", "-")].filter(Boolean).join("-")}.md`,
   ),
   `# Measured on the D2 prototype\n\nBy \`scripts/measure-d2.mjs\`, ${browserName()}.\n\n${said.join("\n")}\n`,
 );
@@ -629,7 +633,7 @@ async function controls() {
   say();
   const rows = [];
   const bad = [];
-  for (const [name, choices, steps] of WALKS.filter(([one]) => one.includes(only))) {
+  for (const [name, choices, steps] of WALKS.filter(([one]) => isAsked(one))) {
     const row = [name];
     const page = await browser.newPage({ viewport: { width: 1420, height: 900 } });
     const url = linkTo(FILE, { who: "user", w: 1100, m: 3, look: 2, t: "light", ...choices });
@@ -672,7 +676,12 @@ async function controls() {
       return ["line", "show-around"].flatMap((name) =>
         all.flatMap((one, at) => (one.dataset.name === name ? [at] : [])).slice(2, -3));
     })()`);
-    const isSkipped = new Set(lines);
+    const inColumn = await page.evaluate(`(() => {
+      const all = (${pressable})();
+      return all.flatMap((one, at) => (one.closest("aside") !== null ? [at] : []));
+    })()`);
+    const again = isOnce && rows.length > 0 ? inColumn : [];
+    const isSkipped = new Set([...lines, ...again]);
     const dead = [];
     for (let nth = 0; nth < count; nth += 1) {
       if (isSkipped.has(nth)) {
@@ -712,7 +721,7 @@ async function controls() {
     }
     await page.close();
     row.push(
-      `${count - lines.length} pressed, ${dead.length} dead${lines.length === 0 ? "" : ` (${lines.length} more lines of the chat not pressed)`}`,
+      `${count - isSkipped.size} pressed, ${dead.length} dead${lines.length === 0 ? "" : ` (${lines.length} more lines of the chat not pressed)`}${again.length === 0 ? "" : ` (the column's ${again.length} not again)`}`,
     );
     for (const label of dead) {
       bad.push([name, `dead: “${label.trim().slice(0, 50)}”`]);

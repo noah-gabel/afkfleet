@@ -21,15 +21,20 @@ export const STATE: Record<BotState, { word: string; tone: Tone }> = {
  * fleet, only what it was is known, and it has no state's colour.
  */
 export function stateOf(
-  { state, playedBy, unseen }: Bot,
+  { state, playedBy, unseen, gives }: Bot,
   isLast = false,
 ): { word: string; tone: Tone } {
   const now =
     state === "stopped" && unseen === true
       ? { word: "Not started yet", tone: "neutral" as const }
       : state === "taken" && playedBy !== undefined
-        ? { word: `${playedBy} is playing`, tone: "info" as const }
-        : STATE[state];
+        ? {
+            word: gives ? `${playedBy} plays as this bot` : `${playedBy} is playing`,
+            tone: "info" as const,
+          }
+        : state === "taken" && gives
+          ? { word: "You're playing as it", tone: "info" as const }
+          : STATE[state];
   if (!isLast) {
     return now;
   }
@@ -44,10 +49,12 @@ export function stateOf(
 }
 
 /** What the job of a bot waits for while somebody plays as it. */
-export const whenHandedBack = ({ playedBy }: Bot): string =>
-  playedBy === undefined
-    ? "Its job goes on when you hand it back"
-    : `Its job goes on when ${playedBy} hands it back`;
+export const whenHandedBack = ({ playedBy, gives }: Bot): string =>
+  gives
+    ? `Its job waits until ${playedBy === undefined ? "you give" : `${playedBy} gives`} it back`
+    : playedBy === undefined
+      ? "Its job goes on when you hand it back"
+      : `Its job goes on when ${playedBy} hands it back`;
 
 /** Since when, or why, in one short line; empty where there's nothing to say. */
 export function stateSince(bot: Bot, clock: number): string {
@@ -101,9 +108,16 @@ export function isUnfinished(bot: Bot): boolean {
   return bot.state === "approval" || bot.state === "refused" || bot.state === "unset";
 }
 
-/** Whether the bot is online, or only gone for a moment: what one can do with it stays in its place. */
+/**
+ * Whether the bot is online, or only gone for a moment: what one can do with it stays in its place. In D7 also
+ * while somebody plays as it: then it's locked where it is (shared/locked.tsx).
+ */
 export function isHere(bot: Bot): boolean {
-  return bot.state === "online" || bot.state === "reconnecting";
+  return (
+    bot.state === "online" ||
+    bot.state === "reconnecting" ||
+    (bot.state === "taken" && bot.gives === true)
+  );
 }
 
 /** Whether it has left its server, or never was there: then the server keeps nothing of what it had. */

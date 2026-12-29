@@ -9,8 +9,11 @@ import { cannotMake, type Made } from "../shared/world/make";
 import { cannotMakeToServer, type MadeToServer } from "../shared/world/makeServer";
 import { cannotMakeSetup, type MadeSetup, makeSetup } from "../shared/world/makeSetup";
 import { cannotMakeChat, type MadeChat } from "../shared/world/room";
+import { cannotMakeView, type MadeView, PLAYED } from "../shared/world/viewing";
 import { useWorld } from "../shared/world/world";
 import { BarButton } from "./BarButton";
+import type { Choices } from "./choices";
+import type { ViewSwitches } from "./view";
 
 const ALL: readonly { what: Made; label: string }[] = [
   { what: "no-sale", label: "No sale for 5 minutes" },
@@ -57,6 +60,38 @@ const IN_CHAT: readonly { what: MadeChat; label: string }[] = [
   { what: "suggested", label: "A Member suggests what the vote adverts are" },
   { what: "reopen", label: "Close afkfleet and open it again" },
 ];
+
+/** D7: what happens around the bot, to its view and to who plays. `pc` and `has` are what this PC can and has. */
+type OfThisPc = `pc-${ViewSwitches["pc"]}` | "no-java" | "java";
+const TO_VIEW: readonly { what: MadeView | OfThisPc; label: string }[] = [
+  { what: "player", label: "A player comes near" },
+  { what: "mob", label: "A mob walks into the farm" },
+  { what: "behind", label: "The view falls behind" },
+  { what: "full", label: "All of the machine's views are in use" },
+  { what: "own-full", label: "Another window of yours uses all your views" },
+  { what: "old", label: "Its machine is too old for the view" },
+  { what: "new", label: "Its machine was updated for the view" },
+  { what: "changes", label: "BerryBot changes worlds" },
+  { what: "pc-not", label: "This PC can't draw the view" },
+  { what: "pc-slowly", label: "This PC draws slowly" },
+  { what: "pc-well", label: "This PC draws it well again" },
+  { what: "background", label: "The window was in the background for a minute" },
+  { what: "held", label: "sam plays as this bot" },
+  { what: "held-over", label: "sam gives it back" },
+  { what: "taken", label: "sam takes it back (while you play)" },
+  { what: "kicked", label: "HugoSMP kicks BerryBot" },
+  { what: "version", label: "Your Minecraft is another version than the bots'" },
+  { what: "no-java", label: "There's no Minecraft: Java Edition on this PC" },
+  { what: "java", label: "Minecraft: Java Edition is on this PC again" },
+];
+const OF_THE_PC: Readonly<Record<OfThisPc, ViewSwitches["pc"] | "nothing" | "prism">> = {
+  "pc-well": "well",
+  "pc-slowly": "slowly",
+  "pc-not": "not",
+  "no-java": "nothing",
+  java: "prism",
+};
+const isOfThisPc = (what: MadeView | OfThisPc): what is OfThisPc => Object.hasOwn(OF_THE_PC, what);
 
 const TO_SERVERS: readonly { what: MadeToServer; label: string }[] = [
   { what: "rename", label: "HugoSMP renames its sell menu" },
@@ -134,11 +169,16 @@ const BY_OTHERS = AT_PLAY.filter(({ what }) => what === "held" || what === "held
 export function MakeItHappen({
   servers,
   suggests,
+  choices,
+  onChange,
 }: {
   /** D9: a server can change too. */
   servers: boolean;
   /** D5: somebody without the right can say what a line is, as a suggestion. */
   suggests: boolean;
+  /** D7: what this PC can draw, and which Minecraft it has, are the bar's and the tuning panel's too. */
+  choices: Pick<Choices, "view" | "pc">;
+  onChange: (change: Partial<Choices>) => void;
 }) {
   const { world, act } = useWorld();
   const [open, setOpen] = useState(false);
@@ -181,6 +221,35 @@ export function MakeItHappen({
       </BarButton>
       {open ? (
         <span className="absolute top-full left-0 z-20 mt-1.5 flex max-h-[calc(100vh-8rem)] w-76 flex-col overflow-y-auto rounded-lg border border-frame-muted bg-frame p-1.5 shadow-lg">
+          {world.view === null ? null : (
+            <>
+              <span className="px-2 py-1 text-frame-muted">
+                To the live view, and to who plays as {PLAYED}
+              </span>
+              <Entries
+                all={TO_VIEW}
+                why={(what) =>
+                  !isOfThisPc(what)
+                    ? cannotMakeView(world, what)
+                    : OF_THE_PC[what] === choices.view.pc || OF_THE_PC[what] === choices.pc
+                      ? "It is so"
+                      : null
+                }
+                isNext={(what) => what === "version" && world.setup?.end === "version"}
+                onMake={(what) => {
+                  if (what === "no-java" || what === "java") {
+                    onChange({ pc: what === "java" ? "prism" : "nothing" });
+                  } else if (isOfThisPc(what)) {
+                    const pc = what === "pc-well" ? "well" : what === "pc-not" ? "not" : "slowly";
+                    onChange({ view: { ...choices.view, pc } });
+                  } else {
+                    act({ type: "view", step: { do: "make", what } });
+                  }
+                  setOpen(false);
+                }}
+              />
+            </>
+          )}
           {world.chat === null ? null : (
             <>
               <span className="px-2 py-1 text-frame-muted">In the chat of HugoSMP</span>
@@ -237,7 +306,8 @@ export function MakeItHappen({
                   setOpen(false);
                 }}
               />
-              {world.setup === null ? null : (
+              {/* In D7 it's among the view's own. */}
+              {world.setup === null || world.view !== null ? null : (
                 <Entries
                   all={BY_OTHERS}
                   why={(what) => cannotMakeSetup(world, what)}

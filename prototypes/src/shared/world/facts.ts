@@ -438,11 +438,12 @@ function onward(world: World, name: string): World {
   if (facts === null) {
     return next;
   }
-  if (bot.state === "taken") {
+  const isPlayed = bot.state === "taken";
+  if (isPlayed && world.view === null) {
     // Somebody plays as it: the job and what it has open have to wait, and what's told goes on.
     return facts.move === null ? next : answered(next, name);
   }
-  if (bot.state !== "online") {
+  if (bot.state !== "online" && !isPlayed) {
     // It has left its world, and the server keeps nothing of a bot that did.
     return withFacts(facts.move === null ? next : answered(next, name), name, {
       gone: facts.gone.map((since) => since ?? now),
@@ -459,7 +460,10 @@ function onward(world: World, name: string): World {
     next = withBot(next, name, (one) => ({ ...one, health: most, hunger: 20 }));
     next = withFacts(next, name, { deadUntil: null, blindUntil: now + 1 });
   }
-  if (facts.chestUntil !== null && now >= facts.chestUntil) {
+  if (isPlayed) {
+    // In D7 the game that's played really changes what it has. The chest is for afterwards.
+    next = withFacts(next, name, { chestUntil: null, chestAt: Math.max(facts.chestAt, now + 20) });
+  } else if (facts.chestUntil !== null && now >= facts.chestUntil) {
     const dice = diceAt(next.facts?.dice ?? 0);
     const chestAt = now + dice.between(...BETWEEN_CHESTS);
     next = withFacts(withBot(next, name, withChestUsed), name, { chestUntil: null, chestAt });

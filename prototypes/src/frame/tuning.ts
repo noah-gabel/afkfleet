@@ -8,6 +8,14 @@ import { type AlternativeId, inOrder, isAlternative } from "./alternatives";
 import { CHAT_START, type ChatSwitches, formatChat, parseChat, unreadChat } from "./chat";
 import { designedOf, type LookId } from "./looks";
 import { formatPage, PAGE_START, type PageSwitches, parsePage, unreadPage } from "./page";
+import {
+  formatView,
+  type PlayingWay,
+  parseView,
+  unreadView,
+  VIEW_START,
+  type ViewSwitches,
+} from "./view";
 
 export type Tint = "cool" | "neutral" | "warm";
 
@@ -198,6 +206,9 @@ export interface Handed {
   page: PageSwitches;
   /** D5's: the switches of the chat, in the text in the same way. */
   chat: ChatSwitches;
+  /** D7's: the switches of the live view, in the same way, and where playing is said, where it's not the page. */
+  view: ViewSwitches;
+  playing: PlayingWay;
 }
 
 /** Density goes by the window alone (D2-4); the texts handed around say so. */
@@ -212,9 +223,12 @@ export function writeSettings({
   alternatives,
   page,
   chat,
+  view,
+  playing,
 }: Handed): string {
   const switched = formatPage(page);
   const inChat = formatChat(chat);
+  const inView = formatView(view);
   return JSON.stringify({
     look: Number(look),
     motion: Number(moves),
@@ -224,6 +238,8 @@ export function writeSettings({
     alternatives,
     ...(switched === "" ? {} : { page: switched }),
     ...(inChat === "" ? {} : { chat: inChat }),
+    ...(inView === "" ? {} : { view: inView }),
+    ...(playing === "page" ? {} : { playing }),
   });
 }
 
@@ -243,6 +259,8 @@ export function readSettings(
   alternatives: readonly AlternativeId[];
   page: PageSwitches;
   chat: ChatSwitches;
+  view: ViewSwitches;
+  playing: PlayingWay;
   skipped: string[];
 } | null {
   // A chat may have put quotes or a sentence around it.
@@ -267,6 +285,8 @@ export function readSettings(
     alternatives = [],
     page: switched = "",
     chat: inChat = "",
+    view: inView = "",
+    playing = "page",
     ...rest
   } = given as Record<string, unknown>;
   // The first tuning panel's texts had no look and no motion yet.
@@ -280,6 +300,8 @@ export function readSettings(
   skipped.push(...unreadPage(page));
   const chat = typeof inChat === "string" ? inChat : "";
   skipped.push(...unreadChat(chat));
+  const view = typeof inView === "string" ? inView : "";
+  skipped.push(...unreadView(view));
   for (const [key, value] of Object.entries(rest)) {
     if (key === "tint" && isTint(value)) {
       tuning = { ...tuning, tint: value };
@@ -299,6 +321,8 @@ export function readSettings(
     alternatives: inOrder(on.filter(isAlternative)),
     page: page === "" ? PAGE_START : parsePage(page),
     chat: chat === "" ? CHAT_START : parseChat(chat),
+    view: view === "" ? VIEW_START : parseView(view),
+    playing: playing === "screen" ? "screen" : "page",
     skipped,
   };
 }

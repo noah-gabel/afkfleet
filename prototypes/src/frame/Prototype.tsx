@@ -1,7 +1,7 @@
 // The whole page: the prototype's bar, and under it the app window with the chosen option for the
 // chosen person. D1's options share one fake world, so the same bots can be compared five times. D3's
 // each start from the same state: switching the option there starts over, as another person or Start over
-// does in every topic, and D4's and D5's do as well. D6 and D9 are one thing each, without options.
+// does in every topic, and D4's, D5's and D7's do as well. D6 and D9 are one thing each, without options.
 import { useCallback, useEffect, useState } from "react";
 import { OptionApp } from "../d1/OptionApp";
 import { D3App } from "../d3/D3App";
@@ -12,6 +12,8 @@ import { D5App } from "../d5/D5App";
 import { startChat } from "../d5/start";
 import { D6App } from "../d6/D6App";
 import { startSetup } from "../d6/start";
+import { D7App } from "../d7/D7App";
+import { startView } from "../d7/start";
 import { D9App } from "../d9/D9App";
 import { startPresets } from "../d9/start";
 import { MotionLab } from "../lab/MotionLab";
@@ -22,13 +24,14 @@ import { WorldProvider } from "../shared/world/world";
 import { AppWindow } from "./AppWindow";
 import { type Visit, VisitContext } from "./alternatives";
 import { Bar } from "./Bar";
-import { Become } from "./Become";
+import { Become, BecomeWith } from "./Become";
 import { ChatSwitchesContext } from "./chat";
-import { activityOption, chatOption, pageOption, SPEEDS, useChoices } from "./choices";
+import { activityOption, chatOption, pageOption, SPEEDS, useChoices, viewOption } from "./choices";
+import { GamePanel } from "./GamePanel";
 import { LookQuestion } from "./LookQuestion";
 import { BLUR, designedOf, type LookId } from "./looks";
 import { NamePicker } from "./NamePicker";
-import { BotPageContext } from "./page";
+import { BotPageContext, PAGE_DECIDED } from "./page";
 import { PcContext } from "./pc";
 import { PresetContext } from "./preset";
 import { RightContext } from "./rights";
@@ -36,8 +39,9 @@ import { TaskStrip } from "./TaskStrip";
 import { TuningPanel } from "./TuningPanel";
 import { ThemeContext } from "./theme";
 import { changedFrom } from "./tuning";
+import { PlayingContext, ViewSwitchesContext } from "./view";
 
-/** D4 and D5 open on the page they're about. */
+/** D4, D5 and D7 open on the page they're about. */
 const AT_ITS_PAGE = { bot: OPENS, nth: 0 };
 
 export function Prototype() {
@@ -63,7 +67,7 @@ export function Prototype() {
   const visited =
     visit?.app === opened
       ? visit
-      : (topic === "d4" && who !== "new") || topic === "d5"
+      : (topic === "d4" && who !== "new") || topic === "d5" || topic === "d7"
         ? AT_ITS_PAGE
         : null;
 
@@ -100,6 +104,9 @@ export function Prototype() {
   // D5's as well. Another right isn't another start: the Owner has to see what the Member suggested.
   // biome-ignore lint/correctness/useExhaustiveDependencies: as for D4
   const startD5 = useCallback(() => startChat(chatOption(option)), [run, topic, option]);
+  // D7's as well: each option starts with nobody but Fieldmouse near.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as for D4
+  const startD7 = useCallback(() => startView(), [run, topic, option]);
   return (
     <ThemeContext
       value={{
@@ -123,12 +130,14 @@ export function Prototype() {
               d4: startD4,
               d5: startD5,
               d6: startD6,
+              d7: startD7,
               d9: startD9,
             }}
             at={topic}
             speed={inD1 ? SPEEDS.real : SPEEDS[time]}
           >
             {topic === "d5" ? <Become who={who} /> : null}
+            {topic === "d7" ? <BecomeWith right={choices.right} /> : null}
             <div className="flex h-dvh flex-col bg-desk">
               <Bar
                 choices={choices}
@@ -146,7 +155,10 @@ export function Prototype() {
                   change({ room: null });
                 }}
               />
-              {topic === "d5" ? <TaskStrip key={`${option} ${run}`} /> : null}
+              {topic === "d5" || topic === "d7" ? (
+                <TaskStrip key={`${topic} ${option} ${run}`} topic={topic} />
+              ) : null}
+              {topic === "d7" ? <GamePanel /> : null}
               {asked === null ? null : (
                 <LookQuestion
                   look={asked}
@@ -207,6 +219,22 @@ export function Prototype() {
                                 <ChatSwitchesContext value={choices.chat}>
                                   <D5App option={chatOption(option)} />
                                 </ChatSwitchesContext>
+                              </BotPageContext>
+                            </PcContext>
+                          ) : topic === "d7" ? (
+                            <PcContext value={{ has: pc }}>
+                              <BotPageContext
+                                value={{
+                                  page: PAGE_DECIDED,
+                                  room: choices.room,
+                                  setRoom: (room) => change({ room }),
+                                }}
+                              >
+                                <ViewSwitchesContext value={choices.view}>
+                                  <PlayingContext value={choices.playing}>
+                                    <D7App option={viewOption(option)} />
+                                  </PlayingContext>
+                                </ViewSwitchesContext>
                               </BotPageContext>
                             </PcContext>
                           ) : topic === "d6" ? (

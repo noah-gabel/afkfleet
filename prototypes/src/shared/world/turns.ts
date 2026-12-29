@@ -261,7 +261,7 @@ const kindOf = (plan: Plan, key: string): TaskKind =>
 /** Whether the job rests, or `kind` with it: off its spot, broken, or held by its server. */
 export function rests(run: BotTurns, kind?: TaskKind): boolean {
   if (kind === undefined || ACTS.includes(kind)) {
-    return run.offAt !== null || run.fault !== null || run.held !== null;
+    return run.offAt !== null || run.fault !== null || run.held !== null || run.lacks !== undefined;
   }
   // Food is in its bag wherever it is; a command works only in the world it belongs to.
   const { post } = run.plan;

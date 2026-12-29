@@ -167,6 +167,9 @@ function auctionLine({ turns }: Bot, setup: JobSetup, clock: number): string {
 
 /** What `bot`'s spot has to say right now: why its job rests; null while it doesn't. */
 export function restLine({ turns }: Bot, clock: number, speed: number): string | null {
+  if (turns !== null && turns.offAt === null && turns.lacks !== undefined) {
+    return `Its first slot has no ${turns.lacks.toLowerCase()}`;
+  }
   if (turns === null || (turns.offAt === null && turns.held === null)) {
     return null;
   }

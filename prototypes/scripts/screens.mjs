@@ -739,6 +739,97 @@ const D5 = [
   ],
 ];
 
+/**
+ * D7 in each of its options, by the option's letter: the view, each thing that's said over it or in its place,
+ * and playing as the bot. What's written over the picture is looked at over plain white and over plain black
+ * too: nothing the world can show is brighter or darker.
+ */
+const d7 = (o, more = {}) => ({ topic: "d7", o, who: "admin", ...more });
+/** What the person does in their own game, pretended. */
+const game = (name) => (page) =>
+  page.locator('[data-slot="pretended-game"]').getByRole("button", { name, exact: true }).click();
+const paint = (how) => (page) =>
+  page.addStyleTag({ content: `canvas[data-name^="view-"] { filter: ${how} }` });
+const WHITE = paint("brightness(0) invert(1)");
+const BLACK = paint("brightness(0)");
+const SAM = [make("sam plays as this bot"), wait(500)];
+/** A press on what's off, which then says why. */
+const pressOff = (name) => (page) =>
+  named(page, name)
+    .first()
+    .evaluate((one) => one.click());
+/** A button that has just become another one takes no press for a moment. */
+const IN = [press("play-as"), wait(600), game("Your Minecraft joins"), wait(600)];
+const AWAY = [...IN, game("Walk 40 blocks away"), press("give-back"), wait(500)];
+const D7 = [
+  ...["a", "b", "c"].flatMap((o) => {
+    const name = `D7 ${o.toUpperCase()}`;
+    return [
+      [`${name}, the view`, d7(o), [wait(1500)]],
+      [`${name}, all its lines over white`, d7(o, { view: "pc:slowly" }), [wait(1500), WHITE]],
+      [`${name}, all its lines over black`, d7(o, { view: "pc:slowly" }), [wait(1500), BLACK]],
+      [
+        `${name}, the view is behind`,
+        d7(o),
+        [wait(1500), make("The view falls behind"), wait(900)],
+      ],
+      [
+        `${name}, another window has the views`,
+        d7(o),
+        [make("Another window of yours uses all your views"), wait(500)],
+      ],
+      [`${name}, what it leaves out`, d7(o), [wait(1500), press("view-about"), wait(400)]],
+      [`${name}, it fills the window`, d7(o), [wait(1500), press("fill-window"), wait(500)]],
+      [`${name}, on Bedrock`, d7(o, { view: "edition:bedrock" }), [wait(1500)]],
+      [`${name}, their game is on its way`, d7(o), [wait(1500), press("play-as"), wait(600)]],
+      [
+        `${name}, another version`,
+        d7(o),
+        [
+          make("Your Minecraft is another version than the bots'"),
+          press("play-as"),
+          wait(600),
+          game("Your Minecraft joins"),
+          wait(500),
+        ],
+      ],
+      [`${name}, they play`, d7(o), [wait(1500), ...IN]],
+      [`${name}, they left it away from its spot`, d7(o), [wait(1500), ...AWAY]],
+      [`${name}, sam plays`, d7(o), SAM],
+      [`${name}, before it's taken back`, d7(o), [...SAM, wait(400), press("take-back")]],
+      [
+        `${name}, sam plays and they have Control`,
+        d7(o, { right: "control" }),
+        [...SAM, press("power-button"), wait(400)],
+      ],
+      [`${name}, sam plays and they have View`, d7(o, { right: "view" }), SAM],
+    ];
+  }),
+  ["D7 A, the game's hotbar over white", d7("a", { view: "over:hud" }), [wait(1500), WHITE]],
+  ["D7 A, the game's hotbar over black", d7("a", { view: "over:hud" }), [wait(1500), BLACK]],
+  ["D7 C, a PC that can't draw it", d7("c", { view: "pc:not" }), [wait(1500)]],
+  ["D7 C, its window made large", d7("c"), [wait(1500), press("window-large"), wait(500)]],
+  ["D7, a screen of its own", d7("b", { playing: "screen" }), [wait(1500), ...IN]],
+  [
+    "D7, a screen of its own, dead",
+    d7("b", { playing: "screen" }),
+    [wait(1500), ...IN, game("Die"), wait(500)],
+  ],
+  [
+    "D7, a screen of its own, away from its spot",
+    d7("b", { playing: "screen" }),
+    [wait(1500), ...AWAY],
+  ],
+  [
+    "D7, sam plays and the job's room",
+    d7("b", { room: "job" }),
+    [...SAM, pressOff("quick-action"), wait(300)],
+  ],
+  ["D7, sam plays and the inventory's room", d7("b", { room: "inventory" }), SAM],
+  ["D7, sam plays and the chat's room", d7("b", { room: "chat" }), SAM],
+  ["D7, sam plays, on the cards", d7("b"), [press("all-bots"), ...SAM]],
+];
+
 export const WALKS = [
   ["overview", { topic: "d1", o: "e" }, []],
   ["bot page", { topic: "d1", o: "e" }, [/^BerryBot/]],
@@ -886,6 +977,7 @@ export const WALKS = [
   ...D6,
   ...D4,
   ...D5,
+  ...D7,
 ];
 
 const d1 = { topic: "d1", o: "e" };

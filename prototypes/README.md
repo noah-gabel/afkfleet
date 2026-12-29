@@ -2,13 +2,14 @@
 
 Clickable prototypes for the design track. They exist to choose between ways of building the app, by clicking through them. **Nothing here ships:** no part of the app imports this folder, all data is fake and in memory, and nothing is requested from any network.
 
-It holds six topics:
+It holds seven topics:
 
 - **D1, structure and navigation:** five ways to structure the app, as [docs/design/D1-structure.md](../docs/design/D1-structure.md) describes them. Option E was chosen.
 - **D3, what a bot does:** three ways to say what a bot does and to set it up, as [docs/design/D3-modes.md](../docs/design/D3-modes.md) describes them, inside D1's option E. Option A was chosen; B and C stay as they were.
 - **D4, a bot's page:** three ways to lay it out, as [docs/design/D4-bot-page.md](../docs/design/D4-bot-page.md) describes them, inside D1's option E, D3's option A, D6 and D9. Option C was chosen; A and B stay to compare.
 - **D5, the chat:** three ways to tell what matters in a busy server's chat, and to say what a line is, as [docs/design/D5-chat.md](../docs/design/D5-chat.md) describes them, in the chat's room of D4's option C. Nothing is chosen yet.
 - **D6, the first run:** how a new friend gets from the installer to a running bot, and sets up their own Minecraft for “Play as this bot”, inside D1's option E, D3's option A and D9. It's one version, built as the user decided it (D6-1 to D6-25). The five options they chose from are described in [docs/design/D6-setup.md](../docs/design/D6-setup.md) and aren't built here any more.
+- **D7, the live view and playing:** three ways to see a bot in its world, and two ways to show that somebody plays as it, as [docs/design/D7-view-and-takeover.md](../docs/design/D7-view-and-takeover.md) describes them, in the live view's room of D4's option C. Nothing is chosen yet.
 - **D9, server presets:** what a bot knows about a server, as [docs/design/D9-presets.md](../docs/design/D9-presets.md) describes it, inside D1's option E and D3's option A. It's one version, built as the user decided it (D9-1 to D9-14). **A link without a topic opens it.**
 
 Over all of them lies **D2, how it looks and moves**, as [docs/design/D2-look-and-motion.md](../docs/design/D2-look-and-motion.md) describes it: three looks for every screen, and three styles of motion, each chosen by itself in the bar.
@@ -46,6 +47,9 @@ Then open `http://localhost:5190`.
 | `node scripts/task-d5.mjs` | Does D5's task in each option, by mouse and by the keys alone, in both windows, and counts its presses, scrolling, typed letters and Tab stops, and the lines passed to find the payout, into `target/shots/d5/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `a`, `b` or `c` that option alone. About two minutes |
 | `node scripts/check-d5.mjs` | Checks in every option, on Java and on Bedrock, that a line a player wrote never gets a class of the server's, that every line that came can be reached and says the same everywhere, that a rule fits only from a line's start, that a new line never moves the one a person is on, and that a server's new prefix breaks nothing; with names, only those (`forged`, `still`, `b`, `bedrock`). About four minutes |
 | `node scripts/shots-d6.mjs` | D6's screenshots, into `target/shots/d6/`; words take only the ways with one of them in their title, such as `door`, and leave the other pictures. With the user's own file there, the ways to the game's pictures are walked in it too (`…-mine-…`) |
+| `node scripts/shots-d7.mjs` | D7's screenshots, into `target/shots/d7/`; words take only the ways with one of them in their title, such as `"in b"` or `bedrock`. With the user's own file there, a few ways are walked in it too (`…-mine-…`) |
+| `node scripts/task-d7.mjs` | Does D7's task in each option and both ways of playing, by mouse and by the keys alone, in both windows, and counts its presses, drags, scrolling and Tab stops, and whether Fieldmouse was in the picture without the camera being moved, into `target/shots/d7/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `a`, `b` or `c` that option alone |
+| `node scripts/check-d7.mjs` | Checks in every option, on Java and on Bedrock, that nothing is drawn before the view's room is opened or after it's left, and nothing below Manage; that the picture is really there, by its pixels; that every state without one says why and what helps; that nothing of a bot can be changed while somebody plays as it; that each way a game ends says so in its own words, and a bot left away from its spot never goes on by itself; that nobody's name covers another's; and that nothing that arrives moves what's under the pointer. Names take only those, and `a`, `b`, `c`, `java` or `bedrock` only there |
 | `node scripts/task-d6.mjs` | Does D6's task as a Member, an Admin, the Owner and the Owner at their very first time, by mouse and by keyboard alone, in both windows, counts its pages and clicks, and checks that every stop on the way shows its focus, into `target/shots/d6/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `member`, `admin`, `owner` or `first-time` that one alone. About ten minutes |
 | `node scripts/measure-d6.mjs` | Measures the welcome, the connection and what else D6 adds to the motion: when each part begins and stands at speed 1. Then it ends the welcome by a press and by keys. Into `target/shots/d6/measured.md` |
 | `node scripts/check-invitation.mjs` | Checks what the door reads out of a pasted text, and what it refuses |
@@ -73,8 +77,8 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 
 | Parameter | Values | What it chooses |
 |---|---|---|
-| `topic` | `d1`, `d3`, `d4`, `d6`, `d9` | The topic: Structure, What a bot does, The bot's page, First run, or Presets. Without it, D9 |
-| `o` | D1: `a` to `e`; D3, D4 and D5: `a`, `b`, `c` | The option. In D3: Jobs, Templates, Routine. In D4: The board, The game's screen, One glance, then rooms. In D5: Marked lines, Channels, Folded stream. D6 and D9 have none |
+| `topic` | `d1`, `d3`, `d4`, `d5`, `d6`, `d7`, `d9` | The topic: Structure, What a bot does, The bot's page, Chat, First run, Live view and playing, or Presets. Without it, D9 |
+| `o` | D1: `a` to `e`; D3, D4, D5 and D7: `a`, `b`, `c` | The option. In D3: Jobs, Templates, Routine. In D4: The board, The game's screen, One glance, then rooms. In D5: Marked lines, Channels, Folded stream. In D7: Through its eyes, From outside, A map and a window. D6 and D9 have none |
 | `look` | `1`, `2`, `3` | The look: Graphite, Soft depth, Quiet. Without it, 2 |
 | `m` | `1`, `2`, `3` | The style of motion: Travel, Settle, Dissolve. Without it, 2 |
 | `lab` | `open` | The motion lab is open instead of the app (below) |
@@ -84,11 +88,13 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 | `w` | `800`, `1100`, `fill` | The app window: 800×600, 1100×720, or the rest of the page |
 | `t` | `light`, `dark` | The theme. Without it, dark |
 | `p` | `on`, `off` | D3: whether the person has the HugoSMP preset switched on. The app's Servers screen has the same switch there. D9 has none: a preset applies by itself |
-| `right` | `control`, `manage`; D4, D6 and D9 also `view` | D3, D4, D6 and D9: what the person may do with `Miner_2`, which `sam` shares with them: the admin, and in D4, D6 and D9 the user too. Without it, Control |
+| `right` | `control`, `manage`; D4, D6, D7 and D9 also `view` | D3, D4, D6 and D9: what the person may do with `Miner_2`, which `sam` shares with them: the admin, and in D4, D6 and D9 the user too. Without it, Control. In D7 it's what they may do with BerryBot, and without it, Manage: they're the Owner |
 | `chat` | such as `busy:very,edition:bedrock` | D5: what the tuning panel's “Chat” changed (above); without it, everything is as proposed |
+| `playing` | `page`, `screen` | D7: how it's shown that the person plays (**Playing**): on the bot's page, or on a screen of its own. Without it, on the page |
+| `view` | such as `edition:bedrock,pc:slowly` | D7: what the tuning panel's “View” changed (below); without it, everything is as proposed |
 | `page` | such as `values:balance.ping,view:on` | D4: what the tuning panel's “The bot's page” changed (below); without it, everything is as proposed |
-| `room` | `job`, `inventory`, `chat`, `view` | D4, option C, and D5: the room that's open. Without it, the job's; in D5, the chat's |
-| `time` | `fast`, `real` | D3, D4, D5, D6 and D9: how fast the fake world's clock goes (below). Without it, fast; in D5, real |
+| `room` | `job`, `inventory`, `chat`, `view` | D4, option C, D5 and D7: the room that's open. Without it, the job's; in D5, the chat's; in D7, the live view's |
+| `time` | `fast`, `real` | D3 to D9: how fast the fake world's clock goes (below). Without it, fast; in D5 and D7, real |
 | `tune` | such as `speed:1.5,radius:4` | What the tuning panel changed (below); without it, everything is as designed |
 | `alt` | such as `tight,fix` | Which alternatives of the tuning panel are on: `tight`, `inventory`, `fix`, `labels` |
 | `panel` | `open` | The tuning panel is open |
@@ -102,7 +108,7 @@ For example `#topic=d9&who=admin&w=1100&t=dark`, or `#topic=d3&only=a&who=new&w=
 **Start over**, or another person, makes new data. Switching the option differs between the topics:
 
 - **D1 keeps it:** its options share one fake world, so the same bots can be compared in all five.
-- **D3, D4 and D5 start over,** as Start over does. So all its options are played from exactly the same start: the same balances, inventories, counters and clock. Nothing set up in one option is there when you come back to it.
+- **D3, D4, D5 and D7 start over,** as Start over does. So all its options are played from exactly the same start: the same balances, inventories, counters and clock. Nothing set up in one option is there when you come back to it.
 
 ## The looks and the motion
 **Look** in the bar changes every screen of all topics at once, without losing your place:
@@ -221,6 +227,69 @@ Under **Tuning**, the part **Chat**. A switch that's about another option is gre
 - In C, is it clear that nothing is gone, and that a fold can be opened?
 - Which of the three ways to make a rule would you want again next month: the text, the line itself, or the examples?
 - Does “A player could write this line.” in **Try a line** say what's wrong, and what to do about it?
+
+## Trying the live view and playing
+Choose **D7 · Live view and playing** in the bar, or open the file with `#topic=d7`. It opens the live view of BerryBot's page, as the fleet's Owner. The task stands under the bar; × puts it away, and **Start over** brings it back.
+
+**The task: “BerryBot stands in its farm. Is anybody near it? Then play as it for a moment, leave it somewhere else, and give it back. Does it go on selling?”** Do it in **A**, in **B** and in **C**, and in both ways of **Playing**; each starts from the same moment. The farm, the lobby and everybody in them are made up, and built by code.
+
+- **A · Through its eyes:** what the bot sees, as wide as the page. Drag to look around; the bot's own head doesn't turn. **Look where it looks** goes back. **Play as this bot**, and all that's said about your game, stand on the picture.
+- **B · From outside:** the bot from above and behind, turned by dragging, nearer and further with the wheel or + and −. A roof over the bot is cut open towards you, and its job's spot is marked on the ground.
+- **C · A map and a window:** the ground from straight above, with everybody as a dot with their name, and the bot's own view in a small window beside it. The map is drawn without 3D, so it works on a PC that can't draw the others. **Make it large** swaps the two.
+
+In every option the picture is one stop of Tab: the arrows look or turn, + and − zoom, and Home puts it back. **Fill the window** gives it all the room; Esc goes back. **?** says what the picture leaves out.
+
+**Playing** in the bar says how the app shows that you play: **On the page**, where the bot's page stays and what can't be changed meanwhile says so, or **A screen of its own**, one calm screen until you've read what came of it. For everybody else who sees the bot, both look the same.
+
+### Your game is pretended
+The prototype starts no game and looks for none. The strip under the app, **Your game, pretended**, stands for your own Minecraft once **Play as this bot** was pressed. Its buttons are off while they'd make no sense, and say why.
+
+| It | What happens |
+|---|---|
+| Your Minecraft joins | You're in, and the bot's job waits |
+| Walk 40 blocks away; Walk back onto its spot; Go to the lobby | The bot is somewhere else when you give it back |
+| Take the berries out of its first slot | Its job has nothing to sell with |
+| Die; Respawn | The death screen. Who leaves there gives back a bot that comes to life by itself |
+| Leave the game | The same as **Give it back** |
+| The connection stalls | After a few seconds the bot is given back by itself |
+
+### The switches
+Under **Tuning**, the part **View**. A switch that's about another option is greyed.
+
+| In the hash (`view=`) | What it changes |
+|---|---|
+| `edition`: `java`, `bedrock` | BerryBot's edition. A Bedrock bot is played with Minecraft: Java Edition too, and its view knows no names |
+| `pc`: `well`, `slowly`, `not` | What this PC can draw: all of it, less far and fewer pictures a second, or nothing in 3D |
+| `pictures`: `textures`, `flat` | The user's own file alone: Minecraft's textures, or the plain colours everybody else has |
+| `over`: `nothing`, `hud` | A: hearts, hunger, the hotbar and the last chat lines over the picture |
+| `reach`: `1`, `2`, `3` | How many chunks the view reaches each way |
+| `after`: `waits`, `walks` | A bot that's given back away from its spot: its job waits and you're asked, or it walks back by itself where it can |
+| `full`: `again`, `line` | When all of the machine's views are in use: try again in a moment, or a place in a line |
+| `watch`: `no`, `yes` | Whether others with Manage can watch while somebody plays |
+
+**Your right** in the bar shows the same moment to somebody with **Manage** (you, the Owner), **Control** or **View**.
+
+### What “Make it happen” offers
+| It | What happens |
+|---|---|
+| A player comes near; A mob walks into the farm | `NightOwl` comes up the path, or a zombie wanders in |
+| The view falls behind | What's shown is a few seconds old, and it says so |
+| All of the machine's views are in use; Another window of yours uses all your views | No picture, why, and **Try again** |
+| Its machine is too old for the view; … was updated | No picture until an admin has updated it |
+| BerryBot changes worlds | Into the lobby, and back after a while |
+| This PC can't draw the view; … draws slowly; … draws it well again | As the switch `pc` |
+| The window was in the background for a minute | The view had stopped, and is fetched again |
+| sam plays as this bot; sam gives it back | What everybody else sees while somebody plays |
+| sam takes it back (while you play); HugoSMP kicks BerryBot | Your game ends, and not by your own hand |
+| Your Minecraft is another version than the bots'; There's no Minecraft: Java Edition on this PC; Minecraft: Java Edition is on this PC again | D6's answers, here on the bot's page |
+
+### What to look at on the way
+- Is it seen at once that somebody stands behind the bot? In A they aren't in the picture until you turn.
+- In B, is the bot found under its roof, and does the cut confuse?
+- In C, do you look at the map, at the window, or from one to the other?
+- Before your game joins: is the sentence about chat messages clear enough that the game's own notice frightens nobody?
+- After you gave it back: is it clear that the bot doesn't sell, why, and what to do?
+- On the page or on a screen of its own: which one would you want to see when you come back from your game?
 
 ## Trying the first run
 Choose **D6 · First run** in the bar, or open the file with `#topic=d6`. It begins as a new friend, before the door.
@@ -416,7 +485,7 @@ A payout always says what caused it: its schedule, "2 days were over", "it had m
 ## Time
 | In the bar | What it does |
 |---|---|
-| **Time: Fast** | The clock of D3, D4, D5, D6 and D9 runs 15 times as fast: five minutes pass in 20 seconds, and a turn, such as a sale, takes two to four. What moves by itself (chat, health, kicks) keeps its real pace |
+| **Time: Fast** | The clock of D3 to D9 runs 15 times as fast: five minutes pass in 20 seconds, and a turn, such as a sale, takes two to four. What moves by itself (chat, health, kicks) keeps its real pace |
 | **Time: Real** | A minute is a minute. D1 always goes at this pace |
 | **Skip a day** | A day passes at once, with every sale and payout that came due on the way. Its sales stand in the timeline by the hour |
 | **Skip to the next payout** | Time passes up to three seconds before the next payout of the bot whose page is open, so it's seen to happen; one from an amount has just been paid. If there's none, the button says why |
@@ -432,6 +501,7 @@ By itself, too, the world moves: chat comes in, a farm fills the inventory, hung
 |---|---|
 | **The bot's page** | D4 alone: what the page and the overview's cards show, and how moving an item, the live view and the bot's place behave (above) |
 | **Chat** | D5 alone: how busy the server is, BerryBot's edition, the classes' colours, what folds, what's kept and who can say what a line is (above) |
+| **View** | D7 alone: BerryBot's edition, what this PC can draw and how far, what lies over the picture, and what happens after a game, when all views are in use and for others who want to watch (above) |
 | **Problems and alternatives** | What goes wrong with the user's own values (below) |
 | **Motions** | Every motion of the app with a **Play** button, which plays it in the app on the left. The arrow beside some turns it around half way. **Slow, 5×** makes all of them five times slower |
 | **How it moves** | How long a motion takes, the spring's bounce and stiffness, and reduced motion |
@@ -473,6 +543,9 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | D5, option A | `preset-chat`, `open-chat-rules`, `chat-rules`, `chat-rules-screen`, `rules`, `rules-players`, `rules-others`, `rules-who`, `rule`, `rule-pattern`, `rule-up`, `rule-down`, `rule-edit`, `rule-delete`, `rule-asks`, `new-rule`, `rule-form`, `rule-class-field`, `rule-class`, `rule-new-class`, `rule-within`, `classes`, `class`, `class-edit`, `class-delete`, `class-asks`, `new-class`, `class-sheet`, `try-panel` |
 | D5, option B | `chips`, `chip-all`, `chip-bot`, `chip-replies`, `chip-money`, `chip-players`, `chip-quiet`, `chip-new`, `line`, `show-around`, `lines-like-this`, `line-start`, `class-choice`, `choose-reply` and so on, `choose-new`, `would-catch`, `caught`, `edit-the-rule`, `exact-rule`, `told-already`, `chat-suggestion`, `take-suggestion`, `decline-suggestion`, `own-suggestion` |
 | D5, option C | `fold`, `fold-sale`, `fold-announcement`, `fold-noise`, `fold-count`, `never-fold`, `said-count`, `chat-rules`, `known-rules`, `known-classes`, `known-noise` and so on, `unknown-lines`, `all-classes`, `fold-for-me`, `catches-now`, `known-start`, `start-delete`, `what-else`, `to-tick`, `ticked`, `would-catch`, `rules-who` |
+| D7, in every option | `view-grip`, `view-lines`, `view-live`, `view-behind`, `view-slow`, `view-plain`, `to-this-pc`, `view-starting`, `view-not-now`, `view-again`, `view-cannot`, `view-needs`, `view-name`, `view-about`, `view-leaves-out`, `close-about`, `fill-window`, `filled-view`, `filled-bar`, `view-back`, `view-keys` |
+| D7: the pictures | `view-picture-box` and `view-picture` (A and B), `view-hud` and `play-on-picture` (A), `zoom-in` and `zoom-out` (B and C), `view-map-box`, `view-map`, `view-window`, `window-large`, `map-large`, `window-lines`, `spot-is-off` (C) |
+| D7: playing | `play-as`, `play-with-java`, `cancel-waiting`, `on-its-way`, `chat-notice`, `give-back`, `playing`, `play-lasts`, `play-dead`, `play-stalled`, `game-over`, `how-it-ended`, `where-it-is`, `play-again`, `use-here`, `read-it`, `take-back`, `take-back-confirm`, `given-already`, `card-play`, `see-game`, `locked-note`, `play-screen`, `play-before` |
 | D4, option C | `glance`, `rooms`, `room-job`, `room-inventory`, `room-chat`, `room-view`, `room-news`, `in-job`, `in-inventory`, `in-chat`, `in-view`, `item-beside` |
 | D3, option A: the job | `job-card`, `job-picture`, `job-settings`, `change-job`, `job-choices`, `job-choice`, `job-setup`, `job-needs-you`, `set-by-owner`, `item-field` |
 | D3, option A: its spot | `spot`, `spot-line`, `spot-room`, `off-its-spot`, `use-position` |
@@ -535,6 +608,9 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/shared/world/facts.ts` | D4: what the app is told of a bot while it's online, slot by slot, what isn't known, and a move with its answer |
 | `src/frame/page.ts` | D4: the page's switches, as the tuning panel and the hash have them |
 | `src/frame/chat.ts` | D5: the chat's switches, in the same way |
+| `src/frame/view.ts` | D7: the view's switches and the two ways to show playing, in the same way. `GamePanel.tsx` is the pretended game |
+| `src/shared/world/viewing.ts` | D7: what becomes of a bot while somebody plays as it and after it, what the pretended game does, and why there's no view |
+| `src/shared/locked.tsx` | D7: what can't be changed while somebody plays, wherever it stands |
 | `src/shared/world/chatRules.ts` | D5: classes, rules, and who wrote a line. All three options read lines through it alone, and what no rule can get around stands there: a player's line has no class of the server's |
 | `src/shared/world/hugoChat.ts`, `hugoRules.ts`, `room.ts` | D5: HugoSMP's made-up chat, what its preset says of it, and each bot's lines with what people do about them |
 | `src/shared/world/setup.ts` | D6: how far a new friend is, what their PC is set to, and a game that's waited for |
@@ -548,8 +624,9 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/d9/` | D9's screens: the list of servers, the shipped preset, one's own, the preset maker (`Maker.tsx`) with its sheets (`Looks.tsx`), the sidebar and the menu as the game draws them, and what a bot's screens say |
 | `src/d4/` | D4's page of a bot: `Board.tsx` (A), `Stage.tsx` (B) and `Rooms.tsx` (C) lay out the same parts. `told.ts` is all they know of a bot, `Slots.tsx` the inventory, `useMoving.ts` how an item is moved |
 | `src/d5/` | D5's chat: `a/`, `b/` and `c/` are the options. `Stream.tsx` is the list that keeps still while somebody is on it, `Line.tsx` a line, `looks.tsx` how a class looks, `TryLine.tsx` “Try a line”, `draft.ts` what a rule would catch before it's kept |
+| `src/d7/` | D7's view and playing: `a/`, `b/` and `c/` are the options. `stream.ts` says whether there's a view and why not, `Stage.tsx` what lies around and over a picture, `Shown.tsx` makes a picture and gives it back, `Playing.tsx` and `PlayScreen.tsx` are the two ways of playing, `words.ts` what's said of a game. `land/` is the made-up world: its blocks, who's in it, and what draws it in 3D (`Picture.ts`, with three.js) and as a map (`LandMap.ts`) |
 | `src/d6/` | D6's screens: the door (`FirstScreens.tsx`, `Door.tsx`, `TwoFactor.tsx`), the guide (`StartGuide.tsx`, with its rail in `Stages.tsx`), the passage into the app (`Welcome.tsx`), the start card (`NextCard.tsx`), adding a bot (`AddBot.tsx`, `Linking.tsx`, `Limit.tsx`), “Your Minecraft” with its instances (`YourMinecraft.tsx`, `Instance.tsx`), the game's pictures, playing as a bot, and “This PC” |
-| `scripts/` | The one file, the textures, the screenshots, the checks and the measuring. `edge.mjs` is what they share, `screens.mjs` the screens the checks go through, `walks.mjs` the steps the screenshots of D4, D5, D6 and D9 are made of, `d5.mjs` what D5's have in common |
+| `scripts/` | The one file, the textures, the screenshots, the checks and the measuring. `edge.mjs` is what they share, `screens.mjs` the screens the checks go through, `walks.mjs` the steps the screenshots of D4 to D9 are made of, `d5.mjs` and `d7.mjs` what D5's and D7's have in common |
 | `src/tokens.css` | A copy of the app's tokens, and each look's values and surfaces (`[data-look]`); what only the prototype needs is marked "Prototype only" |
 
 ## How the motion works
@@ -574,7 +651,7 @@ A script that's given a setting the prototype doesn't know stops with an error; 
 ## Adding a later topic
 1. Give it a folder beside `d1/`, such as `d5/`, with a component for each option.
 2. Reuse `shared/`. A shell tells the shared screens how to get around through `ShellContext` (`shared/shell.ts`).
-3. Add the topic and its options to `frame/choices.ts`, and render them where `frame/Prototype.tsx` renders `OptionApp`, `D3App`, `D4App`, `D5App`, `D6App` and `D9App` now.
+3. Add the topic and its options to `frame/choices.ts`, and render them where `frame/Prototype.tsx` renders `OptionApp`, `D3App`, `D4App`, `D5App`, `D6App`, `D7App` and `D9App` now.
 4. If it changes what the shared screens say about a bot, give them its words through a context, as D3 does (`shared/activity.ts`).
 5. Add its screens to `scripts/screens.mjs`, so the contrast and every control are checked there too.
 

@@ -17,7 +17,7 @@ export function ChatFoot({
 }) {
   return (
     <div className="mt-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-      <div className="min-w-48 flex-1 [&>form]:mt-0">
+      <div className="min-w-48 flex-1 [&_form]:mt-0">
         <ChatSay bot={bot} />
       </div>
       {/* Wide enough for its count: the switch stays where it is as that grows. */}

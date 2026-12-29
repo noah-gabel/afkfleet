@@ -32,6 +32,7 @@ import { jobCounters, jobStatus, needsPreset, restLine, settingsLine, wholeSetup
 import { QuickActions } from "./QuickActions";
 import { SetUpJob } from "./SetUpJob";
 import { NO_WAY_BACK, placeWords } from "./SpotField";
+import { useSpotHere } from "./useSpotHere";
 
 function Cards({ bot }: { bot: Bot }) {
   const controls = useControls()(bot);
@@ -224,11 +225,10 @@ function SpotLine({ bot }: { bot: Bot }) {
 /** What to do about a bot that isn't where its job belongs. */
 function OffItsSpot({ bot }: { bot: Bot }) {
   const controls = useControls()(bot);
-  const [setup, change] = useSetup(bot, "a");
+  const setSpot = useSpotHere(bot);
   const { turns } = bot;
-  const { job } = setup;
   const post = turns?.plan.post;
-  if (turns === null || post === undefined || job === "afk" || bot.state !== "online") {
+  if (turns === null || post === undefined || setSpot === null || bot.state !== "online") {
     return null;
   }
   if (isOnSpot(turns)) {
@@ -248,23 +248,7 @@ function OffItsSpot({ bot }: { bot: Bot }) {
           variant="outline"
           size="sm"
           className="self-start"
-          onClick={() =>
-            change(
-              {
-                ...setup,
-                [job]: {
-                  ...setup[job],
-                  spot: {
-                    ...post,
-                    ...postHere(turns, post.block),
-                    room: post.room,
-                    waitS: post.waitS,
-                  },
-                },
-              },
-              { phrase: `set a new spot for ${bot.name}` },
-            )
-          }
+          onClick={setSpot}
         >
           {post.block ? "Use the block it's looking at" : "Use current position"}
         </Button>

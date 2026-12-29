@@ -1484,6 +1484,12 @@
   outline-offset: -2px;
 }
 
+/* D7: a picture fills its box to the edge, so its outline lies inside it, on a dark ground of its own. */
+.holds-picture:focus-visible:not([tabindex="-1"]) {
+  outline-offset: -6px;
+  box-shadow: inset 0 0 0 9px var(--slot);
+}
+
 /* Prototype only: the bar's focus outline, on its own surface. */
 [data-slot="prototype-bar"] {
   --ring: var(--frame-foreground);
@@ -1619,6 +1625,12 @@
     from var(--designed-sidebar-accent-foreground) l var(--tint-chroma) var(--tint-hue)
   );
   --sidebar-border: oklch(from var(--designed-sidebar-border) l var(--tint-chroma) var(--tint-hue));
+}
+
+/* D7: what's off while somebody plays as the bot (shared/locked.tsx). It stays where it is, and looks it. */
+[data-was-open] {
+  cursor: default;
+  opacity: 0.55;
 }
 
 /*

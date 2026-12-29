@@ -204,7 +204,7 @@ function Inside({ bot, told }: { bot: Bot; told: BotTold }) {
 }
 
 function Room({ room, bot, told }: { room: RoomId; bot: Bot; told: BotTold }) {
-  const { Cards, Chat } = useActivity() ?? {};
+  const { Cards, Chat, View } = useActivity() ?? {};
   const { world } = useWorld();
   const isCompact = useIsCompact();
   const updates = useUpdates(bot, (event) => event.bot === bot.name);
@@ -265,7 +265,7 @@ function Room({ room, bot, told }: { room: RoomId; bot: Bot; told: BotTold }) {
         </section>
       );
     case "view":
-      return <ViewRoom bot={bot} />;
+      return View !== undefined ? <View bot={bot} /> : <ViewRoom bot={bot} />;
   }
 }
 
