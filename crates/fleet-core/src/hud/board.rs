@@ -631,6 +631,7 @@ impl Board {
 
     fn put_in_team(&mut self, team: &str, members: &[String]) {
         let of = MemberOf::team(team);
+        self.make_room_for(members);
         for owner in members {
             if !self.set_member(owner, of.clone()) {
                 // From here on nobody can say whether an owner without a
@@ -644,6 +645,9 @@ impl Board {
         let of = MemberOf::team(team);
         // Whether having no record would say that it's in none.
         let has_doubt = self.lost.team > 0 || self.lacks_members;
+        if has_doubt {
+            self.make_room_for(members);
+        }
         for owner in members {
             let was_in_it = match self.members.get(owner.as_str()) {
                 Some(member) if holds(member.told, self.lost.team) => member.of == of,
@@ -672,9 +676,6 @@ impl Board {
             self.drop_one();
             return true;
         }
-        if self.members.len() >= Self::MAX_MEMBERS {
-            self.forget_the_teamless();
-        }
         let has_room = self.members.len() < Self::MAX_MEMBERS;
         if has_room {
             self.members.insert(owner.into(), member);
@@ -682,6 +683,17 @@ impl Board {
             self.drop_one();
         }
         has_room
+    }
+
+    /// Makes what room there can be for those of `members` without a record:
+    /// once for a packet, never for each it names. A server chooses how many
+    /// that are, and this looks at every member that's kept.
+    fn make_room_for(&mut self, members: &[String]) {
+        let room = Self::MAX_MEMBERS.saturating_sub(self.members.len());
+        let is_new = |owner: &&String| !self.members.contains_key(owner.as_str());
+        if members.iter().filter(is_new).nth(room).is_some() {
+            self.forget_the_teamless();
+        }
     }
 
     /// Forgets who is in no team, of which there are only some while an owner

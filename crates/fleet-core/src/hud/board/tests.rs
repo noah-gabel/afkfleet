@@ -813,6 +813,40 @@ mod bounds {
         assert_eq!(read(&board, "Money"), ValueRead::NotKnown);
     }
 
+    /// A server chooses how many owners a packet names, and making room looks
+    /// at every member that's kept: so it's done once for a packet, and what
+    /// the packet said of its first owners isn't forgotten for its last ones.
+    #[test]
+    fn one_packet_makes_room_once() {
+        let mut board = lacking_a_member();
+        board.leave("many", &["owner1"]);
+        assert_eq!(lines(&board), ["Money one5", "?"]);
+
+        // There's room for one of the two, the one `owner1` leaves.
+        board.leave("many", &["Stars 1", "another"]);
+
+        assert_eq!(lines(&board), ["Money one5", "Stars 1"]);
+    }
+
+    /// Who is in no team is forgotten only where a packet needs the room.
+    #[test]
+    fn an_owner_in_no_team_stays_known_while_theres_room() {
+        let mut board = lacking_a_member();
+        board
+            .leave("many", &["owner1", "owner2"])
+            .leave("many", &["Stars 1"]);
+        assert_eq!(lines(&board), ["Money one5", "Stars 1"]);
+
+        // One takes the last room, and two need none.
+        board
+            .join("many", &["one more"])
+            .join("many", &["owner3", "owner4"]);
+        assert_eq!(lines(&board), ["Money one5", "Stars 1"]);
+
+        board.join("many", &["one too many"]);
+        assert_eq!(lines(&board), ["Money one5", "?"]);
+    }
+
     /// A board that keeps as many members as it may, those of the line
     /// `Money 5` and of the bot among them, and lacks one more.
     fn lacking_a_member() -> Board {
