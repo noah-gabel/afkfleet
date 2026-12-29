@@ -29,7 +29,7 @@ import {
 import { setOf } from "../../shared/world/room";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
-import { withDraft, wouldCatch, wrongIn } from "../draft";
+import { NOT_AWAY, withDraft, wouldCatch, wrongIn } from "../draft";
 import { foldsAtAll } from "../foldRows";
 import { OneLine } from "../Line";
 import { ALL_ALLOWED, ClassMark, lookOf } from "../looks";
@@ -58,9 +58,8 @@ export function KnownRules({
   const { world } = useWorld();
   const set = setOf(world, bot.server);
   const [at, setAt] = useState<string | null>(null);
-  // The lines as they were when it was opened: nothing comes between somebody and what they tick.
   const raw = useRawLines(bot);
-  const [lines] = useState(raw);
+  // The lines as they were when it was opened: nothing comes between somebody and what they tick.
   const [then] = useState(reads);
   const [ticked, setTicked] = useState<readonly string[]>([]);
   const one = at === null ? null : classOf(set, at);
@@ -78,8 +77,8 @@ export function KnownRules({
             one={one}
             set={set}
             bot={bot}
-            lines={lines}
-            reads={then}
+            lines={raw}
+            reads={reads}
             ticked={ticked}
             onDone={() => setTicked([])}
           />
@@ -137,7 +136,7 @@ function List({
         What the app makes of this server's chat, in the {reads.length} lines shown. Open one to see
         what it catches, or to add to it.
       </p>
-      <ul data-name="known-classes" className="overflow-hidden rule-y surface-list">
+      <ul data-name="known-classes" className="shrink-0 overflow-hidden rule-y surface-list">
         {set.classes.map((one) => (
           <li key={one.id}>
             <button
@@ -446,7 +445,7 @@ function Adds({
     isPlayers && form !== null
       ? { id, how: "form", pattern: form, gives: one.id }
       : ruleOf(one, ticked, id, names);
-  const problem = rule === null ? null : wrongIn(set, rule, reads, bot.name);
+  const problem = rule === null ? null : wrongIn(set, rule, reads, bot.name, NOT_AWAY);
   const would =
     rule === null ? null : wouldCatch(lines, reads, withDraft(set, rule, null), rule, bot);
   return (

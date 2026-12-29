@@ -58,6 +58,9 @@ export const withDraft = (set: RuleSet, rule: ChatRule, brings: ChatClass | null
   rules: withRule(set.rules, rule),
 });
 
+/** Where nothing but a start puts lines away, in options C and D: what's said if theirs is refused. */
+export const NOT_AWAY = "So lines that begin so can't be put away.";
+
 /** What's wrong with `rule` beside the others; null if it can be kept, `""` while it isn't finished. */
 export function wrongIn(
   set: RuleSet,

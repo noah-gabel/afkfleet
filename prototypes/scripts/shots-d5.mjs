@@ -108,6 +108,8 @@ const TASK = {
     picture("it-opens"),
     press("chip-payments"),
     picture("payments"),
+    press("further-look"),
+    picture("looked-further-back"),
     does("Show around it, on the payout", (_, win) =>
       win
         .locator(`${STREAM} [data-name="chat-line"]`)

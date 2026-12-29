@@ -27,7 +27,7 @@ import { setOf } from "../../shared/world/room";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import { missingIn, newClass, tidied } from "../ClassForm";
-import { whoWrote, withDraft, wouldCatch, wrongIn } from "../draft";
+import { NOT_AWAY, whoWrote, withDraft, wouldCatch, wrongIn } from "../draft";
 import { OneLine } from "../Line";
 import { lookOf } from "../looks";
 import { useRawLines } from "../reads";
@@ -117,10 +117,7 @@ export function PointedAt({
     );
   }
 
-  const problem =
-    rule.pattern === ""
-      ? ""
-      : wrongIn(set, rule, then, name, "So lines that begin so can't be put away.");
+  const problem = rule.pattern === "" ? "" : wrongIn(set, rule, then, name, NOT_AWAY);
   const missing = brings === null ? null : missingIn(brings, set.classes);
   const canKeep = answer !== null && problem === null && missing === null;
   const keep = () => {

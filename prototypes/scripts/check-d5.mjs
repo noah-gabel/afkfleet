@@ -448,8 +448,8 @@ const CHECKS = {
       expect(!isKept, "“[Bank]” can be put away, and every payment line with it");
       expect(
         said.includes("a player can write one that does") &&
-          // Option D has no other rule for lines that are to be put away.
-          said.includes(option === "d" ? "can't be put away" : "for the whole line"),
+          // Options C and D have no other rule for lines that are to be put away.
+          said.includes("cd".includes(option) ? "can't be put away" : "for the whole line"),
         `it doesn't say why and what else to do: "${said}"`,
       );
     },
