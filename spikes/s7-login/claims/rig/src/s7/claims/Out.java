@@ -8,7 +8,8 @@ import java.net.Socket;
 
 /**
  * Whether a container gets out: tries each place given, for three seconds. "tcp:host:port" connects, "name:host"
- * looks a name up, and "dns:server" sends a question over UDP. Rig only.
+ * looks a name up, and "dns:server" sends a question over UDP. "refused" means that somebody is there who says no.
+ * Rig only.
  */
 public final class Out {
     private static final int PATIENCE = 3000;
@@ -24,7 +25,7 @@ public final class Out {
                 attempt(place.split(":"));
                 answer = "reached";
             } catch (final Exception e) {
-                answer = "not reached (" + e.getClass().getSimpleName() + ")";
+                answer = "not reached (" + (String.valueOf(e.getMessage()).contains("refused") ? "refused" : e.getClass().getSimpleName()) + ")";
             }
             System.out.println(place + " " + answer);
         }

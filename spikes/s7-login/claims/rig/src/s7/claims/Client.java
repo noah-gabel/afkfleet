@@ -39,7 +39,16 @@ import java.util.stream.Stream;
 public final class Client {
     private Client() { }
 
-    public static void main(final String[] args) throws Exception {
+    public static void main(final String[] args) {
+        try {
+            play(args);
+        } catch (final Throwable e) {
+            System.out.println("no login: " + e.getClass().getSimpleName());
+        }
+        Runtime.getRuntime().halt(0); // the connection's threads would hold it
+    }
+
+    private static void play(final String[] args) throws Exception {
         final String host = args[0];
         final List<Path> packets;
         try (Stream<Path> files = Files.list(Path.of("/case"))) {
@@ -68,7 +77,6 @@ public final class Client {
         request.setProtocolVersion(2259);
         Listen.send(channel, request);
         System.out.println(gone.await(30, TimeUnit.SECONDS) ? "closed" : "still open");
-        Runtime.getRuntime().halt(0);
     }
 
     private static final class Answers extends ChannelInboundHandlerAdapter {

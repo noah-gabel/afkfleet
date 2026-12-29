@@ -660,7 +660,7 @@ const CASES = {
       control,
     );
     // What's left: Docker's own virtual machine, at the network's first address, and there a port that another
-    // container publishes. Whatever comes in through the listener's own ports comes from that address too.
+    // container publishes, on 127.0.0.1 as everything of the rig's. Whatever comes in through the listener's own ports comes from that address too.
     docker([
       "run",
       "-d",
@@ -689,25 +689,33 @@ const CASES = {
       );
     check("the control: the other container's port is open on this PC", up);
     const [another] = JSON.parse(docker(["inspect", OTHER]).out);
-    const near = [
-      "tcp:10.213.77.1:25585",
-      "tcp:10.213.77.1:2375",
-      "tcp:10.213.77.1:53",
-      `tcp:${Object.values(another.NetworkSettings.Networks)[0].IPAddress}:8000`,
+    const vm = ["tcp:10.213.77.1:25585", "tcp:10.213.77.1:2375", "tcp:10.213.77.1:53"];
+    const itself = `tcp:${Object.values(another.NetworkSettings.Networks)[0].IPAddress}:8000`;
+    const beside = [
+      "run",
+      "--rm",
+      "--network",
+      `container:${LISTENER}`,
+      "--cap-drop",
+      "ALL",
+      "--read-only",
     ];
-    console.log(
-      docker([
-        "run",
-        "--rm",
-        "--network",
-        `container:${LISTENER}`,
-        "--cap-drop",
-        "ALL",
-        "--read-only",
-        "afkfleet-s7-claims-rig:test",
-        "s7.claims.Out",
-        ...near,
-      ]).text.replace(/^/gm, "        "),
+    const near = docker([
+      ...beside,
+      "afkfleet-s7-claims-rig:test",
+      "s7.claims.Out",
+      ...vm,
+      itself,
+    ]).text;
+    check(
+      "Docker's own virtual machine answers, and refuses that port and two of its own",
+      vm.every((one) => near.includes(`${one} not reached (refused)`)),
+      near,
+    );
+    check(
+      "nor is the other container itself in reach",
+      near.includes(`${itself} not reached`),
+      near,
     );
     docker(["rm", "--force", OTHER]);
     tool.child.kill("SIGINT"); // Windows ends it at once, so nobody holds the listener's input any more
