@@ -2,6 +2,7 @@
 // it's first needed, and all of it is given back when it goes.
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { mannerOf } from "../shared/motion/styles";
+import { cx } from "../shared/ui";
 import type { Hand } from "./hand";
 import { nearWords } from "./land/beings";
 import { LandMap, type MapView } from "./land/LandMap";
@@ -202,13 +203,15 @@ export function Grip<T>({
   stream,
   label,
   keys,
+  isKeysOnTop = false,
   children,
 }: {
   hand: Hand<T>;
   stream: Stream;
   label: string;
-  /** What the keys do, in a line. */
+  /** What the keys do, in a line, over the picture's lower edge or under its upper one. */
   keys: string;
+  isKeysOnTop?: boolean;
   children?: ReactNode;
 }) {
   const about = useId();
@@ -223,12 +226,15 @@ export function Grip<T>({
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the picture is moved by the arrows
         tabIndex={0}
         data-name="view-grip"
-        className="peer absolute inset-0 cursor-grab touch-none -outline-offset-4 shadow-none! active:cursor-grabbing"
+        className="holds-picture peer absolute inset-0 cursor-grab touch-none active:cursor-grabbing"
       />
       <p
         data-name="view-keys"
         aria-hidden
-        className="pointer-events-none absolute bottom-12 left-2 hidden rounded-md bg-stage-panel px-2 py-0.5 text-note peer-focus-visible:block"
+        className={cx(
+          "pointer-events-none absolute left-2 hidden rounded-md bg-stage-panel px-2 py-0.5 text-note peer-focus-visible:block",
+          isKeysOnTop ? "top-10.5" : "bottom-12",
+        )}
       >
         {keys}
       </p>

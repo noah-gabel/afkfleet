@@ -139,7 +139,9 @@ function MapBox({
           hand={hand}
           stream={stream}
           label={`Map around ${bot.name}, north is up`}
-          keys="The arrows move the map, + and − nearer and further, Home goes back to the bot."
+          // Whoever stands near the bot is lower down.
+          isKeysOnTop
+          keys="The arrows move the map, + and − zoom, Home goes to the bot."
         />
         {isLarge ? (
           <>
