@@ -250,7 +250,8 @@ export function Lines({ stream, children }: { stream: Stream; children?: ReactNo
   return (
     <div
       data-name="view-lines"
-      className="pointer-events-none absolute top-2 left-2 z-10 flex max-w-[calc(100%-12.5rem)] flex-col items-start gap-1 text-note leading-5"
+      // Nothing is live where this PC can't draw it: then that sentence stands alone in the same box.
+      className="pointer-events-none absolute top-2 left-2 z-10 flex max-w-[calc(100%-12.5rem)] flex-col items-start gap-1 text-note leading-5 in-[:has(>[data-name=view-cannot])]:hidden"
     >
       {!isOn ? null : stream.isBehind ? (
         <p role="status" data-name="view-behind" className={cx(LINE, "font-semibold")}>

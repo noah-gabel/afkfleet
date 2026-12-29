@@ -494,6 +494,11 @@ const CHECKS = {
         `can't be drawn: “${cannot}”`,
       );
       expect((await drawnOf(page)).kept === 0, "a picture in 3D is still open");
+      const isLive = await named(page, "view-live").first().isVisible();
+      expect(
+        isLive === (option === "c"),
+        `where nothing is drawn, “Live” is ${isLive ? "still" : "not"} there`,
+      );
       await press(page, "view-about");
       const leaves = (await wordsOf(page, "view-leaves-out")) ?? "";
       expect(/leaves out/.test(leaves) && /light/.test(leaves), `behind the “?”: “${leaves}”`);
