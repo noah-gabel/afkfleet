@@ -577,6 +577,53 @@ async fn an_inventory_asked_for_on_the_last_server_doesnt_open_on_the_next() {
     );
 }
 
+/// The opening of the last server's screen is heard only once the bot is on the next
+/// one: what the script held there isn't pressed again here, not for a moment,
+/// whether a screen of this server's is open by then or not.
+#[rstest::rstest]
+#[tokio::test(start_paused = true)]
+async fn what_was_held_on_the_last_server_isnt_pressed_again_on_the_next(
+    #[values(false, true)] another: bool,
+) {
+    let (_harness, controller) = farming(FARM).await;
+    let mut gate = ClickGate::new();
+    let pressed = presses(&controller);
+
+    controller.open_screen(server_screen(&mut gate));
+    controller.close_screen();
+    controller.moves();
+    if another {
+        controller.open_screen(server_screen(&mut gate));
+    }
+    emit(&controller, SessionEvent::WorldChanged);
+    pass(secs(3)).await;
+
+    assert_eq!(
+        (presses(&controller), controller.held(), controller.screen()),
+        (pressed, vec![], None)
+    );
+}
+
+/// A move ends only what was held before it: what a hook that saw the next server
+/// holds there is pressed again behind a screen, as anywhere.
+#[tokio::test(start_paused = true)]
+async fn what_is_held_on_the_next_server_is_pressed_again_there() {
+    let source = "fn on_join(first) { }\nfn on_world_change() { mouse.right.hold(); }";
+    let (_harness, controller) = farming(source).await;
+    controller.moves();
+    emit(&controller, SessionEvent::WorldChanged);
+    pass(secs(1)).await;
+    let pressed = presses(&controller);
+
+    controller.open_screen(server_screen(&mut ClickGate::new()));
+    pass(secs(1)).await;
+
+    assert_eq!(
+        (pressed, presses(&controller), controller.held()),
+        (1, 2, vec![RIGHT])
+    );
+}
+
 /// A close the script asked for itself is its own to hear of: refused, it's a
 /// line in its log.
 #[tokio::test(start_paused = true)]

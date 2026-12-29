@@ -14,8 +14,8 @@ use fleet_core::mc::{Game, Guards, MenuCommand, MenuError, MenuView, SessionErro
 use fleet_core::mode::{GameAction, HotbarSlot, ModeDefinition};
 use fleet_core::script::menu::{MenuAction, MenuRefusal, ScreenId};
 use fleet_core::script::{
-    ChatWatch, ClickOutcome, Hook, HookEvent, Ident, Input, Leash, Observed, Position, Refusal,
-    Script, SendId, Snapshot, Stopwatch, candidate_line,
+    ChatWatch, ClickOutcome, Hook, HookEvent, Ident, Input, Key, Leash, MouseButton, Observed,
+    Position, Refusal, Script, SendId, Snapshot, Stopwatch, candidate_line,
 };
 use fleet_core::time;
 use fleet_script::{Action, Asked, Moment, Outcome, Presence, PressKind, Ran, Refused, compile};
@@ -511,6 +511,9 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         let game = self.session.game();
         match self.session.observe().await {
             Ok(observation) => {
+                if self.last.as_ref().is_some_and(|(last, _)| *last != game) {
+                    self.held_no_more();
+                }
                 self.last = Some((game, observation.facts.clone()));
                 Ok(Seen {
                     game,
@@ -532,6 +535,18 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                 | SessionError::AnotherSlot,
             ) => Err(Unseen::Busy),
         }
+    }
+
+    /// The bot is in another game than the script saw last, and the session let go
+    /// of everything at its login. The script hears so before anything else it's
+    /// called for: otherwise what it held in the last game would be pressed again
+    /// in this one, behind a screen whose opening it hears late (Plan.md P18.37).
+    fn held_no_more(&self) {
+        let keys = Key::ALL.into_iter().map(Input::Key);
+        let buttons = MouseButton::ALL.into_iter().map(Input::Mouse);
+        self.parts
+            .slot
+            .turn(|instance, _| instance.let_go(keys.chain(buttons)));
     }
 
     /// What the bot sees once the server has placed it in its world,
@@ -1585,7 +1600,7 @@ async fn sleep_until(deadline: Option<Instant>) {
 
 #[cfg(test)]
 mod tests {
-    use fleet_core::script::{Identifier, Key, MouseButton};
+    use fleet_core::script::Identifier;
 
     use super::*;
 
