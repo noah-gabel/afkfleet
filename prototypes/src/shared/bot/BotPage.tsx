@@ -216,7 +216,7 @@ export function BotHeader({
           You can see {bot.name}, but not control it. {whoCan(bot)} can change that.
         </p>
       )}
-      {setup !== undefined && ends && bot.state === "taken" ? (
+      {setup !== undefined && ends && controls && bot.state === "taken" ? (
         <setup.EndsGame bot={bot} onDone={() => setEnds(false)} />
       ) : null}
     </header>

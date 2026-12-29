@@ -501,7 +501,10 @@ function madeToView(world: World, what: MadeView): World {
     case "new":
       return withView(world, { isOld: false });
     case "changes":
-      return withTurns(world, (turns) => inLobby(turns, world.clock + LASTS.lobby * world.speed));
+      return withView(
+        withTurns(world, (turns) => inLobby(turns, world.clock + LASTS.lobby * world.speed)),
+        { changingUntil: world.life.now + LASTS.changing },
+      );
     case "background":
       // The minute itself is skipped by pass.ts.
       return withView(world, { backAt: now });

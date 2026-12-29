@@ -226,6 +226,7 @@ export class Picture {
     this.renderer.forceContextLoss();
     this.canvas.remove();
     delete this.place.dataset.sees;
+    delete this.place.dataset.late;
   }
 
   private empty() {
@@ -302,6 +303,7 @@ export class Picture {
     this.name(land, scene, time);
     this.onDrawn(isWhole);
     this.canvas.dataset.frames = String(Number(this.canvas.dataset.frames ?? 0) + 1);
+    this.place.dataset.late = scene.late.toFixed(1);
   };
 
   /** The chunks around the bot, the nearest first and two in each picture. The answer: whether all are there. */

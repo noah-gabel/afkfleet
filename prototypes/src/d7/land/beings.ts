@@ -18,8 +18,9 @@ export interface Seen {
 
 export interface Scene {
   land: LandId;
-  /** The time everything in it is at. */
+  /** The time everything in it is at, and how many seconds that lies behind the bot's own. */
   now: number;
+  late: number;
   bot: Seen;
   /** How far down it looks. */
   pitch: number;
@@ -130,7 +131,8 @@ function visitors(now: number): readonly Seen[] {
 }
 
 /** What there's to see around the bot at `now`, in real seconds. */
-export function sceneAt(world: World, now: number): Scene | null {
+export function sceneAt(world: World, at: number, late: number): Scene | null {
+  const now = at - late;
   const { view } = world;
   const bot = world.bots.find(({ name }) => name === PLAYED);
   if (view === null || bot === undefined || bot.turns === null) {
@@ -147,18 +149,19 @@ export function sceneAt(world: World, now: number): Scene | null {
     y: turns.at.y,
     z: turns.at.z + (roams ? 1.2 + Math.cos(now / 3.1) * 1.2 : 0),
   };
-  const at = isWalking ? walkedTo(walk, now) : stands;
+  const place = isWalking ? walkedTo(walk, now) : stands;
   const self: Seen = {
     id: "bot",
     kind: "bot",
     name: bot.name,
-    ...at,
+    ...place,
     yaw: isWalking ? towards(walk.from, walk.to) : roams ? Math.sin(now / 2) * 2 : 0,
   };
   const post = turns.plan.post;
   return {
     land,
     now,
+    late,
     bot: self,
     pitch: isWalking || land === "lobby" ? 0 : PITCH,
     others: (land === "farm" ? farmers(view, self, now) : visitors(now)).map((one) =>

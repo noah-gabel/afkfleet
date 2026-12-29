@@ -479,6 +479,34 @@ function reduceAt(
   return world === undefined ? worlds : { ...worlds, [step.at]: reduce(world, step.action) };
 }
 
+/** What the app asks of a bot, and so what nobody may ask while somebody plays as it (D7). */
+const OF_A_BOT: ReadonlySet<Action["type"]> = new Set([
+  "again",
+  "start",
+  "stop",
+  "take-command",
+  "leave-command",
+  "pick-preset",
+  "answer-change",
+  "keep-deleted",
+  "own-deleted",
+  "job",
+  "say",
+  "quick",
+  "set-up",
+  "set-up-back",
+  "now",
+  "move-stack",
+  "move-item",
+]);
+/** Told on the page, for `check-d7.mjs`: it presses everything while somebody plays and reads what got through. */
+function noteAsked({ type }: Action) {
+  if (OF_A_BOT.has(type)) {
+    const { dataset } = document.documentElement;
+    dataset.asked = `${dataset.asked ?? ""} ${type}`.trim();
+  }
+}
+
 /**
  * Gives everything inside it the fake world named `at` out of those `starts` make, at `speed`. The
  * others keep their data and stand still until they're shown again. A world whose start is another
@@ -503,7 +531,13 @@ export function WorldProvider({
     setMadeBy(starts);
     step({ restart: madeOf(Object.fromEntries(others)) });
   }
-  const act = useCallback((action: Action) => step({ at, action }), [at]);
+  const act = useCallback(
+    (action: Action) => {
+      noteAsked(action);
+      step({ at, action });
+    },
+    [at],
+  );
   useEffect(() => {
     const timer = window.setInterval(() => act({ type: "tick", speed }), TICK_MS);
     return () => window.clearInterval(timer);

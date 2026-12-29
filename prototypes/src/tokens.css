@@ -1621,6 +1621,12 @@
   --sidebar-border: oklch(from var(--designed-sidebar-border) l var(--tint-chroma) var(--tint-hue));
 }
 
+/* D7: what's off while somebody plays as the bot (shared/locked.tsx). It stays where it is, and looks it. */
+[data-was-open] {
+  cursor: default;
+  opacity: 0.55;
+}
+
 /*
  * Prototype only: less motion, for who asks for it: the tuning panel's switch, which starts as the PC is
  * set. Nothing travels: a size and a place change at once, colours and names still fade, and what

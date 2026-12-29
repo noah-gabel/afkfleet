@@ -4,7 +4,14 @@
 // arrives or ends moves nothing (D2-8). When somebody else plays, no such place opens: the words that are there
 // anyway change.
 import { GamepadIcon, TriangleAlertIcon, Undo2Icon, XIcon } from "lucide-react";
-import { createContext, type ReactNode, useContext, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useSpotHere } from "../d3/a/useSpotHere";
 import { Failed, usePlay } from "../d6/PlayAs";
 import { Meanwhile, phaseWords } from "../d6/Waiting";
@@ -51,6 +58,21 @@ function usePress(bot: Bot, press: () => boolean): () => boolean {
   };
 }
 
+/**
+ * For so long after the button has become another one, in real milliseconds, a press on it does nothing: it
+ * was meant for the button that stood there, which can go by itself when a game ends.
+ */
+const TOO_SOON = 700;
+function useTooSoon(is: string): () => boolean {
+  const last = useRef({ is, at: Number.NEGATIVE_INFINITY });
+  useLayoutEffect(() => {
+    if (last.current.is !== is) {
+      last.current = { is, at: performance.now() };
+    }
+  }, [is]);
+  return () => performance.now() - last.current.at < TOO_SOON;
+}
+
 /** The button, wherever it stands: over the picture in option A, in the page's head in the others. */
 export function PlayButton({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
@@ -61,6 +83,7 @@ export function PlayButton({ bot }: { bot: Bot }) {
   const mine = isMine(bot);
   const theirs = bot.state === "taken" && !mine;
   const is = mine ? "back" : theirs ? "take" : awaited === null ? "play" : awaited.state;
+  const isTooSoon = useTooSoon(mine ? "back" : theirs ? "take" : "play");
   return (
     <span className="flex flex-col items-stretch gap-0.5">
       <span className="flex flex-wrap justify-end gap-2">
@@ -73,6 +96,9 @@ export function PlayButton({ bot }: { bot: Bot }) {
           disabled={isLost(world)}
           className={awaited === null ? undefined : "text-muted-foreground"}
           onClick={() => {
+            if (isTooSoon()) {
+              return;
+            }
             if (mine) {
               act({ type: "view", step: { do: "give-back" } });
             } else if (theirs) {
@@ -301,12 +327,15 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
   }
   if (game !== null && failure !== null) {
     return (
-      <Failed
-        bot={bot}
-        game={game}
-        failure={failure}
-        onChange={() => act({ type: "setup", step: { do: "play-over" } })}
-      />
+      // As high as what was said until then: it comes by itself, and must move nothing.
+      <div className={cx("grid", !onPicture && "min-h-33")}>
+        <Failed
+          bot={bot}
+          game={game}
+          failure={failure}
+          onChange={() => act({ type: "setup", step: { do: "play-over" } })}
+        />
+      </div>
     );
   }
   if (play !== null) {

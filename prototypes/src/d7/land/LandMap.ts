@@ -85,6 +85,7 @@ export class LandMap {
     this.ground.width = 0;
     this.canvas.remove();
     delete this.place.dataset.sees;
+    delete this.place.dataset.late;
   }
 
   private readonly draw = (time: number) => {
@@ -153,6 +154,7 @@ export class LandMap {
     this.spot(scene, at, scale, wide, high);
     this.people(scene, at, scale, wide, high);
     this.canvas.dataset.frames = String(Number(this.canvas.dataset.frames ?? 0) + 1);
+    this.place.dataset.late = scene.late.toFixed(1);
   };
 
   private isKnown(x: number, z: number): boolean {

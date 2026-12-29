@@ -47,7 +47,8 @@ export interface Stream {
   isUndrawable: boolean;
   /** Whether it's drawn with the person's own Minecraft's textures. */
   hasTextures: boolean;
-  /** Chunks each way, and pictures a second. */
+  /** Chunks each way that are asked for, the ones of them that are drawn in 3D, and pictures a second. */
+  asked: number;
   reach: number;
   rate: number;
   /** What there's to see right now, asked for by each picture; null while there's no stream. */
@@ -209,6 +210,7 @@ export function useStream(bot: Bot): Stream {
     isSlow: pc === "slowly",
     isUndrawable: pc === "not",
     hasTextures: textures && pictures === "textures",
+    asked: Number(reach),
     reach: pc === "slowly" ? 1 : Number(reach),
     rate: pc === "slowly" ? RATE.slowly : RATE.well,
     scene: () => {
@@ -220,7 +222,7 @@ export function useStream(bot: Bot): Stream {
       const until = now.view?.behindUntil ?? null;
       // At first nothing new comes, then it goes on, late.
       const lag = until === null || time >= until ? 0 : Math.min(LAG, time - (until - LAGS_FOR));
-      return sceneAt(now, time - lag);
+      return sceneAt(now, time, lag);
     },
   };
 }

@@ -151,7 +151,7 @@ export function ShownMap({
           scene: now.current.stream.scene(),
           view: at.current,
           // A map costs little, so a slow PC has all of it.
-          reach: now.current.stream.reach,
+          reach: now.current.stream.asked,
           isStill: isStill(element),
         }),
         (off) => now.current.onSpot(off),

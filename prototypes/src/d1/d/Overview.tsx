@@ -225,7 +225,7 @@ function BotCard({
           </span>
         ) : null}
       </div>
-      {activity?.setup !== undefined && ends && bot.state === "taken" ? (
+      {activity?.setup !== undefined && ends && controls && bot.state === "taken" ? (
         <activity.setup.EndsGame bot={bot} onDone={() => setEnds(false)} />
       ) : null}
       {activity?.setup !== undefined && isUnset ? (

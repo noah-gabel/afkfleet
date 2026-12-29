@@ -100,7 +100,7 @@ export function Fills({ bot, children }: { bot: Bot; children: (fill: Fill) => R
           {isFilled ? <FilledBar bot={bot} /> : null}
           <div
             data-name={isFilled ? "filled-view" : "view-in-room"}
-            className={cx("relative min-h-0 flex-1", isFilled && "p-2 pt-0")}
+            className={cx("relative min-h-0 flex-1", isFilled && "mx-2 mb-2")}
           >
             {children({ isFilled, toggle })}
           </div>
