@@ -7,12 +7,15 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.cloudburstmc.netty.util.nethernet.Identity;
 
 /** The reducer's tests. The image's build runs them (Dockerfile) and fails with them. */
 public final class Tests {
@@ -26,14 +29,17 @@ public final class Tests {
     private static final String OURS = """
         {"logins": 2, "shown": {"GameVersion": "1.26.70", "ServerAddress": "listener:19132"},
          "client": {
-          "GameVersion": {"types": ["string"], "formats": ["a dotted version of 3 parts"], "digest": "%s"},
+          "GameVersion": {"types": ["string"], "formats": ["a dotted version of 3 parts"], "digest": "%1$s"},
           "ServerAddress": {"types": ["string"], "formats": ["a host and a port, no scheme"], "digest": "0"},
-          "ArmSize": {"types": ["string"], "formats": ["text of one word, up to 16 characters"], "digest": "%s"},
+          "ArmSize": {"types": ["string"], "formats": ["text of one word, up to 16 characters"], "digest": "%2$s"},
           "GuiScale": {"types": ["number"], "formats": ["a whole number, -20 to -1"], "digest": "0"},
           "DeviceId": {"types": ["string"], "formats": ["hex, lower case, as long as a uuid without its dashes, 17 to 64 characters"], "digest": "0"},
           "SkinId": {"types": ["string"], "formats": ["a uuid, version 4"]},
           "Drawn": {"types": ["number"], "formats": ["a whole number, 0 to 20"]},
-          "CapeId": {"types": ["string"], "formats": ["empty"], "digest": "0"}}}
+          "CapeId": {"types": ["string"], "formats": ["empty"], "digest": "0"},
+          "PremiumSkin": {"types": ["boolean"], "formats": ["true or false"], "digest": "%3$s"},
+          "TrustedSkin": {"types": ["boolean"], "formats": ["true or false"], "digest": "%3$s"},
+          "Typed": {"types": ["boolean"], "formats": ["true or false"], "digest": "%3$s"}}}
         """;
 
     public static void main(final String[] args) throws Exception {
@@ -41,6 +47,7 @@ public final class Tests {
         reading();
         reports();
         requests();
+        ways();
         places();
         int failed = 0;
         for (final Map.Entry<String, Test> test : ALL.entrySet()) {
@@ -193,11 +200,26 @@ public final class Tests {
             row(report, "ServerAddress", "missing");
             row(report, "New", "extra");
             has(report, "| New.In[].Deep | extra | boolean or string | text of one word, up to 16 characters; or true or false |  |\n");
-            has(report, "- **Missing** (ours has it, the game doesn't): CapeId, ServerAddress\n");
+            has(report, "- **Missing** (ours has it, the game doesn't): CapeId, PremiumSkin, ServerAddress, TrustedSkin, Typed\n");
             has(report, "- **Extra** (the game has it, ours doesn't): New, New.In, New.In[], New.In[].Deep\n");
             has(report, "- **Different value:** GuiScale\n");
             has(report, "- **Another type or format:** GuiScale, SkinId\n");
             has(report, "| GuiScale | different | number | a whole number, 0 to 20 | number: a whole number, -20 to -1 |\n");
+        });
+        ALL.put("where a claim has two values, the report names it: different tells the value too", () -> {
+            final String report = report("{\"ArmSize\":\"slim\",\"PremiumSkin\":true,\"TrustedSkin\":false,\"Typed\":\"no\",\"GuiScale\":0,\"New\":true}");
+            row(report, "PremiumSkin", "different");
+            row(report, "TrustedSkin", "same");
+            row(report, "Typed", "different");
+            has(report, "- **\"Same\" and \"different\" both tell the value,** as there are only two: ArmSize, PremiumSkin, TrustedSkin\n");
+            has(report.substring(0, report.indexOf("## 1.")), "\"different\" tells the value as well");
+            hasnt(report("{\"GuiScale\":0}"), "both tell the value");
+        });
+        ALL.put("the report's head says what the last look and the names don't cover", () -> {
+            final String head = report("{}");
+            has(head, "a second net");
+            has(head, "under 6 characters");
+            has(head, "Another person's player name");
         });
         ALL.put("the two values are shown, and no other", () -> {
             final StringBuilder claims = new StringBuilder("{\"GameVersion\":\"1.26." + MARK + "V\",\"ServerAddress\":\"http://" + MARK + "A:1:1\"");
@@ -226,7 +248,7 @@ public final class Tests {
         });
         ALL.put("the tokens' values aren't shown, and Microsoft's aren't compared", () -> {
             final String claims = "{\"xid\":\"" + MARK + "1\",\"xname\":\"" + MARK + "2\",\"exp\":1766923200,\"new\":{\"" + "deep\":\"" + MARK + "3\"}}";
-            final String report = Report.of(Login.read(packet(1, envelope(claims), token("{}"), 0)), Way.of("one", "two"), Ours.of(OURS.formatted("0", "0")));
+            final String report = Report.of(Login.read(packet(1, envelope(claims), token("{}"), 0)), Way.of("one", "two"), Ours.of(OURS.formatted("0", "0", "0")));
             hasnt(report, MARK);
             has(report, "| xname | not compared | string | text of one word, up to 16 characters |  |\n");
             has(report, "| new.deep | not compared | string |");
@@ -371,6 +393,57 @@ public final class Tests {
         });
     }
 
+    private static void ways() {
+        ALL.put("the steps stand in their order, and one that repeats the last stands once", () -> {
+            final Steps steps = new Steps();
+            for (final String step : List.of("a", "a", "b", "a", "a", "c")) {
+                steps.add(step);
+            }
+            same(List.of("a", "b", "a", "c"), steps.all());
+        });
+        ALL.put("a list of steps that would never end keeps its beginning and its end", () -> {
+            final Steps steps = new Steps();
+            for (int at = 0; at < 100_000; at++) {
+                steps.add("step " + at);
+            }
+            final List<String> all = steps.all();
+            same(61, all.size());
+            same("step 0", all.get(0));
+            same("step 39", all.get(39));
+            same("(99940 steps more, left out here.)", all.get(40));
+            same("step 99980", all.get(41));
+            same("step 99999", all.get(60));
+        });
+        ALL.put("up to the limit no step is left out", () -> {
+            final Steps steps = new Steps();
+            for (int at = 0; at < 60; at++) {
+                steps.add("step " + at);
+            }
+            same(60, steps.all().size());
+            same("step 59", steps.all().get(59));
+        });
+        ALL.put("a token that is refused for its times is told from any other", () -> {
+            final long now = Instant.now().getEpochSecond();
+            same("read, 0", trusted("{\"exp\":" + (now + 600) + ",\"nbf\":" + (now - 600) + "}"));
+            same("refused, 1", trusted("{\"exp\":" + (now - 600) + "}"));
+            same("refused, 1", trusted("{\"exp\":" + (now + 1200) + ",\"nbf\":" + (now + 600) + "}"));
+            same("refused, 0", trusted("{}"));
+            same("refused, 0", trusted("[]"));
+        });
+    }
+
+    /** What the listener does with an offer's token, and how often it said that the times are wrong. */
+    private static String trusted(final String claims) {
+        final AtomicInteger untimely = new AtomicInteger();
+        String what = "read";
+        try {
+            Listen.trust(untimely::incrementAndGet).claims(new Identity(new Identity.Idp("", ""), new Identity.Assertion(token(claims), "")));
+        } catch (final Exception e) {
+            what = "refused";
+        }
+        return what + ", " + untimely.get();
+    }
+
     private static void places() {
         ALL.put("each kind of run writes into its own folder alone", () -> {
             final Path real = folder("real");
@@ -420,7 +493,7 @@ public final class Tests {
 
     private static String report(final String claims) throws Exception {
         return Report.of(Login.read(packet(2259, envelope("{}"), token(claims), 0)), Way.of("one"),
-            Ours.of(OURS.formatted(digest("\"1.26.70\""), digest("\"wide\""))));
+            Ours.of(OURS.formatted(digest("\"1.26.70\""), digest("\"wide\""), digest("false"))));
     }
 
     private static String digest(final String json) throws Exception {

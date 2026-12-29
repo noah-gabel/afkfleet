@@ -29,6 +29,12 @@ final class Report {
     private static final Set<String> OWN = Set.of("ClientRandomId", "DeviceId", "Nonce", "PartyId", "PlatformOfflineId",
         "PlatformOnlineId", "PlatformUserId", "PlayFabId", "ProfileHash", "SelfSignedId", "SkinId", "ThirdPartyName", "Token", "x5u");
 
+    /**
+     * Claims with only two values that aren't yes/no claims, those by their type: "wide" and "slim", by gophertunnel's
+     * note on it (minecraft/protocol/login/data.go). UIProfile isn't one: gophertunnel takes 0 to 2.
+     */
+    private static final Set<String> TWO = Set.of("ArmSize");
+
     /** Names a login's tokens are known to have. */
     private static final Set<String> KNOWN = Set.of("AuthenticationType", "Certificate", "Token", "chain", "alg", "kid", "typ", "x5u",
         "x5t", "iss", "aud", "sub", "iat", "nbf", "exp", "jti", "cpk", "xid", "xname", "mid", "tid", "nid", "nname", "pid", "pname", "leguuid",
@@ -76,10 +82,13 @@ final class Report {
         this.line("");
         this.line("Names, types and formats. **The only two values are those of `GameVersion` and `ServerAddress`.** Before you pass it on:");
         this.line("");
-        this.line("- **\"same\" says something too:** the game sent exactly what our translator sends, and that can be looked up. Strike what you don't want to say, for instance a language or a setting.");
+        this.line("- **\"same\" says something too:** the game sent exactly what our translator sends, and that can be looked up.");
+        this.line("- **Where a claim has only two values, \"different\" tells the value as well as \"same\" does.** Part 2 names those claims. Where it has a few, such as `UIProfile` or `GuiScale`, \"different\" still narrows it down.");
+        this.line("- Strike what you don't want to say, for instance a language, a setting or something about your skin.");
         this.line("- **Part 3 wasn't in your order.** It has the names, types and formats in the login's other tokens, which a server's check may read as well. There's no value in it. Strike it if you don't want to pass it on.");
         this.line("- **Part 4 wasn't in your order either.** It has the names, types and formats in what the game asked over HTTP before it logged in: the headers, the fields, and its offer for the connection. There's no value in it, not even a version. Strike it if you don't want to pass it on.");
-        this.line("- A name that could itself be somebody's name, number or ID is written as \"(a name not shown: …)\".");
+        this.line("- A name that is also a value in the login, or that looks like a number or an ID, is written as \"(a name not shown: …)\". Another person's player name as the name of a claim would stand here as it is. No claim is known to have one.");
+        this.line("- **Nothing writes a value in here but those two.** The listener's last look through this text is only a second net, for whole values. It misses one of under 6 characters, one of 6 to 11 letters and nothing else (many player names are like that), a part of a value, and one in another form, such as base64.");
         if (this.ours.logins() == 0) {
             this.line("- **There was no login of our translator's to compare with,** so every claim reads as extra.");
         }
@@ -125,6 +134,7 @@ final class Report {
         final Set<String> extra = new LinkedHashSet<>();
         final Set<String> different = new LinkedHashSet<>();
         final Set<String> shapes = new LinkedHashSet<>();
+        final Set<String> told = new LinkedHashSet<>();
         for (final String path : paths) {
             final String verdict = verdict(own.test(path), rows.get(path), ours.get(path));
             switch (verdict) {
@@ -136,12 +146,18 @@ final class Report {
             if (shaped(rows.get(path), ours.get(path))) {
                 shapes.add(path);
             }
+            if ((verdict.equals("same") || verdict.equals("different")) && two(path, rows.get(path), ours.get(path))) {
+                told.add(path);
+            }
             lines.add(row(path, verdict, rows.get(path), ours.get(path)));
         }
         this.line("- **Missing** (ours has it, the game doesn't): " + names(missing));
         this.line("- **Extra** (the game has it, ours doesn't): " + names(extra));
         this.line("- **Different value:** " + names(different));
         this.line("- **Another type or format:** " + names(shapes));
+        if (!told.isEmpty()) {
+            this.line("- **\"Same\" and \"different\" both tell the value,** as there are only two: " + names(told));
+        }
         return lines;
     }
 
@@ -313,6 +329,12 @@ final class Report {
         return ours.digest() == null ? "ours is random" : "different";
     }
 
+    /** Whether the claim has only two values, so that whoever knows ours knows the game's from either word. */
+    private static boolean two(final String path, final Table.Row row, final Ours.Claim ours) {
+        final Set<String> yesNo = Set.of(Json.Kind.BOOLEAN.toString());
+        return TWO.contains(path) || row.types.equals(yesNo) && ours.types().equals(yesNo);
+    }
+
     /** Whether the two differ in type or in format. */
     private static boolean shaped(final Table.Row row, final Ours.Claim ours) {
         return row != null && ours != null && !(ours.types().containsAll(row.types) && ours.formats().containsAll(row.formats));
@@ -334,7 +356,7 @@ final class Report {
 
     /**
      * The last look: no value of the login or of the requests before it may stand in the finished report but the
-     * two. Nothing above lets one through; this is for the day somebody changes it. Short values and single words
+     * two. Nothing above lets one through; this is for the day somebody changes it, and the report's head says what it misses. Short values and single words
      * aren't looked for, as the report's own words would be found, and neither is a header's name where it's
      * another header's value ("Connection: keep-alive").
      */

@@ -279,7 +279,7 @@ test("every word and every fault of the listener's has a sentence", () => {
   const java = (name) => readFileSync(join(import.meta.dirname, "src/s7/claims", name), "utf8");
   const words = java("Listen.java").match(/enum Word \{([^}]*)\}/)[1].split(",").map((word) => word.trim());
   const faults = [...java("Fault.java").matchAll(/^ {4}([A-Z_]+)[,;]$/gm)].map((found) => found[1]);
-  assert.equal(words.length, 8);
+  assert.equal(words.length, 9);
   assert.equal(faults.length, 12);
   for (const word of words) assert.ok(heard(word), word);
   for (const fault of faults) assert.ok(heard(`FAULT ${fault}`), fault);

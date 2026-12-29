@@ -44,6 +44,8 @@ import org.cloudburstmc.protocol.bedrock.packet.RequestNetworkSettingsPacket;
 import org.cloudburstmc.protocol.common.util.VarInts;
 import org.cloudburstmc.protocol.common.util.Zlib;
 import org.geysermc.geyser.network.bedrock.nethernet.codec.NetherNetFrameCodec;
+import org.jose4j.jwt.consumer.ErrorCodes;
+import org.jose4j.jwt.consumer.InvalidJwtException;
 import tel.schich.libdatachannel.LibDataChannelArchDetect;
 
 import java.io.ByteArrayOutputStream;
@@ -88,11 +90,11 @@ public final class Listen {
     private static final byte HANDSHAKE = 0x16;
 
     /** What the tool gets to hear (run.mjs has a sentence for each). */
-    private enum Word { LISTENING, STATUS, JOINING, REFUSED, CONNECTED, LOGIN, WRITTEN, SECOND }
+    private enum Word { LISTENING, STATUS, JOINING, CLOCK, REFUSED, CONNECTED, LOGIN, WRITTEN, SECOND }
 
     private final PrintStream words;
     private final Reader reader;
-    private final List<String> steps = new ArrayList<>();
+    private final Steps steps = new Steps();
     private final Map<String, Way.Asked> asked = new LinkedHashMap<>();
     private final AtomicBoolean over = new AtomicBoolean();
 
@@ -121,6 +123,24 @@ public final class Listen {
     private static String advertised() {
         final String address = System.getenv("S7_ADVERTISE");
         return address == null ? "" : address;
+    }
+
+    /**
+     * It can't ask Microsoft for the keys, and it lets nobody in: whoever sends a login gets it read. The token's
+     * times are still looked at.
+     * @param untimely what to do where it's the times that are wrong
+     */
+    static TokenTrust trust(final Runnable untimely) {
+        return identity -> {
+            try {
+                return TokenTrust.ANY.claims(identity);
+            } catch (final InvalidJwtException e) {
+                if (e.hasErrorCode(ErrorCodes.EXPIRED) || e.hasErrorCode(ErrorCodes.NOT_YET_VALID)) {
+                    untimely.run();
+                }
+                throw e;
+            }
+        };
     }
 
     /** How long it may run, from its start to its end. */
@@ -211,9 +231,7 @@ public final class Listen {
     }
 
     private synchronized void step(final String step) {
-        if (this.steps.isEmpty() || !this.steps.get(this.steps.size() - 1).equals(step)) {
-            this.steps.add(step);
-        }
+        this.steps.add(step);
     }
 
     private synchronized void asked(final Request request) {
@@ -229,8 +247,12 @@ public final class Listen {
             .setVersion(CODEC.getMinecraftVersion()).setPlayerCount(0).setMaxPlayerCount(1).setOnlineAuth(true).setSelfSignedAuth(false).build();
         final NetherNetHTTPServerSignaling.Builder builder = new NetherNetHTTPServerSignaling.Builder()
             .setIdentity(OperatorIdentity.generate("afkfleet-s7-claims"))
-            // It can't ask Microsoft for the keys, and it lets nobody in: whoever sends a login gets it read.
-            .setTokenTrust(TokenTrust.ANY)
+            .setTokenTrust(trust(() -> {
+                if (!this.over.get()) {
+                    this.step("By the listener's clock, the token in the game's offer isn't valid at this time.");
+                    this.say(Word.CLOCK);
+                }
+            }))
             .setMotdProvider((host, from, client) -> {
                 this.step("The game asks for the server's status (HTTP, `GET /v1/join`).");
                 this.say(Word.STATUS);
@@ -440,7 +462,7 @@ public final class Listen {
                 final Login login = Login.read(bytes);
                 step("The game: `Login`, protocol version " + login.protocol() + ".");
                 synchronized (Listen.this) {
-                    Listen.this.reader.read(login, new Way(List.copyOf(Listen.this.steps), List.copyOf(Listen.this.asked.values())));
+                    Listen.this.reader.read(login, new Way(Listen.this.steps.all(), List.copyOf(Listen.this.asked.values())));
                 }
             } catch (final Fault.Broken e) {
                 fault = e.fault;

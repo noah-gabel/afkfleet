@@ -25,6 +25,7 @@ const WORDS = {
   LISTENING: `Ready. In Minecraft, add a server with the address ${ADDRESS} and the port ${PORT}, and join it.`,
   STATUS: "The game looked whether the server is there.",
   JOINING: "The game asks to join.",
+  CLOCK: "The game's token isn't valid at this time by the clock in Docker. That clock can be wrong after the PC slept.",
   REFUSED: "The listener turned the game's offer for the connection down, so the game can't get in this time.",
   CONNECTED: "The connection is up.",
   LOGIN: "The login arrived.",
