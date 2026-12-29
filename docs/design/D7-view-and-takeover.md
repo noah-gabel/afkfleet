@@ -1,9 +1,9 @@
 # D7: the live view, and playing as a bot
 
-- **Status:** draft, 2026-12-28. Nothing here is decided. The options aren't built yet; the user tries all of them with one task before any question is asked (T-3).
-- **Date:** 2026-12-28
+- **Status:** draft, 2026-12-29. Nothing here is decided. The options are built and checked; their reviews are next. The user tries all of them with one task before any question is asked (T-3).
+- **Date:** 2026-12-29
 - **Builds on:** [D4](D4-bot-page.md) (the page is a band and four rooms; the live view has a room of its own, starts when the room is opened and needs Manage: D4-1, D4-2, D4-8, D4-10), [D6](D6-setup.md) ("Play as this bot", your Minecraft, the saved entry, who plays and "Take it back": D6-3, D6-4, D6-7, D6-27, D6-28), [D3](D3-modes.md) (a job has a spot and waits while the bot isn't on it), [D2](D2-look-and-motion.md), and the build track's spikes [S1](../spikes/S1.md) (the takeover), [S3](../spikes/S3.md) (the live view) and [S7](../spikes/S7.md) (a Bedrock bot).
-- **Prototype:** `prototypes/`, "D7 · Live view and playing", to be built.
+- **Prototype:** `prototypes/`, "D7 · Live view and playing": options A, B and C for the view, and "On the page" or "A screen of its own" for playing.
 
 ## The problem
 Two things let a person see a bot's world, and they answer different questions.
@@ -122,6 +122,85 @@ The moment that decides whether the bot goes on. The page says what it found:
 
 The reviews and the user's own try decide whether that holds.
 
+## What building the prototypes showed
+The three views and the two ways of showing a game are built, on a small made-up farm: BerryBot at its spot in front of a wall and its berry rows, part of the farm under a roof, a player called Fieldmouse six blocks behind the bot, a cow, and a lobby world. A panel of pretended events ("Make it happen") and a pretended game stand in for the machine and for the person's own Minecraft. The picture is drawn with three.js 0.187.0, the version spike S3 ran in the app's window.
+
+### The task, counted
+From the open page to the answer "does it go on selling?", by the task's script. What's done in the person's own game isn't counted. The counts are the same at 800×600 and 1100×720, in light and dark, and nothing had to be scrolled.
+
+| Option | Fieldmouse in the picture at once | Clicks | Drags | By keys: Tab | By keys: others |
+|---|---|---|---|---|---|
+| A, through its eyes | **no** | 2 | 1 | 13 | 8 |
+| B, from outside | yes | 2 | 0 | 3 | 2 |
+| C, a map and a window | yes | 2 | 0 | 3 | 2 |
+
+- **A answers "is anybody near it?" wrongly unless the person turns the picture.** At its spot the bot looks at a wall and bushes, so the first picture is grey and green, and the only hint is that it can be dragged. Somebody who doesn't think of turning says "nobody".
+- **The two ways of showing a game cost the same:** the screen of its own needs one Tab more.
+- The task ends when the person has read that the job waits. Getting the bot back to work is one more press ("Use where it stands now") or another game.
+
+### What the options needed that the draft didn't say
+**All three**
+- **"Fill the window"** makes the picture as large as the app's window, with a slim bar that keeps the bot's picture, name and state. It's off while the person's own game is on, and it ends by itself when a game joins.
+- **Names are pushed apart.** Two players who stand close would else read as one, which is the case the task asks about. Marks and names lie on a ground of their own, so they can be read over any world.
+- **A wide, low room needs a narrower lens,** or everything at the sides is stretched: 100° through its eyes, 84° from outside.
+- **A slow PC is a state of its own:** "This PC draws slowly, so the view shows less: 16 blocks around, a few pictures a second." The draft only had "can't be drawn".
+- **While the person's own game is on, the view is off for them too:** what the bot sees is in their Minecraft.
+
+**A, through its eyes**
+- With the game's hotbar and chat over it, about half of the picture is covered at 800×600. That part is of use only in the filled window.
+
+**B, from outside**
+- **The roof is cut away in the drawing:** what lies between the camera and the bot isn't drawn. Drawing it thin would cost more for each picture and leave the bot behind a veil.
+- **The camera doesn't turn with the bot,** or the whole world would swing whenever a bot looks somewhere.
+
+**C, a map and a window**
+- The roof over the bot is taken off the map and its outline stays. The map says when the bot is off its spot and which way the spot lies.
+- The window beside the map is 230 px wide at 800×600: enough to see that the bot stands in front of its bushes, too small to recognise anybody. "Make it large" swaps the two.
+
+**Showing a game**
+- **On the page** needs one fixed place for everything that's said about the game, equally high from "on its way" to what came of it, or the page jumps at every step.
+- **A screen of its own** comes only when the game has joined. Before that the person may still cancel, and the bot still sells.
+- **The screen of its own hides where the bot stands,** so "Use where it stands now" is decided without seeing the place. On the page the view is right below it.
+- **A late press:** when a game ends by itself, "Give it back" turns into "Play as this bot" under the finger. The changed button takes no press for 0.7 seconds. Without that, a press meant to end a game began a new one.
+- **What's switched off while somebody plays stays in its place, dimmed,** and says why at a press. "Take it back" asks first, since it ends somebody's game at once.
+
+### Ideas that want to cross between options
+- **"Who's near", in words,** with distances, beside any picture. It answers the task's first question in all three, and a person who can't see the picture hears it already.
+- A's free look in C's small window, and C's map in a corner of B.
+
+### What the prototype pretends
+A real app couldn't know or do these as shown:
+- **When the person's game stalls or joins.** The prototype knows at once; the app learns of a dead connection only after some seconds (S1).
+- **That a second launcher or another version is there** before the game has tried to join.
+- **"The connection stalled" as a sentence of its own.** The app sees that nothing comes any more, not why.
+- **The bot walking back by itself** (a switch, off by default). It walks a straight line here. A real bot would need a way around fences and walls, which no spike has shown.
+- **"2 others are watching".** The machine would have to count watchers over several bots and tell the server (S3 left that cap to be built).
+- **The view's lag as a number,** which needs a time stamp on what the stream sends.
+- **The roof's cut and the outline on the map** work on a small world. In a cave everything around the bot is roof.
+- **On a Bedrock bot (S7):** names in the view (the stream knows that somebody is a player, not who), about 6 in 100 block states (drawn as one that looks alike), the height of boats and minecarts, item frames. In the person's own game only chest-like menus work, and moving things inside the inventory isn't translated yet.
+- **Private messages while playing:** on servers that insist on signed chat, `/msg` from the person's own game fails (S1). The prototype speaks of the game's notice only.
+
+### How it drew
+The picture asks for 30 pictures a second at most, the map for 15. Measured on the build PC, in the scripts' browser:
+
+| | Graphics card | Drawn in software |
+|---|---|---|
+| A and B, both window sizes | 33 a second | 30 to 31 |
+| C, window / map | 33 / 15 | 27 to 31 / 14 to 15 |
+| Longest gap in the page | 9 ms | 73 to 104 ms |
+
+The built file grew from about 1200 to 1800 KB, nearly all of it three.js.
+
+### Checked
+On 2026-12-29, on the merged build, by the design track itself unless said:
+- **The check's 102 cases pass,** 17 kinds in three options, on a Java bot and on a Bedrock bot: nothing is drawn before the room is opened or after it's left; below Manage there's no picture; where a picture should be there is one; every state without one says why and what helps; while somebody plays nothing of the bot can be changed; each way a game ends gives its own result; a bot left away from its spot never goes on by itself; and nothing that arrives moves what's under the pointer.
+- **Two of them were seen to fail first,** by the coder, against builds without the guard: with Control there was a picture, in all three options; and without the lock "Pay out" went through and four buttons opened their sheets while somebody played.
+- **The task's script passes** in the friends' file and in the user's own, with the counts above.
+- **Nothing of Mojang's is in the friends' file** (84 textures compared).
+- **Only by the coder:** the contrast of all 59 D7 screens (nothing below its limit), every button of those screens pressed (one dead button and one cut-off outline found, mended and measured again), and the older topics' checks.
+- **300 pictures** of 85 ways through it, of which the design track looked at twelve at 800×600. Seen there: after a hand-back on the page, the notice pushes the picture down until only its upper edge is in the window; and on a Bedrock bot the box behind "?" is longer than the room, so its last lines are reached only by scrolling inside it.
+- **Faults the checks found on the way, all mended:** a press meant for "Give it back" began a new game; "BerryBot changes worlds" never said so over the picture; names lay over each other; a PC that can't draw the view still read "Live"; after a hand-back the map put the bot 10 blocks from its spot while the words said 40.
+
 ## Open questions for the user
 Asked one at a time, after the options were tried. D4-2 is asked again here.
 
@@ -134,6 +213,19 @@ Asked one at a time, after the options were tried. D4-2 is asked again here.
 7. **"Play as this bot" on a bot that waits for a free place** (left by D6): offered and refused with the reason, or not offered.
 8. **Somebody who has no Minecraft: Java Edition on this PC:** the button stays and says what's missing (proposed), or it's hidden.
 9. **The view while the window is in the background or small:** it pauses after a while (proposed: a minute), to leave the machine's few views to others.
+
+From building it:
+
+10. **"Who's near" in words** beside the picture ("Fieldmouse, 6 blocks behind it"), in whichever option is chosen.
+11. **A bot left away from its spot** waits until somebody comes. Should the app tell its owner again later, if nobody has touched it for an hour?
+12. **"Use where it stands now"** changes the job's spot with one press, and the old spot is gone. One press, a question first, or "Undo"?
+13. **Control can stop a bot while another person plays, but can't take it back.** Stop is the harsher of the two. Is that the order wanted?
+14. **When the person's own game ends by itself:** do they come back to a notice on the page, or to the screen of its own?
+15. **While somebody plays,** should a person who shares the bot at least see where it is, as a dot on a map?
+16. **The sentence about the game's chat notice** stands there every time. Should it go once it's been read a few times?
+17. **On a Bedrock bot** the button says "with Minecraft: Java Edition" in small letters. Enough for somebody who only owns Bedrock, or should a press say it first?
+18. **A PC that can't draw the view** keeps only C's map. If A or B is chosen, is the map still there for such a PC?
+19. **At 800×600 the room's picture is about 235 px high.** Should the room open filled there?
 
 ## What the build track would have to deliver
 A first list, to be made exact after the reviews and written into [needs.md](needs.md) once the questions are answered.
