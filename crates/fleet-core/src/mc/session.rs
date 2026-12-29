@@ -92,14 +92,20 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
     /// leaves the last server on (Plan.md P18.37; ADR-0065). It never waits.
     ///
     /// A mode notes it before it looks at the game, and hands it to
-    /// [`perform_in`](Self::perform_in) and
-    /// [`send_chat_in`](Self::send_chat_in). [`perform`](Self::perform) of a
-    /// hotbar slot and [`send_chat`](Self::send_chat) are for the game they're
+    /// [`perform_in`](Self::perform_in) with everything but what only lets go,
+    /// and to [`send_chat_in`](Self::send_chat_in). [`perform`](Self::perform) of
+    /// a hotbar slot, [`send_chat`](Self::send_chat) and
+    /// [`menu`](Self::menu) of the bot's own inventory are for the game they're
     /// called in, and refused with [`SessionError::NotInWorld`] if they still
     /// wait as it ends.
     ///
-    /// Provided for a session that's in one game for as long as it lives. One
-    /// that wraps another session's handle hands this on.
+    /// Provided for a session that's in one game for as long as it lives.
+    ///
+    /// **A type that wraps another session's handle hands on all three:** this,
+    /// `perform_in` and `send_chat_in`. Without this one every game looks like the
+    /// first, and what comes late is done on the next server. With this one alone
+    /// the game is compared once, as the call is made: what waits behind that, in
+    /// the session or on its way to where it acts, is no longer held back.
     fn game(&self) -> Game {
         Game::default()
     }
@@ -108,7 +114,8 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
     /// another game nothing is done.
     ///
     /// Provided by asking [`game`](Self::game) as it's called. An adapter whose
-    /// bot can be moved asks again right where it acts.
+    /// bot can be moved asks again right where it acts, and a type that wraps one
+    /// hands the call on to it.
     ///
     /// # Errors
     /// As for [`perform`](Self::perform); [`SessionError::NotInWorld`] also in
@@ -195,6 +202,9 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
     /// [`SessionEvent::Clicked`](super::SessionEvent::Clicked). No action
     /// goes out while an earlier one's fate is still to come or unread
     /// ([`MenuRefusal::ClickPending`](crate::script::menu::MenuRefusal::ClickPending)).
+    /// Every command but [`MenuCommand::OpenInventory`] names a screen or an
+    /// editor, which ends with its server; that one is for the
+    /// [`game`](Self::game) it's called in.
     ///
     /// # Errors
     /// [`MenuError::Session`] as for [`perform`](Self::perform);
