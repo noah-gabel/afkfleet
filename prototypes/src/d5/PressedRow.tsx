@@ -17,14 +17,18 @@ export function useRowKeys(rows: readonly number[]) {
     const row = target instanceof Element ? target.closest<HTMLElement>("[data-row]") : null;
     const all = [...currentTarget.querySelectorAll<HTMLElement>("[data-row]")];
     const from = row === null ? -1 : all.indexOf(row);
-    if (from === -1) {
+    if (row === null || from === -1) {
       return;
     }
+    // A page is what's in sight: in a small window that's four lines, and none is passed unseen.
+    const page = currentTarget.clientHeight - row.offsetHeight;
+    const above = all.findIndex(({ offsetTop }) => offsetTop >= row.offsetTop - page);
+    const below = all.findLastIndex(({ offsetTop }) => offsetTop <= row.offsetTop + page);
     const to = {
       ArrowUp: from - 1,
       ArrowDown: from + 1,
-      PageUp: Math.max(0, from - 8),
-      PageDown: Math.min(all.length - 1, from + 8),
+      PageUp: Math.max(0, Math.min(from - 1, above)),
+      PageDown: Math.min(all.length - 1, Math.max(from + 1, below)),
       Home: 0,
       End: all.length - 1,
     }[event.key];
@@ -32,13 +36,17 @@ export function useRowKeys(rows: readonly number[]) {
       return;
     }
     event.preventDefault();
+    if (to <= 0) {
+      // Up to what stands over the first line, which has the page before it loaded.
+      currentTarget.scrollTop = 0;
+    }
     const next = to < 0 ? undefined : all[to];
     if (next !== undefined) {
       const id = Number(next.dataset.row);
       if (!Number.isNaN(id)) {
         setAt(id);
       }
-      next.querySelector("button")?.focus();
+      next.querySelector("button")?.focus({ preventScroll: to === 0 });
     }
   }, []);
   return { stop, setAt, onKeyDown };

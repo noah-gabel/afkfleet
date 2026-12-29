@@ -22,7 +22,10 @@ function HeadRow({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
-/** Over all lines: since when they are, and the page before them. */
+/**
+ * Over all lines: since when they are, and the page before them. The button is no stop of the Tab key: on the
+ * way to the chat's field it would take the list to its first line. The keys that lead up load that page too.
+ */
 export function EarlierRow({ bot }: { bot: Bot }) {
   const reads = useReads(bot);
   const { many, more } = useEarlier(bot);
@@ -31,7 +34,13 @@ export function EarlierRow({ bot }: { bot: Bot }) {
       <span data-name="shown-since">
         {count(reads.length)} lines, since {reads[0]?.time}
       </span>
-      <button type="button" data-name="earlier-more" onClick={more} className={BUTTON}>
+      <button
+        type="button"
+        data-name="earlier-more"
+        tabIndex={-1}
+        onClick={more}
+        className={BUTTON}
+      >
         <ChevronUpIcon aria-hidden className="size-3.5" />
         Show earlier lines
       </button>
