@@ -10,12 +10,12 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use fleet_core::chat::{ChatFormats, ChatMessage, IncomingChat};
 use fleet_core::id::BotId;
-use fleet_core::mc::{Guards, MenuCommand, MenuError, MenuView, SessionError, SessionHandle};
+use fleet_core::mc::{Game, Guards, MenuCommand, MenuError, MenuView, SessionError, SessionHandle};
 use fleet_core::mode::{GameAction, HotbarSlot, ModeDefinition};
 use fleet_core::script::menu::{MenuAction, MenuRefusal, ScreenId};
 use fleet_core::script::{
-    ChatWatch, ClickOutcome, Hook, HookEvent, Ident, Input, Leash, Observed, Position, Refusal,
-    Script, SendId, Snapshot, Stopwatch, candidate_line,
+    ChatWatch, ClickOutcome, Hook, HookEvent, Ident, Input, Key, Leash, MouseButton, Observed,
+    Position, Refusal, Script, SendId, Snapshot, Stopwatch, candidate_line,
 };
 use fleet_core::time;
 use fleet_script::{Action, Asked, Moment, Outcome, Presence, PressKind, Ran, Refused, compile};
@@ -34,6 +34,7 @@ use crate::clock::RuntimeClock;
 use crate::event::{FleetEvent, FleetEventKind};
 use crate::failure_log::{FailureKind, FailureLog, warn_or_debug};
 use crate::metrics;
+use crate::mode::perform_for;
 
 /// How long the runner waits before it asks a session again that couldn't
 /// answer: for the bot's placement in its world, and for the mode's guards.
@@ -145,6 +146,9 @@ struct Seen {
     menu: MenuView,
     /// Where the bot's leash is anchored, if it's placed.
     anchor: Option<Position>,
+    /// The game the hook sees: its lines and its selections are for that one
+    /// alone (Plan.md P18.37).
+    game: Game,
     /// The hotbar slot the hook sees in the bot's hand: what its lines are
     /// meant for. `None` of a bot nowhere.
     hand: Option<HotbarSlot>,
@@ -215,8 +219,8 @@ pub(crate) struct ScriptRunner<'a, S> {
     report: mpsc::Sender<SendOutcome>,
     /// Whether the bot lives, as far as the session said.
     alive: bool,
-    /// What the bot saw last.
-    last: Option<Snapshot>,
+    /// What the bot saw last, and in which game.
+    last: Option<(Game, Snapshot)>,
     /// A timer's wake isn't tried again before this.
     not_before: Option<DateTime<Utc>>,
     /// Whether the last thing the session took was a `ReleaseAll`.
@@ -501,10 +505,18 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
 
     /// Asks the session once what the bot sees.
     async fn see(&mut self) -> Result<Seen, Unseen> {
+        // Read before the answer: if a proxy moves the bot in between, what the
+        // hook asks for is refused, and never done on a server it didn't see
+        // (Plan.md P18.37).
+        let game = self.session.game();
         match self.session.observe().await {
             Ok(observation) => {
-                self.last = Some(observation.facts.clone());
+                if self.last.as_ref().is_some_and(|(last, _)| *last != game) {
+                    self.held_no_more();
+                }
+                self.last = Some((game, observation.facts.clone()));
                 Ok(Seen {
+                    game,
                     hand: Some(observation.facts.bot().selected),
                     facts: observation.facts,
                     menu: observation.menu,
@@ -525,6 +537,18 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         }
     }
 
+    /// The bot is in another game than the script saw last, and the session let go
+    /// of everything at its login. The script hears so before anything else it's
+    /// called for: otherwise what it held in the last game would be pressed again
+    /// in this one, behind a screen whose opening it hears late (Plan.md P18.37).
+    fn held_no_more(&self) {
+        let keys = Key::ALL.into_iter().map(Input::Key);
+        let buttons = MouseButton::ALL.into_iter().map(Input::Mouse);
+        self.parts
+            .slot
+            .turn(|instance, _| instance.let_go(keys.chain(buttons)));
+    }
+
     /// What the bot sees once the server has placed it in its world,
     /// asking again until then.
     async fn see_placed(&mut self) -> Result<Seen, Ended> {
@@ -543,9 +567,14 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     /// What a hook is given when the session can't say what the bot sees:
     /// what it saw last, or a bot nowhere.
     fn unplaced(&self) -> Seen {
+        let (game, last) = self.last.clone().map_or_else(
+            || (self.session.game(), None),
+            |(game, last)| (game, Some(last)),
+        );
         Seen {
-            hand: self.last.as_ref().map(|last| last.bot().selected),
-            facts: self.last.clone().unwrap_or_else(Snapshot::nowhere),
+            game,
+            hand: last.as_ref().map(|last| last.bot().selected),
+            facts: last.unwrap_or_else(Snapshot::nowhere),
             menu: MenuView::default(),
             anchor: None,
             placed: false,
@@ -1007,7 +1036,8 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             | Outcome::NotDefined
             | Outcome::Over => {}
         }
-        self.perform(actions, seen.hand, stopping).await
+        let order = LineOrder::with(seen.game, seen.hand);
+        self.perform(actions, order, stopping).await
     }
 
     /// Counts what a call was refused; what it was refused of its chat
@@ -1057,17 +1087,18 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     /// know. Breaks when the session has ended.
     ///
     /// The hook's chat lines and hotbar selections keep their order, and a line
-    /// behind a selection that wasn't made isn't sent ([`LineOrder`]). `hand` is
-    /// the slot the hook saw in the bot's hand.
+    /// behind a selection that wasn't made isn't sent: `order` begins with what
+    /// the hook saw. All of it is for the game the hook saw, but for what only
+    /// lets go: a proxy may move the bot while one action waits, and the ones
+    /// behind it aren't for the next server (Plan.md P18.37).
     async fn perform(
         &mut self,
         actions: Vec<Action>,
-        hand: Option<HotbarSlot>,
+        mut order: LineOrder,
         stopping: bool,
     ) -> ControlFlow<Ended> {
         // The sends of this hook that never reached the chat queue.
         let mut unsent: Vec<SendId> = Vec::new();
-        let mut order = LineOrder::with(hand);
         for action in actions {
             match action {
                 Action::Log(line) => self.log(ScriptLog::Line(line)),
@@ -1077,7 +1108,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                 }
                 Action::Send { id, key, message } => {
                     if stopping {
-                        self.send_now(key, message, order.meant()).await?;
+                        self.send_now(key, message, &order).await?;
                         continue;
                     }
                     let queued = self.chat.send_script(
@@ -1113,9 +1144,9 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                         }
                     }
                 }
-                Action::Menu(command) => self.menu(command).await?,
+                Action::Menu(command) => self.menu(command, order.game()).await?,
                 Action::SelectHotbar(slot) => self.select(slot, &mut order).await?,
-                input => self.act(&input).await?,
+                input => self.act(&input, order.game()).await?,
             }
         }
         ControlFlow::Continue(())
@@ -1125,8 +1156,8 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     /// decides it again at the moment of sending (ADR-0050); what it doesn't
     /// send is written into the log, and an action that wasn't sent is
     /// heard in `on_click` before anything else, so the script may act
-    /// again.
-    async fn menu(&mut self, command: MenuCommand) -> ControlFlow<Ended> {
+    /// again. The hook saw `game`.
+    async fn menu(&mut self, command: MenuCommand, game: Game) -> ControlFlow<Ended> {
         let (asked, slot) = match &command {
             MenuCommand::Act(action) => (Asked::Click, action.slot()),
             MenuCommand::Close(_) | MenuCommand::OpenInventory => (Asked::Screen, None),
@@ -1145,7 +1176,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             self.kept
                 .take_if(|kept| kept.screen.opening() <= screen.opening());
         }
-        let error = match self.ask_in_a_screen(command).await {
+        let error = match self.ask_in_a_screen(command, game).await {
             Ok(()) => {
                 if action {
                     self.awaiting = Some(Awaiting {
@@ -1225,7 +1256,12 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     /// Hands `command` to the session, and keeps what its answer says of the
     /// screens before any event does: which one is gone, and that the bot's
     /// own inventory opened.
-    async fn ask_in_a_screen(&mut self, command: MenuCommand) -> Result<(), MenuError> {
+    ///
+    /// Every command but that last one names the screen or the editor the hook
+    /// saw, which ends with its `game`. The inventory is every server's, so the
+    /// game is asked here, and by the session again for the way to its host
+    /// thread.
+    async fn ask_in_a_screen(&mut self, command: MenuCommand, game: Game) -> Result<(), MenuError> {
         // The command holds a sign's text, which is the script's own: only
         // at `debug`, like chat.
         debug!(
@@ -1237,6 +1273,9 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             _ => None,
         };
         let opens = command == MenuCommand::OpenInventory;
+        if opens && self.session.game() != game {
+            return Err(SessionError::NotInWorld.into());
+        }
         // Bounded by the session's own timeout.
         let answer = self.session.menu(command).await;
         let gone = matches!(
@@ -1320,7 +1359,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                     () = order.lines_delivered() => {}
                     () = mode_changed(self.mode, self.definition) => return None,
                 }
-                Some(session.perform(action).await)
+                Some(session.perform_in(order.game(), action).await)
             } => selected,
         };
         let Some(selected) = selected else {
@@ -1332,30 +1371,31 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         self.acted(action, None, selected)
     }
 
-    /// Performs one of a script's inputs in the session.
-    async fn act(&mut self, action: &Action) -> ControlFlow<Ended> {
-        let Some((game, held)) = game_action(action) else {
+    /// Performs one of a script's inputs in the session, for the `game` its hook
+    /// saw.
+    async fn act(&mut self, action: &Action, game: Game) -> ControlFlow<Ended> {
+        let Some((action, held)) = game_action(action) else {
             return ControlFlow::Continue(());
         };
         // Read before the press goes out: it goes down after every screen
         // that's gone by now, and an opening of theirs heard later is no
         // let-go of it (ADR-0061).
         let gone = self.parts.inbox.gone();
-        let performed = self.session.perform(game).await;
-        self.acted(game, held.map(|input| (input, gone)), performed)
+        let performed = perform_for(self.session, game, action).await;
+        self.acted(action, held.map(|input| (input, gone)), performed)
     }
 
     /// What the session answered to one of the script's inputs: `held` is the
     /// input it holds down, and how many screens were gone when it went out.
     fn acted(
         &mut self,
-        game: GameAction,
+        action: GameAction,
         held: Option<(Input, u64)>,
         performed: Result<(), SessionError>,
     ) -> ControlFlow<Ended> {
         match performed {
             Ok(()) => {
-                self.released = game == GameAction::ReleaseAll;
+                self.released = action == GameAction::ReleaseAll;
                 if let Some((input, gone)) = held {
                     self.parts
                         .slot
@@ -1369,7 +1409,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             }
             Err(error) => {
                 let level = self.failures.level(FailureKind::Session(error));
-                warn_or_debug!(level, action = ?game, %error, "an action of the bot's script failed; skipped");
+                warn_or_debug!(level, ?action, %error, "an action of the bot's script failed; skipped");
                 // While an opening is kept, the script hears of its let-go
                 // yet, and what it holds by then is pressed again: this
                 // press isn't lost.
@@ -1390,7 +1430,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         &mut self,
         key: Ident,
         message: ChatMessage,
-        meant: Option<HotbarSlot>,
+        order: &LineOrder,
     ) -> ControlFlow<Ended> {
         if !self.chat.take_token() {
             self.note(ScriptLog::NotSent {
@@ -1400,7 +1440,12 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             return ControlFlow::Continue(());
         }
         // Bounded by the session's own timeout.
-        match self.session.send_chat(message.clone(), meant).await {
+        let meant = order.meant();
+        match self
+            .session
+            .send_chat_in(meant.game, message.clone(), meant.slot)
+            .await
+        {
             Ok(()) => {
                 self.publish_kind(FleetEventKind::ModeChatSent {
                     message: message.clone(),
@@ -1555,7 +1600,7 @@ async fn sleep_until(deadline: Option<Instant>) {
 
 #[cfg(test)]
 mod tests {
-    use fleet_core::script::{Identifier, Key, MouseButton};
+    use fleet_core::script::Identifier;
 
     use super::*;
 

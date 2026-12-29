@@ -1874,6 +1874,10 @@ impl SessionHandle for PanickySession {
         self.0.send_chat(message, meant)
     }
 
+    fn game(&self) -> fleet_core::mc::Game {
+        self.0.game()
+    }
+
     fn observe(
         &self,
     ) -> impl Future<Output = Result<fleet_core::mc::Observation, SessionError>> + Send {

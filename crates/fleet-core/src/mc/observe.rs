@@ -25,6 +25,23 @@ pub struct Observation {
     pub menu: MenuView,
 }
 
+/// Which of a session's games the bot is in (Plan.md P18.37; ADR-0065).
+///
+/// A proxy that moves the bot to another of its servers keeps its session, and
+/// the next server is another game: other items lie in the same slots there.
+/// Two values are equal where nothing moved the bot in between. They say
+/// nothing about another session, which counts from the start again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Game(u32);
+
+impl Game {
+    /// The session's game number `count`, from 0 on.
+    #[must_use]
+    pub const fn new(count: u32) -> Self {
+        Self(count)
+    }
+}
+
 /// The three settings of a scripted mode that a session applies below the
 /// script, every game tick (ADR-0036, D10, D11; ADR-0042's amendment, G13).
 ///

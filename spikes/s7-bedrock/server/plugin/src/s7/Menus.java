@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
+import com.google.common.io.ByteStreams;
+import io.netty.channel.Channel;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -31,6 +33,7 @@ import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.Inventory;
@@ -55,6 +58,8 @@ public final class Menus extends JavaPlugin implements Listener {
     private boolean refuses;
     /** The distance it sends to every player; -1: what the client asks for. */
     private int sends = -1;
+    /** The hotbar slot a player who leaves is saved with, from 0; -1: the one they have. */
+    private int saves = -1;
 
     /** One open menu and its kind. */
     private static final class Holder implements InventoryHolder {
@@ -237,6 +242,14 @@ public final class Menus extends JavaPlugin implements Listener {
         }
     }
 
+    /** Before the server saves them: the slot it gives them at their next join (P18.37). */
+    @EventHandler
+    public void onQuit(final PlayerQuitEvent event) {
+        if (this.saves >= 0) {
+            event.getPlayer().getInventory().setHeldItemSlot(this.saves);
+        }
+    }
+
     /** The plugin's question as the server gets it: the distance in the client's settings. */
     @EventHandler(priority = EventPriority.MONITOR)
     public void onSettings(final PlayerClientOptionsChangeEvent event) {
@@ -247,6 +260,26 @@ public final class Menus extends JavaPlugin implements Listener {
     public void onClose(final InventoryCloseEvent event) {
         if (event.getView().getTopInventory().getHolder() instanceof Holder) {
             this.standStill(this.delay);
+        }
+    }
+
+    /**
+     * Writes a plugin message for the proxy onto the player's connection. Paper's own way
+     * (sendPluginMessage) keeps one from another thread until the server's own thread runs again.
+     */
+    private void writes(final Player player, final byte[] message) {
+        try {
+            final Object id = Class.forName("net.minecraft.resources.Identifier").getMethod("parse", String.class).invoke(null, "bungeecord:main");
+            final Object payload = Class.forName("net.minecraft.network.protocol.common.custom.DiscardedPayload")
+                    .getConstructors()[0].newInstance(id, message);
+            final Object packet = Class.forName("net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket")
+                    .getConstructor(Class.forName("net.minecraft.network.protocol.common.custom.CustomPacketPayload")).newInstance(payload);
+            final Object handle = player.getClass().getMethod("getHandle").invoke(player);
+            final Object listener = handle.getClass().getField("connection").get(handle);
+            final Object connection = listener.getClass().getField("connection").get(listener);
+            ((Channel) connection.getClass().getField("channel").get(connection)).writeAndFlush(packet);
+        } catch (final ReflectiveOperationException unknown) {
+            this.getLogger().warning("s7-connect " + unknown);
         }
     }
 
@@ -372,6 +405,15 @@ public final class Menus extends JavaPlugin implements Listener {
             }
             return true;
         }
+        // A command that uses what's in the hand, as /ah sell does, but says it and takes nothing.
+        if (command.getName().equals("hand")) {
+            if (sender instanceof Player player && args.length == 1) {
+                final var own = player.getInventory();
+                this.log("s7-ran player=" + player.getName() + " id=" + args[0] + " slot=" + own.getHeldItemSlot()
+                        + " item=" + own.getItemInMainHand().getType().getKey().getKey());
+            }
+            return true;
+        }
         if (sender instanceof Player || args.length == 0) {
             return true;
         }
@@ -428,6 +470,25 @@ public final class Menus extends JavaPlugin implements Listener {
                     sender.sendMessage(unread.toString());
                 }
                 sender.sendMessage("placed " + placed);
+            }
+            // One item in each hotbar slot, the ones named, in their order.
+            case "hotbar" -> {
+                for (int slot = 0; player != null && slot < 9; slot++) {
+                    player.getInventory().setItem(slot, new ItemStack(Material.valueOf(args[2 + slot])));
+                }
+            }
+            case "saves" -> this.saves = Integer.parseInt(args[1]);
+            // The proxy moves the player, that many milliseconds from now: the message a hub's plugin
+            // sends, which Velocity and BungeeCord both take. It goes out while the server stands still.
+            case "connect" -> {
+                final var message = ByteStreams.newDataOutput();
+                message.writeUTF("Connect");
+                message.writeUTF(args[2]);
+                final long in = Long.parseLong(args[3]);
+                Thread.startVirtualThread(() -> {
+                    this.standStill(in);
+                    this.writes(player, message.toByteArray());
+                });
             }
             case "refuse" -> this.refuses = args[1].equals("on");
             case "delay" -> this.delay = Long.parseLong(args[1]);

@@ -86,6 +86,28 @@ The variants:
                                          # which it starts): the account logs in there while the bot is on
   ```
   `S7_BOT` names another build of the bot, to hold a fix against the code before it.
+- **While a proxy moves a Java bot** (P18.37), behind Velocity or behind BungeeCord
+  (`bungee/`, `compose.bungee.yaml`; no Bedrock chain). `cross.sh` takes the rig down with its volumes,
+  starts the proxy, its two servers and the gate between the bot and the proxy (`compose.move.yaml`,
+  127.0.0.1:25582) afresh, and moves the bot there and back, ten times a case:
+  ```sh
+  bash cross.sh velocity                 # near far slow held lumps; or only the parts it's given
+  bash cross.sh bungee
+  docker compose -f compose.yaml -f compose.bungee.yaml -f compose.move.yaml down --volumes
+  ```
+  - **Always afresh,** since BungeeCord looks its servers' addresses up once, as it reads its
+    configuration: servers made anew behind a running one may have each other's, and it moves the bot
+    to the server it's on.
+  - **What it plays:** a line, a selection and a click at every moment of a move, with the next
+    server's hotbar on the line's slot or on another one; what a hook asks for that saw the last
+    server; the proxy 100 ms away; a next server that's busy; a last server that stands still.
+    `src/crossing.rs` has a case's words.
+  - **How it knows which server ran a line, and with what:** the servers' command `/hand <id>` logs the
+    slot and the item it met, and the two servers have other items in the same slots (`s7 hotbar`,
+    `s7 saves`). `s7 connect <player> <server> <ms>` asks the proxy for a move as a plugin does.
+  - `S7_TRIES` says how often each case is tried, `S7_BOT` and `S7_OUT` as above.
+  - The gate's `S7_LUMP` holds what comes from the server back for that many milliseconds and passes it
+    on in one piece.
 - **Geyser as a plugin of the proxy:** `compose.proxygeyser.yaml` behind those two.
 - **arm64 under emulation:** `S7_ARCH=arm64`.
 - `S7_SHIFT=group|single|naive`: how a batch goes on in a menu that cancels its clicks: in the bot's

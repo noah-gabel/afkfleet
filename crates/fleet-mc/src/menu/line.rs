@@ -167,9 +167,11 @@ impl Hand {
     }
 
     /// Whether a line that's meant for the slot `meant` may go out only with a
-    /// slot that's sure. One with a slot of its own may be from before a move and
-    /// have waited in the bot's queue, so for it a selection in an earlier world
-    /// counts on.
+    /// slot that's sure. For one with a slot of its own a selection in an earlier
+    /// world counts on: its mode goes by the slot it saw in this one, and the server
+    /// may put the bot on another before the line goes out. A line from before a
+    /// proxy's move never comes this far: `McSession::call_in` refuses it (Plan.md
+    /// P18.37).
     const fn needs_the_slot(&self, meant: Option<HotbarSlot>) -> bool {
         match self.chosen {
             Chosen::Nowhere => false,
@@ -346,8 +348,9 @@ pub(crate) enum HandForALine {
 /// none, as one a user typed, goes with the slot the bot has. So does every
 /// line of a session in which the fleet never selected a slot: whatever the
 /// server puts the bot on, a mode that never touches the hotbar loses no line
-/// for it. A slot selected before a proxy moved the bot counts on: a line may
-/// have waited for longer than the move took.
+/// for it. A slot selected before a proxy moved the bot counts on for a line with a
+/// slot of its own (`Hand::needs_the_slot`), though the line itself is from behind
+/// the move.
 ///
 /// Before the next login nobody has the bot, and nothing is asked: the line
 /// waits, and the login wakes it. Until the server has said something of the

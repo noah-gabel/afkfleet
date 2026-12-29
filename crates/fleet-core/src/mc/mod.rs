@@ -78,5 +78,5 @@ pub use credentials::{
 pub use event::{SessionEvent, SessionEvents};
 pub use liveness::Liveness;
 pub use menu::{MenuCommand, MenuError, MenuView};
-pub use observe::{Guards, LetGo, Observation};
+pub use observe::{Game, Guards, LetGo, Observation};
 pub use session::{SessionError, SessionHandle};

@@ -37,6 +37,7 @@ use super::app::{build_app, event_channel};
 use super::items::{ItemTable, LoadFailed};
 use crate::account::AuthReports;
 use crate::events::{EventSink, LivenessStamps, Phase, RespawnWatchPlugin, Terminal};
+use crate::menu::Games;
 use crate::signing::SigningPlugin;
 
 /// Where a session's `Client` lives while the bot is in a world. Only the
@@ -127,6 +128,8 @@ pub(super) struct Driver {
     pub(super) stamps: Arc<LivenessStamps>,
     /// Publishes where the session's chat signing is.
     pub(super) signing: SigningPlugin,
+    /// Counts the session's games.
+    pub(super) games: Games,
     pub(super) slot: Arc<ClientSlot>,
     pub(super) worlds: Arc<Worlds>,
     /// Sent, or closed, when the session is to be torn down.
@@ -183,6 +186,7 @@ impl Driver {
             sink,
             stamps,
             signing,
+            games,
             slot,
             worlds,
             mut stop,
@@ -216,9 +220,17 @@ impl Driver {
         let (events_tx, mut events) = event_channel();
         let respawns = RespawnWatchPlugin(sink.control());
         #[cfg(feature = "fault-injection")]
-        let mut app = session_app(stamps, events_tx, signing, respawns, bot_id, hook.as_ref());
+        let mut app = session_app(
+            stamps,
+            events_tx,
+            signing,
+            respawns,
+            games,
+            bot_id,
+            hook.as_ref(),
+        );
         #[cfg(not(feature = "fault-injection"))]
-        let mut app = session_app(stamps, events_tx, signing, respawns, bot_id);
+        let mut app = session_app(stamps, events_tx, signing, respawns, games, bot_id);
         // Variant C (ADR-0008 §1). The runner is a task of the host thread's
         // LocalSet, so closing the thread drops it and with it the World.
         let (ecs, start_running_systems, app_exit) = azalea::start_ecs_runner(app.main_mut());
@@ -345,33 +357,39 @@ fn permitted(
     false
 }
 
-/// The session's App, with the test's hook if one is set.
+/// The session's App, which counts its `games`, with the test's hook if one is
+/// set.
 #[cfg(feature = "fault-injection")]
 fn session_app(
     stamps: Arc<LivenessStamps>,
     events: mpsc::UnboundedSender<Event>,
     signing: SigningPlugin,
     respawns: RespawnWatchPlugin,
+    games: Games,
     bot_id: BotId,
     hook: Option<&AppHook>,
 ) -> App {
     build_app(stamps, events, signing, respawns, |app| {
+        app.insert_resource(games);
         if let Some(hook) = hook {
             hook(bot_id, app);
         }
     })
 }
 
-/// The session's App.
+/// The session's App, which counts its `games`.
 #[cfg(not(feature = "fault-injection"))]
 fn session_app(
     stamps: Arc<LivenessStamps>,
     events: mpsc::UnboundedSender<Event>,
     signing: SigningPlugin,
     respawns: RespawnWatchPlugin,
+    games: Games,
     _bot_id: BotId,
 ) -> App {
-    build_app(stamps, events, signing, respawns, |_| {})
+    build_app(stamps, events, signing, respawns, |app| {
+        app.insert_resource(games);
+    })
 }
 
 /// The bot's entity from the join callback, or `None` after reporting why
@@ -1127,6 +1145,30 @@ mod tests {
         assert_eq!(connect_deadline(started, Duration::MAX), None);
     }
 
+    /// The session's handle reads the count its App keeps. With one of its own,
+    /// a line from before a move would go to the next server (P18.37).
+    #[test]
+    fn a_sessions_app_counts_the_games_its_handle_reads() {
+        let (sink, _events) = open();
+        let (driver, _stop) = driver(sink, Arc::default(), loopback_resolve);
+        let read = driver.games.clone();
+        let app = session_app(
+            driver.stamps,
+            event_channel().0,
+            driver.signing,
+            RespawnWatchPlugin(driver.sink.control()),
+            driver.games,
+            driver.bot_id,
+            #[cfg(feature = "fault-injection")]
+            None,
+        );
+        let before = read.now();
+
+        app.world().resource::<Games>().next();
+
+        assert_ne!(read.now(), before);
+    }
+
     #[test]
     fn worlds_counts_only_live_ones() {
         let worlds = Worlds::default();
@@ -1193,6 +1235,7 @@ mod tests {
                 state: Arc::new(watch::channel(SigningState::new(false)).0),
                 commands: Arc::new(watch::channel(MessageCommands::default()).0),
             },
+            games: Games::default(),
             slot: Arc::new(ClientSlot::default()),
             worlds,
             stop,
