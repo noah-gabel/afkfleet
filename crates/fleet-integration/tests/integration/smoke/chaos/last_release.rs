@@ -1,5 +1,5 @@
 //! An agent of an older release beside this release's server (Plan.md
-//! P15.29, P16.15, P16.20, P17.24, P18.38; ADR-0036, D13; ADR-0044, E3;
+//! P15.29, P16.15, P16.20, P17.24, P18.38, P18.47; ADR-0036, D13; ADR-0044, E3;
 //! ADR-0046; ADR-0053; ADR-0058, S7; ADR-0063, F5): the server is updated
 //! first, so for a while its agents are older, and a mode at a script API
 //! level an agent doesn't run must never reach it, nor a question it can't
@@ -11,13 +11,15 @@
 //! agent on their step mode, and run there. Two agents stand there, each in
 //! a test of its own:
 //!
-//! - **The last release's** (`world::LAST_RELEASE`, v0.4.1), the one a host
+//! - **The last release's** (`world::LAST_RELEASE`, v0.5.0), the one a host
 //!   really runs between its server's update and its agents'. It runs every
-//!   script API level there is and knows no live facts.
+//!   script API level there is and sends its bots' live facts.
 //! - **The newest one below level 3** (`world::BELOW_LEVEL_3`, v0.3.0, which
-//!   runs levels 1 and 2). It was the last release's test until v0.5.0 and
-//!   stays, since no later agent is below a level: it alone holds the
-//!   server's level gate against a real agent.
+//!   runs levels 1 and 2 and knows no live facts). It was the last release's
+//!   test until v0.5.0 and stays, since no later agent is below a level: it
+//!   alone holds the server's level gate against a real agent, and since
+//!   v0.5.1 its gate for live facts too (v0.4.1's agent, the last that knew
+//!   none, was the last release's for v0.5.0 alone).
 //!
 //! Each agent speaks only its own release's Minecraft version, so the stack
 //! runs a server for each under the one name every bot is sent to: this
@@ -27,19 +29,24 @@
 //! release's agent with `multiplayer.disconnect.incompatible`, a permanent
 //! failure a bot keeps on its next agent (fleet-core's `LastState::sticky`),
 //! so the three bots would reach the old agent Failed and never come online
-//! there. v0.4.1's speaks this release's version, and has a server of its
+//! there. v0.5.0's speaks this release's version, and has a server of its
 //! own all the same: the stack is one, whichever agent stands in it.
 //!
 //! Then, for both:
 //! - what a bot of the old agent sees is its inventory, which the old
 //!   agent answers itself once the bot is placed in its world;
-//! - its live facts are a question the old agent can't read, so it's never
-//!   asked: a watch of its bot is answered `agent_too_old`, with nothing
-//!   known (Plan.md P18.7; ADR-0063, F5);
 //! - a mode at each level the agent runs can be set, and its bot runs it
-//!   there: levels 1, 2 and 3 on v0.4.1's, levels 1 and 2 on v0.3.0's.
+//!   there: levels 1, 2 and 3 on v0.5.0's, levels 1 and 2 on v0.3.0's.
+//!
+//! For v0.5.0's alone:
+//! - its live facts are a question it reads: a watch of its bot is answered
+//!   `watching`, and the facts come whole, the place too for whoever manages
+//!   the bot (Plan.md P18.7; ADR-0063).
 //!
 //! And for v0.3.0's alone:
+//! - its live facts are a question it can't read, so it's never asked: a
+//!   watch of its bot is answered `agent_too_old`, with nothing known
+//!   (ADR-0063, F5);
 //! - a level-3 mode can't be set on one of its bots (409 `agent_too_old`,
 //!   nothing changed), and a new bot on it waits for a newer agent and is
 //!   never placed on the old one; what that bot sees is `offline`.
@@ -57,7 +64,7 @@ use fleet_api_types::accounts::CreateOfflineAccountRequest;
 use fleet_api_types::agents::{AgentResponse, AgentStatus};
 use fleet_api_types::bots::{BotModeRequest, BotPatchRequest, BotStatusKind, UnplacedReason};
 use fleet_api_types::error::ErrorCode;
-use fleet_api_types::facts::{FactsPart, WatchBotRequest, WatchRequest, WatchStatus};
+use fleet_api_types::facts::{FactsPart, WatchBotRequest, WatchRequest, WatchStatus, WatchedBot};
 use fleet_api_types::modes::{CreateModeRequest, ModeSteps, ModeVisibility};
 use fleet_api_types::screen::BotScreenKind;
 use fleet_api_types::{BoundedText, Open, PageQuery, SecretText};
@@ -89,9 +96,16 @@ const SCREEN_BOUND: Duration = Duration::from_secs(5);
 /// up: with the test's other read, inside the twelve reads a minute the
 /// server allows one user.
 const SIGHT_ASKS: u32 = 10;
+/// How often a bot is watched before the test gives up on its facts. An
+/// agent has a watched bot's facts on their way within a second, and the
+/// test's two rounds together stay inside the sixty watches a minute the
+/// server allows one user.
+const FACTS_ASKS: u32 = 25;
+/// The slots a bot's inventory has, 5 to 45: whole facts name each.
+const SLOTS: usize = 41;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn slow_smoke_an_agent_of_the_last_release_is_asked_for_no_live_facts_and_refuses_nothing() {
+async fn slow_smoke_an_agent_of_the_last_release_sends_its_live_facts_and_refuses_nothing() {
     let (chaos, old) = beside(&LAST_RELEASE, PROJECT, NET).await;
     let level_3 = a_script(&chaos, "A batch", BATCH, 3).await;
     let level_2 = a_script(&chaos, "Screens", SCREENS, 2).await;
@@ -101,8 +115,8 @@ async fn slow_smoke_an_agent_of_the_last_release_is_asked_for_no_live_facts_and_
     // What it sees is a question the old agent reads, and answers.
     sees_its_inventory(&chaos, first).await;
 
-    // Its live facts are one it can't read, so the server never asks it.
-    is_too_old_to_watch(&chaos, first).await;
+    // Its live facts are one it reads too: it's asked, and sends them.
+    sends_its_live_facts(&chaos, first).await;
 
     // A mode of every level is set, and its bot runs it on the old agent.
     for (bot, mode, what) in [
@@ -121,8 +135,8 @@ async fn slow_smoke_an_agent_of_the_last_release_is_asked_for_no_live_facts_and_
         runs_on_the_old_agent(&chaos, bot, mode, what).await;
     }
 
-    // Still too old to watch, now that its bots run scripts.
-    is_too_old_to_watch(&chaos, first).await;
+    // And still, now that its bots run scripts.
+    sends_its_live_facts(&chaos, first).await;
 
     refused_nothing(&chaos, &old).await;
 }
@@ -293,25 +307,62 @@ async fn sees_its_inventory(chaos: &Chaos, bot: BotId) {
     .await;
 }
 
-/// Watches every part of `bot`'s live facts, and asserts that the server
-/// answers that its agent is too old and knows nothing. The old agent was
-/// sent nothing for it: the test's end holds that it refused nothing.
-async fn is_too_old_to_watch(chaos: &Chaos, bot: BotId) {
+/// The server's answer to a watch of every part of `bot`'s live facts.
+async fn watched(chaos: &Chaos, bot: BotId) -> WatchedBot {
     let watch = WatchRequest {
         bots: vec![WatchBotRequest {
             bot_id: bot,
             parts: vec![FactsPart::Vitals, FactsPart::Place, FactsPart::Inventory],
         }],
     };
-    let watched = chaos
+    let mut answer = chaos
         .owner
         .client
         .watch_facts(&watch)
         .await
         .expect("the server answers a watch");
-    let [one] = watched.bots.as_slice() else {
-        panic!("one bot was watched: {watched:?}");
-    };
+    assert_eq!(answer.bots.len(), 1, "one bot was watched: {answer:?}");
+    answer.bots.remove(0)
+}
+
+/// Watches every part of `bot`'s live facts until the old agent has sent
+/// them whole. The server answers `watching` at once, with the facts as it
+/// knows them: nothing before the agent's first message, so it's asked
+/// again, as a page renews its watch. Only an agent that read the watch
+/// ever sends a fact.
+async fn sends_its_live_facts(chaos: &Chaos, bot: BotId) {
+    let mut asks = 0_u32;
+    until(
+        &chaos.stack.compose,
+        "server",
+        "the old agent's live facts of its bot, whole",
+        async || {
+            asks += 1;
+            let one = watched(chaos, bot).await;
+            assert_eq!(one.status.known(), Some(WatchStatus::Watching), "{one:?}");
+            let facts = &one.facts;
+            let whole = facts
+                .vitals
+                .as_ref()
+                .is_some_and(|vitals| vitals.health.is_some() && vitals.food.is_some())
+                && facts.place.is_some()
+                && facts.held.is_some()
+                && facts.slots.len() == SLOTS;
+            assert!(
+                whole || asks < FACTS_ASKS,
+                "ask {asks} of {FACTS_ASKS}: the old agent's bot has {facts:?}"
+            );
+            whole.then_some(())
+        },
+    )
+    .await;
+}
+
+/// Watches every part of `bot`'s live facts, and asserts that the server
+/// answers that its agent is too old and knows nothing. The old agent was
+/// sent nothing for it: the test's end holds that it refused nothing.
+async fn is_too_old_to_watch(chaos: &Chaos, bot: BotId) {
+    let one = watched(chaos, bot).await;
     assert_eq!(
         one.status.known(),
         Some(WatchStatus::AgentTooOld),
