@@ -339,5 +339,89 @@ pub(crate) fn read(world: &World, bot: Entity) -> Sidebar {
     }
 }
 
+/// What a player sees of a sidebar behind `packet`, on a board that knows
+/// everything the packet names: its objective in the slot it names, with one
+/// line, its owner's, in its team. On an empty board most packets change
+/// nothing. `None` for one that tells of no scoreboard. Only the fuzz targets
+/// ask (ADR-0030).
+#[cfg(any(test, feature = "fuzzing"))]
+#[must_use]
+pub(crate) fn behind(packet: &ClientboundGamePacket) -> Option<Sidebar> {
+    let (mut objective, mut owner, mut team) = ("objective", "owner", "team");
+    let mut slot = SidebarSlot::Everyone;
+    let mut is_member = true;
+    match packet {
+        ClientboundGamePacket::SetObjective(told) => objective = &told.objective_name,
+        ClientboundGamePacket::SetScore(told) => {
+            (objective, owner) = (&told.objective_name, &told.owner);
+        }
+        ClientboundGamePacket::ResetScore(told) => {
+            objective = told.objective_name.as_deref().unwrap_or(objective);
+            owner = &told.owner;
+        }
+        ClientboundGamePacket::SetDisplayObjective(told) => {
+            if !told.objective_name.is_empty() {
+                objective = &told.objective_name;
+            }
+            slot = sidebar_slot(told.slot).unwrap_or(slot);
+        }
+        ClientboundGamePacket::SetPlayerTeam(told) => {
+            team = &told.name;
+            let members = match &told.method {
+                TeamMethod::Add((_, members))
+                | TeamMethod::Join(members)
+                | TeamMethod::Leave(members) => members.first(),
+                TeamMethod::Remove | TeamMethod::Change(_) => None,
+            };
+            owner = members.map_or(owner, String::as_str);
+            is_member = !matches!(told.method, TeamMethod::Add(_) | TeamMethod::Join(_));
+        }
+        _ => return None,
+    }
+    let members: Vec<String> = is_member.then(|| owner.to_owned()).into_iter().collect();
+    let shown = || BoardUpdate::Slot {
+        slot,
+        objective: Some(objective),
+    };
+    let line = || BoardUpdate::Score {
+        objective,
+        owner,
+        score: 1,
+        name: None,
+        format: None,
+    };
+    let mut told = Told::default();
+    for update in [
+        BoardUpdate::TeamAdded {
+            team,
+            look: TeamLook {
+                prefix: hud_text(&"Money ".into()),
+                suffix: hud_text(&"".into()),
+                color: match slot {
+                    SidebarSlot::Team(color) => Some(color),
+                    SidebarSlot::Everyone => None,
+                },
+            },
+            members: &members,
+        },
+        BoardUpdate::ObjectiveAdded {
+            objective,
+            format: NumberFormat::Plain,
+        },
+        shown(),
+        line(),
+    ] {
+        told.apply(update);
+    }
+    told.hears(packet);
+    if matches!(packet, ClientboundGamePacket::SetObjective(_)) {
+        // One that begins anew is shown nowhere and has no lines, so that its
+        // format would show on none.
+        told.apply(shown());
+        told.apply(line());
+    }
+    Some(told.0.sidebar(owner))
+}
+
 #[cfg(test)]
 mod tests;

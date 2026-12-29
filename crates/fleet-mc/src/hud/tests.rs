@@ -106,8 +106,7 @@ impl Scene {
     /// Each line as it's shown, its number behind a bar; `?` for one that
     /// isn't known.
     fn lines(&self) -> Vec<String> {
-        let lines = self.sidebar().lines().expect("the sidebar is known");
-        lines.iter().map(written).collect()
+        lines_of(&self.sidebar())
     }
 
     fn money(&self) -> ValueRead {
@@ -120,6 +119,11 @@ impl Scene {
 /// azalea's handlers and fleet-mc read only the profile's name.
 fn any<T: Default>() -> T {
     T::default()
+}
+
+fn lines_of(sidebar: &Sidebar) -> Vec<String> {
+    let lines = sidebar.lines().expect("the sidebar is known");
+    lines.iter().map(written).collect()
 }
 
 fn written(line: &SidebarLine) -> String {
@@ -304,6 +308,41 @@ fn longer(packet: &ClientboundGamePacket) -> Vec<u8> {
     let mut bytes = sent(packet);
     bytes.push(0);
     bytes
+}
+
+// --- What the fuzz targets read ---
+
+/// Each of the five reaches the board and changes what's seen there. Before
+/// it, the board has the line `Money owner|1`: a team's prefix, its owner and
+/// its score.
+#[rstest]
+#[case::an_objective(changed("money", Some(fixed(r#""5M""#))), &["Money owner|5M"])]
+#[case::an_objective_begun_anew(added("money", Some(fixed(r#""5M""#))), &["Money owner|5M"])]
+#[case::an_objective_removed(objective("money", ObjectiveMethod::Remove), &[])]
+#[case::a_score(score_in("money", "a", 5, Some("5M".into()), Some(BLANK)), &["Money 5M"])]
+#[case::a_reset(reset("a", Some("money")), &[])]
+#[case::a_reset_of_every_score(reset("a", None), &[])]
+#[case::a_slot(shows(DisplaySlot::Sidebar, "money"), &["Money owner|1"])]
+#[case::a_slot_emptied(shows(DisplaySlot::Sidebar, ""), &[])]
+#[case::a_teams_slot(shows(DisplaySlot::TeamRed, "money"), &["Money owner|1"])]
+#[case::a_teams_slot_emptied(shows(DisplaySlot::TeamRed, ""), &[])]
+#[case::a_team_begun(team_added("line", "Stars ", "!", &["5M"]), &["Stars 5M!|1"])]
+#[case::a_teams_look(team_changed("line", "Stars "), &["Stars owner|1"])]
+#[case::a_team_joined(team("line", TeamMethod::Join(members(&["5M"]))), &["Money 5M|1"])]
+#[case::a_team_left(team("line", TeamMethod::Leave(members(&["5M"]))), &["5M|1"])]
+#[case::a_team_removed(team("line", TeamMethod::Remove), &["owner|1"])]
+fn a_packet_is_read_on_a_board_that_knows_what_it_names(
+    #[case] packet: ClientboundGamePacket,
+    #[case] seen: &[&str],
+) {
+    let sidebar = behind(&packet).expect("it tells of a scoreboard");
+
+    assert_eq!(lines_of(&sidebar), seen);
+}
+
+#[test]
+fn a_packet_that_tells_of_no_scoreboard_is_read_on_none() {
+    assert_eq!(behind(&start_configuration()), None);
 }
 
 // --- What a line is made of ---
