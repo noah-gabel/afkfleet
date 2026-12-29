@@ -11,6 +11,7 @@ import {
   type RuleSet,
   readAll,
   startOf,
+  WAY_OUT,
   wholeOf,
   wrongInPattern,
 } from "../shared/world/chatRules";
@@ -25,11 +26,9 @@ export function whoWrote({ writer, sender, rule, toBot }: Read): string | null {
     case "named":
       return `The server says ${sender} wrote it. So it's a player's line, whatever it says, and no rule is asked.`;
     case "form":
-      return `${
-        rule === null
-          ? "It has the game's own form of a player's line"
-          : `It has a player's form here, “${inWords(rule.pattern)}”`
-      }: the server's text names “${sender}”. Nothing checks it. So it's a player's line, whatever it says${
+      return `The server's text names this player, “${sender}”, ${
+        rule === null ? "in the game's own form" : `where “${inWords(rule.pattern)}” has the name`
+      }. Nothing checks it. So it's a player's line, whatever it says${
         toBot === "whisper" ? ", and it was said to the bot" : ""
       }.`;
     case "nobody":
@@ -65,6 +64,8 @@ export function wrongIn(
   rule: ChatRule,
   reads: readonly Read[],
   bot: string,
+  /** What can be done instead, where a start is refused. */
+  way: string = WAY_OUT,
 ): string | null {
   const before = set.rules.find(({ id }) => id === rule.id);
   return (
@@ -76,7 +77,7 @@ export function wrongIn(
       : // What was kept is only asked again once it's another one.
         before?.pattern === rule.pattern && before.how === rule.how
         ? null
-        : clashOf(set, rule, reads, bot))
+        : clashOf(set, rule, reads, bot, way))
   );
 }
 

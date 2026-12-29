@@ -31,7 +31,7 @@ const EXAMPLES: Readonly<Record<How, string>> = {
 };
 
 /** How many of the chat's last different lines can be picked. */
-const TO_PICK = 40;
+const TO_PICK = 80;
 
 export function PatternField({
   how,

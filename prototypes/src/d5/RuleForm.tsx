@@ -8,12 +8,12 @@ import { Button, cx, Segmented } from "../shared/ui";
 import {
   type ChatClass,
   type ChatRule,
+  fits,
   HOW_OF,
   type How,
   type Read,
   type RuleSet,
   shownText,
-  WHY_WHOLE,
   wrongInPattern,
 } from "../shared/world/chatRules";
 import type { Bot, ServerId } from "../shared/world/types";
@@ -30,7 +30,11 @@ const KINDS: readonly { value: How; label: string; about: string }[] = [
     label: "Put away",
     about: "Adverts and announcements. How they begin is enough, and they're always quiet.",
   },
-  { value: "whole", label: "Stand out", about: WHY_WHOLE },
+  {
+    value: "whole",
+    label: "Stand out",
+    about: "Payments, sales and the server's replies to the bot. How they begin isn't enough here.",
+  },
   {
     value: "form",
     label: "Are a player's",
@@ -165,7 +169,11 @@ export function RuleForm({
           set={set}
           sample={
             (wrongInPattern(how, pattern) === null
-              ? reads.findLast((one) => one.rule?.id === rule.id)
+              ? reads.findLast(
+                  (one) =>
+                    one.rule?.id === rule.id ||
+                    (how !== "form" && one.writer === "nobody" && fits(how, pattern, one.text)),
+                )
               : undefined) ?? (pattern.trim() === "" ? lastOf([], making) : sample)
           }
           server={server}

@@ -419,6 +419,7 @@ for (const [size, more] of TWICE) {
   ]);
 }
 await walk("Rules with a mistake in A", { o: "a" }, [
+  toLine(PAYOUT, "the payout"),
   press("chat-rules"),
   press("new-rule"),
   fill("rule-text", "{any} paid you {any}"),

@@ -384,15 +384,20 @@ export const formThatMakes = (set: RuleSet, start: string): ChatRule | null =>
     ? null
     : (rulesOfKind(set, "form").find((one) => canProduce(one.pattern, start)) ?? null);
 
+/** What can be done where a player's form makes a start. */
+export const WAY_OUT =
+  "Make a rule for the whole line instead, or take a start that no player's line can have.";
+
 /**
  * Why `rule` can't be kept beside the others, though its pattern is right; null if it can. `reads`: the lines
- * the app has, for whom and what it saw there.
+ * the app has, for whom and what it saw there. `way`: what's said to do instead.
  */
 export function clashOf(
   set: RuleSet,
   rule: Pick<ChatRule, "how" | "pattern">,
   reads: readonly Read[],
   bot: string,
+  way: string = WAY_OUT,
 ): string | null {
   const { how, pattern } = rule;
   if (how === "form") {
@@ -410,8 +415,6 @@ export function clashOf(
   }
   const isLoud = rulesOfKind(set, "whole").some((one) => one.pattern.startsWith(start));
   const written = reads.find((one) => one.writer === "form" && fits("start", pattern, one.text));
-  const way =
-    "Make a rule for the whole line instead, or take a start that no player's line can have.";
   return isLoud
     ? `Lines that stand out begin with “${start.trim()}” too, and a player can write one that does. ${way}`
     : written !== undefined

@@ -76,7 +76,13 @@ export function AppWindow({
   }, []);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
-  const [note, setNote] = useState<{ text: string; id: number; top: number | null } | null>(null);
+  const [note, setNote] = useState<{
+    text: string;
+    id: number;
+    /** What it's to stand over, and where that is; null at the window's bottom. */
+    over: "stream" | undefined;
+    top: number | null;
+  } | null>(null);
   const [held, setHeld] = useState(0);
   const opener = useRef<HTMLElement | null>(null);
 
@@ -149,15 +155,36 @@ export function AppWindow({
     };
   }, []);
 
-  const say = useCallback((text: string, over?: "stream") => {
-    // D5: in the chat's room the bottom is where somebody types.
+  /** D5: in the chat's room the window's bottom is where somebody types. */
+  const topOf = useCallback((over: "stream" | undefined): number | null => {
     const stream = over === undefined ? null : box.current?.querySelector(`[data-name="${over}"]`);
-    const top =
-      stream == null || box.current === null
-        ? null
-        : stream.getBoundingClientRect().top - box.current.getBoundingClientRect().top;
-    setNote((now) => ({ text, id: (now?.id ?? 0) + 1, top }));
+    return stream == null || box.current === null
+      ? null
+      : stream.getBoundingClientRect().top - box.current.getBoundingClientRect().top;
   }, []);
+  const say = useCallback(
+    (text: string, over?: "stream") =>
+      setNote((now) => ({ text, id: (now?.id ?? 0) + 1, over, top: topOf(over) })),
+    [topOf],
+  );
+  // Said where the chat wasn't there yet, such as on the screen of its rules: it goes along to the chat.
+  useEffect(() => {
+    if (note?.over === undefined || note.top !== null || box.current === null) {
+      return;
+    }
+    let timer = 0;
+    const watch = new MutationObserver(() => {
+      if (timer === 0 && topOf(note.over) !== null) {
+        // Once the screen stands.
+        timer = window.setTimeout(() => setNote({ ...note, top: topOf(note.over) }), 300);
+      }
+    });
+    watch.observe(box.current, { childList: true, subtree: true });
+    return () => {
+      watch.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [note, topOf]);
   useEffect(() => {
     if (note === null) {
       return;

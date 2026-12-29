@@ -42,7 +42,7 @@ export function RulesScreen({ server }: { server: ServerId }) {
         <ScreenHead title={`Chat rules of ${name}`} />
         <p data-key="about">
           A rule says what kind of line one is, and its class how that looks. A player's line is
-          told first, by where the name stands, so nothing a player writes there can look like
+          known by where the name stands, and nothing the player writes behind it can look like
           another. What only has to begin so is quiet; what stands out has to fit as a whole.
         </p>
         {bot === undefined ? (
@@ -101,7 +101,7 @@ function Rules({ server, bot, set, reads, mayChange }: PartProps) {
       onKeep={(one) => {
         step({ do: "keep-rule", server, one });
         setOpen(null);
-        note("Kept. Every line like that has its class now, the old ones too.");
+        note("Kept. Every line like that has its class now, the old ones too.", "stream");
       }}
       onNot={() => setOpen(null)}
     />
@@ -296,7 +296,7 @@ function Classes({ server, bot, set, reads, mayChange }: PartProps) {
           onKeep={(one) => {
             act({ type: "chat", step: { do: "keep-class", server, one } });
             setOpen(null);
-            note(`Kept: “${one.name}”.`);
+            note(`Kept: “${one.name}”.`, "stream");
           }}
         />
       )}

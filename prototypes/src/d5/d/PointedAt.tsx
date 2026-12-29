@@ -117,7 +117,10 @@ export function PointedAt({
     );
   }
 
-  const problem = rule.pattern === "" ? "" : wrongIn(set, rule, then, name);
+  const problem =
+    rule.pattern === ""
+      ? ""
+      : wrongIn(set, rule, then, name, "So lines that begin so can't be put away.");
   const missing = brings === null ? null : missingIn(brings, set.classes);
   const canKeep = answer !== null && problem === null && missing === null;
   const keep = () => {

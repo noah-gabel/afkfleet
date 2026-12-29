@@ -480,6 +480,7 @@ function Adds({
               act({ type: "chat", step: { do: "keep-rule", server: bot.server, one: rule } });
               note(
                 `Lines like “${inWords(rule.pattern)}” are in “${one.name}” now, the old ones too.`,
+                "stream",
               );
               onDone();
             }
