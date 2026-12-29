@@ -25,8 +25,8 @@ export interface AppWindowTools {
   hold: () => () => void;
   showTip: (label: string, control: Element, side: TipSide) => void;
   hideTip: () => void;
-  /** Says `text` for a few seconds at the window's bottom. */
-  note: (text: string) => void;
+  /** Says `text` for a few seconds: at the window's bottom, or over the head of the chat's lines. */
+  note: (text: string, over?: "stream") => void;
 }
 
 export const AppWindowContext = createContext<AppWindowTools>({

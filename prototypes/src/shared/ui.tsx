@@ -149,13 +149,22 @@ export function EditionMark({ edition }: { edition: Edition }) {
 }
 
 /** How many things wait behind a control, beside its name. `what` says it to a screen reader. */
-export function CountBadge({ count, what }: { count: number; what: string }) {
+export function CountBadge({
+  count,
+  what,
+  most,
+}: {
+  count: number;
+  what: string;
+  /** From this many on it only says that there are more. */
+  most?: number;
+}) {
   return count === 0 ? null : (
     <span
       data-name="count-badge"
       className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-count px-1 font-mono text-mark font-semibold text-count-foreground"
     >
-      <span aria-hidden="true">{count}</span>
+      <span aria-hidden="true">{most !== undefined && count > most ? `${most}+` : count}</span>
       <span className="sr-only">{what}</span>
     </span>
   );

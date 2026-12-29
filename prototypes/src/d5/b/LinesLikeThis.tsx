@@ -1,36 +1,45 @@
-// Option B, "Lines like this are…": what a pressed line's kind is, chosen by pointing at it (D9-5). The app
-// proposes how such lines begin, marks what changes in them, and shows which of the last lines that catches,
-// before anything is kept. The pattern itself is behind "Edit the rule".
-import { ChevronDownIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
+// Option B, "Lines like this are…": what a pressed line's kind is, chosen by pointing at it (D9-5). Where nobody
+// is named for a line, the first question is whether a player wrote it: that leads to where the name stands, and
+// the other answer to the kinds of line. The app shows which of the lines shown it catches before anything is
+// kept. The rule as text is behind "Edit the rule".
+import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { type KeyboardEvent, useMemo, useState } from "react";
-import { Field, INPUT, NumberField } from "../../d3/shared/fields";
+import { Confirm } from "../../d9/Confirm";
 import { moveByArrows } from "../../d9/useArrows";
 import { useChatSwitches } from "../../frame/chat";
 import { useAppWindow } from "../../frame/window";
-import { count } from "../../shared/format";
 import { Sheet } from "../../shared/Sheet";
-import { Button, cx, Switch } from "../../shared/ui";
+import { Button, cx } from "../../shared/ui";
 import {
   type ChatClass,
   type ChatRule,
   classOf,
-  fits,
-  PATTERN_MOST,
-  partsOf,
+  fixedStart,
+  guessedForm,
+  HOW_OF,
+  inWords,
+  likeBefore,
+  playersIn,
   type Read,
   type RuleSet,
-  wrongInPattern,
+  standsOut,
+  startOf,
 } from "../../shared/world/chatRules";
-import { ANSWERS_FOR } from "../../shared/world/hugoRules";
+import { serverOf } from "../../shared/world/jobs";
 import { setOf } from "../../shared/world/room";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
-import { ClassForm, missingIn, newClass } from "../ClassForm";
-import { classesFor, draftFor, toldAlready, type Would, withDraft, wouldCatch } from "../draft";
+import { ClassForm, missingIn, newClass, tidied } from "../ClassForm";
+import { ruleFor, whoWrote, withDraft, wouldCatch, wrongIn } from "../draft";
 import { OneLine } from "../Line";
 import { ClassMark, lookOf } from "../looks";
-import { lastLines } from "../reads";
+import { PatternField } from "../PatternField";
+import { useRawLines } from "../reads";
 import { TryLine } from "../TryLine";
+import { WhereName } from "../WhereName";
+import { ForWhom, Problem, WouldCatch } from "../Would";
+
+type Who = "player" | "server";
 
 export function LinesLikeThis({
   bot,
@@ -45,144 +54,189 @@ export function LinesLikeThis({
   onClose: () => void;
 }) {
   const { world, act } = useWorld();
-  const { who } = useChatSwitches();
+  const { who: whoMay } = useChatSwitches();
   const { note } = useAppWindow();
   const set = setOf(world, bot.server);
   const isAdmin = world.persona === "admin";
-  const maySay = isAdmin || who === "everyone";
-  const told = toldAlready(read);
-  const [start] = useState(() => draftFor(read, `rule-${world.nextId}`));
-  const [rule, setRule] = useState(start);
-  const [brings, setBrings] = useState<ChatClass | null>(null);
-  // The last lines as they were when the sheet opened: the list of what's caught stands still.
-  const [lines] = useState(() => lastLines(world, bot, reads));
+  const told = whoWrote(read);
+  // The lines as they were when the sheet opened: the list of what's caught stands still.
+  const raw = useRawLines(bot);
+  const [lines] = useState(raw);
   const [then] = useState(reads);
+  const [names] = useState(() => playersIn(reads, bot.name));
+  const [before] = useState(() => (read.rule === null ? likeBefore(set, reads, read.text) : null));
+  const [id] = useState(() => `rule-${world.nextId}`);
+  const [who, setWho] = useState<Who | null>(read.rule === null ? null : "server");
+  const [rule, setRule] = useState<ChatRule>(
+    () => read.rule ?? { id, how: "start", pattern: startOf(read.text), gives: "" },
+  );
+  const [brings, setBrings] = useState<ChatClass | null>(null);
   const { name, edition } = bot;
-  // A longer start than that of the rule there is makes a rule of its own, before it.
-  const isOther = start.gives !== "" && rule.pattern !== start.pattern;
-  const kept: ChatRule = isOther ? { ...rule, id: `${start.id}-${world.nextId}` } : rule;
+  // A longer start than that of the rule there is makes a rule of its own, which comes before it.
+  const isOther =
+    read.rule !== null &&
+    rule.id === read.rule.id &&
+    rule.pattern !== read.rule.pattern &&
+    fixedStart(rule.pattern).startsWith(fixedStart(read.rule.pattern));
+  const kept: ChatRule = useMemo(() => (isOther ? { ...rule, id } : rule), [isOther, rule, id]);
   const drafted = useMemo(() => {
-    const one = { ...rule, id: isOther ? `${start.id}-own` : rule.id };
-    const next = isOther
-      ? { ...withDraft(set, one, brings), rules: [one, ...set.rules] }
-      : withDraft(set, one, brings);
-    return { set: next, would: wouldCatch(lines, then, next, one, { name, edition }) };
-  }, [rule, brings, set, isOther, start.id, lines, then, name, edition]);
-  const wrong = wrongInPattern(rule.pattern, rule.origin);
-  const isPlayers = rule.origin === "player";
+    const next = withDraft(set, kept, brings);
+    return { set: next, would: wouldCatch(lines, then, next, kept, { name, edition }) };
+  }, [kept, brings, set, lines, then, name, edition]);
+
+  if (told !== null || (!isAdmin && whoMay === "admins")) {
+    return (
+      <Sheet name="lines-like-this" title="What this line is" wide onClose={onClose}>
+        <Told read={read} bot={bot} why={told ?? knownOf(read)} />
+        {isAdmin && read.rule !== null ? (
+          <NoPlayers rule={read.rule} bot={bot} onDone={onClose} />
+        ) : null}
+      </Sheet>
+    );
+  }
+
+  const problem = wrongIn(set, kept, then, name);
   const missing = brings === null ? null : missingIn(brings, set.classes);
   const isSame =
-    rule === start ||
-    (rule.gives === start.gives && rule.pattern === start.pattern && rule.within === start.within);
-  const canKeep =
-    told === null && maySay && wrong === null && rule.gives !== "" && missing === null && !isSame;
-  const keep = () => {
-    if (!canKeep) {
-      return;
-    }
-    const one = brings === null ? null : { ...brings, name: brings.name.trim() };
-    const called = one?.name ?? classOf(set, rule.gives)?.name ?? "";
-    if (isAdmin) {
-      if (one !== null) {
-        act({ type: "chat", step: { do: "keep-class", server: bot.server, one } });
-      }
-      act({
-        type: "chat",
-        step: { do: "keep-rule", server: bot.server, one: kept, first: isOther },
-      });
-      note(`Lines like this are “${called}” now, the old ones too.`);
-    } else {
-      act({
-        type: "chat",
-        step: { do: "suggest", server: bot.server, rule: kept, brings: one, first: isOther },
-      });
-      note("Suggested. The lines look like this once an admin takes it.");
-    }
-    onClose();
+    read.rule !== null && rule.gives === read.rule.gives && rule.pattern === read.rule.pattern;
+  const isReady = rule.how === "form" ? rule.pattern !== "" : rule.gives !== "";
+  const canKeep = who !== null && problem === null && missing === null && isReady && !isSame;
+  const answer = (next: Who) => {
+    setWho(next);
+    setBrings(null);
+    setRule(
+      next === "player"
+        ? {
+            id,
+            how: "form",
+            pattern: guessedForm(read.text, names) ?? "",
+            gives: set.classes.find(({ meaning }) => meaning === "talk")?.id ?? "",
+          }
+        : { id, how: "start", pattern: startOf(read.text), gives: "" },
+    );
   };
-  const title = told === null && maySay ? "Lines like this are…" : "What this line is";
+  const choose = (one: ChatClass) => {
+    setBrings(null);
+    setRule(
+      HOW_OF[one.meaning] === rule.how
+        ? { ...rule, gives: one.id }
+        : read.rule !== null && HOW_OF[one.meaning] === read.rule.how
+          ? { ...read.rule, gives: one.id }
+          : ruleFor(one, read.text, id, names),
+    );
+  };
+  const chooseNew = () => {
+    const one = newClass(`class-${world.nextId}`, "noise");
+    setBrings(one);
+    setRule(rule.how === "start" ? { ...rule, gives: one.id } : ruleFor(one, read.text, id, names));
+  };
+  const keep = () => {
+    const one = brings === null ? null : tidied(brings);
+    const called = one?.name ?? classOf(set, rule.gives)?.name ?? "a player's";
+    const { server } = bot;
+    act({
+      type: "chat",
+      step: isAdmin
+        ? { do: "keep-rule", server, one: kept, ...(one === null ? {} : { brings: one }) }
+        : { do: "suggest", server, rule: kept },
+    });
+    onClose();
+    note(
+      isAdmin
+        ? `Lines like this are “${called}” now, the old ones too.`
+        : "Suggested. The lines look like this once an admin takes it.",
+      "stream",
+    );
+  };
+  const isPlayers = who === "player";
   return (
     <Sheet
       name="lines-like-this"
-      title={title}
+      title="Lines like this are…"
       wide
       onClose={onClose}
       footer={
-        told !== null || !maySay ? undefined : (
-          <>
-            <Button data-name="keep" disabled={!canKeep} onClick={keep}>
-              {isAdmin ? "Save" : "Suggest it"}
-            </Button>
-            <Button data-name="cancel" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <span className="min-w-0 flex-1 text-right text-note text-muted-foreground">
-              {isAdmin ? "For every bot on this server" : "An admin takes it or not"}
-            </span>
-          </>
-        )
+        <>
+          <Button data-name="keep" disabled={!canKeep} onClick={keep}>
+            {isAdmin ? "Save" : "Suggest it"}
+          </Button>
+          <Button data-name="cancel" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <ForWhom server={bot.server} />
+        </>
       }
     >
-      {told !== null ? (
-        <Told read={read} bot={bot} why={told} />
-      ) : !maySay ? (
-        <Told
-          read={read}
-          bot={bot}
-          why={`${
-            read.gives === null
-              ? "No rule says what it is, so it's shown as “Server”."
-              : `It's “${read.gives.name}”.`
-          } The admins and whoever made the preset say what a line is.`}
-        />
+      <OneLine read={read} look={lookOf(read, { palette: "8", highlight: "on" })} bot={name} />
+      {read.rule === null ? <WhoWroteIt who={who} onAnswer={answer} /> : null}
+      {who === null ? null : isPlayers && !isAdmin ? (
+        <p data-name="only-admins">
+          Only an admin can say how a player's line looks on {serverOf(bot.server).name}.
+        </p>
       ) : (
         <>
-          <Begins rule={rule} text={read.text} isWrong={wrong !== null} />
-          <Classes
-            classes={classesFor(set, rule)}
-            chosen={rule.gives}
-            isNew={brings !== null}
-            onChoose={(gives) => {
-              setBrings(null);
-              setRule({ ...rule, gives });
-            }}
-            onNew={() => {
-              const one = newClass(`class-${world.nextId}`, rule.origin);
-              setBrings(isPlayers ? { ...one, group: "players" } : one);
-              setRule({ ...rule, gives: one.id });
-            }}
-          />
+          {isPlayers ? (
+            <WhereName
+              text={read.text}
+              pattern={rule.pattern}
+              onChoose={(pattern) => setRule({ ...rule, pattern })}
+            />
+          ) : (
+            <Classes
+              classes={set.classes.filter(
+                ({ meaning }) => HOW_OF[meaning] !== "form" && (isAdmin || !standsOut(meaning)),
+              )}
+              before={before}
+              chosen={rule.gives}
+              isNew={brings !== null}
+              onChoose={choose}
+              onNew={isAdmin ? chooseNew : null}
+            />
+          )}
           {brings === null ? null : (
             <div className="surface-quiet p-3">
               <ClassForm
                 one={brings}
                 sample={read}
-                bot={bot.name}
-                fixedOrigin="As the line is."
-                problem={brings.name.trim() === "" ? null : missing}
-                onChange={(one) =>
-                  // A quiet class is under the chip "Quiet"; the others are among all lines.
-                  setBrings({
-                    ...one,
-                    group: isPlayers ? "players" : one.style.weight === "quiet" ? "quiet" : null,
-                  })
-                }
+                bot={name}
+                problem={missing}
+                onChange={setBrings}
               />
             </div>
           )}
-          <Catches would={drafted.would} bot={bot} isWrong={wrong !== null} of={lines.length} />
+          <Problem>{problem}</Problem>
+          {rule.pattern === "" ? null : (
+            <WouldCatch
+              would={drafted.would}
+              how={rule.how}
+              of={then}
+              bot={name}
+              isWrong={problem !== null}
+            />
+          )}
           <Exact
             rule={rule}
-            wrong={wrong}
+            problem={problem}
             set={drafted.set}
+            reads={then}
             bot={bot}
-            onChange={(change) => setRule({ ...rule, ...change })}
+            onChange={(pattern) => setRule({ ...rule, pattern })}
           />
         </>
       )}
     </Sheet>
   );
 }
+
+/** What's known of a line nobody is named for, for somebody who can't change it. */
+const knownOf = ({ gives, rule }: Read): string =>
+  `${
+    gives === null || rule === null
+      ? "The server didn't say who wrote it, and no rule says what it is."
+      : `It's “${gives.name}”: ${
+          rule.how === "whole" ? "the whole line fits" : "it begins with"
+        } “${inWords(rule.pattern)}”.`
+  } The admins and whoever made the preset say what a line is.`;
 
 function Told({ read, bot, why }: { read: Read; bot: Bot; why: string }) {
   const allowed = useChatSwitches();
@@ -194,178 +248,172 @@ function Told({ read, bot, why }: { read: Read; bot: Bot; why: string }) {
   );
 }
 
-/** The line in two kinds of parts: what every such line begins with, and what changes. */
-function Begins({ rule, text, isWrong }: { rule: ChatRule; text: string; isWrong: boolean }) {
-  const parts = partsOf(rule.pattern) ?? [];
-  const isFitting = !isWrong && fits(rule.pattern, text) !== null;
-  // Where each part stands in this line: a blank goes until the next fixed text.
-  const pieces: { text: string; fixed: boolean }[] = [];
-  let rest = text;
-  for (const [nth, part] of (isFitting ? parts : []).entries()) {
-    if (typeof part === "string") {
-      pieces.push({ text: rest.slice(0, part.length), fixed: true });
-      rest = rest.slice(part.length);
-    } else {
-      const next = parts[nth + 1];
-      const until = typeof next === "string" ? rest.indexOf(next, 1) : rest.length;
-      pieces.push({ text: rest.slice(0, until), fixed: false });
-      rest = rest.slice(until);
-    }
-  }
-  if (rest !== "") {
-    pieces.push({ text: rest, fixed: false });
-  }
+/** Takes a player's form away again: nothing else says it's wrong. */
+function NoPlayers({ rule, bot, onDone }: { rule: ChatRule; bot: Bot; onDone: () => void }) {
+  const { act } = useWorld();
+  const [asks, setAsks] = useState(false);
+  return asks ? (
+    <Confirm
+      name="form-asks"
+      yes="It isn't a player's"
+      onNo={() => setAsks(false)}
+      onYes={() => {
+        act({ type: "chat", step: { do: "delete-rule", server: bot.server, id: rule.id } });
+        onDone();
+      }}
+    >
+      Then no line with “{inWords(rule.pattern)}” is told as a player's any more, for everyone in
+      the fleet.
+    </Confirm>
+  ) : (
+    <Button
+      data-name="no-players"
+      variant="outline"
+      size="sm"
+      onClick={() => setAsks(true)}
+      className="self-start"
+    >
+      This isn't how a player's line looks
+    </Button>
+  );
+}
+
+const ANSWERS: readonly { value: Who; label: string }[] = [
+  { value: "player", label: "A player" },
+  { value: "server", label: "The server" },
+];
+
+function WhoWroteIt({ who, onAnswer }: { who: Who | null; onAnswer: (who: Who) => void }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <p
-        data-name="line-start"
-        className="rounded-md bg-console-bg p-2 font-mono text-xs leading-6 break-words text-console-fg"
-      >
-        {pieces.map((piece, nth) => (
-          <span
-            // biome-ignore lint/suspicious/noArrayIndexKey: they never change their places
-            key={nth}
-            data-fixed={piece.fixed}
-            className={
-              piece.fixed
-                ? "rounded-sm bg-primary/20 px-0.5 font-semibold whitespace-pre-wrap"
-                : "border-b border-dashed border-console-muted text-console-muted"
-            }
-          >
-            {piece.text}
-          </span>
-        ))}
+      <p id="who-wrote" className="font-semibold">
+        Did a player write this, or the server?
       </p>
       <p className="text-note text-muted-foreground">
-        {isFitting
-          ? "Lines that begin with the marked part. What's dashed is different each time."
-          : "This line doesn't begin like the rule any more."}
+        The server didn't say. A player's line has their name in it, with their words behind it.
       </p>
+      <fieldset
+        data-name="who-wrote"
+        aria-labelledby="who-wrote"
+        onKeyDown={(event: KeyboardEvent<HTMLFieldSetElement>) => moveByArrows(event)}
+        className="flex gap-1.5"
+      >
+        {ANSWERS.map(({ value, label }, nth) => (
+          <button
+            key={value}
+            type="button"
+            data-name={`by-${value}`}
+            aria-pressed={who === value}
+            tabIndex={who === value || (who === null && nth === 0) ? 0 : -1}
+            onClick={() => onAnswer(value)}
+            className="inline-flex h-8 items-center surface-choice px-3 font-semibold control-size"
+          >
+            {label}
+          </button>
+        ))}
+      </fieldset>
     </div>
   );
 }
 
+/** The kinds of line there are: what's put away, and what stands out. */
 function Classes({
   classes,
+  before,
   chosen,
   isNew,
   onChoose,
   onNew,
 }: {
   classes: readonly ChatClass[];
+  /** The rule such lines fitted until the server changed how they begin: its class comes first. */
+  before: ChatRule | null;
   chosen: string;
   isNew: boolean;
-  onChoose: (id: string) => void;
-  onNew: () => void;
+  onChoose: (one: ChatClass) => void;
+  onNew: (() => void) | null;
 }) {
   const allowed = useChatSwitches();
+  const isFirst = (one: ChatClass) => one.id === before?.gives;
+  const loose = classes
+    .filter(({ meaning }) => !standsOut(meaning))
+    .toSorted((one, other) => Number(isFirst(other)) - Number(isFirst(one)));
+  const loud = classes.filter(({ meaning }) => standsOut(meaning));
   const isAny = isNew || classes.some(({ id }) => id === chosen);
+  const button = (one: ChatClass, isStop: boolean) => (
+    <button
+      key={one.id}
+      type="button"
+      data-name={`choose-${one.id}`}
+      aria-pressed={one.id === chosen}
+      tabIndex={one.id === chosen || (!isAny && isStop) ? 0 : -1}
+      onClick={() => onChoose(one)}
+      className="inline-flex h-8 items-center surface-choice px-2 text-note font-semibold control-size"
+    >
+      <ClassMark one={one} allowed={allowed} />
+    </button>
+  );
   return (
     <fieldset
       data-name="class-choice"
       aria-label="Lines like this are"
       onKeyDown={(event: KeyboardEvent<HTMLFieldSetElement>) => moveByArrows(event)}
-      className="flex flex-wrap gap-1.5"
+      className="flex flex-col gap-2"
     >
-      {classes.map((one, nth) => (
-        <button
-          key={one.id}
-          type="button"
-          data-name={`choose-${one.id}`}
-          aria-pressed={one.id === chosen}
-          tabIndex={one.id === chosen || (!isAny && nth === 0) ? 0 : -1}
-          onClick={() => onChoose(one.id)}
-          className="inline-flex h-8 items-center surface-choice px-2 text-note font-semibold control-size"
-        >
-          <ClassMark one={one} allowed={allowed} />
-        </button>
-      ))}
-      <button
-        type="button"
-        data-name="choose-new"
-        aria-pressed={isNew}
-        tabIndex={isNew || (!isAny && classes.length === 0) ? 0 : -1}
-        onClick={onNew}
-        className="inline-flex h-8 items-center gap-1.5 surface-choice px-2.5 text-note font-semibold control-size"
-      >
-        <PlusIcon aria-hidden className="size-4" />A new class
-      </button>
-    </fieldset>
-  );
-}
-
-/** Which of the last lines it would catch, before it's kept. */
-function Catches({
-  would: { lines, others, isDoubtful },
-  bot,
-  isWrong,
-  of,
-}: {
-  would: Would;
-  bot: Bot;
-  isWrong: boolean;
-  of: number;
-}) {
-  const allowed = useChatSwitches();
-  return (
-    <section
-      data-name="would-catch"
-      aria-label="What it would catch"
-      className="flex flex-col gap-1.5"
-    >
-      <p>
-        <span className="font-semibold">
-          {isWrong ? "No line" : `${count(lines.length)} of the last ${count(of)} lines`}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="w-full text-note font-semibold">
+          Put them away: quiet, by how they begin
         </span>
-        {isWrong
-          ? " while the rule isn't right."
-          : lines.length === 1
-            ? " begins so."
-            : " begin so."}
-        {others === 0
-          ? ""
-          : ` ${count(others)} of them ${others === 1 ? "has" : "have"} another class now.`}
-      </p>
-      {isWrong || lines.length === 0 ? null : (
-        <ol
-          aria-label="Lines it would catch"
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, and has nothing to press in it
-          tabIndex={0}
-          className="flex max-h-32 flex-col gap-0.5 overflow-y-auto rounded-md bg-console-bg p-1 -outline-offset-2"
-        >
-          {lines.toReversed().map((one) => (
-            <li key={one.id} data-name="caught" className="[&>div]:p-0">
-              <OneLine read={one} look={lookOf(one, allowed)} bot={bot.name} />
-            </li>
-          ))}
-        </ol>
-      )}
-      {isDoubtful ? (
-        <p data-name="could-be-players" className="flex items-start gap-1.5 tone-warning tone-word">
-          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-          <span>
-            <span className="font-semibold">A player could write this line.</span> Nothing says yet
-            how a player's line begins on this server.
+        {loose.map((one, nth) => (
+          <span key={one.id} className="inline-flex items-center gap-1.5">
+            {button(one, nth === 0)}
+            {isFirst(one) && before !== null ? (
+              <span data-name="like-before" className="text-note text-muted-foreground">
+                Like {inWords(before.pattern)} before.
+              </span>
+            ) : null}
           </span>
-        </p>
-      ) : null}
-    </section>
+        ))}
+        {onNew === null ? null : (
+          <button
+            type="button"
+            data-name="choose-new"
+            aria-pressed={isNew}
+            tabIndex={isNew || (!isAny && loose.length === 0) ? 0 : -1}
+            onClick={onNew}
+            className="inline-flex h-8 items-center gap-1.5 surface-choice px-2.5 text-note font-semibold control-size"
+          >
+            <PlusIcon aria-hidden className="size-4" />A new kind of line
+          </button>
+        )}
+      </div>
+      {loud.length === 0 ? null : (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="w-full text-note font-semibold">
+            Make them stand out: only where the whole line fits
+          </span>
+          {loud.map((one) => button(one, false))}
+        </div>
+      )}
+    </fieldset>
   );
 }
 
 /** The rule as text, for whoever wants it, with "Try a line". */
 function Exact({
   rule,
-  wrong,
+  problem,
   set,
+  reads,
   bot,
   onChange,
 }: {
   rule: ChatRule;
-  wrong: string | null;
+  problem: string | null;
   set: RuleSet;
+  reads: readonly Read[];
   bot: Bot;
-  onChange: (change: Partial<ChatRule>) => void;
+  onChange: (pattern: string) => void;
 }) {
   const [isOpen, setOpen] = useState(false);
   return (
@@ -383,55 +431,14 @@ function Exact({
       </Button>
       {isOpen ? (
         <div data-name="exact-rule" className="flex flex-col gap-3 surface-quiet p-3">
-          <Field
-            name="rule-pattern-field"
-            label="How the line begins"
-            problem={wrong === "" ? null : wrong}
-            hint={
-              rule.origin === "player"
-                ? "{sender} is where the player's name stands, {any} is whatever changes."
-                : "{any} is whatever changes."
-            }
-          >
-            {({ id, describedBy, invalid }) => (
-              <input
-                id={id}
-                data-name="rule-text"
-                type="text"
-                spellCheck={false}
-                autoComplete="off"
-                maxLength={PATTERN_MOST + 8}
-                aria-describedby={describedBy}
-                aria-invalid={invalid}
-                value={rule.pattern}
-                onChange={(event) => onChange({ pattern: event.target.value })}
-                className={cx(INPUT, "w-full font-mono")}
-              />
-            )}
-          </Field>
-          {rule.origin === "server" ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <span className="flex items-center gap-2">
-                <Switch
-                  label="Only soon after a line of the bot's own"
-                  on={rule.within !== null}
-                  onChange={(on) => onChange({ within: on ? ANSWERS_FOR : null })}
-                />
-                Only soon after a line of the bot's own
-              </span>
-              {rule.within === null ? null : (
-                <NumberField
-                  label="How soon"
-                  hideLabel
-                  unit="seconds"
-                  value={rule.within}
-                  min={1}
-                  max={60}
-                  onChange={(value) => onChange({ within: value })}
-                />
-              )}
-            </div>
-          ) : null}
+          <PatternField
+            how={rule.how}
+            pattern={rule.pattern}
+            problem={problem}
+            reads={reads}
+            bot={bot.name}
+            onChange={onChange}
+          />
           <div className="flex flex-col gap-1.5">
             <h3 className="type-section">Try a line</h3>
             <TryLine set={set} bot={bot} headline={false} />

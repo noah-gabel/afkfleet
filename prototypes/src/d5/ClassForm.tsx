@@ -1,5 +1,6 @@
-// A class as a person makes it: its name, who writes such lines, and how they look. A sample line shows each
-// change at once, on the chat's own ground. Options A and B; option C's classes are the app's own.
+// A class as a person makes it: its name and how its lines look. A sample line shows each change at once, on
+// the chat's own ground. How much a class can stand out is its meaning's, and the names and marks of lines that
+// stand out are the app's own. Option C's classes are all the app's own.
 import { type KeyboardEvent, type ReactNode, useId } from "react";
 import { INPUT } from "../d3/shared/fields";
 import { moveByArrows } from "../d9/useArrows";
@@ -12,17 +13,27 @@ import {
   type ClassStyle,
   COLOURS,
   ICON_IDS,
-  type Origin,
+  type Meaning,
+  NAME_MOST,
   type Read,
+  standsOut,
   type Weight,
+  weightsOf,
+  wrongInBadge,
+  wrongInName,
 } from "../shared/world/chatRules";
 import { OneLine } from "./Line";
-import { allowedLook, COLOUR_NAMES, ICONS, onPage } from "./looks";
+import { COLOUR_NAMES, classLook, ICONS, onPage } from "./looks";
 
-export const ORIGIN_NAMES: Readonly<Record<Origin, string>> = {
-  server: "The server",
-  player: "A player",
-  bot: "The bot",
+/** What a class of each meaning says about its lines, in a few words. */
+export const MEANING_WORDS: Readonly<Record<Meaning, string>> = {
+  payment: "Stands out",
+  reply: "Stands out",
+  sale: "Stands out",
+  announcement: "Quiet",
+  noise: "Put away",
+  talk: "A player's lines",
+  private: "A player's lines",
 };
 
 const WEIGHTS: readonly { value: Weight; label: string }[] = [
@@ -32,62 +43,99 @@ const WEIGHTS: readonly { value: Weight; label: string }[] = [
 ];
 
 /** A class as it starts. */
-export const newClass = (id: string, origin: Origin): ChatClass => ({
+export const newClass = (id: string, meaning: "noise" | "talk"): ChatClass => ({
   id,
   name: "",
-  origin,
-  style: { colour: 4, weight: "quiet", icon: "megaphone", badge: "" },
-  group: "quiet",
+  meaning,
+  style:
+    meaning === "noise"
+      ? { colour: null, weight: "quiet", icon: "away", badge: "" }
+      : { colour: 4, weight: "plain", icon: "users", badge: "" },
 });
 
-/** What's still missing in `one`; null if nothing. */
-export function missingIn(one: ChatClass, others: readonly ChatClass[]): string | null {
-  const name = one.name.trim();
-  return name === ""
-    ? "Give it a name."
-    : others.some((other) => other.id !== one.id && other.name.toLowerCase() === name.toLowerCase())
-      ? `There's a class “${name}” already.`
-      : null;
-}
+/** `one` as it's kept. */
+export const tidied = (one: ChatClass): ChatClass => ({
+  ...one,
+  name: one.name.trim(),
+  style: { ...one.style, badge: one.style.badge.trim() },
+});
+
+/** What's still wrong or missing in `one`; null if nothing, `""` while it only has no name yet. */
+export const missingIn = (one: ChatClass, others: readonly ChatClass[]): string | null =>
+  wrongInName(one, others) || (wrongInBadge(one, others) ?? wrongInName(one, others));
+
+/** A line a class is shown on. */
+export type Sample = Pick<Read, "kind" | "text" | "sender" | "writer">;
+
+/** What a class nothing was of yet is shown on. */
+const SAMPLES: Readonly<Record<"form" | "other", Sample>> = {
+  form: {
+    kind: "system",
+    text: "[Owls] NightOwl : such a line looks like this",
+    sender: "NightOwl",
+    writer: "form",
+  },
+  other: {
+    kind: "system",
+    text: "[Server] Such a line looks like this",
+    sender: null,
+    writer: "nobody",
+  },
+};
+
+/** The last line of the class `one` in `reads`, or one that shows what such a line is like. */
+export const lastOf = (reads: readonly Read[], one: ChatClass): Sample =>
+  reads.findLast(({ gives }) => gives?.id === one.id) ??
+  SAMPLES[one.meaning === "talk" || one.meaning === "private" ? "form" : "other"];
+
+/** `sample` as a line of the class `one`. */
+export const sampleOf = (one: ChatClass, { kind, text, sender, writer }: Sample): Read => ({
+  kind,
+  text,
+  sender,
+  writer,
+  id: 0,
+  at: 0,
+  real: 0,
+  time: "14:32",
+  by: null,
+  gives: one,
+  rule: null,
+  toBot: null,
+});
 
 export function ClassForm({
   one,
   sample,
   bot,
-  fixedOrigin,
   problem,
   onChange,
   children,
 }: {
   one: ChatClass;
   /** A line it's shown on. */
-  sample: Pick<Read, "kind" | "text" | "sender" | "origin">;
+  sample: Sample;
   bot: string;
-  /** Why who writes it can't be changed here; null if it can. */
-  fixedOrigin: string | null;
   problem: string | null;
   onChange: (one: ChatClass) => void;
   children?: ReactNode;
 }) {
   const allowed = useChatSwitches();
   const id = useId();
-  const { style } = one;
+  const { style, meaning } = one;
+  const isOwn = standsOut(meaning);
+  const weights = weightsOf(meaning);
   const setStyle = (change: Partial<ClassStyle>) =>
     onChange({ ...one, style: { ...style, ...change } });
-  const read: Read = {
-    ...sample,
-    id: 0,
-    at: 0,
-    time: "14:32",
-    by: null,
-    gives: one,
-    rule: null,
-    toBot: null,
-  };
   return (
     <div data-name="class-form" className="flex flex-col gap-3">
-      <OneLine read={read} look={allowedLook(style, allowed)} bot={bot} />
-      <div className="flex flex-wrap gap-3">
+      <OneLine read={sampleOf(one, sample)} look={classLook(one, allowed)} bot={bot} />
+      {isOwn ? (
+        <p data-name="own-name" className="text-muted-foreground">
+          “{one.name}” and its mark are the app's own, so no other lines can look like these.
+        </p>
+      ) : null}
+      <div className={cx("flex flex-wrap gap-3", isOwn && "hidden")}>
         <span className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
           <label htmlFor={`${id}-name`} className="text-note font-semibold">
             Name
@@ -97,7 +145,7 @@ export function ClassForm({
             data-name="class-name"
             type="text"
             autoComplete="off"
-            maxLength={32}
+            maxLength={NAME_MOST + 8}
             placeholder="What such lines are"
             aria-describedby={`${id}-problem`}
             value={one.name}
@@ -114,7 +162,7 @@ export function ClassForm({
             data-name="class-badge"
             type="text"
             autoComplete="off"
-            maxLength={BADGE_MOST}
+            maxLength={BADGE_MOST + 4}
             placeholder="None"
             value={style.badge}
             onChange={(event) => setStyle({ badge: event.target.value })}
@@ -127,41 +175,32 @@ export function ClassForm({
         aria-live="polite"
         className="text-note tone-destructive tone-word empty:hidden"
       >
-        {problem}
+        {problem === "" ? null : problem}
       </p>
       <div className="flex flex-col gap-1">
-        <span className="text-note font-semibold">Who writes such lines</span>
-        {fixedOrigin === null ? (
-          <Segmented
-            label="Who writes such lines"
-            values={(["server", "player", "bot"] as const).map((value) => ({
-              value,
-              label: ORIGIN_NAMES[value],
-            }))}
-            value={one.origin}
-            onChange={(origin) => onChange({ ...one, origin })}
-          />
-        ) : (
-          <p className="text-muted-foreground">
-            {ORIGIN_NAMES[one.origin]}. {fixedOrigin}
-          </p>
-        )}
-      </div>
-      <div className="flex flex-col gap-1">
         <span className="text-note font-semibold">How much they stand out</span>
-        <Segmented
-          label="How much they stand out"
-          values={WEIGHTS.filter(({ value }) => value !== "marked" || allowed.highlight === "on")}
-          value={allowedLook(style, allowed).weight}
-          onChange={(weight) => setStyle({ weight })}
-        />
+        {weights.length === 1 ? (
+          <p className="text-muted-foreground">
+            Always quiet: lines told by how they begin never stand out.
+          </p>
+        ) : (
+          <Segmented
+            label="How much they stand out"
+            values={WEIGHTS.filter(
+              ({ value }) =>
+                weights.includes(value) && (value !== "marked" || allowed.highlight === "on"),
+            )}
+            value={classLook(one, allowed).weight}
+            onChange={(weight) => setStyle({ weight })}
+          />
+        )}
       </div>
       <Grid label="Colour" name="class-colour">
         {([null, ...COLOURS.slice(0, Number(allowed.palette))] as const).map((colour) => (
           <Cell
             key={colour ?? "none"}
             name={colour === null ? "No colour" : COLOUR_NAMES[colour]}
-            isChosen={allowedLook(style, allowed).colour === colour}
+            isChosen={classLook(one, allowed).colour === colour}
             onChoose={() => setStyle({ colour })}
           >
             <span

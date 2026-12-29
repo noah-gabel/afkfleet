@@ -1,61 +1,93 @@
-// The rule a pressed line (option B) or ticked ones (option C) lead to, before anything is kept: how lines
-// like them begin, which class they
-// have or get, and which of the last lines it would catch.
+// A rule before anything is kept, wherever one is made: what's wrong with it, and which of the lines shown it
+// would catch.
 import {
   type ChatClass,
   type ChatRule,
-  couldBePlayers,
-  mayHave,
+  clashOf,
+  HOW_OF,
+  inWords,
   type Read,
   type RoomLine,
   type RuleSet,
   readAll,
-  startOfAll,
+  startOf,
+  wholeOf,
+  wrongInPattern,
 } from "../shared/world/chatRules";
+import { withRule } from "../shared/world/room";
 import type { Bot } from "../shared/world/types";
 
-/** Why nobody can say what lines like `read` are: it's told without a rule. Null if somebody can. */
-export function toldAlready(read: Read): string | null {
-  return read.sender?.checked === true
-    ? `It's a player's line: Minecraft says ${read.sender.name} wrote it. So it never looks like the server's, whatever it says.`
-    : read.kind === "whisper"
-      ? "It was said to the bot. Such lines are marked on every server, and no rule is needed."
-      : null;
+/** Who wrote `read`, as far as the app knows; null where nobody is named for it. */
+export function whoWrote({ writer, sender, rule, toBot }: Read): string | null {
+  switch (writer) {
+    case "bot":
+      return "The bot sent it.";
+    case "named":
+      return `The server says ${sender} wrote it. So it's a player's line, whatever it says, and no rule is asked.`;
+    case "form":
+      return `${
+        rule === null
+          ? "It has the game's own form of a player's line"
+          : `It has a player's form here, “${inWords(rule.pattern)}”`
+      }: the server's text names “${sender}”. Nothing checks it. So it's a player's line, whatever it says${
+        toBot === "whisper" ? ", and it was said to the bot" : ""
+      }.`;
+    case "nobody":
+      return null;
+  }
 }
 
-/** The rule for lines like `read`: the one that caught it, or a new one from how it begins. */
-export function draftFor(read: Read, id: string): ChatRule {
-  if (read.rule !== null) {
-    return read.rule;
-  }
-  const start = startOfAll([read.text]);
+/** The rule that makes lines like `text` the class `one`: by how it's kept for what `one` means. */
+export function ruleFor(
+  one: ChatClass,
+  text: string,
+  id: string,
+  names: ReadonlySet<string>,
+): ChatRule {
+  const how = HOW_OF[one.meaning];
   return {
     id,
-    pattern: start?.pattern ?? "",
-    origin: read.origin === "bot" ? "bot" : (start?.origin ?? "server"),
-    gives: "",
-    within: null,
+    how,
+    pattern: how === "whole" ? wholeOf(text, names) : how === "start" ? startOf(text) : "",
+    gives: one.id,
   };
 }
 
 /** `set` with `rule` in it, and `brings` too, as it would be kept. */
-export function withDraft(set: RuleSet, rule: ChatRule, brings: ChatClass | null): RuleSet {
-  const classes = brings === null ? set.classes : [...set.classes, brings];
-  return set.rules.some(({ id }) => id === rule.id)
-    ? { classes, rules: set.rules.map((one) => (one.id === rule.id ? rule : one)) }
-    : { classes, rules: [...set.rules, rule] };
+export const withDraft = (set: RuleSet, rule: ChatRule, brings: ChatClass | null): RuleSet => ({
+  classes: brings === null ? set.classes : [...set.classes, brings],
+  rules: withRule(set.rules, rule),
+});
+
+/** What's wrong with `rule` beside the others; null if it can be kept, `""` while it isn't finished. */
+export function wrongIn(
+  set: RuleSet,
+  rule: ChatRule,
+  reads: readonly Read[],
+  bot: string,
+): string | null {
+  const before = set.rules.find(({ id }) => id === rule.id);
+  return (
+    wrongInPattern(rule.how, rule.pattern) ??
+    (set.rules.some(
+      (one) => one.id !== rule.id && one.how === rule.how && one.pattern === rule.pattern,
+    )
+      ? "There's a rule for these lines already."
+      : // What was kept is only asked again once it's another one.
+        before?.pattern === rule.pattern && before.how === rule.how
+        ? null
+        : clashOf(set, rule, reads, bot))
+  );
 }
 
 export interface Would {
   /** The lines it would catch, the oldest first, as they'd be read. */
   lines: readonly Read[];
-  /** How many of them have another class now. */
-  others: number;
-  /** A player could write a line it takes for the server's. */
-  isDoubtful: boolean;
+  /** Those of them that are of another class now, as they're read now. */
+  others: readonly Read[];
 }
 
-/** What `rule` would catch of `lines`. */
+/** What `rule` would catch of `lines`, which are `reads` now. */
 export function wouldCatch(
   lines: readonly RoomLine[],
   reads: readonly Read[],
@@ -68,13 +100,11 @@ export function wouldCatch(
   const now = new Map(reads.map((one) => [one.id, one]));
   return {
     lines: caught,
-    others: caught.filter(({ id }) => {
+    others: caught.flatMap(({ id }) => {
       const before = now.get(id);
-      return before != null && before.gives !== null && before.gives.id !== rule.gives;
-    }).length,
-    isDoubtful: rule.origin === "server" && caught.some((one) => couldBePlayers(set, one)),
+      return before === undefined || before.gives === null || before.gives.id === rule.gives
+        ? []
+        : [before];
+    }),
   };
 }
-
-export const classesFor = (set: RuleSet, rule: ChatRule): readonly ChatClass[] =>
-  set.classes.filter((one) => mayHave(rule.origin, one.origin));

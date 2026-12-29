@@ -7,8 +7,9 @@ import { Button } from "../../shared/ui";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import { ChatBox, ChatFoot } from "../ChatFoot";
+import { EarlierRow, Nameless } from "../Heads";
 import { LineRow } from "../Line";
-import { usePaused, useReads } from "../reads";
+import { useEarlier, usePaused, useReads } from "../reads";
 import { Stream } from "../Stream";
 import { rulesScreen } from "./screen";
 
@@ -18,6 +19,7 @@ export function MarkedChat({ bot }: { bot: Bot }) {
   const { palette, highlight } = useChatSwitches();
   const reads = useReads(bot);
   const paused = usePaused(reads);
+  const { more } = useEarlier(bot);
   const { shown } = paused;
   const last = shown.at(-1);
   const rows = useMemo(
@@ -30,11 +32,14 @@ export function MarkedChat({ bot }: { bot: Bot }) {
   const fresh = useCallback((id: number) => shown.filter((one) => one.id > id).length, [shown]);
   return (
     <ChatBox came={reads.length}>
+      <Nameless />
       <Stream
         label={`Chat of ${bot.name}`}
         last={last?.id ?? 0}
         isOwn={last?.by === world.me}
         fresh={fresh}
+        head={<EarlierRow bot={bot} />}
+        onTop={more}
         className="flex-1"
       >
         {rows}

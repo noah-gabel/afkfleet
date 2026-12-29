@@ -1,13 +1,22 @@
-// One line of the chat, the same in all three options: when, who, and what it says, plain and whole. The
+// One line of the chat, the same in every option: when, who, and what it says, plain and whole. The
 // look around it is its class's; the text never changes with it.
-import { MessageCircleIcon, UserRoundSearchIcon } from "lucide-react";
+import { UserRoundSearchIcon } from "lucide-react";
 import { memo, type ReactNode } from "react";
 import { useTip } from "../frame/window";
 import { cx } from "../shared/ui";
 import type { Read } from "../shared/world/chatRules";
-import { type Allowed, groundOf, inColour, LineBadge, type LineLook, lookOf, Mark } from "./looks";
+import {
+  type Allowed,
+  groundOf,
+  inColour,
+  LineBadge,
+  type LineLook,
+  lookOf,
+  Mark,
+  meansOf,
+} from "./looks";
 
-export const UNCHECKED = "Read out of the line's text. Minecraft doesn't check this name.";
+export const UNCHECKED = "The server's text names this player. Nothing checks it.";
 
 /** The mark of a name that only the line's text says. */
 function Unchecked() {
@@ -24,32 +33,41 @@ function Unchecked() {
   );
 }
 
-/** Who a line is from, before what it says. A name that only the text says is marked, and stays in the text. */
+/**
+ * Who a line is from, before what it says. A name that only the text says is marked, and stays in the text.
+ * Where nobody is named, nothing stands there: the server didn't say who wrote it, and the app doesn't guess.
+ */
 function Sender({ read, bot }: { read: Read; bot: string }) {
-  if (read.origin === "bot") {
-    return (
-      <span className="font-semibold">
-        {read.by === null ? `${bot}:` : `${read.by} asked ${bot} to send:`}
-      </span>
-    );
+  switch (read.writer) {
+    case "bot":
+      return (
+        <span className="font-semibold">
+          {read.by === null ? `${bot}:` : `${read.by} asked ${bot} to send:`}{" "}
+        </span>
+      );
+    case "form":
+      return (
+        <>
+          <Unchecked />{" "}
+        </>
+      );
+    case "named":
+      // The game's own words for what somebody does begin with the name already.
+      return read.kind === "me" ? null : (
+        <span className="font-semibold">
+          {read.sender}
+          {read.kind === "whisper" ? " (whisper):" : ":"}{" "}
+        </span>
+      );
+    case "nobody":
+      return null;
   }
-  if (read.sender === null) {
-    return <span className="text-console-muted italic">Server</span>;
-  }
-  const { name, checked } = read.sender;
-  return checked ? (
-    <span className="font-semibold">
-      {name}
-      {read.kind === "whisper" ? " (whisper):" : ":"}
-    </span>
-  ) : (
-    <Unchecked />
-  );
 }
 
 /** What a line says, letter for letter. A name the app read in it is only heavier. */
-function Text({ read: { text, sender } }: { read: Read }) {
-  const at = sender === null || sender.checked ? -1 : text.indexOf(sender.name);
+function Text({ read: { text, sender, writer, kind } }: { read: Read }) {
+  const isIn = writer === "form" || kind === "me";
+  const at = sender === null || !isIn ? -1 : text.indexOf(sender);
   return (
     <span data-name="line-text">
       {sender === null || at < 0 ? (
@@ -57,8 +75,8 @@ function Text({ read: { text, sender } }: { read: Read }) {
       ) : (
         <>
           {text.slice(0, at)}
-          <span className="font-semibold">{sender.name}</span>
-          {text.slice(at + sender.name.length)}
+          <span className="font-semibold">{sender}</span>
+          {text.slice(at + sender.length)}
         </>
       )}
     </span>
@@ -78,11 +96,18 @@ export const LineParts = memo(function LineParts({
   /** What an option has behind it. */
   children?: ReactNode;
 }) {
+  const tip = useTip();
+  const means = meansOf(read);
   return (
     <>
       <span className="shrink-0 text-console-muted">{read.time}</span>
-      <span className="flex w-3.5 shrink-0 justify-center pt-[3px]">
+      <span
+        data-name="line-mark"
+        className="flex w-3.5 shrink-0 justify-center pt-[3px]"
+        {...(means === null ? {} : tip(means, "top"))}
+      >
         <Mark icon={look.icon} />
+        {look.badge === "" && means !== null ? <span className="sr-only">{means}: </span> : null}
       </span>
       <span
         className={cx(
@@ -90,16 +115,10 @@ export const LineParts = memo(function LineParts({
           look.weight === "quiet" ? "text-console-muted" : "text-console-fg",
         )}
       >
-        <Sender read={read} bot={bot} /> <Text read={read} />
+        <Sender read={read} bot={bot} />
+        <Text read={read} />
       </span>
-      {read.toBot === null || look.colour === "accent" ? null : (
-        // It has a class of the server's, and names the bot as well.
-        <span data-name="names-bot" className="inline-flex shrink-0 pt-[3px]">
-          <MessageCircleIcon aria-hidden className="size-3.5 text-primary" />
-          <span className="sr-only">It names the bot</span>
-        </span>
-      )}
-      <LineBadge look={look} />
+      <LineBadge look={look} means={means} />
       {children}
     </>
   );
@@ -109,9 +128,9 @@ export const LineParts = memo(function LineParts({
 export const lineData = (read: Read) => ({
   "data-name": "chat-line",
   "data-row": read.id,
-  "data-origin": read.origin,
+  "data-writer": read.writer,
   "data-class": read.gives?.id ?? "",
-  "data-class-origin": read.gives?.origin ?? "",
+  "data-means": read.gives?.meaning ?? "",
   "data-to-bot": read.toBot ?? undefined,
 });
 
@@ -130,11 +149,19 @@ export const LineRow = memo(function LineRow({
   bot,
   palette,
   highlight,
-}: { read: Read; bot: string } & Allowed) {
+  behind,
+}: {
+  read: Read;
+  bot: string;
+  /** What stands behind it, such as the way to what's around it. */
+  behind?: ReactNode;
+} & Allowed) {
   const look = lookOf(read, { palette, highlight });
   return (
     <li {...lineData(read)} style={inColour(look.colour)} className={lineBox(look)}>
-      <LineParts read={read} look={look} bot={bot} />
+      <LineParts read={read} look={look} bot={bot}>
+        {behind}
+      </LineParts>
     </li>
   );
 });
@@ -145,7 +172,8 @@ export function OneLine({ read, look, bot }: { read: Read; look: LineLook; bot: 
     <div
       data-name="one-line"
       data-class={read.gives?.id ?? ""}
-      data-origin={read.origin}
+      data-means={read.gives?.meaning ?? ""}
+      data-writer={read.writer}
       style={inColour(look.colour)}
       className="rounded-md bg-console-bg p-1.5 font-mono text-xs leading-5"
     >

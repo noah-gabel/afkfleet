@@ -1,4 +1,4 @@
-// The fake fleet D5 starts with, the same in its three options: D4's, seen by the fleet's Owner. BerryBot's
+// The fake fleet D5 starts with, the same in its four options: D4's, seen by the fleet's Owner. BerryBot's
 // payout arrived six minutes ago and is buried under adverts, Fieldmouse whispered to it three minutes ago,
 // and HugoSMP's preset knows every kind of line but the vote adverts.
 import { planOf } from "../d3/start";
@@ -15,7 +15,7 @@ import {
   VOTE,
 } from "../shared/world/hugoChat";
 import { HUGO_KNOWN, HUGO_RULES, KNOWN_ALONE } from "../shared/world/hugoRules";
-import { hourBefore, plainLines } from "../shared/world/room";
+import { firstPages, hourBefore, plainLines } from "../shared/world/room";
 import type { BotTurns, Exchange } from "../shared/world/turnTypes";
 import type { Bot, FleetEvent, World } from "../shared/world/types";
 
@@ -150,6 +150,7 @@ export function startChat(option: ChatOption): World {
       told: {},
       mine: {},
       lookedAt: 0,
+      pages: {},
     },
   };
   const made = hourBefore(world, STORY);
@@ -167,11 +168,13 @@ export function startChat(option: ChatOption): World {
     const by = line.kind === "own" ? SENT_BY[line.text] : undefined;
     return by === undefined ? line : { ...line, by };
   });
+  const rooms = { ...others, ...made.chat.rooms, [HEARD_BY]: own };
   return {
     ...made,
     chat: {
       ...made.chat,
-      rooms: { ...others, ...made.chat.rooms, [HEARD_BY]: own },
+      rooms,
+      pages: firstPages(rooms),
       lookedAt: own.findLast(({ at }) => at <= clock - LOOKED_AGO)?.id ?? 0,
     },
   };

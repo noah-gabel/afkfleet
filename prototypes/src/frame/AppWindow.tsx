@@ -12,6 +12,7 @@ import {
 } from "react";
 import { arrive, leaveBehind } from "../shared/motion/acts";
 import type { MovesId } from "../shared/motion/styles";
+import { cx } from "../shared/ui";
 import { type AlternativeId, AlternativesContext } from "./alternatives";
 import type { WindowSize } from "./choices";
 import type { LookId } from "./looks";
@@ -75,7 +76,7 @@ export function AppWindow({
   }, []);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
-  const [note, setNote] = useState<{ text: string; id: number } | null>(null);
+  const [note, setNote] = useState<{ text: string; id: number; top: number | null } | null>(null);
   const [held, setHeld] = useState(0);
   const opener = useRef<HTMLElement | null>(null);
 
@@ -148,8 +149,14 @@ export function AppWindow({
     };
   }, []);
 
-  const say = useCallback((text: string) => {
-    setNote((now) => ({ text, id: (now?.id ?? 0) + 1 }));
+  const say = useCallback((text: string, over?: "stream") => {
+    // D5: in the chat's room the bottom is where somebody types.
+    const stream = over === undefined ? null : box.current?.querySelector(`[data-name="${over}"]`);
+    const top =
+      stream == null || box.current === null
+        ? null
+        : stream.getBoundingClientRect().top - box.current.getBoundingClientRect().top;
+    setNote((now) => ({ text, id: (now?.id ?? 0) + 1, top }));
   }, []);
   useEffect(() => {
     if (note === null) {
@@ -185,9 +192,20 @@ export function AppWindow({
             </div>
           </AlternativesContext>
           <div ref={setLayer} className="pointer-events-none absolute inset-0 z-40" />
-          <output className="pointer-events-none absolute inset-x-0 bottom-0 z-50 flex justify-center p-4">
+          <output
+            className={cx(
+              "pointer-events-none absolute inset-x-0 z-50 flex justify-center",
+              note?.top == null ? "bottom-0 p-4" : "p-2",
+            )}
+            style={note?.top == null ? undefined : { top: note.top }}
+          >
             {note === null ? null : (
-              <Note key={note.id} text={note.text} onClose={() => setNote(null)} />
+              <Note
+                key={note.id}
+                text={note.text}
+                from={note.top === null ? 24 : -24}
+                onClose={() => setNote(null)}
+              />
             )}
           </output>
           {tip === null ? null : <TipLabel key={`${tip.label} ${tip.left} ${tip.top}`} tip={tip} />}
@@ -198,16 +216,16 @@ export function AppWindow({
 }
 
 /** What the app says for a moment. */
-function Note({ text, onClose }: { text: string; onClose: () => void }) {
+function Note({ text, from, onClose }: { text: string; from: number; onClose: () => void }) {
   const box = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const element = box.current;
     if (element === null) {
       return;
     }
-    arrive(element, { way: { x: 0, y: 24 } });
-    return () => leaveBehind(element, { way: { x: 0, y: 24 } });
-  }, []);
+    arrive(element, { way: { x: 0, y: from } });
+    return () => leaveBehind(element, { way: { x: 0, y: from } });
+  }, [from]);
   return (
     <span
       ref={box}

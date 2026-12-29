@@ -1,41 +1,36 @@
 // Option A's rules, in the server's own settings, where today's chat formats are: the rules in their order, as
 // text; the classes with their looks; and under them "Try a line". Everybody reads them, an admin changes them.
-import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { Fragment, useState } from "react";
 import { Confirm } from "../../d9/Confirm";
 import { useChatSwitches } from "../../frame/chat";
 import { useAppWindow } from "../../frame/window";
-import { count, plural } from "../../shared/format";
+import { plural } from "../../shared/format";
 import { Moves } from "../../shared/motion/Moves";
 import { Badge, Button, Panel, ScreenHead } from "../../shared/ui";
 import {
   type ChatClass,
   type ChatRule,
   classOf,
-  otherRules,
-  playersForms,
+  type How,
   type Read,
   type RuleSet,
+  rulesOfKind,
+  standsOut,
 } from "../../shared/world/chatRules";
 import { serverOf } from "../../shared/world/jobs";
 import { type ChatAction, setOf } from "../../shared/world/room";
 import type { Bot, ServerId } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
-import { newClass, ORIGIN_NAMES } from "../ClassForm";
+import { lastOf, MEANING_WORDS, newClass, sampleOf } from "../ClassForm";
+import { ClassSheet } from "../ClassSheet";
 import { OneLine } from "../Line";
-import { allowedLook, ClassMark } from "../looks";
+import { classLook } from "../looks";
+import { PrivateNote } from "../PrivateNote";
+import { RuleForm } from "../RuleForm";
+import { RuleRow } from "../RuleRow";
 import { readerOf, useReads } from "../reads";
 import { TryLine } from "../TryLine";
-import { ClassSheet } from "./ClassSheet";
-import { RuleForm } from "./RuleForm";
-
-/** A line for a class no line was of yet. */
-const SAMPLE: Pick<Read, "kind" | "text" | "sender" | "origin"> = {
-  kind: "system",
-  text: "[Server] Such a line looks like this",
-  sender: null,
-  origin: "server",
-};
 
 export function RulesScreen({ server }: { server: ServerId }) {
   const { world } = useWorld();
@@ -46,9 +41,9 @@ export function RulesScreen({ server }: { server: ServerId }) {
       <Moves className="flex flex-col gap-cards">
         <ScreenHead title={`Chat rules of ${name}`} />
         <p data-key="about">
-          A rule says by a line's start what the line is, and the class says how it looks. The first
-          rule that fits counts. Players' lines are told first, so nothing a player writes can look
-          like the server's.
+          A rule says what kind of line one is, and its class how that looks. A player's line is
+          told first, by where the name stands, so nothing a player writes there can look like
+          another. What only has to begin so is quiet; what stands out has to fit as a whole.
         </p>
         {bot === undefined ? (
           <p data-key="none" className="text-muted-foreground">
@@ -89,10 +84,6 @@ interface PartProps {
   mayChange: boolean;
 }
 
-/** The last line `rule` caught, or a class has, to show its look on. */
-const lastOf = (reads: readonly Read[], fitting: (read: Read) => boolean) =>
-  reads.findLast(fitting) ?? null;
-
 function Rules({ server, bot, set, reads, mayChange }: PartProps) {
   const { world, act } = useWorld();
   const { note } = useAppWindow();
@@ -110,14 +101,19 @@ function Rules({ server, bot, set, reads, mayChange }: PartProps) {
       onKeep={(one) => {
         step({ do: "keep-rule", server, one });
         setOpen(null);
-        note("Kept. Every line that begins so has its class now, the old ones too.");
+        note("Kept. Every line like that has its class now, the old ones too.");
       }}
       onNot={() => setOpen(null)}
     />
   );
-  const groups = [
-    { id: "players", title: "Players' lines, told first", rules: playersForms(set) },
-    { id: "others", title: "The server's lines, and the bot's", rules: otherRules(set) },
+  const groups: readonly { how: How; title: string; none: string }[] = [
+    {
+      how: "form",
+      title: "Players' lines, by where the name stands",
+      none: "None. Only the players the server names itself are known.",
+    },
+    { how: "whole", title: "Lines that stand out, as a whole", none: "None yet." },
+    { how: "start", title: "Lines put away, by how they begin", none: "None yet." },
   ];
   return (
     <Panel
@@ -142,22 +138,17 @@ function Rules({ server, bot, set, reads, mayChange }: PartProps) {
         {open === "new"
           ? form({
               id: `rule-${world.nextId}`,
+              how: "start",
               pattern: "",
-              origin: "server",
               gives: "",
-              within: null,
             })
           : null}
-        {groups.map(({ id, title, rules }) => (
-          <div key={id} data-name={`rules-${id}`} className="flex flex-col gap-1">
-            <h3 className="text-note font-semibold text-muted-foreground">{title}</h3>
-            {rules.length === 0 ? (
-              <p className="text-muted-foreground">
-                {id === "players"
-                  ? "None. Only what Minecraft marks as a player's is told from the server's."
-                  : "None yet: each of its lines is shown as “Server”."}
-              </p>
-            ) : (
+        {groups.map(({ how, title, none }) => {
+          const rules = rulesOfKind(set, how);
+          return (
+            <div key={how} data-name={`rules-${how}`} className="flex flex-col gap-1">
+              <h3 className="text-note font-semibold text-muted-foreground">{title}</h3>
+              {rules.length === 0 ? <p className="text-muted-foreground">{none}</p> : null}
               <Moves as="ol" className="relative rule-y">
                 {rules.map((rule, at) => (
                   <li key={rule.id} data-key={rule.id} data-name="rule" className="py-2">
@@ -166,7 +157,6 @@ function Rules({ server, bot, set, reads, mayChange }: PartProps) {
                     ) : (
                       <RuleRow
                         rule={rule}
-                        nth={at + 1}
                         gives={classOf(set, rule.gives)}
                         reads={reads}
                         actions={
@@ -190,97 +180,12 @@ function Rules({ server, bot, set, reads, mayChange }: PartProps) {
                   </li>
                 ))}
               </Moves>
-            )}
-          </div>
-        ))}
+              {how === "form" ? <PrivateNote set={set} /> : null}
+            </div>
+          );
+        })}
       </div>
     </Panel>
-  );
-}
-
-interface RowActions {
-  onUp: (() => void) | null;
-  onDown: (() => void) | null;
-  onEdit: () => void;
-  onDelete: () => void;
-}
-
-function RuleRow({
-  rule,
-  nth,
-  gives,
-  reads,
-  actions,
-}: {
-  rule: ChatRule;
-  nth: number;
-  gives: ChatClass | null;
-  reads: readonly Read[];
-  actions: RowActions | null;
-}) {
-  const allowed = useChatSwitches();
-  const [asks, setAsks] = useState(false);
-  const caught = reads.filter((read) => read.rule?.id === rule.id);
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-start gap-2">
-        <span aria-hidden="true" className="w-5 shrink-0 pt-1 text-right text-muted-foreground">
-          {nth}
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <code
-              data-name="rule-pattern"
-              className="font-mono text-sm break-all whitespace-pre-wrap"
-            >
-              {rule.pattern}
-            </code>
-            {gives === null ? null : <ClassMark one={gives} allowed={allowed} />}
-          </div>
-          <p className="text-note text-muted-foreground">
-            {rule.within === null ? "" : `Within ${rule.within} seconds after the bot's line. `}
-            {caught.length === 0
-              ? "No line so far."
-              : `${plural(caught.length, "line")}, the last at ${caught.at(-1)?.time}.`}
-          </p>
-        </div>
-        {actions === null ? null : (
-          <span className="flex shrink-0">
-            {(
-              [
-                ["rule-up", "Move up", ArrowUpIcon, actions.onUp],
-                ["rule-down", "Move down", ArrowDownIcon, actions.onDown],
-                ["rule-edit", "Change", PencilIcon, actions.onEdit],
-                ["rule-delete", "Delete", Trash2Icon, () => setAsks((isAsking) => !isAsking)],
-              ] as const
-            ).map(([id, label, Icon, onClick]) => (
-              <Button
-                key={id}
-                data-name={id}
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`${label}: ${rule.pattern}`}
-                disabled={onClick === null}
-                onClick={onClick ?? undefined}
-              >
-                <Icon aria-hidden />
-              </Button>
-            ))}
-          </span>
-        )}
-      </div>
-      {asks && actions !== null ? (
-        <Confirm
-          name="rule-asks"
-          yes="Delete the rule"
-          onYes={actions.onDelete}
-          onNo={() => setAsks(false)}
-        >
-          Its {count(caught.length)} lines so far are then told by the rules after it, or are plain
-          “Server”.
-        </Confirm>
-      ) : null}
-    </div>
   );
 }
 
@@ -291,7 +196,6 @@ function Classes({ server, bot, set, reads, mayChange }: PartProps) {
   const [open, setOpen] = useState<ChatClass | null>(null);
   const [asks, setAsks] = useState<string | null>(null);
   const rulesFor = (one: ChatClass) => set.rules.filter(({ gives }) => gives === one.id).length;
-  const sampleOf = (one: ChatClass) => lastOf(reads, ({ gives }) => gives?.id === one.id) ?? SAMPLE;
   return (
     <Panel
       name="classes"
@@ -302,7 +206,7 @@ function Classes({ server, bot, set, reads, mayChange }: PartProps) {
             data-name="new-class"
             variant="outline"
             size="sm"
-            onClick={() => setOpen(newClass(`class-${world.nextId}`, "server"))}
+            onClick={() => setOpen(newClass(`class-${world.nextId}`, "noise"))}
           >
             <PlusIcon aria-hidden />
             New class
@@ -313,16 +217,6 @@ function Classes({ server, bot, set, reads, mayChange }: PartProps) {
       <Moves as="ul" className="relative rule-y">
         {set.classes.map((one) => {
           const many = rulesFor(one);
-          const read: Read = {
-            id: 0,
-            at: 0,
-            time: "14:32",
-            by: null,
-            ...sampleOf(one),
-            gives: one,
-            rule: null,
-            toBot: null,
-          };
           return (
             <li
               key={one.id}
@@ -333,7 +227,7 @@ function Classes({ server, bot, set, reads, mayChange }: PartProps) {
               <div className="flex items-center gap-2">
                 <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="font-semibold">{one.name}</span>
-                  <Badge>{ORIGIN_NAMES[one.origin]}</Badge>
+                  <Badge>{MEANING_WORDS[one.meaning]}</Badge>
                   <span className="text-note text-muted-foreground">
                     {many === 0 ? "No rule gives it yet" : plural(many, "rule")}
                   </span>
@@ -349,19 +243,26 @@ function Classes({ server, bot, set, reads, mayChange }: PartProps) {
                     >
                       <PencilIcon aria-hidden />
                     </Button>
-                    <Button
-                      data-name="class-delete"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Delete the class ${one.name}`}
-                      onClick={() => setAsks(asks === one.id ? null : one.id)}
-                    >
-                      <Trash2Icon aria-hidden />
-                    </Button>
+                    {/* What stands out is the app's own: only its rules can go. */}
+                    {standsOut(one.meaning) ? null : (
+                      <Button
+                        data-name="class-delete"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Delete the class ${one.name}`}
+                        onClick={() => setAsks(asks === one.id ? null : one.id)}
+                      >
+                        <Trash2Icon aria-hidden />
+                      </Button>
+                    )}
                   </Fragment>
                 ) : null}
               </div>
-              <OneLine read={read} look={allowedLook(one.style, allowed)} bot={bot.name} />
+              <OneLine
+                read={sampleOf(one, lastOf(reads, one))}
+                look={classLook(one, allowed)}
+                bot={bot.name}
+              />
               {asks === one.id ? (
                 <Confirm
                   name="class-asks"
@@ -388,9 +289,9 @@ function Classes({ server, bot, set, reads, mayChange }: PartProps) {
         <ClassSheet
           start={open}
           set={set}
-          sample={sampleOf(open)}
+          sample={lastOf(reads, open)}
+          server={server}
           bot={bot.name}
-          fixedOrigin={rulesFor(open) === 0 ? null : "Its rules say so."}
           onClose={() => setOpen(null)}
           onKeep={(one) => {
             act({ type: "chat", step: { do: "keep-class", server, one } });

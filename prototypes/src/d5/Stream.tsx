@@ -52,6 +52,8 @@ export function Stream({
   last,
   isOwn,
   fresh,
+  head,
+  onTop,
   onStill,
   onSight,
   onKeyDown,
@@ -67,11 +69,15 @@ export function Stream({
   isOwn: boolean;
   /** How many of its lines came after the line `id`. */
   fresh: (id: number) => number;
+  /** What stands above the first line, in the list. */
+  head?: ReactNode;
+  /** Somebody scrolled up to its first line. */
+  onTop?: (() => void) | undefined;
   /** Whether somebody is on it now, and nothing may move. */
   onStill?: (isStill: boolean) => void;
   /** The rows in sight, once that changed. */
   onSight?: (rows: readonly HTMLElement[]) => void;
-  onKeyDown?: (event: KeyboardEvent<HTMLOListElement>) => void;
+  onKeyDown?: ((event: KeyboardEvent<HTMLOListElement>) => void) | undefined;
   /** Whether the list itself is a stop of the Tab key: it is where nothing in it can be pressed. */
   isStop?: boolean;
   tools?: Ref<StreamTools>;
@@ -82,6 +88,8 @@ export function Stream({
   const follows = useRef(true);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const focused = useRef(false);
+  /** How far down it was, to tell which way somebody scrolls. */
+  const wasAt = useRef(0);
   const anchor = useRef<Anchor | null>(null);
   const known = useRef<number | null>(null);
   /** The newest line when it was at its end the last time; null while it is. */
@@ -251,6 +259,11 @@ export function Stream({
           }
           hold();
           sight();
+          const isUp = scrollTop < wasAt.current;
+          wasAt.current = scrollTop;
+          if (isUp && scrollTop < NEAR && scrollHeight > clientHeight + NEAR) {
+            onTop?.();
+          }
         }}
         // Not `onPointerEnter`: it says nothing where what lay over the list, such as a menu or a note, goes away
         // from under a pointer that stands still.
@@ -286,6 +299,7 @@ export function Stream({
         }}
         className="relative flex min-h-0 flex-1 scroll-m-2 flex-col gap-0.5 overflow-y-auto rounded-md bg-console-bg p-1.5 font-mono text-xs leading-5 text-console-fg [overflow-anchor:none] -outline-offset-2"
       >
+        {head}
         {children}
       </ol>
       {missed > 0 ? (

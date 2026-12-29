@@ -1,47 +1,41 @@
 // "Try a line", wherever rules are made: a line that's pasted, or picked from the chat, as the chat would
-// show it, and which rule caught it. It also says what a rule can't see: that a player could write the same.
-import { CircleCheckIcon, TriangleAlertIcon } from "lucide-react";
+// show it, which rule caught it, and what the app knows of who wrote it.
+import { CircleCheckIcon } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { INPUT } from "../d3/shared/fields";
 import { useChatSwitches } from "../frame/chat";
 import { Button, cx, Panel } from "../shared/ui";
 import {
   arrived,
-  couldBePlayers,
-  otherRules,
+  inWords,
   type Read,
   type RoomLine,
   type RuleSet,
+  shownText,
   told,
 } from "../shared/world/chatRules";
 import type { Bot } from "../shared/world/types";
-import { useWorld } from "../shared/world/world";
-import { OneLine, UNCHECKED } from "./Line";
+import { whoWrote } from "./draft";
+import { OneLine } from "./Line";
 import { lookOf } from "./looks";
+import { useRawLines } from "./reads";
 
 /** How many of the chat's last lines, each once, can be picked. */
 const TO_PICK = 40;
 
-/** Why a line looks as it does, in one sentence. */
-function because(
-  read: Pick<Read, "origin" | "sender" | "gives" | "rule" | "toBot" | "kind">,
-): string {
-  const { origin, sender, gives, rule, toBot } = read;
-  const caught =
-    rule === null || gives === null ? "" : ` “${rule.pattern}” gives it “${gives.name}”.`;
-  if (origin === "player" && sender !== null) {
-    const how = sender.checked
-      ? `It's a player's line: Minecraft says ${sender.name} wrote it.`
-      : `It's a player's line, from “${sender.name}”. ${UNCHECKED}`;
-    return `${how}${caught}${
-      toBot === null ? "" : toBot === "whisper" ? " It was said to the bot." : " It names the bot."
-    }`;
+/** Why a line looks as it does, in a sentence or two. */
+function because(read: Read): string {
+  const { rule, gives, toBot } = read;
+  const who = whoWrote(read);
+  if (who !== null) {
+    return gives === null || toBot === "whisper" ? who : `${who} That's “${gives.name}”.`;
   }
-  return caught === ""
-    ? origin === "bot"
-      ? "It's the bot's own line."
-      : "No rule fits. It's shown as “Server”, without a mark."
-    : `The rule${caught}`;
+  const nobody = "The server didn't say who wrote it.";
+  return rule === null || gives === null
+    ? `No rule fits, so it has no mark. ${nobody}`
+    : rule.how === "whole"
+      ? `The whole line fits “${inWords(rule.pattern)}”, so it's “${gives.name}”. ${nobody}`
+      : `It begins with “${inWords(rule.pattern)}”, so it's “${gives.name}”.`;
 }
 
 export function TryLine({
@@ -55,16 +49,14 @@ export function TryLine({
   /** Whether it's a part of a screen with a heading of its own; inside a sheet it has none. */
   headline?: boolean;
 }) {
-  const { world } = useWorld();
-  const switches = useChatSwitches();
   const id = useId();
   const [text, setText] = useState("");
-  /** The line that was picked, by its ID: it's known who wrote it. */
+  /** The line that was picked, by its ID: it's known whom the server named for it. */
   const [picked, setPicked] = useState<number | null>(null);
-  const lines = world.chat?.rooms[bot.name];
+  const lines = useRawLines(bot);
   const toPick = useMemo(() => {
     const each = new Map<string, RoomLine>();
-    for (const line of (lines ?? []).toReversed()) {
+    for (const line of lines.toReversed()) {
       const key = `${line.from ?? ""} ${line.text}`;
       if (line.kind !== "own" && !each.has(key) && each.size < TO_PICK) {
         each.set(key, line);
@@ -72,10 +64,13 @@ export function TryLine({
     }
     return [...each.values()];
   }, [lines]);
-  const chosen = picked === null ? undefined : lines?.find((one) => one.id === picked);
+  const chosen = picked === null ? undefined : lines.find((one) => one.id === picked);
   const tried: Pick<RoomLine, "kind" | "from" | "text"> | null =
-    chosen ?? (text.trim() === "" ? null : { kind: "system", from: null, text: text.trim() });
-  const around = { set, edition: bot.edition, bot: bot.name };
+    chosen ??
+    (text.trim() === ""
+      ? null
+      : // What the chat shows as " | " was a break in the line.
+        { kind: "system", from: null, text: text.replaceAll(" | ", "\\n") });
   const body = (
     <div data-name="try-a-line" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-end gap-2">
@@ -90,7 +85,7 @@ export function TryLine({
             spellCheck={false}
             autoComplete="off"
             placeholder="Paste a line from the server's chat"
-            value={chosen === undefined ? text : arrived(chosen, bot.edition).text}
+            value={chosen === undefined ? text : shownText(arrived(chosen, bot.edition).text)}
             onChange={(event) => {
               setPicked(null);
               setText(event.target.value);
@@ -139,13 +134,7 @@ export function TryLine({
         )}
       </div>
       {tried === null ? null : (
-        <Tried
-          tried={tried}
-          isPasted={chosen === undefined}
-          around={around}
-          sinceOwn={chosen === undefined ? null : sinceOwn(lines ?? [], chosen)}
-          allowed={switches}
-        />
+        <Tried tried={tried} isPasted={chosen === undefined} set={set} bot={bot} />
       )}
     </div>
   );
@@ -160,67 +149,44 @@ export function TryLine({
 
 const inList = (line: RoomLine, bot: Bot): string => {
   const { from, text } = arrived(line, bot.edition);
-  return `${line.time} ${from === null ? "" : `${from}: `}${text}`;
+  return `${line.time} ${from === null ? "" : `${from}: `}${shownText(text).trim()}`;
 };
-
-/** How long before `line` the bot had sent something, in seconds. */
-function sinceOwn(lines: readonly RoomLine[], line: RoomLine): number | null {
-  const own = lines.findLast((one) => one.kind === "own" && one.id < line.id);
-  return own === undefined ? null : line.real - own.real;
-}
 
 function Tried({
   tried,
   isPasted,
-  around,
-  sinceOwn: since,
-  allowed,
+  set,
+  bot,
 }: {
   tried: Pick<RoomLine, "kind" | "from" | "text">;
   isPasted: boolean;
-  around: { set: RuleSet; edition: Bot["edition"]; bot: string };
-  sinceOwn: number | null;
-  allowed: ReturnType<typeof useChatSwitches>;
+  set: RuleSet;
+  bot: Bot;
 }) {
-  const made = told(tried, { ...around, sinceOwn: since });
-  const read: Read = { ...made, id: 0, at: 0, time: "", by: null };
-  // The same line right after one of the bot's own: only there some rules count.
-  const answered = told(tried, { ...around, sinceOwn: 0 });
-  const isAnswer = answered.rule !== made.rule && answered.gives !== null;
-  const isDoubtful = couldBePlayers(around.set, read);
+  const allowed = useChatSwitches();
+  const read: Read = {
+    ...told(tried, { set, edition: bot.edition, bot: bot.name }),
+    id: 0,
+    at: 0,
+    real: 0,
+    time: "",
+    by: null,
+  };
   return (
     <div data-name="tried" aria-live="polite" className="flex flex-col gap-1.5">
-      <OneLine read={read} look={lookOf(read, allowed)} bot={around.bot} />
+      <OneLine read={read} look={lookOf(read, allowed)} bot={bot.name} />
       <p data-name="tried-because" className="flex items-start gap-1.5">
         <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <span>
           {because(read)}
-          {isAnswer && answered.rule?.within != null
-            ? ` Within ${answered.rule.within} seconds after a line of the bot's it's “${answered.gives?.name}”.`
-            : ""}
           {isPasted ? (
             <span className="text-muted-foreground">
               {" "}
-              Tried as the server's text: a pasted line doesn't say who wrote it.
+              A pasted line can't tell whether the server names a player for it.
             </span>
           ) : null}
         </span>
       </p>
-      {isDoubtful ? (
-        <p data-name="could-be-players" className="flex items-start gap-1.5 tone-warning tone-word">
-          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-          <span>
-            <span className="font-semibold">A player could write this line.</span>{" "}
-            {read.origin === "player"
-              ? "It begins like one of the server's, but it's never shown as that."
-              : read.gives === null
-                ? "There's a player's name before what looks like the server's. So no rule of the server's fits."
-                : otherRules(around.set).length === around.set.rules.length
-                  ? "Nothing says yet how a player's line begins here, so the server's can't be told from it."
-                  : "Begin the rule with something only the server can write."}
-          </span>
-        </p>
-      ) : null}
     </div>
   );
 }

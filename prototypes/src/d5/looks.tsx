@@ -1,6 +1,7 @@
 // How a line of chat looks, by its class: a colour out of the look's tokens, how much it stands out, a mark
 // and a badge. What's built in, a line that was said to the bot, has a look of its own over any class's.
 import {
+  ArchiveIcon,
   BellIcon,
   CoinsIcon,
   GavelIcon,
@@ -17,14 +18,16 @@ import {
 } from "lucide-react";
 import type { CSSProperties } from "react";
 import type { ChatSwitches } from "../frame/chat";
+import { useTip } from "../frame/window";
 import { cx } from "../shared/ui";
-import type {
-  ChatClass,
-  ClassColour,
-  ClassStyle,
-  IconId,
-  Read,
-  Weight,
+import {
+  type ChatClass,
+  type ClassColour,
+  type ClassStyle,
+  type IconId,
+  type Read,
+  type Weight,
+  weightsOf,
 } from "../shared/world/chatRules";
 
 export const ICONS: Readonly<Record<IconId, { Icon: LucideIcon; name: string }>> = {
@@ -36,6 +39,7 @@ export const ICONS: Readonly<Record<IconId, { Icon: LucideIcon; name: string }>>
   gift: { Icon: GiftIcon, name: "Gift" },
   users: { Icon: UsersIcon, name: "People" },
   chat: { Icon: MessageCircleIcon, name: "Speech bubble" },
+  away: { Icon: ArchiveIcon, name: "Box" },
   bell: { Icon: BellIcon, name: "Bell" },
   star: { Icon: StarIcon, name: "Star" },
   wrench: { Icon: WrenchIcon, name: "Wrench" },
@@ -78,12 +82,39 @@ export function allowedLook(style: LineLook, { palette, highlight }: Allowed): L
   };
 }
 
+/** How lines of the class `one` look: never brighter than what they mean allows. */
+export function classLook({ meaning, style }: ChatClass, allowed: Allowed): LineLook {
+  const weights = weightsOf(meaning);
+  const { weight } = style;
+  return allowedLook(
+    { ...style, weight: weights.includes(weight) ? weight : (weights.at(-1) ?? "plain") },
+    allowed,
+  );
+}
+
 /** How `read` looks. */
-export function lookOf(read: Pick<Read, "toBot" | "gives" | "origin">, allowed: Allowed): LineLook {
-  // A class of the server's says more about its line than that the bot is named in it: that's one mark more.
-  return read.toBot !== null && (read.gives === null || read.origin === "player")
+export function lookOf(
+  { toBot, gives }: Pick<Read, "toBot" | "gives">,
+  allowed: Allowed,
+): LineLook {
+  return toBot !== null
     ? TO_BOT
-    : allowedLook(read.gives?.style ?? PLAIN, allowed);
+    : gives === null
+      ? allowedLook(PLAIN, allowed)
+      : classLook(gives, allowed);
+}
+
+/** What a line's mark means, for its tip; null where it has none. */
+export function meansOf({ toBot, gives }: Pick<Read, "toBot" | "gives">): string | null {
+  return toBot === "whisper"
+    ? "Said to the bot in private"
+    : toBot === "names"
+      ? "It names the bot"
+      : gives === null
+        ? null
+        : gives.meaning === "payment"
+          ? "Read from the text. The balance above is what counts."
+          : gives.name;
 }
 
 /** Puts a look's colour into the CSS variable everything of it is drawn with. */
@@ -115,7 +146,7 @@ export function Mark({ icon, className }: { icon: IconId | null; className?: str
 
 /** A class by its mark and its name, where classes are listed or chosen. */
 export function ClassMark({ one, allowed }: { one: ChatClass; allowed: Allowed }) {
-  const { colour, icon } = allowedLook(one.style, allowed);
+  const { colour, icon } = classLook(one, allowed);
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <span
@@ -134,11 +165,13 @@ export function ClassMark({ one, allowed }: { one: ChatClass; allowed: Allowed }
   );
 }
 
-/** The badge at a line's end. */
-export function LineBadge({ look }: { look: LineLook }) {
+/** The badge at a line's end. `means`: its tip. */
+export function LineBadge({ look, means }: { look: LineLook; means: string | null }) {
+  const tip = useTip();
   return look.badge === "" ? null : (
     <span
       data-name="line-badge"
+      {...(means === null ? {} : tip(means, "top"))}
       className="inline-flex h-4.5 shrink-0 items-center rounded-sm border border-(--line) px-1 font-sans text-mark whitespace-nowrap text-(--line)"
     >
       {look.badge}

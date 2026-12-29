@@ -1,5 +1,5 @@
 // D5: what the tuning panel sets for the chat, in the URL's hash (`chat=busy:very,edition:bedrock`), and
-// only what differs from the start. The three options read the same switches; each says which are its own.
+// only what differs from the start. The four options read the same switches; each says which are its own.
 import { createContext, useContext } from "react";
 import type { ChatOption } from "./choices";
 
@@ -8,11 +8,13 @@ export const CHAT_SWITCHES = {
   /** How much the server says. */
   busy: ["busy", "calm", "very"],
   edition: ["java", "bedrock"],
+  /** What the app has of the chat: the pages it loaded, as today, or all of the last hour. */
+  has: ["pages", "hour"],
   /** How many colours a class can have. */
   palette: ["6", "4", "8"],
   /** Whether a class may colour its whole line. */
   highlight: ["on", "off"],
-  /** What folds in option C. */
+  /** Whether the same announcement again folds into the one before, in options C and D. */
   announcements: ["fold", "open"],
   noise: ["fold", "open"],
   sales: ["fold", "open"],
@@ -29,6 +31,7 @@ const IDS = Object.keys(CHAT_SWITCHES) as ChatSwitchId[];
 export const CHAT_START: ChatSwitches = {
   busy: "busy",
   edition: "java",
+  has: "pages",
   palette: "6",
   highlight: "on",
   announcements: "fold",
@@ -38,14 +41,14 @@ export const CHAT_START: ChatSwitches = {
   who: "admins",
 };
 
-/** Which options a switch is about; the others are about all three. */
+/** Which options a switch is about; the others are about all four. */
 export const ONLY_IN: { readonly [K in ChatSwitchId]?: readonly ChatOption[] } = {
-  palette: ["a", "b"],
+  palette: ["a", "b", "d"],
   highlight: ["a", "b"],
-  announcements: ["c"],
-  noise: ["c"],
+  announcements: ["c", "d"],
+  noise: ["c", "d"],
   sales: ["c"],
-  keep: ["b", "c"],
+  keep: ["b", "c", "d"],
   who: ["b"],
 };
 

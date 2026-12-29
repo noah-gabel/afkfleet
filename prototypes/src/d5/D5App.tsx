@@ -15,8 +15,9 @@ import { RulesLink } from "./a/RulesLink";
 import { RulesScreen } from "./a/RulesScreen";
 import { rulesOf } from "./a/screen";
 import { ChannelChat } from "./b/ChannelChat";
-import { FoldedChat, SaidCount } from "./c/FoldedChat";
-import { RoomNews } from "./RoomNews";
+import { FoldedChat } from "./c/FoldedChat";
+import { PointedChat } from "./d/PointedChat";
+import { RoomNews, SaidCount } from "./RoomNews";
 
 const Servers = PRESETS_ACTIVITY.presets?.Screen;
 
@@ -40,6 +41,7 @@ const PARTS: Readonly<
   },
   b: { Chat: ChannelChat, ChatNews: RoomNews },
   c: { Chat: FoldedChat, ChatNews: SaidCount },
+  d: { Chat: PointedChat, ChatNews: SaidCount },
 };
 
 export function D5App({ option }: { option: ChatOption }) {

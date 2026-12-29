@@ -7,6 +7,8 @@ import {
   type ChatClass,
   type ChatRule,
   classOf,
+  fixedStart,
+  inWords,
   NO_RULES,
   type RoomLine,
   type RuleSet,
@@ -34,24 +36,22 @@ export interface Suggested {
   id: string;
   server: ServerId;
   rule: ChatRule;
-  /** The class it gives, where the suggestion brings a new one. */
-  brings: ChatClass | null;
-  /** It has to come before the rules there are: its lines have a class already. */
-  first: boolean;
   who: string;
   at: number;
 }
 
 /** What a person has set for themself, on this PC. */
 export interface Mine {
-  /** Option B: the chip that's chosen. */
+  /** Options B and D: the chip that's chosen. */
   chip: string;
-  /** Option C: the classes that aren't folded for them. */
+  /** Options C and D: the kinds of line that aren't folded for them. */
   unfolded: readonly string[];
-  /** The newest line that was there when they last looked, for each of option B's chips. */
+  /** The newest line that was there when they last looked, for each chip. */
   looked: Readonly<Record<string, number>>;
   /** The lines said to the bot that were in sight. */
   seen: readonly number[];
+  /** They put away what a line without a name means. */
+  knowsNameless: boolean;
   /** Which start of the app the first two are of. */
   opened: number;
 }
@@ -75,7 +75,39 @@ export interface ChatWorld {
   mine: Readonly<Record<string, Mine>>;
   /** The line up to which a person had looked before the prototype opened. */
   lookedAt: number;
+  /** What the app has loaded of each bot's lines, where it has pages; without an entry it's the first one. */
+  pages: Readonly<Record<string, Pages>>;
 }
+
+/** How many lines the app loads at a time, as today. */
+export const PAGE = 50;
+export interface Pages {
+  /** The newest line when the app was opened: every one after it came while it's open, and is there. */
+  opened: number;
+  /** How many pages of those before it were loaded. */
+  count: number;
+}
+
+/** Of `lines` those the app has: what came while it's open, and the pages that were loaded before it. */
+export function loadedOf<T extends { id: number }>(
+  chat: ChatWorld,
+  bot: string,
+  lines: readonly T[],
+): readonly T[] {
+  const { opened, count } = pagesOf(chat, bot);
+  const newer = lines.findIndex(({ id }) => id > opened);
+  const before = newer === -1 ? lines.length : newer;
+  return lines.slice(Math.max(0, before - count * PAGE));
+}
+
+const pagesOf = (chat: ChatWorld, bot: string): Pages =>
+  chat.pages[bot] ?? { opened: chat.rooms[bot]?.at(-1)?.id ?? 0, count: 1 };
+
+/** The first page of each bot's lines, as the app has them right after it was opened. */
+export const firstPages = (rooms: ChatWorld["rooms"]): ChatWorld["pages"] =>
+  Object.fromEntries(
+    Object.entries(rooms).map(([bot, lines]) => [bot, { opened: lines.at(-1)?.id ?? 0, count: 1 }]),
+  );
 
 /** What the bar makes happen in the chat. */
 export type MadeChat =
@@ -94,18 +126,15 @@ export type ChatAction =
   | { do: "make"; what: MadeChat }
   | { do: "keep-class"; server: ServerId; one: ChatClass }
   | { do: "delete-class"; server: ServerId; id: string }
-  /** A new rule comes last among its kind, or first with `first`. */
-  | { do: "keep-rule"; server: ServerId; one: ChatRule; first?: boolean }
+  /** A new rule comes last among its kind; `brings` is the class it gives, where that's new too. */
+  | { do: "keep-rule"; server: ServerId; one: ChatRule; brings?: ChatClass }
   | { do: "move-rule"; server: ServerId; id: string; by: 1 | -1 }
   | { do: "delete-rule"; server: ServerId; id: string }
-  | {
-      do: "suggest";
-      server: ServerId;
-      rule: ChatRule;
-      brings: ChatClass | null;
-      first: boolean;
-    }
+  /** Somebody without the right says what lines are: only by a start, and only a class there is. */
+  | { do: "suggest"; server: ServerId; rule: ChatRule }
   | { do: "answer"; id: string; takes: boolean }
+  /** Loads so many more pages of a bot's lines. */
+  | { do: "load"; bot: string; pages: number }
   | { do: "mine"; isKept: boolean; change: Partial<Mine> }
   | { do: "edition"; bot: string; edition: Edition }
   /** The bar's "Your right": the same bots, seen by the Owner or by a Member. */
@@ -124,9 +153,10 @@ const FIRST_TIME = (chat: ChatWorld, opened: number): Mine => ({
   chip: "all",
   unfolded: [],
   looked: Object.fromEntries(
-    ["all", "bot", "replies", "money", "players", "quiet"].map((chip) => [chip, chat.lookedAt]),
+    ["all", "bot", "replies", "payments", "players", "away"].map((chip) => [chip, chat.lookedAt]),
   ),
   seen: [],
+  knowsNameless: false,
   opened,
 });
 
@@ -135,7 +165,7 @@ export function mineOf(world: World, isKept: boolean): Mine {
   const opened = world.setup?.opened ?? 0;
   const chat = world.chat;
   if (chat === null) {
-    return { chip: "all", unfolded: [], looked: {}, seen: [], opened };
+    return { chip: "all", unfolded: [], looked: {}, seen: [], knowsNameless: false, opened };
   }
   const own = chat.mine[world.me] ?? FIRST_TIME(chat, opened);
   return isKept || own.opened === opened ? own : { ...own, chip: "all", unfolded: [], opened };
@@ -525,26 +555,26 @@ function madeInChat(world: World, what: MadeChat): World {
       return withChat(world, { prefix: chat.prefix === VOTE ? "[Voting]" : VOTE });
     case "suggested":
       return suggested(world, "hugo", {
-        rule: {
-          id: "",
-          pattern: "[Vote] {any}",
-          origin: "server",
-          gives: "announcement",
-          within: null,
-        },
-        brings: null,
-        first: false,
+        rule: { id: "", how: "start", pattern: `${chat.prefix} {any}`, gives: "announcement" },
         who: world.me === "kim" ? "robin" : "kim",
       });
     case "reopen":
       return world.setup === null
         ? world
-        : { ...world, setup: { ...world.setup, opened: world.setup.opened + 1 } };
+        : withChat(
+            { ...world, setup: { ...world.setup, opened: world.setup.opened + 1 } },
+            { pages: firstPages(chat.rooms) },
+          );
   }
 }
 
 /** What a person would call the lines `rule` is about. */
-const linesAt = (rule: ChatRule): string => `lines that begin with “${rule.pattern}”`;
+const linesAt = ({ how, pattern }: ChatRule): string =>
+  how === "form"
+    ? `players' lines like “${inWords(pattern)}”`
+    : how === "whole"
+      ? `lines like “${inWords(pattern)}”`
+      : `lines that begin with “${fixedStart(pattern).trim()}”`;
 
 /** `set` for `server` in the place of what was known, with what was done as an event. */
 function changed(
@@ -563,19 +593,22 @@ function changed(
   });
 }
 
-const isPlayers = (rule: ChatRule) => rule.origin === "player";
-
-/** `rules` with `one` in its place, or as the last of its kind; the players' stand first. */
-function withRule(rules: readonly ChatRule[], one: ChatRule, first: boolean): readonly ChatRule[] {
+/** `rules` with `one` in its place, or as the last of its kind that could catch the same lines. */
+export function withRule(rules: readonly ChatRule[], one: ChatRule): readonly ChatRule[] {
   const before = rules.find(({ id }) => id === one.id);
-  if (before !== undefined && isPlayers(before) === isPlayers(one)) {
+  if (before !== undefined && before.how === one.how) {
     return rules.map((rule) => (rule === before ? one : rule));
   }
   const others = rules.filter((rule) => rule !== before);
-  const alike = others.filter((rule) => isPlayers(rule) === isPlayers(one));
-  const rest = others.filter((rule) => isPlayers(rule) !== isPlayers(one));
-  const more = first ? [one, ...alike] : [...alike, one];
-  return isPlayers(one) ? [...more, ...rest] : [...rest, ...more];
+  // A longer start comes before the shorter one that would catch its lines too.
+  const start = fixedStart(one.pattern);
+  const wider = others.findIndex(
+    ({ how, pattern }) =>
+      one.how === "start" && how === "start" && start.startsWith(fixedStart(pattern)),
+  );
+  const last = others.findLastIndex(({ how }) => how === one.how);
+  const at = wider === -1 ? last + 1 : wider;
+  return [...others.slice(0, at), one, ...others.slice(at)];
 }
 
 const named = (world: World, prefix: string): string => `${prefix}-${world.nextId}`;
@@ -583,13 +616,13 @@ const named = (world: World, prefix: string): string => `${prefix}-${world.nextI
 function suggested(
   world: World,
   server: ServerId,
-  { rule, brings, first, who }: Pick<Suggested, "rule" | "brings" | "first" | "who">,
+  { rule, who }: Pick<Suggested, "rule" | "who">,
 ): World {
   const id = named(world, "suggested");
   const next = withChat(world, {
     suggested: [
       ...(world.chat?.suggested ?? []),
-      { id, server, rule: { ...rule, id: `rule-${id}` }, brings, first, who, at: world.clock },
+      { id, server, rule: { ...rule, id: `rule-${id}` }, who, at: world.clock },
     ],
   });
   return happened(next, {
@@ -639,21 +672,25 @@ export function chatDone(world: World, action: ChatAction): World {
       );
     }
     case "keep-rule": {
-      const set = setOf(world, action.server);
+      const before = setOf(world, action.server);
+      const { brings } = action;
+      const set =
+        brings === undefined ? before : { ...before, classes: [...before.classes, brings] };
       const isNew = !set.rules.some(({ id }) => id === action.one.id);
       const gives = classOf(set, action.one.gives)?.name ?? "";
       return changed(
         world,
         action.server,
-        { ...set, rules: withRule(set.rules, action.one, action.first === true) },
+        { ...set, rules: withRule(set.rules, action.one) },
         `${isNew ? "said" : "changed"} that ${linesAt(action.one)} are “${gives}”`,
       );
     }
     case "move-rule": {
       const set = setOf(world, action.server);
-      const at = set.rules.findIndex(({ id }) => id === action.id);
-      const [one, other] = [set.rules[at], set.rules[at + action.by]];
-      if (one === undefined || other === undefined || isPlayers(one) !== isPlayers(other)) {
+      const one = set.rules.find(({ id }) => id === action.id);
+      const alike = set.rules.filter(({ how }) => how === one?.how);
+      const other = one === undefined ? undefined : alike[alike.indexOf(one) + action.by];
+      if (one === undefined || other === undefined) {
         return world;
       }
       return changed(
@@ -694,13 +731,16 @@ export function chatDone(world: World, action: ChatAction): World {
         ? changed(
             next,
             one.server,
-            {
-              classes: one.brings === null ? set.classes : [...set.classes, one.brings],
-              rules: withRule(set.rules, one.rule, one.first),
-            },
+            { ...set, rules: withRule(set.rules, one.rule) },
             `took ${phrase}`,
           )
         : happened(next, { kind: "preset", phrase: `declined ${phrase}`, bot: null });
+    }
+    case "load": {
+      const before = pagesOf(chat, action.bot);
+      return withChat(world, {
+        pages: { ...chat.pages, [action.bot]: { ...before, count: before.count + action.pages } },
+      });
     }
     case "mine": {
       // What isn't kept is forgotten with the first thing somebody sets in a new start of the app.
