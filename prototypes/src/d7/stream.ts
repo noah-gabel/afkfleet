@@ -59,6 +59,8 @@ export interface Stream {
 const COMES_AFTER = 1.2;
 /** The view lags by as much as this once it has fallen behind. */
 const LAG = 3;
+/** It's said a little longer than it's so: never "Live" over a picture that isn't yet. */
+const HOLDS = 0.5;
 const RATE = { well: 30, slowly: 8 };
 
 function useRefusal(bot: Bot): Refusal | null {
@@ -206,7 +208,7 @@ export function useStream(bot: Bot): Stream {
         : begun.isBack
           ? "This window was in the background, so the view had stopped. Getting it again…"
           : `Getting ${bot.name}'s view…`,
-    isBehind: !isRefused && view?.behindUntil != null && life.now < view.behindUntil,
+    isBehind: !isRefused && view?.behindUntil != null && life.now < view.behindUntil + HOLDS,
     isSlow: pc === "slowly",
     isUndrawable: pc === "not",
     hasTextures: textures && pictures === "textures",

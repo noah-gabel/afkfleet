@@ -38,6 +38,10 @@ const MANAGE = "Manage (the Owner)";
 const count = (page, name) => named(page, name).count();
 const isThere = async (page, name) => (await count(page, name)) > 0;
 
+/** BerryBot's row in the column. */
+const rowOf = (page) =>
+  named(page, "bot-row").and(page.locator('[aria-label^="BerryBot"]')).first();
+
 /** The person's game has joined. */
 async function joined(page) {
   await press(page, "play-as");
@@ -137,7 +141,7 @@ const ENDS = {
         await page.waitForTimeout(400);
         await card.locator('[data-name="confirm-yes"]').click();
         await page.waitForTimeout(400);
-        await named(page, "bot-row").and(page.locator('[aria-label^="BerryBot"]')).first().click();
+        await rowOf(page).click();
         await page.waitForTimeout(400);
       } else {
         await press(page, "power-button");
@@ -482,7 +486,9 @@ const CHECKS = {
             : /waits until you give it back/.test(line),
           `the job's line says “${line}”`,
         );
-        const from = await askedOf();
+        /** What got through, or didn't say why: all of it is told, not only the first. */
+        const wrong = [];
+        let from = await askedOf();
         let off = 0;
         for (const room of ["job", "inventory", "chat"]) {
           await press(page, `room-${room}`);
@@ -490,28 +496,49 @@ const CHECKS = {
           const all = (await pressables(page)).filter(({ name }) => !THEIRS.has(name));
           expect(all.length > 0, `nothing can be pressed in “${room}”: that isn't looked at`);
           for (const { nth, name, label } of all) {
-            const one = app(page).locator(`[data-nth="${nth}"]`);
-            if ((await one.count()) === 0) {
+            // Anew each time: what was pressed before may have changed the page.
+            const one = (await pressables(page))[nth];
+            if (one === undefined || one.name !== name) {
+              wrong.push(`“${label || name}” in ${room} is gone`);
               continue;
             }
-            const isOff = (await one.getAttribute("aria-disabled")) === "true";
-            const isRead = (await one.getAttribute("readonly")) !== null;
-            await one.evaluate((it) => {
-              it.focus();
-              it.click();
-            });
+            const isRead = await app(page)
+              .locator(`[data-nth="${nth}"]`)
+              .evaluate((it) => {
+                it.focus();
+                it.click();
+                return it.readOnly === true;
+              });
             await page.waitForTimeout(80);
             const now = await askedOf();
-            expect(now === from, `“${label || name}” in ${room} got through: ${now}`);
-            const sheets = await app(page).locator('[role="dialog"]:not([data-ghost] *)').count();
-            expect(sheets === 0, `“${label || name}” in ${room} opens a sheet`);
+            if (now !== from) {
+              wrong.push(
+                `“${label || name}” in ${room} got through: ${now.slice(from.length).trim()}`,
+              );
+              from = now;
+            }
+            const sheet = app(page).locator('[role="dialog"]:not([data-ghost] *)').last();
+            if ((await sheet.count()) > 0) {
+              wrong.push(`“${label || name}” in ${room} opens a sheet`);
+              await sheet.getByRole("button", { name: "Close" }).first().click();
+              await page.waitForTimeout(700);
+            }
+            if (!(await isThere(page, "rooms"))) {
+              wrong.push(`“${label || name}” in ${room} leads away`);
+              await rowOf(page).click();
+              await page.waitForTimeout(500);
+              await press(page, `room-${room}`);
+            }
             // An empty slot is always off; what moving an item says is looked at below.
-            if (isOff && !isRead && name !== "item-slot") {
+            if (one.isOff && !isRead && name !== "item-slot") {
               off += 1;
               const said = (await wordsOf(page, "note")) ?? "";
-              expect(why.test(said), `“${label || name}” in ${room} says “${said}”`);
+              if (!why.test(said)) {
+                wrong.push(`“${label || name}” in ${room} says “${said}”`);
+              }
             }
           }
+          expect(wrong.length === 0, `${wrong.length}: ${wrong.join("; ")}`);
           if (room === "job") {
             expect((await count(page, "locked-note")) > 0, "no title says that it's off");
           }
@@ -665,7 +692,7 @@ const CHECKS = {
         expect(/sam plays as this bot/.test(head), `the page with ${right}: “${head}”`);
         const line = (await wordsOf(page, "job-line")) ?? "";
         expect(/waits until sam gives it back/.test(line), `its job with ${right}: “${line}”`);
-        const row = named(page, "bot-row").and(page.locator('[aria-label^="BerryBot"]')).first();
+        const row = rowOf(page);
         const label = await row.getAttribute("aria-label");
         expect(/sam plays/.test(label), `its row with ${right}: “${label}”`);
         await press(page, "all-bots");
