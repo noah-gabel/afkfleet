@@ -14,7 +14,10 @@ const folder = () => mkdtempSync(join(TEMP, "one-"));
 const NOW = new Date(2026, 11, 28, 9, 5, 7);
 
 /** A `docker` whose container writes these lines, and the report if there's a text for it. */
-function docker(root, { out = [], errors = [], report, build = 0, code = 0, hold = false, slow = false }) {
+function docker(
+  root,
+  { out = [], errors = [], report, build = 0, code = 0, hold = false, slow = false },
+) {
   const file = join(root, "docker.mjs");
   writeFileSync(
     file,
@@ -55,17 +58,38 @@ const RIG = { udp: "127.0.0.1", advertise: "", minutes: 30 };
 const V = "172.16.0.1";
 const L = "10.0.0.10";
 const four = (address) => ({ address, netmask: "255.255.255.0", family: "IPv4", internal: false });
-const PC = { adapters: () => ({ Ethernet: [four(L)], "vEthernet (WSL)": [four(V)] }), outward: async () => L, physical: async () => ["Ethernet"] };
+const PC = {
+  adapters: () => ({ Ethernet: [four(L)], "vEthernet (WSL)": [four(V)] }),
+  outward: async () => L,
+  physical: async () => ["Ethernet"],
+};
 const never = () => assert.fail("nobody is asked");
 
 async function run(options, { root = folder(), ...more } = {}) {
   const said = [];
-  const code = await visit({ docker: docker(root, options), root, rig: true, to: RIG, firewall: never, say: (line) => said.push(line), now: NOW, ...more });
-  return { root, code, said: said.join("\n"), calls: readFileSync(join(root, "calls.txt"), "utf8") };
+  const code = await visit({
+    docker: docker(root, options),
+    root,
+    rig: true,
+    to: RIG,
+    firewall: never,
+    say: (line) => said.push(line),
+    now: NOW,
+    ...more,
+  });
+  return {
+    root,
+    code,
+    said: said.join("\n"),
+    calls: readFileSync(join(root, "calls.txt"), "utf8"),
+  };
 }
 
 test("a report is named and not shown", async () => {
-  const { root, code, said, calls } = await run({ out: ["LISTENING", "STATUS", "STATUS", "JOINING", "LOGIN", "WRITTEN"], report: "S7MARKreport" });
+  const { root, code, said, calls } = await run({
+    out: ["LISTENING", "STATUS", "STATUS", "JOINING", "LOGIN", "WRITTEN"],
+    report: "S7MARKreport",
+  });
   const file = join(root, "target", "s7-claims-rig", "login-20261228-090507.md");
   assert.equal(code, 0);
   assert.ok(said.includes(file));
@@ -77,7 +101,11 @@ test("a report is named and not shown", async () => {
 });
 
 test("a line that isn't one of the listener's words is counted and never shown", async () => {
-  const { said } = await run({ out: ["LISTENING", "S7MARKline", "LOGIN S7MARK", "FAULT S7MARK", "WRITTEN"], errors: [], report: "x" });
+  const { said } = await run({
+    out: ["LISTENING", "S7MARKline", "LOGIN S7MARK", "FAULT S7MARK", "WRITTEN"],
+    errors: [],
+    report: "x",
+  });
   assert.ok(!said.includes("S7MARK"));
   assert.match(said, /^3 other lines/m);
 });
@@ -110,7 +138,17 @@ test("a build that fails starts nothing", async () => {
 test("without Docker it says so", async () => {
   const root = folder();
   const said = [];
-  assert.equal(await visit({ docker: [join(root, "none")], root, rig: true, to: RIG, firewall: never, say: (line) => said.push(line) }), 1);
+  assert.equal(
+    await visit({
+      docker: [join(root, "none")],
+      root,
+      rig: true,
+      to: RIG,
+      firewall: never,
+      say: (line) => said.push(line),
+    }),
+    1,
+  );
   assert.match(said.join("\n"), /is Docker Desktop installed/);
 });
 
@@ -152,7 +190,10 @@ async function until(what) {
 test("Ctrl-C during the build ends the build and everything it started", async () => {
   const stopped = new AbortController();
   const root = folder();
-  const running = run({ slow: true, out: ["LISTENING", "WRITTEN"], report: "x" }, { root, signal: stopped.signal });
+  const running = run(
+    { slow: true, out: ["LISTENING", "WRITTEN"], report: "x" },
+    { root, signal: stopped.signal },
+  );
   const file = join(root, "building");
   assert.ok(await until(() => existsSync(file) && readFileSync(file, "utf8").includes(" ")));
   const pids = readFileSync(file, "utf8").split(" ").map(Number);
@@ -168,7 +209,11 @@ test("Ctrl-C during the build ends the build and everything it started", async (
 test("where the game looks and doesn't join, its version is named", async () => {
   const hint = /has it updated itself\? The listener says that it's 1\.26\.70/;
   assert.match((await run({ out: ["LISTENING", "STATUS", "FAULT NOBODY"], code: 3 })).said, hint);
-  for (const out of [["LISTENING", "FAULT NOBODY"], ["LISTENING", "STATUS", "JOINING", "FAULT NOBODY"]]) assert.doesNotMatch((await run({ out, code: 3 })).said, hint);
+  for (const out of [
+    ["LISTENING", "FAULT NOBODY"],
+    ["LISTENING", "STATUS", "JOINING", "FAULT NOBODY"],
+  ])
+    assert.doesNotMatch((await run({ out, code: 3 })).said, hint);
   assert.match(heard("LISTENING").says, /In Minecraft 26\.70,/);
 });
 
@@ -180,7 +225,10 @@ test("where the offer is turned down, it's Docker's clock and not the address", 
 
 test("a real run can have its folder elsewhere, and only from another program", async () => {
   const [root, elsewhere] = [folder(), join(folder(), "real")];
-  const { code, calls } = await run({ out: ["LISTENING", "WRITTEN"], report: "x" }, { root, rig: false, folder: elsewhere });
+  const { code, calls } = await run(
+    { out: ["LISTENING", "WRITTEN"], report: "x" },
+    { root, rig: false, folder: elsewhere },
+  );
   assert.equal(code, 0);
   assert.match(calls, /KIND=real/);
   assert.deepEqual(readdirSync(elsewhere).sort(), ["kind", "login-20261228-090507.md"]);
@@ -210,16 +258,38 @@ test("a folder that says nothing yet gets its kind, one that says anything else 
 });
 
 test("the rig's settings work in the rig alone", () => {
-  assert.deepEqual(read([], {}), { rig: false, open: false, adapter: false, over: undefined, raw: undefined });
-  assert.deepEqual(read(["--rig"], { S7_CLAIMS_OVER: "a", S7_CLAIMS_RAW: "b" }), { rig: true, open: false, adapter: false, over: "a", raw: "b" });
+  assert.deepEqual(read([], {}), {
+    rig: false,
+    open: false,
+    adapter: false,
+    over: undefined,
+    raw: undefined,
+  });
+  assert.deepEqual(read(["--rig"], { S7_CLAIMS_OVER: "a", S7_CLAIMS_RAW: "b" }), {
+    rig: true,
+    open: false,
+    adapter: false,
+    over: "a",
+    raw: "b",
+  });
   assert.equal(read(["--rig"], { S7_CLAIMS_ADAPTER: "1" }).adapter, true);
-  for (const name of ["S7_CLAIMS_OVER", "S7_CLAIMS_RAW", "S7_CLAIMS_MAIN", "S7_CLAIMS_ADAPTER"]) assert.throws(() => read([], { [name]: "a" }), Refused);
-  for (const args of [["--real"], ["--rig", "x"], ["target/s7-claims"]]) assert.throws(() => read(args, {}), Refused);
+  for (const name of ["S7_CLAIMS_OVER", "S7_CLAIMS_RAW", "S7_CLAIMS_MAIN", "S7_CLAIMS_ADAPTER"])
+    assert.throws(() => read([], { [name]: "a" }), Refused);
+  for (const args of [["--real"], ["--rig", "x"], ["target/s7-claims"]])
+    assert.throws(() => read(args, {}), Refused);
 });
 
 const OPEN = ["--open-to-my-home-network-once"];
 
-const git = (cwd, ...args) => assert.equal(spawnSync("git", ["-c", "user.name=AfkBot1", "-c", "user.email=afkbot1@example.com", ...args], { cwd, stdio: "ignore" }).status, 0, args.join(" "));
+const git = (cwd, ...args) =>
+  assert.equal(
+    spawnSync("git", ["-c", "user.name=AfkBot1", "-c", "user.email=afkbot1@example.com", ...args], {
+      cwd,
+      stdio: "ignore",
+    }).status,
+    0,
+    args.join(" "),
+  );
 
 /** A repository of its own, as the tool keeps in it that its exception was used. */
 function repository() {
@@ -233,7 +303,11 @@ const REPOSITORY = repository();
 async function chosen(args, { answer = "yes", pc = PC, root = REPOSITORY, env = {} } = {}) {
   const said = [];
   const say = (line) => said.push(line);
-  const to = await choose(read(args, env), { root, pc, say, ask: async (question) => (say(question), answer) });
+  const ask = async (question) => {
+    say(question);
+    return answer;
+  };
+  const to = await choose(read(args, env), { root, pc, say, ask });
   return { to, said: said.join("\n"), root };
 }
 
@@ -245,8 +319,15 @@ test("without a switch it's the address of Docker's own adapter, and nobody is a
 });
 
 test("where that address isn't found it stops, and the home network's never takes its place", async () => {
-  await assert.rejects(chosen([], { pc: { ...PC, adapters: () => ({ "vEthernet (WSL)": [four(L)] }) } }), Refused, "WSL's adapter has the home network's address");
-  await assert.rejects(chosen([], { pc: { adapters: () => ({ Ethernet: [four(L)] }), outward: async () => L } }), Refused);
+  await assert.rejects(
+    chosen([], { pc: { ...PC, adapters: () => ({ "vEthernet (WSL)": [four(L)] }) } }),
+    Refused,
+    "WSL's adapter has the home network's address",
+  );
+  await assert.rejects(
+    chosen([], { pc: { adapters: () => ({ Ethernet: [four(L)] }), outward: async () => L } }),
+    Refused,
+  );
 });
 
 test("the rig never looks for an address of this PC", async () => {
@@ -259,11 +340,20 @@ test("the rig's one case with that address takes the user's own way, and never t
   const theirs = await chosen([]);
   const { to, said } = await chosen(["--rig"], { env, pc: { ...PC, physical: never } });
   assert.deepEqual([to, said], [theirs.to, theirs.said]);
-  await assert.rejects(chosen(["--rig"], { env, pc: { ...PC, adapters: () => ({ Ethernet: [four(L)] }), physical: never } }), Refused);
+  await assert.rejects(
+    chosen(["--rig"], {
+      env,
+      pc: { ...PC, adapters: () => ({ Ethernet: [four(L)] }), physical: never },
+    }),
+    Refused,
+  );
 });
 
 test("the firewall is looked at wherever an address of this PC opens, in the rig too", async () => {
-  const { said } = await run({ out: ["LISTENING", "FAULT NOBODY"] }, { to: { udp: V, advertise: V, minutes: 30 }, firewall: async () => [] });
+  const { said } = await run(
+    { out: ["LISTENING", "FAULT NOBODY"] },
+    { to: { udp: V, advertise: V, minutes: 30 }, firewall: async () => [] },
+  );
   assert.match(said, /no new firewall rule/);
 });
 
@@ -272,28 +362,58 @@ test("the home network's address takes its own switch and a yes, for five minute
   const { once, ...rest } = to;
   assert.deepEqual(rest, { udp: L, advertise: L, minutes: 5 });
   assert.ok(once);
-  for (const words of ['"Ethernet"', "19132 over UDP", "every device in your home network", "five minutes at the most", "stays on 127.0.0.1", "click Cancel", "VPN must be off"]) assert.ok(said.includes(words), words);
+  for (const words of [
+    '"Ethernet"',
+    "19132 over UDP",
+    "every device in your home network",
+    "five minutes at the most",
+    "stays on 127.0.0.1",
+    "click Cancel",
+    "VPN must be off",
+  ])
+    assert.ok(said.includes(words), words);
   assert.ok(!said.includes(L));
 });
 
 test("over an adapter that isn't a real network card nothing opens, and nobody is asked", async () => {
-  await assert.rejects(choose(read(OPEN, {}), { root: REPOSITORY, pc: { ...PC, physical: async () => ["WLAN"] }, ask: never, say: never }), /VPN/);
+  await assert.rejects(
+    choose(read(OPEN, {}), {
+      root: REPOSITORY,
+      pc: { ...PC, physical: async () => ["WLAN"] },
+      ask: never,
+      say: never,
+    }),
+    /VPN/,
+  );
 });
 
 test("anything but yes opens nothing", async () => {
-  for (const answer of ["", "y", "Yes", "yes ", "no", "ja"]) await assert.rejects(chosen(OPEN, { answer }), Refused, answer);
+  for (const answer of ["", "y", "Yes", "yes ", "no", "ja"])
+    await assert.rejects(chosen(OPEN, { answer }), Refused, answer);
 });
 
 test("nothing but the whole switch turns it on", () => {
   assert.equal(read(OPEN, {}).open, true);
-  for (const args of [["--open"], ["--open-to-my-home-network"], [...OPEN, "--rig"], ["--rig", ...OPEN], [...OPEN, ...OPEN], [`${OPEN[0]}=1`]]) assert.throws(() => read(args, {}), Refused);
+  for (const args of [
+    ["--open"],
+    ["--open-to-my-home-network"],
+    [...OPEN, "--rig"],
+    ["--rig", ...OPEN],
+    [...OPEN, ...OPEN],
+    [`${OPEN[0]}=1`],
+  ])
+    assert.throws(() => read(args, {}), Refused);
   assert.throws(() => read(OPEN, { S7_CLAIMS_OVER: "a" }), Refused);
-  for (const name of ["S7_OPEN", "S7_UDP", "S7_ADVERTISE", "S7_MINUTES"]) assert.equal(read([], { [name]: "1" }).open, false);
+  for (const name of ["S7_OPEN", "S7_UDP", "S7_ADVERTISE", "S7_MINUTES"])
+    assert.equal(read([], { [name]: "1" }).open, false);
 });
 
 test("it's for one run: the second is refused before anybody is asked", async () => {
   const { to, root } = await chosen(OPEN, { root: repository() });
-  const first = await run({ out: ["LISTENING", "FAULT NOBODY"], code: 3 }, { root, rig: false, to, firewall: async () => [] });
+  const first = await run(
+    { out: ["LISTENING", "FAULT NOBODY"], code: 3 },
+    { root, rig: false, to, firewall: async () => [] },
+  );
   assert.equal(first.code, 1);
   await assert.rejects(chosen(OPEN, { root }), /was allowed for one run/);
   assert.deepEqual((await chosen([], { root })).to.udp, V, "the other way isn't used up");
@@ -305,8 +425,12 @@ test("the one run counts in every worktree of the repository, and is kept in the
   const other = join(folder(), "other");
   git(root, "worktree", "add", "-q", "--detach", other);
   const { to } = await chosen(OPEN, { root: other });
-  await run({ out: ["LISTENING", "FAULT NOBODY"], code: 3 }, { root: other, rig: false, to, firewall: async () => [] });
-  for (const one of [root, other]) await assert.rejects(chosen(OPEN, { root: one }), /was allowed for one run/);
+  await run(
+    { out: ["LISTENING", "FAULT NOBODY"], code: 3 },
+    { root: other, rig: false, to, firewall: async () => [] },
+  );
+  for (const one of [root, other])
+    await assert.rejects(chosen(OPEN, { root: one }), /was allowed for one run/);
   assert.ok(readdirSync(join(root, ".git")).some((name) => name.includes("home-network")));
 });
 
@@ -316,35 +440,65 @@ test("where git can't say which repository this is, the exception isn't for now"
 
 test("a start that Docker refused doesn't use the one run up", async () => {
   const { to, root } = await chosen(OPEN, { root: repository() });
-  await run({ errors: ["ports are not available"], code: 1 }, { root, rig: false, to, firewall: async () => [] });
+  await run(
+    { errors: ["ports are not available"], code: 1 },
+    { root, rig: false, to, firewall: async () => [] },
+  );
   assert.deepEqual((await chosen(OPEN, { root })).to.udp, L);
 });
 
 test("Ctrl-C before the start starts nothing", async () => {
   const stopped = new AbortController();
-  const firewall = async () => (stopped.abort(), []);
-  const { code, said, calls } = await run({ out: ["LISTENING", "WRITTEN"], report: "x" }, { rig: false, to: { ...RIG, udp: V }, firewall, signal: stopped.signal });
+  const firewall = async () => {
+    stopped.abort();
+    return [];
+  };
+  const { code, said, calls } = await run(
+    { out: ["LISTENING", "WRITTEN"], report: "x" },
+    { rig: false, to: { ...RIG, udp: V }, firewall, signal: stopped.signal },
+  );
   assert.equal(code, 1);
   assert.ok(!calls.includes(" run "));
   assert.match(said, /Stopped\. Nothing was started\./);
 });
 
 test("Docker gets the address for the start alone, and nothing that is said or kept has it", async () => {
-  for (const [args, address, minutes] of [[[], V, 30], [OPEN, L, 5]]) {
+  for (const [args, address, minutes] of [
+    [[], V, 30],
+    [OPEN, L, 5],
+  ]) {
     const { to } = await chosen(args);
-    const { root, said, calls } = await run({ errors: [`ports are not available: ${address}:19132/udp is taken, ${address}`], code: 1 }, { rig: false, to, firewall: async () => [] });
-    const [start, ...others] = [...calls.split("\n").filter((line) => line.includes(" run ")), ...calls.split("\n").filter((line) => line && !line.includes(" run "))];
+    const { root, said, calls } = await run(
+      { errors: [`ports are not available: ${address}:19132/udp is taken, ${address}`], code: 1 },
+      { rig: false, to, firewall: async () => [] },
+    );
+    const [start, ...others] = [
+      ...calls.split("\n").filter((line) => line.includes(" run ")),
+      ...calls.split("\n").filter((line) => line && !line.includes(" run ")),
+    ];
     assert.ok(start.endsWith(`UDP=${address} ADVERTISE=${address} MINUTES=${minutes}`), start);
-    assert.ok(others.length >= 2 && others.every((line) => line.includes("UDP=127.0.0.1 ADVERTISE= ")), others.join("\n"));
+    assert.ok(
+      others.length >= 2 && others.every((line) => line.includes("UDP=127.0.0.1 ADVERTISE= ")),
+      others.join("\n"),
+    );
     assert.match(said, /ports are not available: \(this PC's address\):19132/);
     assert.ok(!said.includes(address));
-    for (const file of readdirSync(join(root, "target"), { recursive: true, withFileTypes: true }).filter((one) => one.isFile()))
-      assert.ok(!readFileSync(join(file.parentPath, file.name), "utf8").includes(address), file.name);
+    for (const file of readdirSync(join(root, "target"), {
+      recursive: true,
+      withFileTypes: true,
+    }).filter((one) => one.isFile()))
+      assert.ok(
+        !readFileSync(join(file.parentPath, file.name), "utf8").includes(address),
+        file.name,
+      );
   }
 });
 
 test("when the time is over the container goes, also if it doesn't end by itself", async () => {
-  const { calls, said, code } = await run({ out: ["LISTENING"], hold: true }, { rig: false, to: { udp: L, advertise: L, minutes: 5 }, minute: 100, firewall: async () => [] });
+  const { calls, said, code } = await run(
+    { out: ["LISTENING"], hold: true },
+    { rig: false, to: { udp: L, advertise: L, minutes: 5 }, minute: 100, firewall: async () => [] },
+  );
   assert.equal(code, 1);
   assert.match(calls, /^rm --force afkfleet-s7-claims-listener /m);
   assert.match(said, /The time is over\./);
@@ -353,7 +507,13 @@ test("when the time is over the container goes, also if it doesn't end by itself
 test("a firewall rule that Windows made meanwhile is named with the way to remove it", async () => {
   const old = { action: "Allow", on: true, name: "old" };
   const made = { action: "Allow", on: true, name: "UDP Query User{1}C:\\it's" };
-  const after = async (...answers) => (await run({ out: ["LISTENING", "FAULT NOBODY"] }, { rig: false, to: { ...RIG, udp: V }, firewall: async () => answers.shift() })).said;
+  const after = async (...answers) =>
+    (
+      await run(
+        { out: ["LISTENING", "FAULT NOBODY"] },
+        { rig: false, to: { ...RIG, udp: V }, firewall: async () => answers.shift() },
+      )
+    ).said;
   const said = await after([old], [old, made]);
   assert.match(said, /a new firewall rule for Docker/);
   assert.ok(said.includes("Remove-NetFirewallRule -Name 'UDP Query User{1}C:\\it''s'"));
@@ -366,12 +526,26 @@ test("a firewall rule that Windows made meanwhile is named with the way to remov
 test("only the listener's own words are heard", () => {
   assert.equal(heard("LOGIN").word, "LOGIN");
   assert.equal(heard("FAULT PLACE").fault, "PLACE");
-  for (const line of ["", "login", "LOGIN ", "FAULT", "FAULT ", "FAULT toString", "toString", "constructor", "__proto__"]) assert.equal(heard(line), null);
+  for (const line of [
+    "",
+    "login",
+    "LOGIN ",
+    "FAULT",
+    "FAULT ",
+    "FAULT toString",
+    "toString",
+    "constructor",
+    "__proto__",
+  ])
+    assert.equal(heard(line), null);
 });
 
 test("every word and every fault of the listener's has a sentence", () => {
   const java = (name) => readFileSync(join(import.meta.dirname, "src/s7/claims", name), "utf8");
-  const words = java("Listen.java").match(/enum Word \{([^}]*)\}/)[1].split(",").map((word) => word.trim());
+  const words = java("Listen.java")
+    .match(/enum Word \{([^}]*)\}/)[1]
+    .split(",")
+    .map((word) => word.trim());
   const faults = [...java("Fault.java").matchAll(/^ {4}([A-Z_]+)[,;]$/gm)].map((found) => found[1]);
   assert.equal(words.length, 9);
   assert.equal(faults.length, 12);
@@ -384,8 +558,19 @@ test("the time in the name is two digits each", () => assert.equal(stamp(NOW), "
 test("the compose file keeps the listener on this PC and out of every log", () => {
   const compose = readFileSync(join(import.meta.dirname, "compose.yaml"), "utf8");
   const ports = [...compose.matchAll(/^ {6}- "(.*:19132:19132.*)"$/gm)].map((found) => found[1]);
-  assert.deepEqual(ports, ["127.0.0.1:19132:19132/tcp", "${S7_UDP:?run.mjs starts this}:19132:19132/udp"]);
-  for (const line of ["driver: none", "read_only: true", "cap_drop: [ALL]", "core: 1", "DefaultGatewayIPv4: 10.213.77.14", "enable_ipv6: false", 'dns: ["127.0.0.1"]', "no-new-privileges:true"])
+  assert.equal(ports.length, 2);
+  assert.equal(ports[0], "127.0.0.1:19132:19132/tcp");
+  assert.match(ports[1], /^\$\{S7_UDP:\?run\.mjs starts this\}:19132:19132\/udp$/);
+  for (const line of [
+    "driver: none",
+    "read_only: true",
+    "cap_drop: [ALL]",
+    "core: 1",
+    "DefaultGatewayIPv4: 10.213.77.14",
+    "enable_ipv6: false",
+    'dns: ["127.0.0.1"]',
+    "no-new-privileges:true",
+  ])
     assert.ok(compose.includes(line), line);
   assert.equal(compose.match(/mem_limit: (.*)/)[1], compose.match(/memswap_limit: (.*)/)[1]);
   assert.ok(existsSync(join(import.meta.dirname, "log4j2.xml")));

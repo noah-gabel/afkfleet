@@ -6,5 +6,10 @@ import { join, resolve, sep } from "node:path";
 import { main } from "../run.mjs";
 
 const folder = resolve(process.argv[2] ?? "");
-if (!folder.startsWith(join(resolve(import.meta.dirname, "../../../.."), "target", "s7-claims-tests") + sep)) throw new Error("that isn't a folder of the rig's");
+if (
+  !folder.startsWith(
+    join(resolve(import.meta.dirname, "../../../.."), "target", "s7-claims-tests") + sep,
+  )
+)
+  throw new Error("that isn't a folder of the rig's");
 await main([], process.env, { folder });

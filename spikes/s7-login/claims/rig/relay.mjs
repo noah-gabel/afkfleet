@@ -22,10 +22,15 @@ export function rewritten(bytes, address, via) {
     const lines = body.split("\n").flatMap((line) => {
       const words = line.split(" ");
       if (!line.startsWith("a=candidate:")) return [line];
-      return words[4] === address ? [[...words.slice(0, 4), via.address, String(via.port), ...words.slice(6)].join(" ")] : [];
+      return words[4] === address
+        ? [[...words.slice(0, 4), via.address, String(via.port), ...words.slice(6)].join(" ")]
+        : [];
     });
     const answer = Buffer.from(lines.join("\n"), "latin1");
-    whole.push(Buffer.from(head.replace(/^(content-length: *)\d+(\r)$/im, `$1${answer.length}$2`), "latin1"), answer);
+    whole.push(
+      Buffer.from(head.replace(/^(content-length: *)\d+(\r)$/im, `$1${answer.length}$2`), "latin1"),
+      answer,
+    );
     rest = rest.subarray(end + 4 + length);
   }
   return { answers: Buffer.concat(whole), rest };
@@ -64,7 +69,10 @@ export async function relay({ port, to, listener, address }) {
     server.on("end", () => client.end());
     for (const socket of [client, server]) {
       socket.on("error", () => {});
-      socket.on("close", () => (client.destroy(), server.destroy()));
+      socket.on("close", () => {
+        client.destroy();
+        server.destroy();
+      });
     }
   });
   await new Promise((done) => udp.bind(port, "127.0.0.1", done));
