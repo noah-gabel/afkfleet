@@ -2,17 +2,19 @@
 //! as a player sees it, cleaned, and with every icon marked.
 
 use crate::script::menu::ServerText;
-use crate::text::{LineBreaks, sanitize};
+use crate::text::{SECTION_SIGN, is_bidi_control, is_invisible};
 
 /// A piece of a text a server draws, as it's handed to [`HudText`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Piece<'a> {
-    /// Text in the game's own letters.
+    /// Text a player reads as it's written.
     Text(&'a str),
-    /// Text in a font of the server's own. Only its resource pack says what
-    /// its characters look like, so each is an icon to a reader: a `1` in it
-    /// can be drawn as anything.
-    OwnFont(&'a str),
+    /// Text that isn't what a player reads, so each character is an icon:
+    /// - in a font of the server's own, whose resource pack alone says what a
+    ///   `1` looks like;
+    /// - obfuscated: a client draws other characters all the time;
+    /// - struck through: it's crossed out, as an old price is.
+    Masked(&'a str),
     /// Something drawn that has no text here: a sprite, a player's head, the
     /// name of a key.
     Drawn,
@@ -28,9 +30,17 @@ pub enum Piece<'a> {
 ///   piece's end is dropped and never eats the next piece's first character.
 ///   Otherwise `1§` and `50M` would read as 10 million.
 /// - **Every icon is [`HudText::ICON`]:** a private-use character, a
-///   character of a server's own font, and what has no text at all. What an
-///   icon looks like is in the server's resource pack, which a bot never
-///   loads; a reader only needs to know that something is drawn there.
+///   character of a text that's [masked](Piece::Masked), and what has no text
+///   at all. What an icon looks like is in the server's resource pack, which a
+///   bot never loads; a reader only needs to know that something is drawn
+///   there.
+/// - **A code can mask too:** what follows `§k` (obfuscated) or `§m` (struck
+///   through) is icons until a reset or a colour, which ends both as in the
+///   game.
+/// - **What may be drawn as a gap is an icon:** a line break, a tab and any
+///   other control character, a Hangul filler, a line's separator. Only what
+///   has no width of its own goes without a trace. Otherwise `5` and `7` with
+///   a gap between them would read as 57.
 /// - **At most [`HudText::MAX_CHARS`] characters.** One that's longer is
 ///   [cut](HudText::is_cut), and nothing is read from it for certain: the
 ///   rest of a number may be missing.
@@ -58,16 +68,31 @@ impl HudText {
         if self.cut {
             return;
         }
-        let (raw, is_icon) = match piece {
+        let (raw, all_masked) = match piece {
             Piece::Text(text) => (text, false),
-            Piece::OwnFont(text) => (text, true),
+            Piece::Masked(text) => (text, true),
             Piece::Drawn => (Self::DRAWN, true),
         };
-        let room = Self::MAX_CHARS.saturating_sub(self.chars);
-        let cleaned = sanitize(raw, room, LineBreaks::Strip);
-        self.cut = cleaned.truncated;
-        for c in cleaned.text.chars() {
-            let is_icon = is_icon || is_private_use(c);
+        let mut is_masked = all_masked;
+        let mut chars = raw.chars();
+        while let Some(c) = chars.next() {
+            if c == SECTION_SIGN {
+                is_masked = match chars.next().map(|code| code.to_ascii_lowercase()) {
+                    Some('k' | 'm') => true,
+                    Some('r' | '0'..='9' | 'a'..='f') => all_masked,
+                    _ => is_masked,
+                };
+                continue;
+            }
+            let is_gap = is_a_gap(c);
+            if !is_gap && (is_bidi_control(c) || is_invisible(c)) {
+                continue;
+            }
+            if self.chars == Self::MAX_CHARS {
+                self.cut = true;
+                return;
+            }
+            let is_icon = is_masked || is_gap || is_private_use(c);
             self.text.push(if is_icon { Self::ICON } else { c });
             self.chars += 1;
         }
@@ -105,6 +130,25 @@ impl<'a> FromIterator<Piece<'a>> for HudText {
 /// characters mean what a server's resource pack draws for them.
 const fn is_private_use(c: char) -> bool {
     matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{FFFFD}' | '\u{100000}'..='\u{10FFFD}')
+}
+
+/// Whether `c` has no letter and may be drawn as a gap all the same, or as a
+/// box: a control character, or one of those a cleaned text leaves out for
+/// being blank and not for having no width. The soft hyphen is one: it may be
+/// drawn as a hyphen.
+const fn is_a_gap(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{AD}'
+                | '\u{115F}'
+                | '\u{1160}'
+                | '\u{180E}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{3164}'
+                | '\u{FFA0}'
+        )
 }
 
 /// What stands for the icons at one place in a text that's shown: the box a
@@ -147,10 +191,29 @@ mod tests {
     #[case::a_code_split_in_two(&[Piece::Text("Money 1§"), Piece::Text("50M")], "Money 150M")]
     #[case::a_private_use_character(&[Piece::Text("\u{E123} Money")], "\u{E000} Money")]
     #[case::one_of_the_last_plane(&[Piece::Text("\u{10FFFD}5")], "\u{E000}5")]
-    #[case::an_own_font(&[Piece::OwnFont("a1"), Piece::Text("5")], "\u{E000}\u{E000}5")]
-    #[case::a_code_in_an_own_font(&[Piece::OwnFont("§61")], "\u{E000}")]
+    #[case::an_own_font(&[Piece::Masked("a1"), Piece::Text("5")], "\u{E000}\u{E000}5")]
+    #[case::a_code_in_an_own_font(&[Piece::Masked("§61")], "\u{E000}")]
     #[case::a_sprite(&[Piece::Drawn, Piece::Text(" 5")], "\u{E000} 5")]
-    #[case::a_line_break(&[Piece::Text("Money\n5")], "Money5")]
+    #[case::obfuscated(&[Piece::Text("Money §k12")], "Money \u{E000}\u{E000}")]
+    #[case::struck_through(&[Piece::Text("§m12")], "\u{E000}\u{E000}")]
+    #[case::a_capital_code(&[Piece::Text("§K1§M2")], "\u{E000}\u{E000}")]
+    #[case::a_reset(&[Piece::Text("§k1§r2")], "\u{E000}2")]
+    #[case::a_capital_reset(&[Piece::Text("§k1§R2")], "\u{E000}2")]
+    #[case::a_color_ends_it(&[Piece::Text("§k1§a2§m3§F4")], "\u{E000}2\u{E000}4")]
+    #[case::another_style_doesnt(&[Piece::Text("§k1§l2§z3")], "\u{E000}\u{E000}\u{E000}")]
+    #[case::the_next_piece_has_its_own(&[Piece::Text("§k1"), Piece::Text("2")], "\u{E000}2")]
+    #[case::a_reset_in_an_own_font(&[Piece::Masked("1§r2§a3")], "\u{E000}\u{E000}\u{E000}")]
+    #[case::a_line_break(&[Piece::Text("5\n7")], "5\u{E000}7")]
+    #[case::a_tab(&[Piece::Text("5\t7")], "5\u{E000}7")]
+    #[case::the_hangul_filler(&[Piece::Text("5\u{3164}7")], "5\u{E000}7")]
+    #[case::the_leading_filler(&[Piece::Text("5\u{115F}7")], "5\u{E000}7")]
+    #[case::the_halfwidth_filler(&[Piece::Text("5\u{FFA0}7")], "5\u{E000}7")]
+    #[case::the_vowel_filler(&[Piece::Text("5\u{1160}7")], "5\u{E000}7")]
+    #[case::a_line_separator(&[Piece::Text("5\u{2028}7\u{2029}")], "5\u{E000}7\u{E000}")]
+    #[case::a_soft_hyphen(&[Piece::Text("5\u{AD}7")], "5\u{E000}7")]
+    #[case::a_vowel_separator(&[Piece::Text("5\u{180E}7")], "5\u{E000}7")]
+    #[case::a_control_character(&[Piece::Text("5\u{1}7\u{7F}")], "5\u{E000}7\u{E000}")]
+    #[case::no_width_in_an_own_font(&[Piece::Masked("\u{200B}")], "")]
     #[case::an_invisible_character(&[Piece::Text("Mon\u{200B}ey")], "Money")]
     #[case::a_direction_override(&[Piece::Text("\u{202E}Money")], "Money")]
     #[case::spaces_stay(&[Piece::Text("  Money  ")], "  Money  ")]
@@ -173,7 +236,7 @@ mod tests {
         #[case] kept: usize,
         #[case] cut: bool,
     ) {
-        for piece in [Piece::Text("\u{1F600}"), Piece::OwnFont("a"), Piece::Drawn] {
+        for piece in [Piece::Text("\u{1F600}"), Piece::Masked("a"), Piece::Drawn] {
             let text: HudText = std::iter::repeat_n(piece, sent).collect();
 
             assert_eq!(text.as_str().chars().count(), kept, "{piece:?}");
@@ -215,7 +278,8 @@ mod tests {
             ".{0,40}",
             proptest::collection::vec(
                 prop::sample::select(vec![
-                    '§', '1', I, '\u{F8FF}', '\u{202E}', '\u{200B}', ' ', 'k'
+                    '§', '1', I, '\u{F8FF}', '\u{202E}', '\u{200B}', ' ', 'k', 'r', '\t',
+                    '\u{3164}'
                 ]),
                 0..300,
             )
@@ -231,7 +295,7 @@ mod tests {
                 .iter()
                 .map(|(kind, text)| match kind {
                     0 => Piece::Text(text),
-                    1 => Piece::OwnFont(text),
+                    1 => Piece::Masked(text),
                     _ => Piece::Drawn,
                 })
                 .collect();

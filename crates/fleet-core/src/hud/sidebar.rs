@@ -1,6 +1,8 @@
 //! [`Sidebar`]: the lines a player sees at one moment, and reading a value
 //! from them by its label.
 
+use core::fmt;
+
 use super::coordinates::reads_as_coordinates;
 use super::reader::{Begins, from_a_labels_start, value_of};
 use super::text::{HudText, shown};
@@ -30,8 +32,9 @@ enum Seen {
     },
 }
 
-/// One line as it's drawn.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One line as it's drawn. Its [`Debug`](fmt::Debug) shows no line that
+/// reads as coordinates.
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Line {
     /// The team's prefix, the entry's name and the team's suffix, joined.
     pub(super) text: String,
@@ -41,6 +44,20 @@ pub(super) struct Line {
     pub(super) number: Number,
     /// Whether every part of it is as the server has it now.
     pub(super) current: bool,
+}
+
+impl fmt::Debug for Line {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut line = f.debug_struct("Line");
+        if self.reads_as_coordinates() {
+            line.field("text", &format_args!("(coordinates)"));
+        } else {
+            line.field("text", &self.text).field("number", &self.number);
+        }
+        line.field("goes_on", &self.goes_on)
+            .field("current", &self.current)
+            .finish()
+    }
 }
 
 impl Line {
@@ -56,11 +73,12 @@ impl Line {
         SidebarLine::Shown { text, number }
     }
 
-    /// Reads `rest`, this line's text behind a label, as `kind` says.
-    fn read(&self, rest: &str, kind: ValueKind) -> ValueRead {
+    /// Reads `rest`, this line's text behind `label`, as `kind` says.
+    fn read(&self, label: &Label, rest: &str, kind: ValueKind) -> ValueRead {
         if self.reads_as_coordinates() {
             return ValueRead::NotKnown;
         }
+        let is_parted = label.is_parted_by_a_dash(rest);
         let rest = rest.trim();
         let (value, is_whole) = match (&self.number, rest.is_empty()) {
             (Number::Fixed(number), _) => {
@@ -72,7 +90,8 @@ impl Line {
             (Number::Score(_) | Number::Blank, _) => (rest.to_owned(), true),
         };
         let (text, all) = shown(&value, ValueRead::MAX_CHARS);
-        let is_certain = is_whole && all && !self.goes_on && !value.contains(HudText::ICON);
+        let is_certain =
+            is_whole && all && !self.goes_on && !is_parted && !value.contains(HudText::ICON);
         match value_of(&value, kind) {
             Some(value) if is_certain => ValueRead::Read { value, text },
             _ => ValueRead::OwnText(text),
@@ -178,7 +197,9 @@ impl Sidebar {
     ///
     /// - **Read** is only what a player can't read otherwise: the line is
     ///   there once, whole and as the server has it now, no icon stands
-    ///   behind the label, and the value has one reading.
+    ///   behind the label, and the value has one reading. A `-` right behind
+    ///   the label's last letter or digit divides the two and is no sign:
+    ///   `Money-5` isn't read, `Money -5` is.
     /// - A line that isn't current counts by the words it had last: with the
     ///   label, it's not known whether it's still that line.
     /// - A line nobody could read has no words, so it's never a second line
@@ -197,7 +218,9 @@ impl Sidebar {
             .map(|line| (line, label.begins(&line.text, line.goes_on)))
             .filter(|(_, begins)| *begins != Begins::No);
         match (found.next(), found.next()) {
-            (Some((line, Begins::With(rest))), None) if line.current => line.read(rest, kind),
+            (Some((line, Begins::With(rest))), None) if line.current => {
+                line.read(label, rest, kind)
+            }
             (None, _) if complete && lines.iter().all(|line| line.current) => ValueRead::Missing,
             _ => ValueRead::NotKnown,
         }
@@ -287,8 +310,86 @@ mod tests {
     #[case::an_icon_behind_the_number("Money 1 \u{E101}", "1 \u{25A1}")]
     #[case::an_icon_in_the_number("Money 1\u{E101}5", "1\u{25A1}5")]
     #[case::an_icon_before_the_number("Money \u{E101} 15", "\u{25A1} 15")]
+    // What a player can't read, or reads as an old price.
+    #[case::an_obfuscated_number("Money §k12345", "\u{25A1}")]
+    #[case::an_obfuscated_end("Money 1§k2", "1\u{25A1}")]
+    #[case::a_number_struck_through("Money §m500", "\u{25A1}")]
+    #[case::a_number_behind_an_old_one("Money §m500§r 400", "\u{25A1} 400")]
+    #[case::a_gap_in_the_number("Money 5\u{3164}7", "5\u{25A1}7")]
+    #[case::a_tab_in_the_number("Money 5\t7", "5\u{25A1}7")]
+    // The dash divides the label from its value, or it's a sign.
+    #[case::a_dash_right_behind_the_label("Money-270,30M", "-270,30M")]
     fn what_isnt_certain_is_the_servers_own_text(#[case] drawn: &str, #[case] shown: &str) {
         assert_eq!(sidebar(&[drawn]).read(&label("Money"), AMOUNT), own(shown));
+    }
+
+    #[rstest]
+    #[case::a_range("Lobby 1", "Lobby 1-5", AMOUNT, own("-5"))]
+    #[case::behind_a_letter_outside_ascii("Men\u{FC}", "Men\u{FC}-5", AMOUNT, own("-5"))]
+    #[case::words("Clan", "Clan-Miners", ValueKind::Text, own("-Miners"))]
+    #[case::behind_a_space("Money", "Money -5", AMOUNT, amount(-5.0, "-5"))]
+    #[case::behind_a_colon("Money:", "Money:-5", AMOUNT, amount(-5.0, "-5"))]
+    #[case::between_words("Clan", "Clan Mini-Miners", ValueKind::Text, ValueRead::Read {
+        value: Value::Words,
+        text: ServerText::clean("Mini-Miners", 64),
+    })]
+    fn a_dash_right_behind_a_word_is_no_sign(
+        #[case] named: &str,
+        #[case] drawn: &str,
+        #[case] kind: ValueKind,
+        #[case] read: ValueRead,
+    ) {
+        assert_eq!(sidebar(&[drawn]).read(&label(named), kind), read);
+    }
+
+    /// The server put it at the line's other end: nothing joins the two.
+    #[test]
+    fn a_sign_in_the_numbers_place_is_one() {
+        let line = Line {
+            number: Number::Fixed(text("-5")),
+            ..line("Money")
+        };
+
+        let read = Sidebar::of(vec![line], true).read(&label("Money"), AMOUNT);
+
+        assert_eq!(read, amount(-5.0, "-5"));
+    }
+
+    #[test]
+    fn a_reset_gives_the_letters_back() {
+        let sidebar = sidebar(&["§kxx§r Money 5M", "§m---§r Stars 12"]);
+
+        assert_eq!(sidebar.read(&label("Money"), AMOUNT), amount(5e6, "5M"));
+        assert_eq!(sidebar.read(&label("Stars"), AMOUNT), amount(12.0, "12"));
+    }
+
+    /// Whoever prints a sidebar never prints a place, wherever on the line
+    /// it stands and however old the line is.
+    #[test]
+    fn debugging_shows_no_line_that_reads_as_coordinates() {
+        let sidebar = Sidebar::of(
+            vec![
+                line("Money 5M"),
+                line("Base 7531 64 -2468"),
+                Line {
+                    number: Number::Fixed(text("7531 64 -2468")),
+                    ..line("Base")
+                },
+                Line {
+                    current: false,
+                    ..line("Base 7531 64 -2468")
+                },
+            ],
+            true,
+        );
+
+        for printed in [format!("{sidebar:?}"), format!("{sidebar:#?}")] {
+            assert!(printed.contains("Money 5M"), "{printed}");
+            for part in ["7531", "2468", "Base"] {
+                assert!(!printed.contains(part), "{printed}");
+            }
+            assert_eq!(printed.matches("coordinates").count(), 3, "{printed}");
+        }
     }
 
     /// Only the server's resource pack says what the icon says.

@@ -204,7 +204,7 @@ fn a_score_is_drawn_as_its_entry_says_and_else_as_its_objective_does() {
         ("b", 4, NumberFormat::Plain),
         ("c", 3, NumberFormat::Blank),
         ("d", 2, NumberFormat::Fixed(text("270,30M"))),
-        ("e", 1, NumberFormat::OwnFont),
+        ("e", 1, NumberFormat::Masked),
     ] {
         board.apply(BoardUpdate::Score {
             objective: HUD,
@@ -971,7 +971,7 @@ fn format() -> impl Strategy<Value = NumberFormat> {
     prop_oneof![
         3 => Just(NumberFormat::Blank),
         1 => Just(NumberFormat::Plain),
-        1 => Just(NumberFormat::OwnFont),
+        1 => Just(NumberFormat::Masked),
         2 => words().prop_map(NumberFormat::Fixed),
     ]
 }

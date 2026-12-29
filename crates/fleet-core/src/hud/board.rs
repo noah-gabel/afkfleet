@@ -118,7 +118,7 @@ pub enum NumberFormat {
     #[default]
     Plain,
     /// The score itself, in a font of the server's own.
-    OwnFont,
+    Masked,
     /// Nothing.
     Blank,
     /// This text in the score's place.
@@ -726,7 +726,7 @@ impl Board {
             NumberFormat::Blank => Number::Blank,
             NumberFormat::Fixed(text) => Number::Fixed(text.clone()),
             NumberFormat::Plain => Number::Score(one(Piece::Text(&entry.score.to_string()))),
-            NumberFormat::OwnFont => Number::Score(one(Piece::OwnFont(&entry.score.to_string()))),
+            NumberFormat::Masked => Number::Score(one(Piece::Masked(&entry.score.to_string()))),
         };
         let owners;
         let name = if let Some(name) = &entry.name {

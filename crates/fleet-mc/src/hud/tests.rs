@@ -13,6 +13,7 @@ use azalea::protocol::packets::game::{
 };
 use azalea::{FormattedText, chat::style::Style};
 use fleet_core::hud::{Label, SidebarLine, Value, ValueKind, ValueRead};
+use fleet_core::script::menu::ServerText;
 use fleet_testkit::log_capture;
 use rstest::rstest;
 
@@ -155,6 +156,13 @@ fn fixed(json: &str) -> number_formatting::NumberFormat {
 fn styled(font: Option<&str>) -> number_formatting::NumberFormat {
     let mut style = Style::new();
     style.font = font.map(str::to_owned);
+    number_formatting::NumberFormat::Styled { style }
+}
+
+fn masked(obfuscated: bool, strikethrough: bool) -> number_formatting::NumberFormat {
+    let mut style = Style::new();
+    style.obfuscated = Some(obfuscated);
+    style.strikethrough = Some(strikethrough);
     number_formatting::NumberFormat::Styled { style }
 }
 
@@ -354,12 +362,42 @@ fn a_line_is_read_however_a_server_builds_it(
     assert_eq!(amount(&scene.money()), Some(5e6), "{:?}", scene.money());
 }
 
+/// A server may hide what stands there, or cross out what no longer holds.
+#[rstest]
+#[case::by_a_code_in_the_owners_name(score("Money §k12345", 1, None, Some(BLANK)))]
+#[case::by_a_code_in_a_text(score("a", 1, Some("Money §m12345".into()), Some(BLANK)))]
+#[case::by_a_style(score(
+    "a",
+    1,
+    Some(text(r#"{"text":"Money ","extra":[{"text":"00000","obfuscated":true}]}"#)),
+    Some(BLANK),
+))]
+#[case::in_the_numbers_place(score(
+    "Money",
+    1,
+    None,
+    Some(fixed(r#"{"text":"500","strikethrough":true}"#)),
+))]
+fn an_amount_a_player_doesnt_read_as_written_is_the_servers_own_text(
+    #[case] line: ClientboundGamePacket,
+) {
+    let mut scene = Scene::showing(&[]);
+
+    scene.frame(&[line]);
+
+    let own = ServerText::clean("□", ValueRead::MAX_CHARS);
+    assert_eq!(scene.money(), ValueRead::OwnText(own));
+}
+
 /// The score is a signed number that goes over the wire as an unsigned one.
 #[rstest]
 #[case::below_zero(-5, None, "Kills|-5")]
 #[case::the_least(i32::MIN, None, "Kills|-2147483648")]
 #[case::in_a_style(7, Some(styled(None)), "Kills|7")]
 #[case::in_a_font_of_the_servers(17, Some(styled(Some("example:digits"))), "Kills|□")]
+#[case::obfuscated(17, Some(masked(true, false)), "Kills|□")]
+#[case::struck_through(17, Some(masked(false, true)), "Kills|□")]
+#[case::neither(17, Some(masked(false, false)), "Kills|17")]
 fn a_score_is_shown_as_its_format_says(
     #[case] value: i32,
     #[case] format: Option<number_formatting::NumberFormat>,

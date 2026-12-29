@@ -56,6 +56,12 @@ impl Label {
         &self.0
     }
 
+    /// Whether `rest`, what follows the label on its line, begins with a `-`
+    /// that divides the two and is no sign.
+    pub(super) fn is_parted_by_a_dash(&self, rest: &str) -> bool {
+        rest.starts_with('-') && !is_a_sign_behind(self.as_str().chars().next_back())
+    }
+
     /// Whether `text`, a line's text with its icons marked, begins with this
     /// label; `goes_on` if more is drawn behind it than is known.
     pub(super) fn begins<'a>(&self, text: &'a str, goes_on: bool) -> Begins<'a> {

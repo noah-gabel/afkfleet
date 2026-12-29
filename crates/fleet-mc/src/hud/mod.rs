@@ -54,7 +54,7 @@ use fleet_core::hud::{
 };
 use tracing::debug;
 
-use self::text::{hud_text, is_the_games_font};
+use self::text::{Look, hud_text};
 use crate::unread::Unread;
 
 /// On the bot: the scoreboard its server told it of.
@@ -256,10 +256,10 @@ fn format_of(told: &number_formatting::NumberFormat) -> NumberFormat {
     match told {
         number_formatting::NumberFormat::Blank => NumberFormat::Blank,
         number_formatting::NumberFormat::Styled { style } => {
-            if is_the_games_font(style.font.as_deref()) {
+            if Look::default().with(style).is_read_as_written() {
                 NumberFormat::Plain
             } else {
-                NumberFormat::OwnFont
+                NumberFormat::Masked
             }
         }
         number_formatting::NumberFormat::Fixed { value } => NumberFormat::Fixed(hud_text(value)),

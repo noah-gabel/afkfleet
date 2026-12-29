@@ -2,13 +2,19 @@
 //! sees, within a fixed budget.
 //!
 //! The session's other texts go through `events::render`, which drops what
-//! has no letters and says nothing of a font. A value is read from these, so
+//! has no letters and says nothing of a style. A value is read from these, so
 //! an icon has to stay where it stands: `1<icon>5` is not 15, and a digit in a
 //! font of the server's own is whatever its resource pack draws for it
-//! ([`Piece`]).
+//! ([`Piece`]). Nor does a player read an obfuscated digit, or one that's
+//! struck through, as what it says.
 //!
-//! - **A font is a parent's until a part names its own,** as for every part of
-//!   a style. azalea keeps a style as it was sent, so the walk hands it down.
+//! - **A part has its parent's style until it names its own,** each of the
+//!   three by itself. azalea keeps a style as it was sent, so the walk hands
+//!   it down. It makes styles of the formatting codes in a text too, but for
+//!   an owner's name, a bare argument and a template: there the codes are
+//!   fleet-core's to read ([`HudText`]). Behind such a style of its own a
+//!   colour doesn't end what an earlier code began, as it does in the game:
+//!   what a player would read there is an icon here.
 //! - **What isn't text is an icon:** a sprite, a player's head, a key's name,
 //!   and the scores, selectors and NBT a server left unresolved. A number with
 //!   decimals among a translation's arguments is one too: azalea narrows it as
@@ -24,6 +30,7 @@
 
 use azalea::FormattedText;
 use azalea::chat::component::translatable::{PrimitiveOrComponent, TranslatableComponent};
+use azalea::chat::style::Style;
 use fleet_core::hud::{HudText, Piece};
 
 /// The most work one text takes: a component is 1, a text or a template its
@@ -35,7 +42,7 @@ pub(super) fn hud_text(from: &FormattedText) -> HudText {
     let mut walk = Walk {
         text: HudText::default(),
         left: MAX_COST,
-        stack: vec![Step::Component(from, None)],
+        stack: vec![Step::Component(from, Look::default())],
     };
     // Nothing goes behind a text that's cut.
     while !walk.text.is_cut()
@@ -46,26 +53,44 @@ pub(super) fn hud_text(from: &FormattedText) -> HudText {
     walk.text
 }
 
-/// Whether a text in `font` is drawn in the game's own letters.
-pub(super) fn is_the_games_font(font: Option<&str>) -> bool {
-    font.is_none_or(|font| {
-        let name = font.strip_prefix("minecraft:").unwrap_or(font);
-        matches!(name, "default" | "uniform")
-    })
+/// What of a text's style says whether a player reads it as it's written; the
+/// game's own letters, plainly drawn, without any.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Look<'a> {
+    /// The font, as the server names it.
+    font: Option<&'a str>,
+    is_obfuscated: bool,
+    is_struck_through: bool,
 }
 
-/// The font a text is drawn in, as the server names it; the game's own
-/// without one.
-type Font<'a> = Option<&'a str>;
+impl<'a> Look<'a> {
+    /// How a part with `style` looks inside a text that looks like this.
+    pub(super) fn with(self, style: &'a Style) -> Self {
+        Self {
+            font: style.font.as_deref().or(self.font),
+            is_obfuscated: style.obfuscated.unwrap_or(self.is_obfuscated),
+            is_struck_through: style.strikethrough.unwrap_or(self.is_struck_through),
+        }
+    }
 
-/// What's left to walk, innermost last, each in the font around it.
+    /// Whether a player reads the text as what it says.
+    pub(super) fn is_read_as_written(self) -> bool {
+        let is_the_games_font = self.font.is_none_or(|font| {
+            let name = font.strip_prefix("minecraft:").unwrap_or(font);
+            matches!(name, "default" | "uniform")
+        });
+        is_the_games_font && !self.is_obfuscated && !self.is_struck_through
+    }
+}
+
+/// What's left to walk, innermost last, each in the look around it.
 enum Step<'a> {
     /// A component, then its siblings.
-    Component(&'a FormattedText, Font<'a>),
+    Component(&'a FormattedText, Look<'a>),
     /// The siblings that aren't walked yet.
-    Siblings(core::slice::Iter<'a, FormattedText>, Font<'a>),
+    Siblings(core::slice::Iter<'a, FormattedText>, Look<'a>),
     /// The rest of a translation.
-    Parts(std::vec::IntoIter<Part<'a>>, Font<'a>),
+    Parts(std::vec::IntoIter<Part<'a>>, Look<'a>),
 }
 
 /// A part of a translation.
@@ -87,32 +112,32 @@ struct Walk<'a> {
 impl<'a> Walk<'a> {
     fn take(&mut self, step: Step<'a>) {
         match step {
-            Step::Component(component, font) => self.component(component, font),
-            Step::Siblings(mut siblings, font) => {
+            Step::Component(component, look) => self.component(component, look),
+            Step::Siblings(mut siblings, look) => {
                 if let Some(next) = siblings.next() {
-                    self.stack.push(Step::Siblings(siblings, font));
-                    self.stack.push(Step::Component(next, font));
+                    self.stack.push(Step::Siblings(siblings, look));
+                    self.stack.push(Step::Component(next, look));
                 }
             }
-            Step::Parts(mut parts, font) => {
+            Step::Parts(mut parts, look) => {
                 if let Some(next) = parts.next() {
-                    self.stack.push(Step::Parts(parts, font));
-                    self.part(next, font);
+                    self.stack.push(Step::Parts(parts, look));
+                    self.part(next, look);
                 }
             }
         }
     }
 
-    fn component(&mut self, component: &'a FormattedText, around: Font<'a>) {
+    fn component(&mut self, component: &'a FormattedText, around: Look<'a>) {
         if !self.pays(1) {
             return;
         }
         let base = component.get_base();
-        let font = base.style.font.as_deref().or(around);
-        self.stack.push(Step::Siblings(base.siblings.iter(), font));
+        let look = around.with(&base.style);
+        self.stack.push(Step::Siblings(base.siblings.iter(), look));
         match component {
-            FormattedText::Text(text) => self.write(&text.text, font),
-            FormattedText::Translatable(translation) => self.translation(translation, font),
+            FormattedText::Text(text) => self.write(&text.text, look),
+            FormattedText::Translatable(translation) => self.translation(translation, look),
             FormattedText::Keybind(_)
             | FormattedText::Score(_)
             | FormattedText::Selector(_)
@@ -121,7 +146,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn translation(&mut self, translation: &'a TranslatableComponent, font: Font<'a>) {
+    fn translation(&mut self, translation: &'a TranslatableComponent, look: Look<'a>) {
         let template = azalea_language::get(&translation.key)
             .or(translation.fallback.as_deref())
             .unwrap_or(&translation.key);
@@ -129,19 +154,19 @@ impl<'a> Walk<'a> {
             return;
         }
         if let Some(parts) = parts(template, &translation.args) {
-            self.stack.push(Step::Parts(parts.into_iter(), font));
+            self.stack.push(Step::Parts(parts.into_iter(), look));
         } else {
-            self.write(template, font);
+            self.write(template, look);
         }
     }
 
-    fn part(&mut self, part: Part<'a>, font: Font<'a>) {
+    fn part(&mut self, part: Part<'a>, look: Look<'a>) {
         match part {
-            Part::Text(text) => self.write(text, font),
+            Part::Text(text) => self.write(text, look),
             Part::Argument(PrimitiveOrComponent::FormattedText(component)) => {
-                self.stack.push(Step::Component(component, font));
+                self.stack.push(Step::Component(component, look));
             }
-            Part::Argument(PrimitiveOrComponent::String(text)) => self.write(text, font),
+            Part::Argument(PrimitiveOrComponent::String(text)) => self.write(text, look),
             Part::Argument(PrimitiveOrComponent::Float(_) | PrimitiveOrComponent::Double(_)) => {
                 self.text.push(Piece::Drawn);
             }
@@ -150,18 +175,18 @@ impl<'a> Walk<'a> {
                 | PrimitiveOrComponent::Integer(_)
                 | PrimitiveOrComponent::Long(_)
                 | PrimitiveOrComponent::Boolean(_)),
-            ) => self.write(&whole.to_string(), font),
+            ) => self.write(&whole.to_string(), look),
         }
     }
 
     /// Puts `text` behind the others, as much of it as the budget has.
-    fn write(&mut self, text: &str, font: Font<'_>) {
+    fn write(&mut self, text: &str, look: Look<'_>) {
         let within = text.get(..text.floor_char_boundary(self.left));
         let within = within.unwrap_or_default();
-        self.text.push(if is_the_games_font(font) {
+        self.text.push(if look.is_read_as_written() {
             Piece::Text(within)
         } else {
-            Piece::OwnFont(within)
+            Piece::Masked(within)
         });
         self.pays(text.len());
     }
@@ -268,6 +293,53 @@ mod tests {
         assert_eq!(shown(json), seen);
     }
 
+    /// An obfuscated text is drawn as other characters all the time, and one
+    /// that's struck through is what no longer holds.
+    #[rstest]
+    #[case::obfuscated(
+        r#"{"text":"Money ","extra":[{"text":"00","obfuscated":true}]}"#,
+        "Money ##"
+    )]
+    #[case::struck_through(
+        r#"{"text":"Money ","extra":[{"text":"50","strikethrough":true}," 40"]}"#,
+        "Money ## 40"
+    )]
+    #[case::an_obfuscating_code(r#""Money §k12""#, "Money ##")]
+    #[case::a_striking_code(r#""Money §m12""#, "Money ##")]
+    #[case::handed_down(r#"{"text":"1","obfuscated":true,"extra":["2",{"text":"3"}]}"#, "###")]
+    #[case::a_striking_style_handed_down(
+        r#"{"text":"1","strikethrough":true,"extra":["2"]}"#,
+        "##"
+    )]
+    #[case::taken_back(
+        r#"{"text":"1","obfuscated":true,"extra":[{"text":"2","obfuscated":false}]}"#,
+        "#2"
+    )]
+    #[case::a_striking_style_taken_back(
+        r#"{"text":"1","strikethrough":true,"extra":[{"text":"2","strikethrough":false}]}"#,
+        "#2"
+    )]
+    #[case::one_of_two_taken_back(
+        r#"{"text":"1","strikethrough":true,"obfuscated":true,"extra":[{"text":"2","obfuscated":false}]}"#,
+        "##"
+    )]
+    #[case::a_reset(r#""§k1§r2§m3§r4""#, "#2#4")]
+    #[case::a_reset_in_an_obfuscated_text(r#"{"text":"1§r2","obfuscated":true}"#, "##")]
+    #[case::said_of_a_font_too(
+        r#"{"text":"1","font":"example:digits","extra":[{"text":"2","obfuscated":false}]}"#,
+        "##"
+    )]
+    #[case::into_a_translation(
+        r#"{"translate":"t.x","fallback":"a%s","with":["5",{"text":"1"}],"obfuscated":true}"#,
+        "##"
+    )]
+    #[case::a_code_in_a_template(r#"{"translate":"t.x","fallback":"§k1%s2","with":["3"]}"#, "#32")]
+    #[case::a_code_in_an_argument(r#"{"translate":"t.x","fallback":"1%s2","with":["§k3"]}"#, "1#2")]
+    #[case::a_code_in_a_key(r#"{"translate":"§k12"}"#, "##")]
+    fn a_text_a_player_doesnt_read_as_written_is_icons(#[case] json: &str, #[case] seen: &str) {
+        assert_eq!(shown(json), seen);
+    }
+
     fn text_of(name: &str) -> String {
         name.to_owned()
     }
@@ -307,6 +379,20 @@ mod tests {
     }
 
     /// The bare texts among a translation's arguments are in its font too.
+    #[test]
+    fn a_code_in_a_bare_argument_masks_it_alone() {
+        let arguments = vec![PrimitiveOrComponent::String("§k51".to_owned())];
+        let translation = TranslatableComponent::with_fallback(
+            "t.x".to_owned(),
+            Some("5%s7".to_owned()),
+            arguments,
+        );
+
+        let seen = hud_text(&FormattedText::Translatable(translation));
+
+        assert_eq!(seen.as_str().replace(HudText::ICON, "#"), "5##7");
+    }
+
     #[test]
     fn a_bare_argument_in_a_servers_own_font_is_an_icon() {
         let arguments = vec![PrimitiveOrComponent::String("51".to_owned())];
