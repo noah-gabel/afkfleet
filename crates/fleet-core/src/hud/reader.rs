@@ -89,6 +89,13 @@ fn in_one_word(last: char, next: char) -> bool {
     (last.is_alphabetic() && next.is_alphabetic()) || (last.is_numeric() && next.is_numeric())
 }
 
+/// Whether a `-` in front of a number is its sign, `before` being what
+/// stands right before the `-`: not behind a letter or a digit, as in `Tier-2`
+/// and `Lobby 1-5`.
+pub(super) fn is_a_sign_behind(before: Option<char>) -> bool {
+    !before.is_some_and(char::is_alphanumeric)
+}
+
 /// Whether a line begins with a label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Begins<'a> {
@@ -206,6 +213,7 @@ fn count(text: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::script::amount::find_amount;
     use proptest::prelude::*;
     use rstest::rstest;
 
@@ -281,6 +289,20 @@ mod tests {
 
         assert_eq!(label.begins("Top 1 500", false), Begins::With(" 500"));
         assert_eq!(label.begins("Top 10 500", false), Begins::No);
+    }
+
+    /// Over ASCII it's what a script's `number(text)` goes by
+    /// ([`find_amount`]). Any other letter counts here too: the scripts' leaves
+    /// them out for the languages that write no space between words.
+    #[test]
+    fn a_dash_is_a_sign_where_it_is_one_to_a_script() {
+        for before in ' '..='~' {
+            let is_sign = find_amount(&format!("{before}-5"), DecimalMark::Point) == Some(-5.0);
+
+            assert_eq!(is_a_sign_behind(Some(before)), is_sign, "{before:?}");
+        }
+        assert!(is_a_sign_behind(None));
+        assert!(!is_a_sign_behind(Some('\u{FC}')));
     }
 
     #[rstest]
