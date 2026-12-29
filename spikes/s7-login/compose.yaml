@@ -27,6 +27,8 @@ services:
       # A stack at a time, slot to slot, as a Bedrock client sends it: the plugin never makes one request
       # of several of the bot's clicks (Shifts.java; the user's word in S7.md, point 4).
       S7_SHIFT: "single"
+      # The device's name in the login: "0" leaves out that it's the bot (the tool's --no-device-label).
+      S7_LABEL: "${S7_LABEL:-1}"
       # This run's own word, by which the tool knows the plugin's lines (Entry.java).
       S7_WORD: "${S7_WORD:-}"
     ports:

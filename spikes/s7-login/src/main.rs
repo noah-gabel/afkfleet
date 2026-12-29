@@ -126,10 +126,12 @@ async fn agreed(visit: &Visit) -> bool {
         "This joins {}:{} ONCE with a Bedrock account, stays {} s and leaves.\n\
          - Use a SPARE account you can afford to lose, on a server that allows you to do this.\n\
          - The login is Microsoft's own page, in your browser. This tool never sees the password.\n\
+         - {}\n\
          - {}",
         visit.host,
         visit.port,
         visit.stay.as_secs(),
+        visit.device(),
         if visit.keep {
             "The login STAYS on this PC afterwards (--keep), until --forget."
         } else {

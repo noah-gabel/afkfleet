@@ -7,6 +7,7 @@ A throwaway tool of spike S7 ([`docs/spikes/S7.md`](../../docs/spikes/S7.md), Pl
 ## Before you start
 
 - **You must be allowed to do this on that server.** Many servers forbid bots and changed clients, and some ban for them. Read its rules or ask its team. The tool does nothing to look like a person or to get past a server's checks: the login names its device "afkfleet bot", which the server can read. ViaBedrock fills in the rest, and that calls it a Windows PC with a mouse.
+- **`--no-device-label` leaves that name out.** The device then has the name ViaBedrock gives it, a Windows PC's, and the server can't read from it any more that a bot joins. Nothing else changes. The tool says at its start which of the two it sends.
 - **Use a spare account you can afford to lose.**
 - Docker Desktop must run, with about 10 GB of memory free.
 - **Don't let the PC sleep or hibernate during a run,** and start no rig run (`rig/run.sh`) beside it: both use the same container's name, and the rig would end the real run.
@@ -107,6 +108,16 @@ Whether a proxy such as Velocity stands in front of the server is **a guess**: f
 - It listens on `127.0.0.1:25582` alone, and the bot connects only there.
 - **Over plain HTTP the login's Minecraft token crosses the network unencrypted.** Most servers have no certificate, so the first step of the join goes that way; the summary names it. The token holds the account's name and Xbox ID, which whoever listens in on the way can read. It's bound to a key that isn't sent, so it's of no use for a login by itself.
 - Building needs the crates in `Cargo.lock`, ViaProxy 3.5.1 from GitHub and a Java image, both by the checksums the rig uses.
+
+## What the login says
+
+ViaBedrock's login, with these put right by the spike's plugin (`Current.java` in [`s7-bedrock`](../s7-bedrock/)), as ViaBedrock had them outdated or wrong:
+
+- **The server's address** has the scheme and the port twice (`http://mc.example.com:19132:19132`), as the game writes it. The scheme is the one the server really answered on.
+- **`SelfSignedId` is empty,** and there's no `IsEditorMode` and no made-up `Certificate`: the game sends none of them.
+- **Before the login,** the question for the server's status says which version and protocol ask. It doesn't name a platform.
+
+Everything else stays as ViaBedrock has it: device, skin, settings, the claims' order. `claims/rig/points.json` holds the game's form of each point, and the rig holds our login against it.
 
 ## What can go wrong at a real server
 
@@ -218,6 +229,7 @@ Get-NetFirewallApplicationFilter | Where-Object Program -like '*\com.docker.back
 node --test spikes/s7-login/claims/adapters.test.mjs spikes/s7-login/claims/run.test.mjs spikes/s7-login/claims/rig/rig.test.mjs
 node spikes/s7-login/claims/rig/run.mjs image all            # made-up logins, with a mark in their values
 node spikes/s7-login/claims/rig/run.mjs ours keep image compared   # our translator's own login, as the baseline
+node spikes/s7-login/claims/rig/run.mjs points label         # the six points in the game's form, and the login without our device's name
 node spikes/s7-login/claims/rig/run.mjs adapter              # the same login by the user's own way
 node spikes/s7-login/claims/rig/run.mjs down
 ```

@@ -81,6 +81,14 @@ fn compose(visit: Option<&Visit>, account: &Path, keep: bool) -> Command {
         .env("S7_ACCOUNT", account)
         .env("S7_KEEP", if keep { "1" } else { "0" })
         .env(
+            "S7_LABEL",
+            if visit.is_none_or(|visit| visit.label) {
+                "1"
+            } else {
+                "0"
+            },
+        )
+        .env(
             "S7_HOST",
             visit.map_or("unset", |visit| visit.host.as_str()),
         )
@@ -246,5 +254,34 @@ async fn pass(
         {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn label(visit: Option<&Visit>) -> Option<String> {
+        compose(visit, Path::new("account"), false)
+            .as_std()
+            .get_envs()
+            .find(|(name, _)| *name == "S7_LABEL")
+            .and_then(|(_, value)| value?.to_str().map(str::to_owned))
+    }
+
+    #[test]
+    fn the_translator_leaves_the_devices_name_out_only_where_the_switch_was_given() {
+        let mut visit = Visit {
+            host: "mc.example.com".into(),
+            port: 19132,
+            stay: Duration::from_secs(120),
+            trial: None,
+            keep: false,
+            label: true,
+        };
+        assert_eq!(label(Some(&visit)).as_deref(), Some("1"));
+        assert_eq!(label(None).as_deref(), Some("1"));
+        visit.label = false;
+        assert_eq!(label(Some(&visit)).as_deref(), Some("0"));
     }
 }

@@ -678,6 +678,7 @@ mod tests {
             stay: Duration::from_secs(120),
             trial: None,
             keep: false,
+            label: true,
         };
         Shared::new(Log::new(&out, "test").unwrap(), &visit)
     }
