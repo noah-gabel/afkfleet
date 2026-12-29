@@ -643,9 +643,9 @@ const d5 = (o, chat, more = {}) => ({
 /** The chat's last line with `words` in it, in the middle, and a press on it. */
 const chatLine = (page, words) => named(page, "chat-line").filter({ hasText: words }).last();
 const toLine = (words) => async (page) => {
-  // What isn't loaded yet comes by scrolling up.
+  // What isn't loaded yet comes with the button at the head: in a tall window nothing scrolls.
   for (let i = 0; i < 20 && (await chatLine(page, words).count()) === 0; i += 1) {
-    await named(page, "stream").evaluate((one) => one.scrollTo({ top: 0 }));
+    await named(page, "earlier-more").evaluate((one) => one.click());
     await page.waitForTimeout(200);
   }
   await chatLine(page, words).evaluate((one) => one.scrollIntoView({ block: "center" }));
