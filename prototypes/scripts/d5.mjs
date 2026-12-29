@@ -6,6 +6,7 @@ export const NAMES = {
   a: "A · Marked lines",
   b: "B · Channels",
   c: "C · Folded stream",
+  d: "D · Folded, by pointing",
 };
 export const STREAM = '[data-name="stream"]';
 export const LINE = `${STREAM} [data-name="chat-line"]`;
@@ -33,8 +34,8 @@ export const FORGED_LINES = [
   ],
   [`[Bank] ${PAID_900} « Trader22`, "a plugin that puts the message before the name"],
 ];
-/** The classes whose lines stand out. */
-export const STANDS_OUT = ["money", "payment", "reply", "sale"];
+/** The meanings whose lines stand out. */
+export const STANDS_OUT = ["payment", "reply", "sale"];
 export const PLUGIN_WHISPER = "[Fieldmouse -> me] are you a bot?";
 /** What the bot said in the hour before, which the server sent back to it, and what the server put oddly. */
 export const ECHO = "back in an hour";
@@ -79,8 +80,11 @@ export const linesOf = (page) =>
           )
           .trim(),
         is: one.dataset.class,
-        classOrigin: one.dataset.classOrigin,
-        origin: one.dataset.origin,
+        /** What its class means, and who wrote it as far as the app knows. */
+        means: one.dataset.means,
+        writer: one.dataset.writer,
+        /** How many lines it stands for: an announcement that was said again is one row. */
+        holds: Number(one.dataset.holds ?? 1),
         toBot: one.dataset.toBot ?? null,
         badge: one.querySelector('[data-name="line-badge"]')?.textContent ?? "",
       }));
@@ -146,6 +150,24 @@ export async function backToChat(page, option) {
   await page.waitForTimeout(500);
 }
 
+/** Everything the app hasn't loaded yet, by the button over the lines. */
+export async function loadAll(page) {
+  for (let i = 0; i < 60 && (await named(page, "earlier-more").count()) > 0; i += 1) {
+    await named(page, "earlier-more").evaluate((one) => one.click());
+    await page.waitForTimeout(80);
+  }
+}
+
+/** A press on the newest line of its own with `words` in it, in the options whose lines can be pressed. */
+export async function pressLine(page, words) {
+  await named(page, "chat-line")
+    .filter({ hasText: words })
+    .last()
+    .locator('[data-name="line"]')
+    .click();
+  await page.waitForTimeout(400);
+}
+
 /** By mouse, from the chat: the vote adverts get a class that's quiet. It ends in the chat. */
 export async function sayVotes(page, option) {
   if (option === "a") {
@@ -161,20 +183,18 @@ export async function sayVotes(page, option) {
     await page.waitForTimeout(400);
     await backToChat(page, option);
   } else if (option === "b") {
-    await named(page, "chat-line")
-      .filter({ hasText: ADVERT })
-      .last()
-      .locator('[data-name="line"]')
-      .click();
-    await page.waitForTimeout(400);
+    await pressLine(page, ADVERT);
+    await press(page, "by-server");
     await press(page, "choose-announcement");
+    await press(page, "keep");
+  } else if (option === "d") {
+    await pressLine(page, ADVERT);
+    await press(page, "in-my-way");
     await press(page, "keep");
   } else {
     await press(page, "chat-rules");
     await press(page, "known-noise");
-    for (const nth of [0, 1]) {
-      await named(page, "to-tick").filter({ hasText: ADVERT }).nth(nth).click();
-    }
+    await named(page, "to-tick").filter({ hasText: ADVERT }).first().click();
     await press(page, "keep");
     await backToChat(page, option);
   }
@@ -183,12 +203,7 @@ export async function sayVotes(page, option) {
 /** By mouse, from the chat: to "Try a line", which every option has where its rules are made. */
 export async function openTry(page, option) {
   if (option === "b") {
-    await named(page, "chat-line")
-      .filter({ hasText: "[HugoSMP]" })
-      .last()
-      .locator('[data-name="line"]')
-      .click();
-    await page.waitForTimeout(400);
+    await pressLine(page, "[HugoSMP]");
     await press(page, "edit-the-rule");
   } else {
     await press(page, "chat-rules");
@@ -224,9 +239,9 @@ const tried = (page) =>
     const line = one.querySelector('[data-name="one-line"]');
     return {
       is: line.dataset.class,
-      origin: line.dataset.origin,
+      means: line.dataset.means,
+      writer: line.dataset.writer,
       text: line.querySelector('[data-name="line-text"]').textContent,
       because: one.querySelector('[data-name="tried-because"]').innerText,
-      isDoubtful: one.querySelector('[data-name="could-be-players"]') !== null,
     };
   });

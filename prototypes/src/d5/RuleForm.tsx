@@ -103,6 +103,7 @@ export function RuleForm({
         </p>
       </div>
       <PatternField
+        key={how}
         first={first}
         how={how}
         pattern={pattern}

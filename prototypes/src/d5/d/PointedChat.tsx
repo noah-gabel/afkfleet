@@ -54,9 +54,15 @@ export function PointedChat({ bot }: { bot: Bot }) {
       chip === "bot"
         ? toBot.map(({ id }) => id)
         : rows.flatMap((row) =>
-            row.is === "line" ? [row.read.id] : row.is === "repeat" ? [row.at] : [],
+            row.is === "line"
+              ? [row.read.id]
+              : row.is === "repeat"
+                ? [row.at]
+                : open.includes(row.id)
+                  ? row.lines.map(({ id }) => id).toReversed()
+                  : [],
           ),
-    [chip, toBot, rows],
+    [chip, toBot, rows, open],
   );
   const { stop, setAt, onKeyDown } = useRowKeys(ids);
 

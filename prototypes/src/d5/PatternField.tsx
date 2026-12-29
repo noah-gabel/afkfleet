@@ -1,6 +1,6 @@
 // A rule as text, for whoever wants it. What changes in such lines is put in with a button, where the cursor
 // is, so nobody types a brace; and a line picked from the chat comes with its parts proposed (as in D9-5).
-import { type RefObject, useMemo, useRef } from "react";
+import { type RefObject, useMemo, useRef, useState } from "react";
 import { Field, INPUT } from "../d3/shared/fields";
 import { Button, cx } from "../shared/ui";
 import {
@@ -54,6 +54,8 @@ export function PatternField({
 }) {
   const own = useRef<HTMLInputElement>(null);
   const field = first ?? own;
+  /** The line that was taken last: with the keys, the list goes on from it. */
+  const [taken, setTaken] = useState("");
   const names = useMemo(() => playersIn(reads, bot), [reads, bot]);
   const toPick = useMemo(
     () =>
@@ -118,16 +120,17 @@ export function PatternField({
         <select
           data-name="rule-from-line"
           aria-label="Take a line from the chat"
-          value=""
-          onChange={({ target: { value } }) =>
+          value={toPick.includes(taken) ? taken : ""}
+          onChange={({ target: { value } }) => {
+            setTaken(value);
             onChange(
               how === "whole"
                 ? wholeOf(value, names)
                 : how === "start"
                   ? startOf(value)
                   : (guessedForm(value, names) ?? value),
-            )
-          }
+            );
+          }}
           className={cx(
             INPUT,
             "h-7 w-0 min-w-44 flex-1 px-2 text-note [&_option]:bg-popover [&_option]:text-popover-foreground",
