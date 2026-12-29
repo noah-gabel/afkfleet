@@ -217,6 +217,7 @@ public final class Tests {
         });
         ALL.put("the report's head says what the last look and the names don't cover", () -> {
             final String head = report("{}");
+            has(head, "strike it in both");
             has(head, "a second net");
             has(head, "under 6 characters");
             has(head, "Another person's player name");

@@ -84,7 +84,7 @@ final class Report {
         this.line("");
         this.line("- **\"same\" says something too:** the game sent exactly what our translator sends, and that can be looked up.");
         this.line("- **Where a claim has only two values, \"different\" tells the value as well as \"same\" does.** Part 2 names those claims. Where it has a few, such as `UIProfile` or `GuiScale`, \"different\" still narrows it down.");
-        this.line("- Strike what you don't want to say, for instance a language, a setting or something about your skin.");
+        this.line("- Strike what you don't want to say, for instance a language, a setting or something about your skin. A claim stands in part 2's table, and often in the lists above it too: strike it in both.");
         this.line("- **Part 3 wasn't in your order.** It has the names, types and formats in the login's other tokens, which a server's check may read as well. There's no value in it. Strike it if you don't want to pass it on.");
         this.line("- **Part 4 wasn't in your order either.** It has the names, types and formats in what the game asked over HTTP before it logged in: the headers, the fields, and its offer for the connection. There's no value in it, not even a version. Strike it if you don't want to pass it on.");
         this.line("- A name that is also a value in the login, or that looks like a number or an ID, is written as \"(a name not shown: …)\". Another person's player name as the name of a claim would stand here as it is. No claim is known to have one.");
