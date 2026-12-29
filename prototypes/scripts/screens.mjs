@@ -736,7 +736,11 @@ const D5 = [
       show("tried"),
     ],
   ],
-  ["D5 B, a line that's told already", d5("b"), [onLine("[Farmers] Player_7")]],
+  [
+    "D5 B, a line that's told already",
+    d5("b"),
+    [toLine("[Farmers] Player_7"), wait(200), onLine("[Farmers] Player_7")],
+  ],
   [
     "D5 B, a refused rule",
     d5("b"),
@@ -780,7 +784,7 @@ const D5 = [
   ["D5 D, in my way", d5("d"), [onLine(VOTE), press("in-my-way")]],
   ["D5 D, a player's", d5("d"), [onLine(VOTE), press("a-players")]],
   ["D5 D, an open fold", d5("d"), [press("fold-auction"), wait(400)]],
-  ["D5 D, what a line is", d5("d"), [onLine("You paid Trader22")]],
+  ["D5 D, what a line is", d5("d"), [toLine(PAYOUT), wait(200), onLine(PAYOUT)]],
   ["D5 D, the rules", d5("d"), [press("chat-rules")]],
   ["D5 D, the rules further down", d5("d"), [press("chat-rules"), show("only-for-you")]],
   [
