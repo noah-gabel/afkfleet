@@ -34,6 +34,7 @@ use crate::clock::RuntimeClock;
 use crate::event::{FleetEvent, FleetEventKind};
 use crate::failure_log::{FailureKind, FailureLog, warn_or_debug};
 use crate::metrics;
+use crate::mode::perform_for;
 
 /// How long the runner waits before it asks a session again that couldn't
 /// answer: for the bot's placement in its world, and for the mode's guards.
@@ -1072,7 +1073,9 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     ///
     /// The hook's chat lines and hotbar selections keep their order, and a line
     /// behind a selection that wasn't made isn't sent: `order` begins with what
-    /// the hook saw.
+    /// the hook saw. All of it is for the game the hook saw, but for what only
+    /// lets go: a proxy may move the bot while one action waits, and the ones
+    /// behind it aren't for the next server (Plan.md P18.37).
     async fn perform(
         &mut self,
         actions: Vec<Action>,
@@ -1126,9 +1129,9 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
                         }
                     }
                 }
-                Action::Menu(command) => self.menu(command).await?,
+                Action::Menu(command) => self.menu(command, order.game()).await?,
                 Action::SelectHotbar(slot) => self.select(slot, &mut order).await?,
-                input => self.act(&input).await?,
+                input => self.act(&input, order.game()).await?,
             }
         }
         ControlFlow::Continue(())
@@ -1138,8 +1141,8 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     /// decides it again at the moment of sending (ADR-0050); what it doesn't
     /// send is written into the log, and an action that wasn't sent is
     /// heard in `on_click` before anything else, so the script may act
-    /// again.
-    async fn menu(&mut self, command: MenuCommand) -> ControlFlow<Ended> {
+    /// again. The hook saw `game`.
+    async fn menu(&mut self, command: MenuCommand, game: Game) -> ControlFlow<Ended> {
         let (asked, slot) = match &command {
             MenuCommand::Act(action) => (Asked::Click, action.slot()),
             MenuCommand::Close(_) | MenuCommand::OpenInventory => (Asked::Screen, None),
@@ -1158,7 +1161,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             self.kept
                 .take_if(|kept| kept.screen.opening() <= screen.opening());
         }
-        let error = match self.ask_in_a_screen(command).await {
+        let error = match self.ask_in_a_screen(command, game).await {
             Ok(()) => {
                 if action {
                     self.awaiting = Some(Awaiting {
@@ -1238,7 +1241,12 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
     /// Hands `command` to the session, and keeps what its answer says of the
     /// screens before any event does: which one is gone, and that the bot's
     /// own inventory opened.
-    async fn ask_in_a_screen(&mut self, command: MenuCommand) -> Result<(), MenuError> {
+    ///
+    /// Every command but that last one names the screen or the editor the hook
+    /// saw, which ends with its `game`. The inventory is every server's, so the
+    /// game is asked here, and by the session again for the way to its host
+    /// thread.
+    async fn ask_in_a_screen(&mut self, command: MenuCommand, game: Game) -> Result<(), MenuError> {
         // The command holds a sign's text, which is the script's own: only
         // at `debug`, like chat.
         debug!(
@@ -1250,6 +1258,9 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             _ => None,
         };
         let opens = command == MenuCommand::OpenInventory;
+        if opens && self.session.game() != game {
+            return Err(SessionError::NotInWorld.into());
+        }
         // Bounded by the session's own timeout.
         let answer = self.session.menu(command).await;
         let gone = matches!(
@@ -1345,30 +1356,31 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
         self.acted(action, None, selected)
     }
 
-    /// Performs one of a script's inputs in the session.
-    async fn act(&mut self, action: &Action) -> ControlFlow<Ended> {
-        let Some((game, held)) = game_action(action) else {
+    /// Performs one of a script's inputs in the session, for the `game` its hook
+    /// saw.
+    async fn act(&mut self, action: &Action, game: Game) -> ControlFlow<Ended> {
+        let Some((action, held)) = game_action(action) else {
             return ControlFlow::Continue(());
         };
         // Read before the press goes out: it goes down after every screen
         // that's gone by now, and an opening of theirs heard later is no
         // let-go of it (ADR-0061).
         let gone = self.parts.inbox.gone();
-        let performed = self.session.perform(game).await;
-        self.acted(game, held.map(|input| (input, gone)), performed)
+        let performed = perform_for(self.session, game, action).await;
+        self.acted(action, held.map(|input| (input, gone)), performed)
     }
 
     /// What the session answered to one of the script's inputs: `held` is the
     /// input it holds down, and how many screens were gone when it went out.
     fn acted(
         &mut self,
-        game: GameAction,
+        action: GameAction,
         held: Option<(Input, u64)>,
         performed: Result<(), SessionError>,
     ) -> ControlFlow<Ended> {
         match performed {
             Ok(()) => {
-                self.released = game == GameAction::ReleaseAll;
+                self.released = action == GameAction::ReleaseAll;
                 if let Some((input, gone)) = held {
                     self.parts
                         .slot
@@ -1382,7 +1394,7 @@ impl<'a, S: SessionHandle> ScriptRunner<'a, S> {
             }
             Err(error) => {
                 let level = self.failures.level(FailureKind::Session(error));
-                warn_or_debug!(level, action = ?game, %error, "an action of the bot's script failed; skipped");
+                warn_or_debug!(level, ?action, %error, "an action of the bot's script failed; skipped");
                 // While an opening is kept, the script hears of its let-go
                 // yet, and what it holds by then is pressed again: this
                 // press isn't lost.

@@ -547,6 +547,36 @@ async fn a_close_that_comes_too_late_again_and_again_writes_no_line(#[case] how:
     );
 }
 
+/// The E key is a press as any other: what a hook asked for on the last server opens
+/// nothing on the next one, where it would let go of everything and keep every key
+/// up. The log says why.
+#[tokio::test(start_paused = true)]
+async fn an_inventory_asked_for_on_the_last_server_doesnt_open_on_the_next() {
+    let source = "fn on_join(first) { mouse.right.hold(); timer.after(3000, \"open\"); }\nfn on_timer(name) { inventory.open(); }";
+    let (mut harness, controller) = farming(source).await;
+    controller.inventory_opens(own_inventory(&mut ClickGate::new()));
+    controller.delay_answer(ms(400));
+    pass(ms(1_200)).await;
+
+    controller.moves();
+    pass(secs(1)).await;
+
+    assert_eq!(
+        (controller.screen(), controller.held()),
+        (None, vec![RIGHT])
+    );
+    assert_eq!(
+        logged(&mut harness),
+        [ScriptLog::Menu {
+            asked: Asked::Screen,
+            slot: None,
+            batch: false,
+            reason: Refusal::NotInWorld,
+            sent: false,
+        }]
+    );
+}
+
 /// A close the script asked for itself is its own to hear of: refused, it's a
 /// line in its log.
 #[tokio::test(start_paused = true)]

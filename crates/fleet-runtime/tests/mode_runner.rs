@@ -731,6 +731,65 @@ async fn a_ticks_line_for_the_last_server_isnt_sent_on_the_next(
     assert_eq!(log, []);
 }
 
+/// A step's line waits as a proxy moves the bot, and its slot for that line. What
+/// the same tick does behind them would be done with the next server's item.
+#[tokio::test(start_paused = true)]
+async fn what_a_tick_does_behind_a_slot_that_waits_isnt_done_on_the_next_server() {
+    let uses = step(Action::UseItem, every(ms(30_000), Duration::ZERO));
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), select_step(), uses])).await;
+    runner.controller.delay_chat(ms(400));
+    advance(30_000).await;
+
+    runner.controller.moves();
+    advance(400).await;
+    let on_the_next_server = runner.log();
+    advance(29_600).await;
+    advance(400).await;
+
+    assert_eq!(on_the_next_server, []);
+    assert_eq!(
+        runner.log(),
+        [
+            Performed::Chat(message("/spawn")),
+            selection(slot(2)),
+            action(GameAction::UseItem)
+        ]
+    );
+}
+
+/// The bot is moved while a tick has yet to hear which slot it has: every step of
+/// the tick was for the last server, but for the ones that only let go.
+#[rstest]
+#[case::a_look(Action::Look { yaw: 90.0, pitch: 0.0 }, false)]
+#[case::a_turn(Action::RotateRandom { max_yaw: 90.0, max_pitch: 10.0 }, false)]
+#[case::a_jump(Action::Jump, false)]
+#[case::sneaking(Action::Sneak { on: true }, false)]
+#[case::no_more_sneaking(Action::Sneak { on: false }, true)]
+#[case::a_swing(Action::SwingArm, false)]
+#[case::a_use(Action::UseItem, false)]
+#[case::a_held_use(Action::HoldUse { on: true }, false)]
+#[case::no_more_use(Action::HoldUse { on: false }, true)]
+#[case::an_attack(Action::AttackFacingEntity, false)]
+#[tokio::test(start_paused = true)]
+async fn a_tick_that_began_on_the_last_server_only_lets_go_on_the_next(
+    #[case] does: Action,
+    #[case] lets_go: bool,
+) {
+    let does = step(does, every(ms(30_000), Duration::ZERO));
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), does])).await;
+    holds(&runner.controller, 5);
+    runner.controller.delay_answer(ms(400));
+    advance(30_000).await;
+
+    runner.controller.moves();
+    advance(400).await;
+
+    let done = (runner.log().iter())
+        .filter(|did| matches!(did, Performed::Action(_)))
+        .count();
+    assert_eq!(done, usize::from(lets_go));
+}
+
 #[tokio::test(start_paused = true)]
 async fn rate_limited_mode_chat_is_skipped_and_runs_again_on_schedule() {
     let levels = Levels::default();
