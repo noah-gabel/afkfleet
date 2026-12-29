@@ -83,6 +83,7 @@ public final class Tests {
         strings.put("afkfleet bot", "text of several words, up to 16 characters");
         strings.put("wide", "text of one word, up to 16 characters");
         strings.put("Steve123", "text of one word, up to 16 characters");
+        strings.put("application/json", "text of one word, up to 16 characters");
         strings.put(base64("{\"geometry\":{}}"), "base64 with JSON inside, 17 to 64 characters");
         strings.put(base64("0.0.0"), "base64 with text inside, up to 16 characters");
         strings.put(Base64.getEncoder().encodeToString(new byte[16384]), "base64 with bytes inside, more than 1000 characters");
@@ -331,11 +332,11 @@ public final class Tests {
             hasnt(report, MARK);
         });
         ALL.put("a request beside our translator's", () -> {
-            final String ours = "{\"logins\":2,\"requests\":{\"GET /v1/join\":{\"names\":{\"query\":[\"id\"],\"header\":[\"Host\",\"User-Agent\",\"Upgrade\"],\"body\":[]},"
+            final String ours = "{\"logins\":2,\"requests\":{\"GET /v1/join\":{\"names\":{\"line\":[\"method\"],\"query\":[\"id\"],\"header\":[\"Host\",\"User-Agent\",\"Upgrade\"],\"body\":[]},"
                 + "\"line\":{\"method\":" + claim("text of one word, up to 16 characters", digest("\"GET\"")) + "},"
                 + "\"query\":{\"id\":" + claim("decimal digits, 17 to 64 characters", null) + "},"
                 + "\"header\":{\"host\":" + claim("a host and a port, no scheme", null) + ",\"user-agent\":" + claim("text of one word, 17 to 64 characters", "0") + ",\"upgrade\":" + claim("text of one word, up to 16 characters", "0") + ",\"drawn\":" + claim("empty", null) + "},"
-                + "\"body\":{}},\"POST /v1/join/…\":{\"names\":{\"query\":[],\"header\":[],\"body\":[]},\"line\":{},\"query\":{},\"header\":{},\"body\":{}}}}";
+                + "\"body\":{}},\"POST /v1/join/…\":{\"names\":{\"line\":[],\"query\":[],\"header\":[],\"body\":[]},\"line\":{},\"query\":{},\"header\":{},\"body\":{}}}}";
             final String report = report(ours, asked("GET", "/v1/join?version=1&id=1234567890123456789", "", "user-agent", "a", "Host", "a:1", "Drawn", ""),
                 asked("GET", "/v1/join?version=1&id=1234567890123456780", "", "user-agent", "a", "Host", "a:1", "Drawn", ""));
             row(report, "line method", "same");

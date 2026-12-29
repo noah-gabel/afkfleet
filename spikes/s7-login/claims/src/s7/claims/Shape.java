@@ -124,6 +124,10 @@ final class Shape {
         if (text.length() % 4 != 0 || text.length() < 16 && !text.endsWith("=")) {
             return null;
         }
+        // Words such as "application/json" have only signs that base64 has too.
+        if (text.chars().noneMatch(sign -> sign >= 'A' && sign <= 'Z' || sign >= '0' && sign <= '9')) {
+            return null;
+        }
         final byte[] inside;
         try {
             inside = (url ? Base64.getUrlDecoder() : Base64.getDecoder()).decode(text);
