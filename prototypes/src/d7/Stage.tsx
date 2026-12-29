@@ -292,7 +292,10 @@ export function HowDrawn({ stream, inside = false }: { stream: Stream; inside?: 
   if (stream.refusal !== null || stream.starting !== null || stream.isUndrawable) {
     return null;
   }
-  const line = inside ? "rounded-md bg-stage-panel px-2 py-0.5" : "text-muted-foreground";
+  // What the picture leaves out opens over these lines, and half a line can't be read.
+  const line = inside
+    ? "rounded-md bg-stage-panel px-2 py-0.5 in-[:has([data-name=view-leaves-out])]:invisible"
+    : "text-muted-foreground";
   return (
     <>
       {stream.isSlow ? (
