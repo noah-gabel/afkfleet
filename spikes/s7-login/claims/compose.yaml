@@ -21,7 +21,7 @@ services:
       # One address, never all: run.mjs finds it at each start and says it to nobody. The game can't reach
       # 127.0.0.1 with this part (README.md).
       - "${S7_UDP:?run.mjs starts this}:19132:19132/udp"
-    # No names, and no address translation to the outside (`networks` below): it can call nowhere.
+    # No names, and a way out that leads nowhere (`networks` below).
     dns: ["127.0.0.1"]
     networks: [alone]
     volumes:
@@ -47,7 +47,14 @@ services:
     pids_limit: 128
 
 networks:
-  # As the rig's (spikes/s7-bedrock/compose.yaml): `internal: true` would also take the published ports away.
+  # `internal: true` would also take the published ports away, and without address translation alone a container
+  # still gets out on Docker Desktop (seen in the rig, 2026-12-29). So whatever it sends to the outside goes to an
+  # address that nobody has, and Docker gives it to nobody. What comes in through the published ports comes from
+  # the network's own first address, so the answers find their way. The rig's case "held" looks at all of this.
   alone:
-    driver_opts:
-      com.docker.network.bridge.enable_ip_masquerade: "false"
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 10.213.77.0/28
+          aux_addresses:
+            DefaultGatewayIPv4: 10.213.77.14

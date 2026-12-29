@@ -277,7 +277,7 @@ test("the compose file keeps the listener on this PC and out of every log", () =
   const compose = readFileSync(join(import.meta.dirname, "compose.yaml"), "utf8");
   const ports = [...compose.matchAll(/^ {6}- "(.*:19132:19132.*)"$/gm)].map((found) => found[1]);
   assert.deepEqual(ports, ["127.0.0.1:19132:19132/tcp", "${S7_UDP:?run.mjs starts this}:19132:19132/udp"]);
-  for (const line of ["driver: none", "read_only: true", "cap_drop: [ALL]", "core: 1", 'enable_ip_masquerade: "false"', "no-new-privileges:true"])
+  for (const line of ["driver: none", "read_only: true", "cap_drop: [ALL]", "core: 1", "DefaultGatewayIPv4: 10.213.77.14", "enable_ipv6: false", 'dns: ["127.0.0.1"]', "no-new-privileges:true"])
     assert.ok(compose.includes(line), line);
   assert.equal(compose.match(/mem_limit: (.*)/)[1], compose.match(/memswap_limit: (.*)/)[1]);
   assert.ok(existsSync(join(import.meta.dirname, "log4j2.xml")));
