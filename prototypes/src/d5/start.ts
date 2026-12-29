@@ -5,7 +5,15 @@ import { planOf } from "../d3/start";
 import { startPage } from "../d4/start";
 import type { ChatOption } from "../frame/choices";
 import { timeOfDay } from "../shared/format";
-import { type Coming, HEARD_BY, PAID_TO, VOTE } from "../shared/world/hugoChat";
+import {
+  byPlugin,
+  type Coming,
+  DONE_BY_PLAYER,
+  HEARD_BY,
+  PAID_TO,
+  SAID_BY_CONSOLE,
+  VOTE,
+} from "../shared/world/hugoChat";
 import { HUGO_KNOWN, HUGO_RULES, KNOWN_ALONE } from "../shared/world/hugoRules";
 import { hourBefore, plainLines } from "../shared/world/room";
 import type { BotTurns, Exchange } from "../shared/world/turnTypes";
@@ -75,9 +83,14 @@ const STORY: readonly Coming[] = [
   },
   { t: -2_052, level: 1, kind: "own", from: null, text: "/fly", only: HEARD_BY },
   system(2_051, "[Server] You may not use /fly here.", HEARD_BY),
+  { t: -2_600, level: 1, ...SAID_BY_CONSOLE },
+  system(1_705, byPlugin("Fieldmouse", "are you a bot?"), HEARD_BY),
   { t: -1_502, level: 1, kind: "chat", from: "NightOwl", text: "is BerryBot afk?" },
   system(1_141, "[Bank] Trader22 paid you 5,00M", HEARD_BY),
   { t: -905, level: 1, kind: "own", from: null, text: "back in an hour", only: HEARD_BY },
+  // The server sends it to everybody, the bot itself among them.
+  { t: -904, level: 1, kind: "chat", from: HEARD_BY, text: "back in an hour", only: HEARD_BY },
+  { t: -700, level: 1, ...DONE_BY_PLAYER },
   {
     t: -WHISPERED_AGO,
     level: 1,

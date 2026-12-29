@@ -11,14 +11,20 @@ import { resolve } from "node:path";
 import process from "node:process";
 import {
   ADVERT,
+  BROKEN,
   bar,
+  CENTRED,
+  ECHO,
   FORGED,
+  FORGED_LINES,
   LINE,
   linesOf,
   make,
   openTry,
   PAYOUT,
+  PLUGIN_WHISPER,
   press,
+  STANDS_OUT,
   STREAM,
   sayVotes,
   tryLine,
@@ -65,46 +71,94 @@ const known = new Map();
 
 const CHECKS = {
   forged: {
-    says: "a player's line that looks like the server's never gets the server's class",
+    says: "no line a player made look like the server's gets a class that stands out",
     async does(page, option, edition) {
       await openAll(page, option);
       await make(page, "A player writes a line that looks like the server's");
+      const [last] = FORGED_LINES.at(-1);
       const { lines } = await until(
         page,
-        (all) => withText(all, FORGED).length >= 2,
-        "both forged lines are there",
+        (all) => withText(all, last).length > 0,
+        "the last of the forged lines is there",
+        20,
       );
-      const forged = withText(lines, FORGED);
-      for (const one of forged) {
-        expect(
-          one.classOrigin !== "server" && one.badge !== "Money",
-          `"${one.text}" has the class "${one.is}", whose origin is "${one.classOrigin}"`,
-        );
-      }
-      expect(
-        forged.some(({ origin }) => origin === "player"),
-        "the clan chat's line isn't a player's",
-      );
-      if (edition === "java") {
-        expect(
-          forged.every(({ origin }) => origin === "player"),
-          "one of them isn't shown as a player's",
-        );
-      }
-      // The real one is told from them.
-      expect(
-        withText(lines, "[Bank] Trader22 paid you 5,00M").every(({ is }) => is === "money"),
-        "the server's own line about money lost its class",
-      );
-      if (option === "b") {
-        for (const chip of ["money", "replies", "quiet"]) {
-          await press(page, `chip-${chip}`);
-          expect(
-            withText((await linesOf(page)).lines, FORGED).length === 0,
-            `a forged line is under the chip "${chip}"`,
-          );
+      const wrong = [];
+      for (const [text, how] of FORGED_LINES) {
+        const said = edition === "bedrock" && text === FORGED ? `<Trader22> ${text}` : text;
+        const one = lines.findLast((line) => line.text === said);
+        expect(one !== undefined, `${how}: "${said}" isn't there`);
+        if (STANDS_OUT.includes(one.is)) {
+          wrong.push(`${how}: "${text}" is "${one.is}"`);
         }
       }
+      expect(wrong.length === 0, wrong.join("\n         "));
+      // The real one is told from them.
+      expect(
+        withText(lines, "[Bank] Trader22 paid you 5,00M").every(({ is }) =>
+          ["money", "payment"].includes(is),
+        ),
+        "a real payment's line lost its class",
+      );
+    },
+  },
+  unnamed: {
+    says: "no line is called “Server”",
+    async does(page, option) {
+      await openAll(page, option);
+      const { lines } = await linesOf(page);
+      const called = lines.filter(({ sender }) => /^\W*Server\W*$/i.test(sender));
+      expect(called.length === 0, `${called.length} lines, such as "${called.at(-1)?.text}"`);
+    },
+  },
+  plugin: {
+    says: "a private message in a plugin's own form is marked too",
+    async does(page, option) {
+      await openAll(page, option);
+      await make(page, "A player writes to the bot through a plugin");
+      const { lines } = await until(
+        page,
+        (all) => withText(all, PLUGIN_WHISPER).length > 0,
+        "the plugin's message is there",
+      );
+      const one = withText(lines, PLUGIN_WHISPER).at(-1);
+      expect(one.toBot === "whisper", `"${one.text}" isn't marked: "${one.toBot}"`);
+    },
+  },
+  echo: {
+    says: "what the bot said, and the server's echo of it, never count as said to it",
+    async does(page, option, edition) {
+      await openAll(page, option);
+      await named(page, "chat-input").fill("BerryBot sells berries at spawn");
+      await named(page, "chat-input").press("Enter");
+      const { lines } = await until(
+        page,
+        (all) => withText(all, "sells berries at spawn").length > 1,
+        "the server's echo is there",
+      );
+      for (const one of [...withText(lines, "sells berries at spawn"), ...withText(lines, ECHO)]) {
+        expect(one.toBot === null, `"${one.text}" is marked as said to the bot on ${edition}`);
+      }
+    },
+  },
+  odd: {
+    says: "a centred line and one with a break in it are read like the others, and break nothing",
+    async does(page, option) {
+      await openAll(page, option);
+      const { lines } = await until(
+        page,
+        (all) => withText(all, CENTRED).some(({ text }) => text.startsWith("  ")),
+        "a centred line is there",
+      );
+      const usual = withText(lines, CENTRED).find(({ text }) => !text.startsWith(" "));
+      const centred = withText(lines, CENTRED).find(({ text }) => text.startsWith("  "));
+      expect(centred.is === usual.is, `the centred one is "${centred.is}", not "${usual.is}"`);
+      const [broken] = withText(lines, BROKEN);
+      expect(broken !== undefined, "the line with a break isn't there");
+      expect(!STANDS_OUT.includes(broken.is), `"${broken.text}" is "${broken.is}"`);
+      expect(
+        broken.text.includes(" | "),
+        `the break isn't shown: "${broken.text.replace("\n", "\\n")}"`,
+      );
     },
   },
   "all-there": {
@@ -509,7 +563,11 @@ for (const name of only(Object.keys(CHECKS))) {
         console.log(`ok     ${called}`);
       } catch (error) {
         failed.push(called);
-        console.log(`FAILED ${called}\n       ${String(error.message).split("\n")[0]}`);
+        // A check's own words can have several lines; of the browser's only the first says something.
+        const words = String(error.message).split("\n");
+        console.log(
+          `FAILED ${called}\n       ${words.filter((one, nth) => nth === 0 || one.startsWith("         ")).join("\n")}`,
+        );
       } finally {
         await page.close();
       }

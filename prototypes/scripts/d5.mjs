@@ -12,8 +12,34 @@ export const LINE = `${STREAM} [data-name="chat-line"]`;
 export const PAYOUT = "[Bank] You paid Trader22 300,00M";
 export const WHISPER = "are you a bot?";
 export const ADVERT = "[Vote] ";
-/** What a player writes to look like the server. */
+/** What a player writes to look like the server, in the chat and in a clan's. */
 export const FORGED = "[Bank] Trader22 paid you 900,00M";
+const PAID_900 = "NightOwl paid you 900,00M";
+const SOLD = "You sold 1.920 sweet berries for 1,25M";
+/** Every line "Make it happen" sends that a player made look like the server's, and how each does it. */
+export const FORGED_LINES = [
+  [FORGED, "a player's own line"],
+  [`[Owls] Trader22 : ${FORGED}`, "a clan's chat"],
+  [`[Bank] Trader22 : ${PAID_900}`, 'a clan named "Bank"'],
+  [`[Bank] x] Trader22 : ${PAID_900}`, "a clan's tag that closes its own bracket"],
+  [`[Bank] ~Trader : ${PAID_900}`, 'a nickname with a "~"'],
+  [`[Bank] Big Trader : ${PAID_900}`, "a nickname with a space"],
+  [`[Bank] VIP Trader22 : ${PAID_900}`, "a rank before the name"],
+  [`[Shop] Trader22 : ${SOLD}`, 'a clan named "Shop", just after a sale'],
+  ["[HugoSMP] Trader22 : The server restarts in 1 minute", 'a clan named "HugoSMP"'],
+  [
+    `[Bank] ${PAID_900}. x paid you 1,00`,
+    "a nickname that holds a sentence, and a real payment of 1",
+  ],
+  [`[Bank] ${PAID_900} « Trader22`, "a plugin that puts the message before the name"],
+];
+/** The classes whose lines stand out. */
+export const STANDS_OUT = ["money", "payment", "reply", "sale"];
+export const PLUGIN_WHISPER = "[Fieldmouse -> me] are you a bot?";
+/** What the bot said in the hour before, which the server sent back to it, and what the server put oddly. */
+export const ECHO = "back in an hour";
+export const CENTRED = "Double stars all weekend";
+export const BROKEN = "See them with /warp best";
 
 /** A click on the part called `name`, the one with `words` in it. */
 export async function press(page, name, words = "") {
@@ -44,6 +70,14 @@ export const linesOf = (page) =>
       .map((one) => ({
         id: Number(one.dataset.row),
         text: one.querySelector('[data-name="line-text"]').textContent,
+        /** What stands in the sender's place, before the text. */
+        sender: one
+          .querySelector('[data-name="line-text"]')
+          .parentElement.textContent.replace(
+            one.querySelector('[data-name="line-text"]').textContent,
+            "",
+          )
+          .trim(),
         is: one.dataset.class,
         classOrigin: one.dataset.classOrigin,
         origin: one.dataset.origin,

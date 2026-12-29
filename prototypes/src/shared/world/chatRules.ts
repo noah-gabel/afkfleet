@@ -81,9 +81,12 @@ export interface RoomLine {
   /** The same in real seconds since the start: what "within 10 seconds" is counted in. */
   real: number;
   time: string;
-  /** `chat` and `whisper`: a player's, by the game's own word. `own`: the bot sent it. */
-  kind: "chat" | "whisper" | "system" | "own";
-  /** The player, for the first two. */
+  /**
+   * The five kinds the game knows, and `own`: the bot sent it. For the first four the server names who wrote
+   * it: `me` is what a player does with `/me`, and `say` an announcement of the server's console.
+   */
+  kind: "chat" | "me" | "whisper" | "say" | "system" | "own";
+  /** Who the server says wrote it, for the first four. */
   from: string | null;
   text: string;
   /** Who had the bot send it, through the app; null where its job did. */
@@ -242,10 +245,18 @@ export function arrived(
   { kind, from, text }: Pick<RoomLine, "kind" | "from" | "text">,
   edition: Edition,
 ): Pick<RoomLine, "kind" | "from" | "text"> {
-  if (edition === "java" || from === null || (kind !== "chat" && kind !== "whisper")) {
+  if (edition === "java" || from === null) {
     return { kind, from, text };
   }
-  const said = kind === "chat" ? `${from}: ${text}` : `${from} whispers to you: ${text}`;
+  // The translator sends the game's own forms, as text.
+  const said = {
+    chat: `<${from}> ${text}`,
+    me: `* ${from} ${text}`,
+    whisper: `${from} whispers to you: ${text}`,
+    say: `[${from}] ${text}`,
+    system: text,
+    own: text,
+  }[kind];
   return { kind: "system", from: null, text: said };
 }
 

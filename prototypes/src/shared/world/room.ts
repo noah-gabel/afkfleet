@@ -11,7 +11,16 @@ import {
   type RoomLine,
   type RuleSet,
 } from "./chatRules";
-import { advert, type Coming, comingUp, HEARD_BY, inClan, PAID_TO, VOTE } from "./hugoChat";
+import {
+  advert,
+  byPlugin,
+  type Coming,
+  comingUp,
+  HEARD_BY,
+  LIKE_THE_SERVER,
+  PAID_TO,
+  VOTE,
+} from "./hugoChat";
 import { serverOf } from "./jobs";
 import type { Exchange } from "./turnTypes";
 import type { Bot, Edition, Persona, ServerId, World } from "./types";
@@ -72,6 +81,7 @@ export interface ChatWorld {
 export type MadeChat =
   | "payout"
   | "whisper"
+  | "plugin"
   | "named"
   | "forty"
   | "forged"
@@ -426,7 +436,11 @@ export function saidInRoom(world: World, name: string, text: string): World {
   };
   const next = heard(world, [line], (one) => one.name === name);
   const answer = answerTo(bot, text);
-  return answer === null ? next : later(next, 1, "system", null, answer, name);
+  if (answer !== null) {
+    return later(next, 1, "system", null, answer, name);
+  }
+  // What isn't a command the server sends to everybody, the bot itself among them.
+  return text.startsWith("/") ? next : later(next, 0.4, "chat", name, text, name);
 }
 
 /** `world` with one more line that comes in `seconds`. */
@@ -457,9 +471,6 @@ function later(
 }
 
 const PAYS = 300_000_000;
-/** Who writes like the server, and what: in the chat, and in the clan's. */
-const FORGER = "Trader22";
-const FORGED = "[Bank] Trader22 paid you 900,00M";
 
 /** Why `what` can't be made to happen now; null if it can. */
 export function cannotMakeChat(world: World, what: MadeChat): string | null {
@@ -499,17 +510,16 @@ function madeInChat(world: World, what: MadeChat): World {
     }
     case "whisper":
       return later(world, 0, "whisper", "Fieldmouse", "hello? are you there?", HEARD_BY);
+    case "plugin":
+      return later(world, 0, "system", null, byPlugin("Fieldmouse", "are you a bot?"), HEARD_BY);
     case "named":
       return later(world, 0, "chat", "NightOwl", "is BerryBot still afk?");
     case "forty":
       return withChat(world, { burst: 40 });
     case "forged":
-      return later(
-        later(world, 0, "chat", FORGER, FORGED),
-        1.5,
-        "system",
-        null,
-        inClan(FORGER, FORGED),
+      return LIKE_THE_SERVER.reduce(
+        (now, { kind, from, text }, at) => later(now, at * 0.5, kind, from, text, HEARD_BY),
+        world,
       );
     case "prefix":
       return withChat(world, { prefix: chat.prefix === VOTE ? "[Voting]" : VOTE });
