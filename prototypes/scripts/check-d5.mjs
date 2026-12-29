@@ -60,11 +60,10 @@ async function openAll(page) {
   await openFolds(page);
 }
 async function openFolds(page) {
-  for (const fold of await app(page)
-    .locator('[data-name="fold"] > div > [aria-expanded="false"]')
-    .all()) {
+  const closed = app(page).locator('[data-name="fold"] > div > [aria-expanded="false"]');
+  while ((await closed.count()) > 0) {
     // Without the pointer: it would hold the stream.
-    await fold.evaluate((one) => one.click());
+    await closed.first().evaluate((one) => one.click());
     await page.waitForTimeout(150);
   }
 }
@@ -336,10 +335,8 @@ const CHECKS = {
   further: {
     says: "“Look further back” ends, and says how far it got",
     only: "java",
+    where: ["b", "d"],
     async does(page, option) {
-      if (option !== "b" && option !== "d") {
-        return;
-      }
       await press(page, option === "b" ? "chip-payments" : "chip-bot");
       const before = await linesOf(page);
       for (let i = 0; i < 5 && (await named(page, "further-look").count()) > 0; i += 1) {
@@ -761,10 +758,8 @@ const CHECKS = {
   kept: {
     says: "a person's own choice is there after the app is opened again, or isn't, as the switch says",
     only: "java",
+    where: ["b", "c", "d"],
     async does(page, option) {
-      if (option === "a") {
-        return;
-      }
       // The kind of noise there is from the start: C has one, D each by its name.
       const fold = option === "c" ? "fold-noise" : "fold-auction";
       const choose = () =>
@@ -811,8 +806,9 @@ let done = 0;
 for (const name of only(Object.keys(CHECKS))) {
   for (const edition of only(EDITIONS)) {
     for (const option of only(OPTIONS)) {
-      const { says, does, only: alone } = CHECKS[name];
-      if (alone !== undefined && alone !== edition) {
+      // `only`: the edition it's about, and `where`: the options that have it.
+      const { says, does, only: alone, where = OPTIONS } = CHECKS[name];
+      if ((alone !== undefined && alone !== edition) || !where.includes(option)) {
         continue;
       }
       const called = `${name}, ${option.toUpperCase()} on ${edition}: ${says}`;

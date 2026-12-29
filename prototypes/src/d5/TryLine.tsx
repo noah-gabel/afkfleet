@@ -70,7 +70,7 @@ export function TryLine({
     (text.trim() === ""
       ? null
       : // What the chat shows as " | " was a break in the line.
-        { kind: "system", from: null, text: text.replaceAll(" | ", "\\n") });
+        { kind: "system", from: null, text: text.replaceAll(" | ", "\n") });
   const body = (
     <div data-name="try-a-line" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-end gap-2">

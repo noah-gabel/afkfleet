@@ -203,7 +203,8 @@ export async function sayVotes(page, option) {
 /** By mouse, from the chat: to "Try a line", which every option has where its rules are made. */
 export async function openTry(page, option) {
   if (option === "b") {
-    await pressLine(page, "[HugoSMP]");
+    // An announcement: a clan may be called HugoSMP too.
+    await pressLine(page, "The shop is open");
     await press(page, "edit-the-rule");
   } else {
     await press(page, "chat-rules");

@@ -206,7 +206,11 @@ const TASK = {
 /** To "Try a line", in each option. */
 const TO_TRY = {
   a: [press("chat-rules"), show("try-panel")],
-  b: [onLine("[HugoSMP]", "a press on an announcement"), press("edit-the-rule"), show("try-text")],
+  b: [
+    onLine("The shop is open", "a press on an announcement"),
+    press("edit-the-rule"),
+    show("try-text"),
+  ],
   c: [press("chat-rules"), press("known-payment"), show("try-text")],
   d: [press("chat-rules"), show("try")],
 };
@@ -375,7 +379,7 @@ const WAYS = Object.entries(NAMES).flatMap(([o, name]) => [
     `A Member in ${name}`,
     { o, who: "user" },
     o === "b"
-      ? [onLine("[HugoSMP]", "a press on an announcement"), picture("only-what-it-is")]
+      ? [onLine("The shop is open", "a press on an announcement"), picture("only-what-it-is")]
       : [
           ...(o === "d" ? [picture("the-chat")] : []),
           press("chat-rules"),
