@@ -7,6 +7,7 @@ Every decision here is the user's, asked one question at a time. Each entry has 
 ### T-1. Bedrock is on hold (2026-12-23)
 - **Chosen:** "Leave room for an account's edition, but design nothing that depends on it."
 - **What it binds:** an account may carry an edition mark, and nothing more. No screen, step, text or choice is about Bedrock; topic D8 (the screens for Bedrock accounts) rests; reviews no longer check "Java and Bedrock alike". In D1-5, the clause about Bedrock accounts' skins rests with it: a bot without a fetchable skin gets a drawn head, whatever the reason.
+- **Lifted on 2026-12-28 by T-7.**
 
 ### T-2. What every prototype has (2026-12-23)
 - **Chosen:** every prototype has a tuning panel (speed, spring, spacing, colours, light and dark, reduce motion) with "Copy settings"; a way to click an element and copy its name; and fake data that moves like the real thing.
@@ -28,6 +29,12 @@ Every decision here is the user's, asked one question at a time. Each entry has 
 ### T-6. Motion is chosen by comparing styles on the same moments (2026-12-23)
 - **Chosen:** "The current animations aren't good enough." D2 shows two or three motion styles side by side on the same six moments: a sheet opens and closes; an item arrives in a slot; an item moves between slots; hearts change; "Pay out now" goes from button to progress to result; a line is added to a list. Calm, Apple-like, interruptible, and "Reduce motion" respected.
 - **What it binds:** D2's motion isn't decided from a description or from one implementation. A motion style is a choice of its own, beside the look.
+
+### T-7. Bedrock is no longer on hold (2026-12-28)
+Said while D4's question about the edition's mark was asked.
+- **Chosen, in the user's words:** "Bedrock is no longer on hold so both need to be able to be shown".
+- **What it binds:** T-1 is lifted. A screen shows a bot's or an account's edition, Java or Bedrock (D4-7).
+- **The design track's readings, not asked:** topic D8 (the screens for Bedrock accounts) is back, after D7. Reviews check "Java and Bedrock alike" again from D5 on. What D1, D3, D9 and D6 decided while Bedrock rested stays as it is until D8 looks at it: D1-5's clause about a Bedrock account's skin, and the texts of the first run that name "Minecraft: Java Edition" (D6-29). What a Bedrock bot can't do in its first version is the build track's to say, and D8 takes it from the contract.
 
 ## D1: structure and navigation
 
@@ -344,6 +351,7 @@ Asked because D9-4 lets everyone who may see a bot see its preset's values, so a
 - **Chosen:** "people with View or Control see only its name. The values need Manage on the bot."
 - **What it binds:** **it narrows D9-4** to shipped and shared presets. Of a preset its owner hasn't shared, someone with View or Control on a bot gets the name; what it holds (commands, titles, button names, labels, replies) is sent only to someone with Manage on a bot that uses it, and to its owner.
 - **Refined the same day by D9-14:** where a job is set, someone with Control sees the names of the commands that job will type, and nothing else of the private preset.
+- **Widened on 2026-12-28 by D4-12:** the values such a preset reads are shown with their labels to everyone who may see the bot.
 - **The design track's reading, not asked:** what the bot *reads* with it (a balance) stays shown as before (D3-13, D9-3). And "What it sent and read" still names a command it typed ("/sell") to everyone who may see the bot (D3-12): what an account typed is the business of everyone it's shared with.
 
 ### D9-10. A person can delete their own preset (2026-12-25)
@@ -644,3 +652,97 @@ The design track's own decisions on what building D6-26 to D6-31 left open. Each
 - **"Copy the invitation" stands before the invitation's text** in the admin's sheet, so it stays in sight when a fleet's own certificate makes the text long.
 - **Left for D4:** the status card of a bot that was never online, and a sale's amount passing over the stars' number in the small window.
 - **Left for D7:** whether "Play as this bot" is offered on a bot that waits for a free place.
+
+## D4: the bot's page
+
+The user tried options A, B and C on 2026-12-28 with the task "BerryBot is selling. Is it healthy? How much money does it have? Put its bread into the hand it doesn't use. And what did the server last tell it?" (T-3), after two reviews and a second round that mended what they found. The questions were asked afterwards, one at a time.
+
+### D4-1. The page is option C: one glance, then rooms (2026-12-28)
+- **Chosen, in the user's words:** "I like C the most out of the 3 options. I played through all of them".
+- **Not chosen:** A, the board (today's page, put in order); B, the game's screen.
+- **What it binds:** a band under the head that never scrolls away, with health, hunger, the preset's values, the hotbar and the job in one line; under it four rooms, one in sight at a time: Job, Inventory, Chat and Live view. The design track had recommended C, as had the architecture reviewer; the player reviewer had wanted B.
+
+### D4-2. What C's "Live view" room holds is decided in D7 (2026-12-28)
+Asked because the two reviewers disagreed and one combination answered both: C as the page, and B's stage (hearts, hotbar and the last chat lines over the picture) as its "Live view" room.
+- **Chosen:** "Decide it in D7".
+- **Not chosen now:** B's stage in the room (the design track's recommendation); the picture alone.
+- **What it binds:** D4 fixes only that the live view has a room of its own. D7 designs what is in it, and asks this again.
+
+### D4-3. The page shows balance, stars, ping and play time (2026-12-28)
+Asked as the track's prompt says: HugoSMP's sidebar shows balance (rounded), gems, stars, kills, deaths, clan, ping, a Keyall countdown and play time.
+- **Chosen:** balance, stars, ping, play time.
+- **Not chosen:** gems and the Keyall countdown (the design track had recommended both, and neither ping nor play time); kills, deaths, clan.
+- **What it binds:** HugoSMP's shipped preset names these four for the page. Nothing about it is stored per person or on the PC: each preset says for itself which of its lines shows where (D9-3, D1-9). The ping changes about once a second, so the reader needs a shortest interval per value.
+
+### D4-4. A bot's card on the overview shows the balance alone (2026-12-28)
+- **Chosen:** balance alone.
+- **Not chosen:** balance and stars (the design track's recommendation); the same four as the page; none.
+- **What it binds:** HugoSMP's shipped preset names the balance for the card. No value that changes every second is on a card.
+
+### D4-5. Items can be moved under Control, by the rules the second round built (2026-12-28)
+Asked because the architecture review found that a move as first drafted can drop the item and stops a farm that holds a button.
+- **Chosen:** as built, under Control. Two slots swap, and nothing is ever laid onto a stack. The move waits for the job, and the job stands still for it. The slot the job uses is refused while it uses it. The page asks before armor or the offhand's item comes off. Nothing can be thrown away. Nothing moves while somebody plays as the bot.
+- **Not chosen:** the same under Manage only; earlier, on bots whose job holds nothing; not in the first build.
+- **The condition the user accepted with it:** it ships only once the job arbiter (S6) exists and the move built from swaps has passed its test on a Paper server. Until then the inventory is shown and can't be moved.
+- **The design track's readings, not asked:** a slot that isn't known can't be moved from or onto. A move ends as "there", "put back" or "not clear", each with a line. The app decides nothing about what may lie where; the server does.
+
+### D4-6. A bot's card shows its health and hunger (2026-12-28)
+- **Chosen:** yes, both.
+- **Not chosen:** only while one of them is low; no.
+- **Why:** a bot that's being hit or starving is seen without opening its page, and one watch covers every bot.
+
+### D4-7. The edition stands on every bot, always (2026-12-28)
+Asked first as "only once a fleet has both, or always", while Bedrock was on hold. The user's answer lifted the hold (T-7); the question was then asked again.
+- **Chosen:** always, on every bot: "Java" or "Bedrock" beside its name, on its page and its card.
+- **Not chosen:** only once a fleet has both.
+
+### D4-8. The live view starts when its room is opened (2026-12-28)
+- **Chosen:** opening "Live view" starts the picture, leaving the room stops it. No second switch.
+- **Not chosen:** a switch in the room, off at first (as the prototype was built); leaving it to D7.
+- **What it binds:** never more than one view runs for a person from this page. Changing bots while the room is open starts the next bot's view. What the room says when the view is refused (the agent's limit, a person's three connections) is D7's.
+
+### D4-9. Where a bot stands is behind a click, with "Copy" (2026-12-28)
+Asked because coordinates tell where a base is, a screen can be shared or filmed, and the review noted that "Copy" puts the place into a clipboard that has a history and can sync.
+- **Chosen:** behind a click, with "Copy".
+- **Not chosen:** behind a click without "Copy" (the design track's recommendation); always in sight, with or without "Copy".
+- **What it binds:** for Manage alone, as before. One rule for every place on the page, the job's card included: nothing shows a coordinate until the person asks for it.
+- **The design track's readings, not asked:** "Copy" appears once the place is shown. The place is hidden again when the person leaves the page.
+
+### D4-10. The live view of a shared bot needs Manage (2026-12-28)
+Asked because the view draws the base itself, and no right was named for it.
+- **Chosen:** only people with Manage.
+- **Not chosen:** Control and up; everyone who sees the bot.
+- **What it binds:** the same rule as for the coordinates. Below Manage the room says who can give the right ("To see its live view you need Manage. sam can give it to you.").
+
+### D4-11. A stopped bot says that it isn't online, and shows nothing it had (2026-12-28)
+- **Chosen:** "It isn't online. Its health and what it carries show once it's back."
+- **Not chosen:** what it last carried, with the time.
+- **Why:** the server keeps none of it once a bot has left its world; nothing new is stored.
+
+### D4-12. A private preset's values are shown with their labels to everyone who sees the bot (2026-12-28)
+Asked because D9-9 keeps what a private preset holds for Manage, and a value's label is a part of the preset.
+- **Chosen:** numbers and labels.
+- **Not chosen:** nothing of them (the design track's recommendation); the numbers without their labels.
+- **What it changes:** it widens D9-9. Of a preset its owner hasn't shared, everyone who may see a bot now gets its name, the values it reads and their labels. Its commands, titles, button names and replies stay for Manage, and D9-14 still holds for the commands' names. The build track records it: a label of a private preset reaches View.
+- **The design track's reading, not asked:** the review's bounds on a value hold for every preset, so that this opens no more than a label and a number: each line has a kind from a closed list, a line that reads as coordinates is never a value, and a preset has at most about 12 lines.
+
+### D4-13. The band keeps its hotbar while the Inventory room is open (2026-12-28)
+- **Chosen:** keep both.
+- **Not chosen:** hiding the band's hotbar in that room; leaving the hotbar out of the room's grid.
+- **Why:** the band never changes, whichever room is open.
+
+### D4: settled without a question (2026-12-28)
+The design track's own decisions on what the draft, the reviews and the two rounds left open. Each is in the prototype or named as not built, and counts once the user has seen it.
+- **By the keys:** the grid is one Tab stop, the arrows go over all 41 slots, Space or a click pins an item's description, and Enter lifts it where it may be moved. A pinned item has "Move it", for a touchpad.
+- **A machine too old for live facts** says so in one notice, shows health, items and values as not known, and keeps "Sold today" and "Earned today", which the server counts itself.
+- **A bot that isn't doing its job** says so in the warning colour in the band ("Paused, not on its spot. It isn't selling."), before anything else about the job.
+- **Without a connection to the fleet** the bot "Was online", everything is the last known and looks it, the place is "Stood at …", and nothing can be pressed that would change something.
+- **Health:** ten hearts against the most the bot can have now; where the server names no most, it's 20.
+- **A value's text** is at most 24 characters on the page; the rest is behind its "?". A value that can't be read shows the server's own text, a label that isn't found a dash that says why.
+- **The server's name on a bot whose server has no preset** is shown from Control up, not to View, as the server's rule is today.
+- **A room's mark** means something new of a kind not seen before, not every new line. The open room stays open from one bot to the next.
+- **Sentences name an item's kind,** never the name a server gave it; that name stands in the item's description, in quotes.
+- **What a person may not do says who can change it** ("You can see Miner_2, but not control it. sam can change that."), which rests on D6-28.
+- **Proposed, not built yet:** after an unclear end the line says where the item is once the slots are known again; the notice about a lost connection stands over every page, the overview too; a job's sheet that is open when the connection drops stays open with its buttons off; the server's long text behind a "?" opens at the value; taking the tool out of a paused job's slot asks first, as a worn slot does.
+- **Left for D3's next look:** whether a bot whose job is AFK has the three quick actions at all.
+- **Left for D7:** what the "Live view" room holds (D4-2), and what it says when a view is refused.
