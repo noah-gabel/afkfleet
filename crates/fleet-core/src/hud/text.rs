@@ -9,7 +9,8 @@ use crate::text::{SECTION_SIGN, is_bidi_control, is_invisible};
 pub enum Piece<'a> {
     /// Text a player reads as it's written.
     Text(&'a str),
-    /// Text that isn't what a player reads, so each character is an icon:
+    /// Text that isn't what a player reads, so each character is an icon, one
+    /// without a width too:
     /// - in a font of the server's own, whose resource pack alone says what a
     ///   `1` looks like;
     /// - obfuscated: a client draws other characters all the time;
@@ -25,7 +26,8 @@ pub enum Piece<'a> {
 ///
 /// - **Cleaned as every text of a server's** ([`ServerText`]): no formatting
 ///   code, no control character, no line break, no bidirectional control and
-///   no invisible character. A formatting code (`§` and the character behind
+///   no invisible character. What of these a player may see something of is an
+///   icon, as below. A formatting code (`§` and the character behind
 ///   it) is one inside a piece alone, as a client reads it: a `§` at a
 ///   piece's end is dropped and never eats the next piece's first character.
 ///   Otherwise `1§` and `50M` would read as 10 million.
@@ -38,9 +40,12 @@ pub enum Piece<'a> {
 ///   through) is icons until a reset or a colour, which ends both as in the
 ///   game.
 /// - **What may be drawn as a gap is an icon:** a line break, a tab and any
-///   other control character, a Hangul filler, a line's separator. Only what
-///   has no width of its own goes without a trace. Otherwise `5` and `7` with
-///   a gap between them would read as 57.
+///   other control character, a Hangul filler, a line's separator. Otherwise
+///   `5` and `7` with a gap between them would read as 57.
+/// - **What turns the text round is an icon:** a bidirectional control. Behind
+///   one a player may read `12345` as 54321.
+/// - **Only what has no width of its own goes without a trace,** and not in a
+///   masked text: what's drawn for it there, a resource pack says.
 /// - **At most [`HudText::MAX_CHARS`] characters.** One that's longer is
 ///   [cut](HudText::is_cut), and nothing is read from it for certain: the
 ///   rest of a number may be missing.
@@ -84,15 +89,14 @@ impl HudText {
                 };
                 continue;
             }
-            let is_gap = is_a_gap(c);
-            if !is_gap && (is_bidi_control(c) || is_invisible(c)) {
+            let is_icon = is_masked || is_a_gap(c) || is_bidi_control(c) || is_private_use(c);
+            if !is_icon && is_invisible(c) {
                 continue;
             }
             if self.chars == Self::MAX_CHARS {
                 self.cut = true;
                 return;
             }
-            let is_icon = is_masked || is_gap || is_private_use(c);
             self.text.push(if is_icon { Self::ICON } else { c });
             self.chars += 1;
         }
@@ -213,9 +217,10 @@ mod tests {
     #[case::a_soft_hyphen(&[Piece::Text("5\u{AD}7")], "5\u{E000}7")]
     #[case::a_vowel_separator(&[Piece::Text("5\u{180E}7")], "5\u{E000}7")]
     #[case::a_control_character(&[Piece::Text("5\u{1}7\u{7F}")], "5\u{E000}7\u{E000}")]
-    #[case::no_width_in_an_own_font(&[Piece::Masked("\u{200B}")], "")]
+    #[case::no_width_in_an_own_font(&[Piece::Masked("1\u{200B}")], "\u{E000}\u{E000}")]
+    #[case::no_width_behind_a_code_that_hides(&[Piece::Text("§k1\u{200B}")], "\u{E000}\u{E000}")]
     #[case::an_invisible_character(&[Piece::Text("Mon\u{200B}ey")], "Money")]
-    #[case::a_direction_override(&[Piece::Text("\u{202E}Money")], "Money")]
+    #[case::a_direction_override(&[Piece::Text("\u{202E}Money")], "\u{E000}Money")]
     #[case::spaces_stay(&[Piece::Text("  Money  ")], "  Money  ")]
     #[case::nothing(&[], "")]
     fn a_text_is_joined_and_cleaned_and_its_icons_marked(
@@ -226,6 +231,20 @@ mod tests {
 
         assert_eq!(joined.as_str(), text);
         assert!(!joined.is_cut());
+    }
+
+    /// Each may change the order in which a player reads what's around it.
+    #[rstest]
+    fn a_character_that_turns_the_text_is_an_icon(
+        #[values(
+            '\u{61C}', '\u{200E}', '\u{200F}', '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}',
+            '\u{202E}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}'
+        )]
+        turning: char,
+    ) {
+        let text: HudText = [Piece::Text(&format!("1{turning}5"))].into_iter().collect();
+
+        assert_eq!(text.as_str(), "1\u{E000}5");
     }
 
     #[rstest]

@@ -319,6 +319,9 @@ mod tests {
     #[case::a_tab_in_the_number("Money 5\t7", "5\u{25A1}7")]
     // The dash divides the label from its value, or it's a sign.
     #[case::a_dash_right_behind_the_label("Money-270,30M", "-270,30M")]
+    // A player may read its digits in another order.
+    #[case::a_number_turned_round("Money \u{202E}12345", "\u{25A1}12345")]
+    #[case::a_mark_of_direction_in_the_number("Money 1\u{200E}5", "1\u{25A1}5")]
     fn what_isnt_certain_is_the_servers_own_text(#[case] drawn: &str, #[case] shown: &str) {
         assert_eq!(sidebar(&[drawn]).read(&label("Money"), AMOUNT), own(shown));
     }
