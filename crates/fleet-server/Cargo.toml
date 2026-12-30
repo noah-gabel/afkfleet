@@ -14,6 +14,11 @@ workspace = true
 name = "afkfleet-server"
 path = "src/main.rs"
 
+[features]
+# Only for fleet-fuzz: `infra::msauth::fuzzing`, which reads an answer as the Bedrock
+# sign-in does (P18.54, ADR-0030). No production crate may enable it.
+fuzzing = []
+
 [dependencies]
 # The password service: Argon2id with salts from the SecureRandom port (ADR-0016).
 argon2 = { workspace = true, features = ["alloc", "password-hash", "zeroize"] }

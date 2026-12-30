@@ -32,6 +32,8 @@
 mod answers;
 mod bedrock;
 mod client;
+#[cfg(any(test, feature = "fuzzing"))]
+pub mod fuzzing;
 mod oauth;
 mod wire;
 

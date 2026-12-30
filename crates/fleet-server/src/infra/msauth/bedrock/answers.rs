@@ -39,7 +39,7 @@ const NO_PLAYER: &str = "AccountNotFound";
 const NO_PLAYER_CODE: u32 = 1001;
 
 /// The tokens the sign-in gives, for XSTS.
-pub(super) struct SignIn {
+pub(in super::super) struct SignIn {
     /// The account's.
     pub(super) user: SecretString,
     /// The game's.
@@ -48,7 +48,7 @@ pub(super) struct SignIn {
 
 /// The device token. A refusal here is never the account's: nothing of it is
 /// in the request.
-pub(super) fn device_token(answer: &Answer) -> Result<SecretString, Failure> {
+pub(in super::super) fn device_token(answer: &Answer) -> Result<SecretString, Failure> {
     let endpoint = Endpoint::XboxDevice;
     if answer.status != 200 {
         return Err(match xbox_code(answer) {
@@ -61,7 +61,7 @@ pub(super) fn device_token(answer: &Answer) -> Result<SecretString, Failure> {
 }
 
 /// The sign-in's tokens, or why Xbox Live refused the account.
-pub(super) fn sisu(answer: &Answer) -> Result<SignIn, BedrockSessionError> {
+pub(in super::super) fn sisu(answer: &Answer) -> Result<SignIn, BedrockSessionError> {
     let endpoint = Endpoint::XboxSisu;
     if answer.status != 200 {
         return Err(refused(endpoint, answer));
@@ -79,7 +79,7 @@ pub(super) fn sisu(answer: &Answer) -> Result<SignIn, BedrockSessionError> {
 
 /// XSTS's token for `PlayFab` and the user hash, or why Xbox Live refused the
 /// account.
-pub(super) fn xsts(answer: &Answer) -> Result<XboxUser, BedrockSessionError> {
+pub(in super::super) fn xsts(answer: &Answer) -> Result<XboxUser, BedrockSessionError> {
     let endpoint = Endpoint::XstsPlayFab;
     if answer.status != 200 {
         return Err(refused(endpoint, answer));
@@ -92,7 +92,7 @@ pub(super) fn xsts(answer: &Answer) -> Result<XboxUser, BedrockSessionError> {
 }
 
 /// `PlayFab`'s session ticket, or that the account has no player.
-pub(super) fn playfab(answer: &Answer) -> Result<SecretString, BedrockSessionError> {
+pub(in super::super) fn playfab(answer: &Answer) -> Result<SecretString, BedrockSessionError> {
     let endpoint = Endpoint::PlayFabLogin;
     if answer.status != 200 {
         let error =
@@ -111,7 +111,10 @@ pub(super) fn playfab(answer: &Answer) -> Result<SecretString, BedrockSessionErr
 }
 
 /// A session at Minecraft's services.
-pub(super) fn session(answer: &Answer, now: DateTime<Utc>) -> Result<BedrockSession, Failure> {
+pub(in super::super) fn session(
+    answer: &Answer,
+    now: DateTime<Utc>,
+) -> Result<BedrockSession, Failure> {
     let endpoint = Endpoint::BedrockSession;
     if answer.status != 200 {
         return Err(service_refusal(endpoint, answer));
@@ -133,7 +136,7 @@ pub(super) fn session(answer: &Answer, now: DateTime<Utc>) -> Result<BedrockSess
 }
 
 /// A multiplayer token, unchecked, or that the session is no longer taken.
-pub(super) fn multiplayer(answer: &Answer) -> Result<SignedToken, MultiplayerError> {
+pub(in super::super) fn multiplayer(answer: &Answer) -> Result<SignedToken, MultiplayerError> {
     let endpoint = Endpoint::MultiplayerToken;
     match answer.status {
         200 => {}

@@ -2775,6 +2775,7 @@ dependencies = [
 name = "fleet-fuzz"
 version = "0.5.1"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "fleet-agent",
  "fleet-api-types",

@@ -26,7 +26,7 @@
 //! - `wire`: the requests and answers as JSON.
 //! - `answers`: what an answer means, as pure functions.
 
-mod answers;
+pub(super) mod answers;
 mod keys;
 mod signing;
 mod wire;
