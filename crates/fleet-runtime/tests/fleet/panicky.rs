@@ -401,6 +401,12 @@ impl SessionHandle for PanickySession {
         }
     }
 
+    fn sidebar(
+        &self,
+    ) -> impl Future<Output = Result<fleet_core::hud::Sidebar, SessionError>> + Send {
+        self.session.sidebar()
+    }
+
     fn set_guards(
         &self,
         guards: fleet_core::mc::Guards,

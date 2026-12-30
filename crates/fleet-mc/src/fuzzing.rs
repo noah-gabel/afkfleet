@@ -20,7 +20,10 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use azalea::buf::{AzBuf, Ctx};
+use azalea::chat::style::{ChatFormatting, Style};
 use azalea::client_chat::ChatPacket;
+use azalea::core::objectives::ObjectiveCriteria;
+use azalea::protocol::common::number_formatting::NumberFormat;
 use azalea::protocol::packets::ProtocolPacket;
 use azalea::protocol::packets::config::{
     ClientboundConfigPacket, ClientboundRegistryData, ClientboundUpdateTags,
@@ -28,12 +31,15 @@ use azalea::protocol::packets::config::{
 use azalea::protocol::packets::game::c_merchant_offers::{
     DataComponentExactPredicate, ItemCost, MerchantOffer,
 };
+use azalea::protocol::packets::game::c_set_display_objective::DisplaySlot;
 use azalea::protocol::packets::game::c_set_player_team::{
     CollisionRule, Method, NameTagVisibility, Parameters,
 };
 use azalea::protocol::packets::game::{
     ClientboundContainerSetContent, ClientboundGamePacket, ClientboundMerchantOffers,
-    ClientboundOpenScreen, ClientboundSetPlayerTeam, ClientboundSystemChat,
+    ClientboundOpenScreen, ClientboundResetScore, ClientboundSetDisplayObjective,
+    ClientboundSetObjective, ClientboundSetPlayerTeam, ClientboundSetScore, ClientboundSystemChat,
+    c_set_objective,
 };
 use azalea::protocol::packets::login::{ClientboundLoginDisconnect, ClientboundLoginPacket};
 use azalea::protocol::read::deserialize_packet;
@@ -45,9 +51,12 @@ use azalea::registry::holder::default::VANILLA_REGISTRIES;
 use azalea::registry::item::template::ItemStackTemplate;
 use azalea::registry::item::{ItemStack, ItemStackData, components};
 use azalea::{Event, FormattedText, Identifier};
+use fleet_core::hud::{Label, SidebarLine, ValueKind};
+use fleet_core::script::amount::DecimalMark;
 
 use crate::command_tree::MessageCommands;
 use crate::events::{map_event, render_within};
+use crate::hud;
 use crate::menu::{TITLE_CHARS, read_items, read_offers};
 
 /// The stack a session reads its packets on, in bytes: room for the deepest
@@ -126,7 +135,7 @@ fn configured(packet: &ClientboundConfigPacket) {
 }
 
 /// What a session makes of a packet of the game: chat, a kick, a screen and
-/// the items in it, and the server's commands.
+/// the items in it, the server's commands and its sidebar.
 fn played(packet: &ClientboundGamePacket) {
     let said = match packet {
         ClientboundGamePacket::SystemChat(chat) => ChatPacket::System(Arc::new(chat.clone())),
@@ -148,9 +157,43 @@ fn played(packet: &ClientboundGamePacket) {
             let _ = MessageCommands::of(tree).contains("home");
             return;
         }
-        _ => return,
+        _ => return scoreboard(packet),
     };
     let _ = map_event(&Event::Chat(said));
+}
+
+/// What a session makes of a scoreboard's packet: the sidebar's lines, and a
+/// value of each kind behind a label of ours and behind every line's first
+/// word.
+fn scoreboard(packet: &ClientboundGamePacket) {
+    const KINDS: [ValueKind; 5] = [
+        ValueKind::Amount { mark: None },
+        ValueKind::Amount {
+            mark: Some(DecimalMark::Comma),
+        },
+        ValueKind::Amount {
+            mark: Some(DecimalMark::Point),
+        },
+        ValueKind::Count,
+        ValueKind::Text,
+    ];
+    let Some(sidebar) = hud::behind(packet) else {
+        return;
+    };
+    let _ = format!("{sidebar:?}");
+    let lines = sidebar.lines().unwrap_or_default();
+    let first_words = lines.iter().filter_map(|line| match line {
+        SidebarLine::Shown { text, .. } => text.as_str().split_whitespace().next(),
+        SidebarLine::Coordinates | SidebarLine::NotKnown => None,
+    });
+    for label in first_words.chain(["Money"]) {
+        let Ok(label) = Label::try_new(label) else {
+            continue;
+        };
+        for kind in KINDS {
+            let _ = sidebar.read(&label, kind);
+        }
+    }
 }
 
 /// What azalea's identifier says of the text it was made from.
@@ -297,7 +340,8 @@ pub fn seeds() -> Vec<(Phase, Vec<u8>)> {
     let login =
         ClientboundLoginPacket::LoginDisconnect(ClientboundLoginDisconnect { reason: text() });
 
-    let game = game.iter().filter_map(|packet| sent(Phase::Game, packet));
+    let scoreboard = of_a_scoreboard();
+    let game = (game.iter().chain(&scoreboard)).filter_map(|packet| sent(Phase::Game, packet));
     let configuration =
         (configuration.iter()).filter_map(|packet| sent(Phase::Configuration, packet));
     game.chain(configuration)
@@ -344,6 +388,80 @@ fn text() -> FormattedText {
     let mut bytes = Vec::new();
     whole.write(&mut bytes);
     made(&bytes)
+}
+
+/// A sidebar's line: a fallback template with its arguments, a code and a
+/// style no player reads as written.
+fn line() -> FormattedText {
+    let hidden = compound([
+        ("text", NbtTag::from("12")),
+        ("obfuscated", NbtTag::Byte(1)),
+        ("strikethrough", NbtTag::Byte(0)),
+    ]);
+    let arguments = vec![
+        compound([("text", NbtTag::from("§6Money §k1§r"))]),
+        compound([("text", NbtTag::from("270,30M"))]),
+        hidden,
+    ];
+    let whole = NbtTag::Compound(compound([
+        ("translate", NbtTag::from("example.line")),
+        ("fallback", NbtTag::from("\u{E123} %1$s %2$s%%: %s")),
+        ("font", NbtTag::from("minecraft:uniform")),
+        ("with", NbtTag::List(NbtList::Compound(arguments))),
+    ]));
+    let mut bytes = Vec::new();
+    whole.write(&mut bytes);
+    made(&bytes)
+}
+
+/// The packets that build a sidebar.
+fn of_a_scoreboard() -> [ClientboundGamePacket; 6] {
+    let objective_name = "hud".to_owned();
+    let owner = "§1".to_owned();
+    let look = || Parameters {
+        display_name: "line1".into(),
+        player_prefix: line(),
+        player_suffix: text(),
+        nametag_visibility: NameTagVisibility::Always,
+        collision_rule: CollisionRule::Always,
+        color: Some(ChatFormatting::Red),
+        options: 0,
+    };
+    [
+        ClientboundGamePacket::SetObjective(ClientboundSetObjective {
+            objective_name: objective_name.clone(),
+            method: c_set_objective::Method::Add {
+                display_name: text(),
+                render_type: ObjectiveCriteria::Integer,
+                number_format: Some(NumberFormat::Fixed { value: line() }),
+            },
+        }),
+        ClientboundGamePacket::SetScore(ClientboundSetScore {
+            owner: owner.clone(),
+            objective_name: objective_name.clone(),
+            score: 5,
+            display: Some(line()),
+            number_format: Some(NumberFormat::Styled {
+                style: Style::new(),
+            }),
+        }),
+        ClientboundGamePacket::ResetScore(ClientboundResetScore {
+            owner: owner.clone(),
+            objective_name: Some(objective_name.clone()),
+        }),
+        ClientboundGamePacket::SetDisplayObjective(ClientboundSetDisplayObjective {
+            slot: DisplaySlot::TeamRed,
+            objective_name,
+        }),
+        ClientboundGamePacket::SetPlayerTeam(ClientboundSetPlayerTeam {
+            name: "line1".to_owned(),
+            method: Method::Add((look(), vec![owner.clone()])),
+        }),
+        ClientboundGamePacket::SetPlayerTeam(ClientboundSetPlayerTeam {
+            name: "line1".to_owned(),
+            method: Method::Join(vec![owner]),
+        }),
+    ]
 }
 
 /// The value azalea reads from a server's `bytes`, or an empty one.
@@ -420,7 +538,7 @@ mod tests {
     fn every_seed_is_a_packet_azalea_reads() {
         let seeds = seeds();
 
-        assert_eq!(seeds.len(), 8, "each was written");
+        assert_eq!(seeds.len(), 14, "each was written");
         for (phase, bytes) in &seeds {
             assert!(read_packet(*phase, bytes), "{phase:?}: {bytes:?}");
         }
@@ -429,6 +547,7 @@ mod tests {
             (seeds.iter()).any(|(_, bytes)| bytes.windows(name.len()).any(|part| part == name))
         };
         assert!(holds(b"minecraft:hoes"), "its tags were read");
+        assert_ne!(line(), FormattedText::default(), "its line was read");
     }
 
     #[test]
