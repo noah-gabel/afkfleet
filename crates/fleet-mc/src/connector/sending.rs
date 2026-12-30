@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use azalea::app::Main;
+use azalea::app::{App, Main};
 use azalea::connection::RawConnection;
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::game_type::GameMode;
@@ -162,6 +162,23 @@ impl EventSource for Noted {
     }
 }
 
+/// The bot in `world`, in the game and loaded.
+fn spawn_the_bot(app: &mut App, world: WorldName) -> Entity {
+    app.world_mut()
+        .spawn((
+            EntityBundle::new(uuid::Uuid::nil(), BOT, FEET, EntityKind::Player, world),
+            PlayerMetadataBundle::default(),
+            LocalEntity,
+            HasClientLoaded,
+            GameMode::Survival,
+            JoinedClientBundle::default(),
+            // What azalea's handler of a login reads.
+            GameProfileComponent(any_profile()),
+            ClientInformation::default(),
+        ))
+        .id()
+}
+
 impl Scene {
     fn in_the_game() -> Self {
         Self::with_patience(NO_END)
@@ -219,20 +236,7 @@ impl Scene {
             -64,
             &VANILLA_REGISTRIES,
         );
-        let bot = app
-            .world_mut()
-            .spawn((
-                EntityBundle::new(uuid::Uuid::nil(), BOT, FEET, EntityKind::Player, overworld),
-                PlayerMetadataBundle::default(),
-                LocalEntity,
-                HasClientLoaded,
-                GameMode::Survival,
-                JoinedClientBundle::default(),
-                // What azalea's handler of a login reads.
-                GameProfileComponent(any_profile()),
-                ClientInformation::default(),
-            ))
-            .id();
+        let bot = spawn_the_bot(&mut app, overworld);
         app.world_mut()
             .entity_mut(bot)
             .insert((WorldHolder::new(bot, Arc::clone(&world)), Health(20.0)));

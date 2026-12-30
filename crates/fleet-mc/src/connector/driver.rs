@@ -597,7 +597,7 @@ async fn next_tick(ticks: &mut Option<GameTicks>) {
             Err(RecvError::Closed) => *ticks = None,
         }
     }
-    pending().await
+    pending::<()>().await;
 }
 
 /// How azalea's runner ended; pending forever once that's known. A oneshot
