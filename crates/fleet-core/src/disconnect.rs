@@ -180,6 +180,9 @@ pub enum DisconnectClass {
     },
     /// The Minecraft session isn't valid.
     AuthInvalid,
+    /// The session hung. Worth retrying after a backoff, but not for ever
+    /// ([`Hangs`](crate::bot::Hangs)).
+    Hung,
     /// A kick that couldn't be read: it may heal, or it may be someone who
     /// logged in to the account. Worth a few retries, each after a long wait
     /// ([`UnreadKicks`](crate::bot::UnreadKicks), ADR-0062).
@@ -227,8 +230,11 @@ impl DisconnectReason {
     /// (plain text, or a key this version doesn't know) is transient. A
     /// rejected session is [`DisconnectClass::AuthInvalid`], and an account
     /// the session server restricts is permanent. A kick that couldn't be
-    /// read is a class of its own. Every other reason is transient, including
-    /// a session server that couldn't confirm the join.
+    /// read is a class of its own, and so is a session that hung
+    /// ([`WatchdogTimeout`](Self::WatchdogTimeout)). Every other reason is
+    /// transient, including a session server that couldn't confirm the join,
+    /// and a server that went silent ([`LivenessTimeout`](Self::LivenessTimeout)):
+    /// that says nothing about the bot's own session.
     #[must_use]
     pub fn classify(&self) -> DisconnectClass {
         match self {
@@ -244,11 +250,11 @@ impl DisconnectReason {
                 },
             },
             Self::KickUnread => DisconnectClass::KickUnread,
+            Self::WatchdogTimeout => DisconnectClass::Hung,
             Self::ConnectionClosed
             | Self::ConnectFailed { .. }
             | Self::SessionServerFailed { .. }
             | Self::SessionCrashed
-            | Self::WatchdogTimeout
             | Self::LivenessTimeout
             | Self::RespawnFailed => DisconnectClass::Transient,
         }
@@ -602,7 +608,7 @@ mod tests {
         DisconnectClass::Transient
     )]
     #[case::session_crashed(DisconnectReason::SessionCrashed, DisconnectClass::Transient)]
-    #[case::watchdog_timeout(DisconnectReason::WatchdogTimeout, DisconnectClass::Transient)]
+    #[case::watchdog_timeout(DisconnectReason::WatchdogTimeout, DisconnectClass::Hung)]
     #[case::liveness_timeout(DisconnectReason::LivenessTimeout, DisconnectClass::Transient)]
     #[case::respawn_failed(DisconnectReason::RespawnFailed, DisconnectClass::Transient)]
     #[case::kick_unread(DisconnectReason::KickUnread, DisconnectClass::KickUnread)]

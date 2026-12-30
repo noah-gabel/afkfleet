@@ -15,7 +15,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{
     BotAccount, BotNotification, BotSnapshot, BotSpec, BotState, DesiredRunState, Effect,
-    FailReason, PauseReason, Transition, UnreadKicks,
+    FailReason, Hangs, PauseReason, Transition, UnreadKicks,
 };
 use fleet_core::chat::{ChatMessage, IncomingChat};
 use fleet_core::disconnect::{
@@ -40,6 +40,7 @@ use fleet_testkit::mc::{
 };
 use rand::SeedableRng;
 use rand::rngs::StdRng;
+use rstest::rstest;
 use tokio::sync::{broadcast, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -146,6 +147,7 @@ const fn online(since: DateTime<Utc>, attempt: NonZeroU32) -> BotState {
         since,
         attempt,
         unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
     }
 }
 
@@ -154,6 +156,7 @@ const fn awaiting(attempt: NonZeroU32) -> BotState {
         attempt,
         fresh: false,
         unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
     }
 }
 
@@ -162,6 +165,7 @@ const fn connecting(attempt: NonZeroU32) -> BotState {
         attempt,
         auth_retried: false,
         unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
     }
 }
 
@@ -170,6 +174,7 @@ const fn backoff(attempt: NonZeroU32) -> BotState {
         attempt,
         fresh: false,
         unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
     }
 }
 
@@ -632,6 +637,139 @@ async fn an_open_breaker_holds_a_bot_longer_than_an_unread_kick_does() {
     assert_eq!(bot.connects(), 2);
 }
 
+// --- Sessions that hung (P18.49) ---
+
+/// The hangs of a state that counts them, the newest first.
+fn hangs(state: BotState) -> Vec<DateTime<Utc>> {
+    match state {
+        BotState::AwaitingSession { hangs, .. }
+        | BotState::Connecting { hangs, .. }
+        | BotState::Online { hangs, .. }
+        | BotState::Backoff { hangs, .. } => hangs.times().collect(),
+        other => panic!("{other:?} counts no hangs"),
+    }
+}
+
+/// `state` after hangs at `times`, the oldest first.
+fn after_hangs(mut state: BotState, times: &[DateTime<Utc>]) -> BotState {
+    if let BotState::AwaitingSession { hangs, .. }
+    | BotState::Connecting { hangs, .. }
+    | BotState::Online { hangs, .. }
+    | BotState::Backoff { hangs, .. } = &mut state
+    {
+        for &time in times {
+            *hangs = hangs.one_more(time).expect("a running bot's hangs");
+        }
+    }
+    state
+}
+
+/// Lets the backoff pass and the bot's session `index` join.
+async fn back_online(bot: &mut Bot, index: usize) -> SessionController {
+    advance(secs(60)).await;
+    let controller = bot.session(index).await;
+    emit(&controller, SessionEvent::Joined);
+    settle().await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    controller
+}
+
+const KEPT_HANGING: BotState = BotState::Failed {
+    reason: FailReason::ConnectionHung,
+};
+
+/// The user's rule: the third time within an hour that the watchdog gives
+/// the session up, the bot stops, connects no more, and a reset starts it
+/// with no hang behind it.
+#[rstest]
+#[case::the_game_stands_still(SessionController::freeze_ticks)]
+#[case::everything_stands_still(SessionController::hang)]
+#[tokio::test(start_paused = true)]
+async fn the_third_hang_within_an_hour_stops_the_bot_until_its_reset(
+    #[case] hang: fn(&SessionController),
+) {
+    let (mut bot, mut controller) = Bot::online(Setup::new(running())).await;
+
+    for hung in 1..=2 {
+        hang(&controller);
+        tick_seconds(30).await;
+        assert!(matches!(bot.state(), BotState::Backoff { .. }));
+        assert_eq!(hangs(bot.state()).len(), hung);
+        controller = back_online(&mut bot, hung).await;
+    }
+    hang(&controller);
+    tick_seconds(30).await;
+    assert_eq!(bot.state(), KEPT_HANGING);
+    advance(secs(2 * 3_600)).await;
+
+    assert_eq!(bot.state(), KEPT_HANGING);
+    assert_eq!(bot.connects(), 3);
+    assert_eq!(
+        bot.last_disconnect(),
+        Some(DisconnectReason::WatchdogTimeout)
+    );
+    assert!(matches!(
+        &bot.kinds()[..],
+        [
+            ..,
+            FleetEventKind::StateChanged(snapshot),
+            FleetEventKind::Alert(BotNotification::Failed { reason: FailReason::ConnectionHung }),
+        ] if snapshot.state == KEPT_HANGING
+    ));
+
+    bot.send(BotCommand::Reset).await;
+
+    assert_eq!(bot.connects(), 4);
+    assert_eq!(hangs(bot.state()).len(), 0);
+}
+
+/// The user's rule: a server that froze or a dead link is no hang, however
+/// often it comes.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_goes_silent_again_and_again_stops_nothing() {
+    let (mut bot, mut controller) = Bot::online(Setup::new(running())).await;
+
+    for ended in 1..=6 {
+        controller.freeze_packets();
+        tick_seconds(30).await;
+        assert!(matches!(bot.state(), BotState::Backoff { .. }));
+        assert_eq!(
+            bot.last_disconnect(),
+            Some(DisconnectReason::LivenessTimeout)
+        );
+        assert_eq!(hangs(bot.state()).len(), 0);
+        advance(secs(300)).await;
+        controller = back_online(&mut bot, ended).await;
+    }
+}
+
+/// The supervisor restarts a crashed actor with `restore()` of its last
+/// snapshot: two hangs are still counted, so the next one stops the bot.
+#[tokio::test(start_paused = true)]
+async fn a_restarted_actor_still_knows_the_hangs() {
+    let (first, _controller) = Bot::online(Setup::new(running())).await;
+    let mut last = first.snapshot.borrow().clone();
+    first.task.abort();
+    last.state = after_hangs(last.state, &[anchor(), anchor()]);
+    let mut setup = Setup::new(running());
+    setup.start = fleet_core::bot::restore(
+        &last.state,
+        anchor(),
+        &fleet_core::bot::BotRules {
+            retry: setup.retry,
+            conflict_texts: ConflictTexts::default(),
+        },
+    );
+    setup.previous = last;
+    let mut bot = setup.start().await;
+
+    let controller = back_online(&mut bot, 0).await;
+    controller.freeze_ticks();
+    tick_seconds(30).await;
+
+    assert_eq!(bot.state(), KEPT_HANGING);
+}
+
 #[tokio::test(start_paused = true)]
 async fn stopping_during_backoff_stops_at_once_and_never_reconnects() {
     let (mut bot, controller) = Bot::online(Setup::new(running())).await;
@@ -997,6 +1135,7 @@ async fn a_rejected_session_is_retried_once_with_a_fresh_token_then_fails() {
         attempt: n(1),
         fresh: true,
         unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
     }));
 }
 
@@ -1048,6 +1187,7 @@ async fn a_refused_logins_requests_stay_fresh_through_its_backoffs_until_a_grant
             attempt,
             fresh: true,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         };
         assert!(states.contains(&backoff), "{backoff:?} in {states:?}");
     }
@@ -2148,13 +2288,14 @@ async fn a_tick_stall_trips_the_watchdog_after_30_s_and_reconnects() {
     assert!(matches!(bot.state(), BotState::Online { .. }));
     tick_seconds(1).await;
 
-    assert_eq!(bot.state(), backoff(n(1)));
+    let backoff = after_hangs(backoff(n(1)), &[bot.clock.now()]);
+    assert_eq!(bot.state(), backoff);
     assert_eq!(
         bot.last_disconnect(),
         Some(DisconnectReason::WatchdogTimeout)
     );
     assert!(controller.is_torn_down());
-    assert_eq!(bot.states(), [backoff(n(1))]);
+    assert_eq!(bot.states(), [backoff]);
     advance(policy().bounds(n(1)).1).await;
     assert_eq!(bot.connects(), 2);
 }

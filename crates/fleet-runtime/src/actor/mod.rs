@@ -816,7 +816,7 @@ mod tests {
     use core::time::Duration;
 
     use chrono::DateTime;
-    use fleet_core::bot::{BotAccount, BotSnapshot, PauseReason, UnreadKicks};
+    use fleet_core::bot::{BotAccount, BotSnapshot, Hangs, PauseReason, UnreadKicks};
     use fleet_core::disconnect::{ConflictKind, ConflictTexts};
     use fleet_core::mc::SessionEvent;
     use fleet_core::mode::ModeDraft;
@@ -1084,11 +1084,13 @@ mod tests {
             attempt,
             fresh: false,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         }));
         assert!(has_run(BotState::AwaitingSession {
             attempt,
             fresh: false,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         }));
         assert!(!has_run(BotState::Stopped));
         assert!(!has_run(BotState::Stopping { restart: true }));

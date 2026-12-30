@@ -319,7 +319,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use chrono::DateTime;
-    use fleet_core::bot::{FailReason, PauseReason, UnreadKicks};
+    use fleet_core::bot::{FailReason, Hangs, PauseReason, UnreadKicks};
     use fleet_core::disconnect::ConflictKind;
 
     use super::*;
@@ -333,21 +333,25 @@ mod tests {
                 attempt,
                 fresh: false,
                 unread_kicks: UnreadKicks::NONE,
+                hangs: Hangs::NONE,
             },
             BotState::Connecting {
                 attempt,
                 auth_retried: false,
                 unread_kicks: UnreadKicks::NONE,
+                hangs: Hangs::NONE,
             },
             BotState::Online {
                 since: DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
                 attempt,
                 unread_kicks: UnreadKicks::NONE,
+                hangs: Hangs::NONE,
             },
             BotState::Backoff {
                 attempt,
                 fresh: false,
                 unread_kicks: UnreadKicks::NONE,
+                hangs: Hangs::NONE,
             },
             BotState::Paused {
                 reason: PauseReason::Conflict {

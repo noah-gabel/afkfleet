@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use fleet_core::bot::{BotState, UnreadKicks};
+use fleet_core::bot::{BotState, Hangs, UnreadKicks};
 use fleet_core::mc::{ConnectError, SessionEvent};
 use fleet_testkit::mc::SessionController;
 use rstest::rstest;
@@ -255,6 +255,7 @@ async fn the_fresh_token_retry_is_a_reconnect() {
             attempt: n(1),
             auth_retried: true,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         }
     );
     assert_eq!(recorder.reconnects(), 1);
@@ -342,7 +343,10 @@ async fn a_watchdog_trip_counts_under_its_kind(#[case] kind: &str, #[case] other
     }
     step_seconds(31).await;
 
-    assert_eq!(fleet.state(BOT).await, backoff(n(1)));
+    assert!(matches!(
+        fleet.state(BOT).await,
+        BotState::Backoff { attempt, fresh: false, .. } if attempt == n(1)
+    ));
     assert_eq!(recorder.trips(kind), 1);
     assert_eq!(recorder.trips(other), 0);
 }
@@ -380,7 +384,10 @@ async fn a_restored_backoff_after_a_crash_is_no_trip() {
     back_off_once().await;
 
     assert_eq!(recorder.restarts(), 1, "the second connect panicked");
-    assert_eq!(fleet.state(BOT).await, backoff(n(2)));
+    assert!(matches!(
+        fleet.state(BOT).await,
+        BotState::Backoff { attempt, fresh: false, .. } if attempt == n(2)
+    ));
     assert_eq!(recorder.trips("tick"), 1);
 }
 

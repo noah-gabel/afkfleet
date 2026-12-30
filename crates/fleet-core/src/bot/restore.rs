@@ -21,6 +21,7 @@ use super::{BotRules, BotState, Effect, Transition, UnreadKicks};
 /// - The kicks in a row that couldn't be read stay counted, and the bot waits
 ///   their long wait again ([`UnreadKicks`]); a stable session starts them
 ///   again.
+/// - The hangs stay counted, also after a stable session ([`Hangs`](super::Hangs)).
 /// - `Paused`, `Failed` and `Stopped` stay as they are.
 /// - `Stopping` becomes `Stopped`: the old actor's session is gone.
 ///
@@ -28,32 +29,37 @@ use super::{BotRules, BotState, Effect, Transition, UnreadKicks};
 /// then applies the spec's desired state.
 pub fn restore(state: &BotState, now: DateTime<Utc>, rules: &BotRules) -> Transition {
     match *state {
-        BotState::Online { since, .. } if rules.retry.is_stable(since, now) => back_off(
+        BotState::Online { since, hangs, .. } if rules.retry.is_stable(since, now) => back_off(
             NonZeroU32::MIN,
             false,
             UnreadKicks::NONE,
+            hangs,
             vec![Effect::RecordSuccess],
         ),
         BotState::AwaitingSession {
             attempt,
             fresh,
             unread_kicks,
+            hangs,
         }
         | BotState::Backoff {
             attempt,
             fresh,
             unread_kicks,
-        } => back_off(attempt, fresh, unread_kicks, Vec::new()),
+            hangs,
+        } => back_off(attempt, fresh, unread_kicks, hangs, Vec::new()),
         BotState::Connecting {
             attempt,
             unread_kicks,
+            hangs,
             ..
         }
         | BotState::Online {
             attempt,
             unread_kicks,
+            hangs,
             ..
-        } => back_off(attempt, false, unread_kicks, Vec::new()),
+        } => back_off(attempt, false, unread_kicks, hangs, Vec::new()),
         BotState::Stopping { .. } => Transition {
             state: BotState::Stopped,
             effects: Vec::new(),
@@ -74,7 +80,8 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::bot::{Effect, FailReason, PauseReason};
+    use crate::bot::hangs::{hangs_at, hangs_strategy};
+    use crate::bot::{Effect, FailReason, Hangs, PauseReason};
     use crate::disconnect::{ConflictKind, ConflictTexts, PermanentKind};
     use crate::resilience::RetryPolicy;
 
@@ -107,6 +114,7 @@ mod tests {
             attempt: n(attempt),
             fresh: false,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         }
     }
 
@@ -116,6 +124,7 @@ mod tests {
             attempt: n(attempt),
             fresh: true,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         }
     }
 
@@ -140,33 +149,33 @@ mod tests {
 
     #[rstest]
     #[case::awaiting_session(
-        BotState::AwaitingSession { attempt: n(3), fresh: false, unread_kicks: UnreadKicks::NONE },
+        BotState::AwaitingSession { attempt: n(3), fresh: false, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
         to(backoff(3), &[retry(3)])
     )]
     // No session arrived after the rejected one, so the next request stays
     // fresh (ADR-0020, S1).
     #[case::awaiting_a_fresh_session(
-        BotState::AwaitingSession { attempt: n(3), fresh: true, unread_kicks: UnreadKicks::NONE },
+        BotState::AwaitingSession { attempt: n(3), fresh: true, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
         to(fresh_backoff(3), &[retry(3)])
     )]
     #[case::connecting(
-        BotState::Connecting { attempt: n(4), auth_retried: false, unread_kicks: UnreadKicks::NONE },
+        BotState::Connecting { attempt: n(4), auth_retried: false, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
         to(backoff(4), &[retry(4)])
     )]
     #[case::connecting_with_a_fresh_session(
-        BotState::Connecting { attempt: n(4), auth_retried: true, unread_kicks: UnreadKicks::NONE },
+        BotState::Connecting { attempt: n(4), auth_retried: true, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
         to(backoff(4), &[retry(4)])
     )]
     #[case::online_before_the_stable_period(
-        BotState::Online { since: at(NOW - 299), attempt: n(5), unread_kicks: UnreadKicks::NONE },
+        BotState::Online { since: at(NOW - 299), attempt: n(5), unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
         to(backoff(5), &[retry(5)])
     )]
     #[case::online_for_exactly_the_stable_period(
-        BotState::Online { since: at(NOW - 300), attempt: n(5), unread_kicks: UnreadKicks::NONE },
+        BotState::Online { since: at(NOW - 300), attempt: n(5), unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
         to(backoff(1), &[Effect::RecordSuccess, retry(1)])
     )]
     #[case::online_when_the_clock_went_backwards(
-        BotState::Online { since: at(NOW + 10), attempt: n(5), unread_kicks: UnreadKicks::NONE },
+        BotState::Online { since: at(NOW + 10), attempt: n(5), unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
         to(backoff(5), &[retry(5)])
     )]
     #[case::backoff(backoff(6), to(backoff(6), &[retry(6)]))]
@@ -209,15 +218,15 @@ mod tests {
     /// waits as long again.
     #[rstest]
     #[case::awaiting_session(
-        BotState::AwaitingSession { attempt: n(3), fresh: true, unread_kicks: UnreadKicks::NONE },
+        BotState::AwaitingSession { attempt: n(3), fresh: true, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
         fresh_backoff(3)
     )]
     #[case::connecting(
-        BotState::Connecting { attempt: n(3), auth_retried: false, unread_kicks: UnreadKicks::NONE },
+        BotState::Connecting { attempt: n(3), auth_retried: false, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
         backoff(3)
     )]
     #[case::online_before_the_stable_period(
-        BotState::Online { since: at(NOW - 299), attempt: n(3), unread_kicks: UnreadKicks::NONE },
+        BotState::Online { since: at(NOW - 299), attempt: n(3), unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
         backoff(3)
     )]
     #[case::backoff(backoff(3), backoff(3))]
@@ -236,11 +245,40 @@ mod tests {
             since: at(NOW - 300),
             attempt: n(3),
             unread_kicks: UnreadKicks::COUNTS[2],
+            hangs: Hangs::NONE,
         };
 
         assert_eq!(
             restore(&online, at(NOW), &rules()),
             to(backoff(1), &[Effect::RecordSuccess, retry(1)])
+        );
+    }
+
+    /// The actor's crash neither forgets a hang nor counts one, and unlike the
+    /// unreadable kicks they stay behind a session that lasted the stable
+    /// period too.
+    #[rstest]
+    #[case::awaiting_session(
+        BotState::AwaitingSession { attempt: n(3), fresh: true, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
+        to(fresh_backoff(3).hung(hangs_at(&[1, 2])), &[retry(3)])
+    )]
+    #[case::connecting(
+        BotState::Connecting { attempt: n(3), auth_retried: false, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
+        to(backoff(3).hung(hangs_at(&[1, 2])), &[retry(3)])
+    )]
+    #[case::online_before_the_stable_period(
+        BotState::Online { since: at(NOW - 299), attempt: n(3), unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
+        to(backoff(3).hung(hangs_at(&[1, 2])), &[retry(3)])
+    )]
+    #[case::online_for_the_stable_period(
+        BotState::Online { since: at(NOW - 300), attempt: n(3), unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
+        to(backoff(1).hung(hangs_at(&[1, 2])), &[Effect::RecordSuccess, retry(1)])
+    )]
+    #[case::backoff(backoff(3), to(backoff(3).hung(hangs_at(&[1, 2])), &[retry(3)]))]
+    fn a_restart_keeps_the_hangs(#[case] state: BotState, #[case] expected: Transition) {
+        assert_eq!(
+            restore(&state.hung(hangs_at(&[1, 2])), at(NOW), &rules()),
+            expected
         );
     }
 
@@ -281,6 +319,7 @@ mod tests {
                     attempt,
                     fresh,
                     unread_kicks: UnreadKicks::NONE,
+                    hangs: Hangs::NONE,
                 }
             }),
             (attempt_strategy(), any::<bool>()).prop_map(|(attempt, auth_retried)| {
@@ -288,23 +327,27 @@ mod tests {
                     attempt,
                     auth_retried,
                     unread_kicks: UnreadKicks::NONE,
+                    hangs: Hangs::NONE,
                 }
             }),
             (time_strategy(), attempt_strategy()).prop_map(|(since, attempt)| BotState::Online {
                 since,
                 attempt,
                 unread_kicks: UnreadKicks::NONE,
+                hangs: Hangs::NONE,
             }),
             (attempt_strategy(), any::<bool>()).prop_map(|(attempt, fresh)| BotState::Backoff {
                 attempt,
                 fresh,
                 unread_kicks: UnreadKicks::NONE,
+                hangs: Hangs::NONE,
             }),
             sticky_strategy(),
             any::<bool>().prop_map(|restart| BotState::Stopping { restart }),
         ];
         let kicks = proptest::sample::select(UnreadKicks::COUNTS.to_vec());
-        (state, kicks).prop_map(|(state, kicks)| state.after(kicks))
+        (state, kicks, hangs_strategy())
+            .prop_map(|(state, kicks, hangs)| state.after(kicks).hung(hangs))
     }
 
     proptest! {
@@ -384,6 +427,14 @@ mod tests {
                 );
                 prop_assert_eq!(fresh, asked_fresh, "restored {:?} from {:?}", restored.state, state);
             }
+        }
+
+        #[test]
+        fn a_restart_keeps_the_hangs_of_every_running_bot(
+            state in state_strategy(),
+            now in time_strategy(),
+        ) {
+            prop_assert_eq!(restore(&state, now, &rules()).state.hangs(), state.hangs());
         }
 
         #[test]

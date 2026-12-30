@@ -1921,7 +1921,7 @@ mod tests {
     use std::sync::Mutex as StdMutex;
 
     use async_trait::async_trait;
-    use fleet_core::bot::{BotState, DesiredRunState, FailReason, UnreadKicks};
+    use fleet_core::bot::{BotState, DesiredRunState, FailReason, Hangs, UnreadKicks};
     use fleet_core::id::RequestId;
     use fleet_core::mc::SessionCredentials;
     use fleet_core::value::{AgentCapacity, AgentVersion};
@@ -2041,6 +2041,7 @@ mod tests {
                 since: at(T0),
                 attempt: core::num::NonZeroU32::MIN,
                 unread_kicks: UnreadKicks::NONE,
+                hangs: Hangs::NONE,
             },
         ))
     }

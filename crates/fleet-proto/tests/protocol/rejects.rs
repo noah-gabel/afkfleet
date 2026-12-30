@@ -5,7 +5,9 @@ use core::num::NonZeroU32;
 use core::time::Duration;
 
 use chrono::{DateTime, Utc};
-use fleet_core::bot::{BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, UnreadKicks};
+use fleet_core::bot::{
+    BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, Hangs, UnreadKicks,
+};
 use fleet_core::chat::{ChatMessageError, IncomingChatError};
 use fleet_core::disconnect::{ConflictTexts, ConflictTextsError, DisconnectReason};
 use fleet_core::mc::SessionCredentials;
@@ -69,6 +71,7 @@ fn snapshot(bot: &str) -> BotSnapshot {
             since: at(),
             attempt: NonZeroU32::MIN,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         },
         since: at(),
         last_disconnect: Some(DisconnectReason::kicked(
