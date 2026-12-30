@@ -27,6 +27,13 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **A server's port is `port_on(edition)`;** `port()` is Java's.
 - **The wire's form is fixed** once a release carries it: the field numbers, the key as 48 bytes with the highest first, and `Hello.translator` as yes or no.
 
+## A Bedrock account's sign-in (ADR-0072)
+- **No test and no session reaches Xbox Live, PlayFab or Minecraft's Bedrock services.** The chain's fakes are in `infra/msauth/bedrock/tests.rs`; the real services are for the user's check alone, `just test-ms-account-bedrock`.
+- **A host is written in `bedrock/mod.rs`,** never read from an answer.
+- **PlayFab's login never asks for a new player** (`CreateAccount: false`, the user's decision).
+- **A private number is drawn through `SecureRandom`,** never by `aws-lc-rs`'s own `generate`.
+- **A multiplayer token becomes a login only through `SignedToken::into_login`,** and its signature isn't checked there: whoever calls it compares the Xbox ID it hands out with the account's.
+
 ## fleet-script and Rhai (ADR-0036, ADR-0040)
 - **Only `fleet-script` names a Rhai type.** Everything else uses its own: `Program`, `Instance`, `Action`, `CompileError`, `ScriptError`. fleet-core's `script` module holds what doesn't depend on the language.
 - **The pin on `rhai` is exact** (`=1.27.0`). Before using any Rhai API, read it for that version on docs.rs or at the tag in Rhai's repository; fleet-script's tests of Rhai's own behaviour (the engine's and the compiler's `rhai_…` tests, the sandbox tests) are what a bump is checked against.

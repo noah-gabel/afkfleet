@@ -60,6 +60,7 @@ Moved from `CLAUDE.md` word for word; it points here. CLAUDE.md keeps the rule: 
 | | TS types | `ts-rs` |
 | Security | Password hashing | `argon2` |
 | | Encryption | `chacha20poly1305` |
+| | Elliptic curve keys | `aws-lc-rs` (fleet-server only: a Bedrock account's sign-in; keys from getrandom bytes only, never its `generate`; ADR-0072) |
 | | Hashing | `sha2` |
 | | Keyed hashing (HMAC) | `hmac` |
 | | Constant-time | `subtle` |
