@@ -46,9 +46,17 @@ message fleet.v1.AmountRange
 message fleet.v1.AssignBot
   1 spec: fleet.v1.BotSpec
   2 restore: fleet.v1.StickyState
+message fleet.v1.BedrockSession
+  1 multiplayer_token: string
+  2 login_key: bytes
+  3 device_id: bytes
+  4 gamertag: string
+  5 xuid: uint64
+  6 expires_at_unix_ms: optional int64
 message fleet.v1.BotAccount
   1 offline_username: string (oneof account)
   2 online_account_id: bytes (oneof account)
+  3 bedrock_account_id: bytes (oneof account)
 message fleet.v1.BotEvent
   1 bot_id: bytes
   2 at_unix_ms: optional int64
@@ -188,6 +196,7 @@ message fleet.v1.Hello
   5 running: repeated fleet.v1.BotSnapshot
   6 script_api: uint32
   7 facts: uint32
+  8 translator: bool
 message fleet.v1.IncomingChat
   1 kind: fleet.v1.ChatKind
   2 sender: fleet.v1.ChatSender
@@ -320,6 +329,7 @@ message fleet.v1.SessionGrant
   2 bot_id: bytes
   3 online: fleet.v1.OnlineSession (oneof session)
   4 offline: fleet.v1.OfflineSession (oneof session)
+  5 bedrock: fleet.v1.BedrockSession (oneof session)
 message fleet.v1.SessionRequest
   1 id: uint64
   2 bot_id: bytes
@@ -471,5 +481,6 @@ service fleet.v1.AgentControl
   rpc RenewCertificate(fleet.v1.RenewRequest) returns (fleet.v1.RenewResponse)
 service fleet.v1.AgentEnrollment
   rpc Enroll(fleet.v1.EnrollRequest) returns (fleet.v1.EnrollResponse)
+redacted fleet.v1.BedrockSession
 redacted fleet.v1.EnrollRequest
 redacted fleet.v1.OnlineSession

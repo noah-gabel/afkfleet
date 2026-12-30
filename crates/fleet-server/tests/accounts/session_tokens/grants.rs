@@ -10,7 +10,7 @@ use std::sync::Arc;
 use fleet_core::account::AccountStatus;
 use fleet_core::bot::DesiredRunState;
 use fleet_core::id::{AccountId, AgentId, BotId, RequestId};
-use fleet_core::mc::SessionCredentials;
+use fleet_core::mc::{GrantedSession, SessionCredentials};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
 use fleet_core::value::{AgentCapacity, AgentName, ServerAddress};
@@ -198,10 +198,10 @@ async fn rig(setup: &Setup, account: AccountId) -> Rig {
 fn token(answer: &ServerMessage) -> String {
     match answer {
         ServerMessage::SessionGrant(grant) => match &grant.credentials {
-            SessionCredentials::Online { access_token, .. } => {
+            GrantedSession::Java(SessionCredentials::Online { access_token, .. }) => {
                 access_token.expose_secret().to_owned()
             }
-            SessionCredentials::Offline { .. } => panic!("an online session"),
+            other => panic!("an online session: {other:?}"),
         },
         other => panic!("a grant: {other:?}"),
     }
@@ -343,6 +343,39 @@ async fn a_fresh_request_gets_a_session_minted_after_it(
         "token-2",
         "the rejected session isn't reused"
     );
+}
+
+/// A Bedrock bot must never get its account's Java session (ADR-0067). The
+/// server makes no Bedrock login yet, so such a bot gets none, and nobody at
+/// Microsoft is asked for one.
+#[sqlx::test(migrations = false)]
+async fn a_bedrock_bot_is_never_granted_a_java_session(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = Setup::new(options).await;
+    let account = setup
+        .link(1, "AfkOnline1", PROFILE, AccountStatus::Active, "refresh-0")
+        .await;
+    let mut rig = rig(&setup, account).await;
+    setup
+        .fake
+        .script_refresh(Script::Answer(Ok(ms_tokens("access-1", "refresh-1"))));
+    setup.fake.script_session(Script::Answer(Ok(mc_session(
+        "token-1",
+        PROFILE,
+        "AfkOnline1",
+    ))));
+    setup.store.read_accounts_as_bedrock();
+
+    bounded(rig.grant(1, false)).await;
+    let answer = rig.answer().await;
+
+    assert!(
+        matches!(&answer, ServerMessage::SessionDenied(denied) if denied.retryable && denied.id.get().get() == 1),
+        "{answer:?}"
+    );
+    assert_eq!(setup.fake.calls(), [], "Microsoft was never asked");
 }
 
 /// U14: the session-token service's flight reads the owner again once it

@@ -8,10 +8,11 @@ use chrono::{DateTime, Utc};
 use fleet_core::bot::{BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, UnreadKicks};
 use fleet_core::chat::{ChatMessageError, IncomingChatError};
 use fleet_core::disconnect::{ConflictTexts, ConflictTextsError, DisconnectReason};
-use fleet_core::mc::SessionCredentials;
+use fleet_core::mc::{LoginKeyError, MultiplayerTokenError, SessionCredentials};
 use fleet_core::mode::{HotbarSlotError, LimitedStep, ModeDefinition, ModeError};
 use fleet_core::value::{
-    AgentCapacityError, AgentNameError, AgentVersionError, McUsernameError, ServerAddressError,
+    AgentCapacityError, AgentNameError, AgentVersionError, GamertagError, McUsernameError,
+    ServerAddressError,
 };
 use fleet_proto::control::{
     AgentMessage, BotEvent, BotEventKind, ServerMessage, SessionGrant, SessionRequestId, Welcome,
@@ -91,6 +92,7 @@ fn hello() -> wire::Hello {
         running: vec![wire_snapshot()],
         script_api: 1,
         facts: 1,
+        translator: true,
     }
 }
 
@@ -127,6 +129,26 @@ fn online_with(change: fn(&mut wire::OnlineSession)) -> wire::OnlineSession {
     session
 }
 
+fn bedrock_session() -> wire::BedrockSession {
+    wire::BedrockSession {
+        multiplayer_token: "eyJ.token-value".to_owned(),
+        login_key: vec![0x5A; 48],
+        device_id: bytes(PROFILE),
+        gamertag: "AfkBot1".to_owned(),
+        xuid: 2_535_400_000_000_001,
+        expires_at_unix_ms: Some(AT),
+    }
+}
+
+/// A grant of the valid Bedrock login with one change; see [`online_with`].
+fn bedrock_grant(change: fn(&mut wire::BedrockSession)) -> wire::ServerMessage {
+    let mut session = bedrock_session();
+    change(&mut session);
+    server(wire::server_message::Msg::SessionGrant(grant(
+        wire::session_grant::Session::Bedrock(session),
+    )))
+}
+
 fn grant(session: wire::session_grant::Session) -> wire::SessionGrant {
     wire::SessionGrant {
         id: 1,
@@ -161,6 +183,14 @@ fn the_fixtures_are_valid() {
 #[case::online_account_not_v7(
     |s: &mut wire::BotSpec| s.account = Some(wire::BotAccount { account: Some(wire::bot_account::Account::OnlineAccountId(bytes(V4))) }),
     error("BotAccount.online_account_id", Problem::NotV7)
+)]
+#[case::bedrock_account_not_v7(
+    |s: &mut wire::BotSpec| s.account = Some(wire::BotAccount { account: Some(wire::bot_account::Account::BedrockAccountId(bytes(V4))) }),
+    error("BotAccount.bedrock_account_id", Problem::NotV7)
+)]
+#[case::bedrock_account_empty(
+    |s: &mut wire::BotSpec| s.account = Some(wire::BotAccount { account: Some(wire::bot_account::Account::BedrockAccountId(Vec::new())) }),
+    error("BotAccount.bedrock_account_id", Problem::WrongLength { len: 0 })
 )]
 #[case::server_with_a_scheme(|s: &mut wire::BotSpec| s.server = "tcp://mc.example.com".to_owned(), error("BotSpec.server", Problem::ServerAddress(ServerAddressError::Scheme)))]
 #[case::server_not_exact(|s: &mut wire::BotSpec| s.server = "MC.example.com:25566".to_owned(), error("BotSpec.server", Problem::NotExact))]
@@ -800,6 +830,79 @@ fn other_spec() -> wire::BotSpec {
     server(wire::server_message::Msg::SessionGrant(grant(wire::session_grant::Session::Offline(wire::OfflineSession { username: "AfkBot1!".to_owned() })))),
     error("OfflineSession.username", Problem::McUsername(McUsernameError::InvalidChar { index: 7 }))
 )]
+#[case::bedrock_grant_that_says_nothing(
+    server(wire::server_message::Msg::SessionGrant(grant(
+        wire::session_grant::Session::Bedrock(wire::BedrockSession::default())
+    ))),
+    error(
+        "BedrockSession.multiplayer_token",
+        Problem::MultiplayerToken(MultiplayerTokenError)
+    )
+)]
+#[case::bedrock_grant_empty_token(
+    bedrock_grant(|s| s.multiplayer_token = String::new()),
+    error("BedrockSession.multiplayer_token", Problem::MultiplayerToken(MultiplayerTokenError))
+)]
+#[case::bedrock_grant_token_over_16_kib(
+    bedrock_grant(|s| s.multiplayer_token = "t".repeat(16 * 1024 + 1)),
+    error("BedrockSession.multiplayer_token", Problem::MultiplayerToken(MultiplayerTokenError))
+)]
+#[case::bedrock_grant_token_with_a_line_break(
+    bedrock_grant(|s| s.multiplayer_token = "a\nb".to_owned()),
+    error("BedrockSession.multiplayer_token", Problem::MultiplayerToken(MultiplayerTokenError))
+)]
+#[case::bedrock_grant_without_a_key(
+    bedrock_grant(|s| s.login_key = Vec::new()),
+    error("BedrockSession.login_key", Problem::LoginKey(LoginKeyError::WrongLength { len: 0 }))
+)]
+#[case::bedrock_grant_key_too_short(
+    bedrock_grant(|s| s.login_key = vec![0x5A; 47]),
+    error("BedrockSession.login_key", Problem::LoginKey(LoginKeyError::WrongLength { len: 47 }))
+)]
+#[case::bedrock_grant_key_too_long(
+    bedrock_grant(|s| s.login_key = vec![0x5A; 49]),
+    error("BedrockSession.login_key", Problem::LoginKey(LoginKeyError::WrongLength { len: 49 }))
+)]
+#[case::bedrock_grant_key_0(
+    bedrock_grant(|s| s.login_key = vec![0; 48]),
+    error("BedrockSession.login_key", Problem::LoginKey(LoginKeyError::OutOfRange))
+)]
+#[case::bedrock_grant_key_over_the_curves_order(
+    bedrock_grant(|s| s.login_key = vec![0xFF; 48]),
+    error("BedrockSession.login_key", Problem::LoginKey(LoginKeyError::OutOfRange))
+)]
+#[case::bedrock_grant_device_too_short(
+    bedrock_grant(|s| s.device_id = vec![9; 15]),
+    error("BedrockSession.device_id", Problem::WrongLength { len: 15 })
+)]
+#[case::bedrock_grant_nil_device(
+    bedrock_grant(|s| s.device_id = vec![0; 16]),
+    error("BedrockSession.device_id", Problem::Nil)
+)]
+#[case::bedrock_grant_without_a_gamertag(
+    bedrock_grant(|s| s.gamertag = String::new()),
+    error("BedrockSession.gamertag", Problem::Gamertag(GamertagError::InvalidLength { len: 0 }))
+)]
+#[case::bedrock_grant_gamertag_too_long(
+    bedrock_grant(|s| s.gamertag = "a".repeat(33)),
+    error("BedrockSession.gamertag", Problem::Gamertag(GamertagError::InvalidLength { len: 33 }))
+)]
+#[case::bedrock_grant_gamertag_with_a_formatting_code(
+    bedrock_grant(|s| s.gamertag = "§cAfkBot1".to_owned()),
+    error("BedrockSession.gamertag", Problem::Gamertag(GamertagError::NotPlain))
+)]
+#[case::bedrock_grant_without_an_xbox_id(
+    bedrock_grant(|s| s.xuid = 0),
+    error("BedrockSession.xuid", Problem::Missing)
+)]
+#[case::bedrock_grant_without_an_end(
+    bedrock_grant(|s| s.expires_at_unix_ms = None),
+    error("BedrockSession.expires_at_unix_ms", Problem::Missing)
+)]
+#[case::bedrock_grant_ending_out_of_range(
+    bedrock_grant(|s| s.expires_at_unix_ms = Some(i64::MAX)),
+    error("BedrockSession.expires_at_unix_ms", Problem::OutOfRange)
+)]
 #[case::denied_0(
     server(wire::server_message::Msg::SessionDenied(wire::SessionDenied { id: 0, bot_id: bytes(BOT), retryable: true })),
     error("SessionDenied.id", Problem::Missing)
@@ -901,12 +1004,34 @@ fn a_grant_expiring_too_late_for_the_wire_isnt_sent() {
             uuid: PROFILE.parse().unwrap(),
             access_token: SecretString::from("eyJ.token-value"),
             expires_at: DateTime::from_timestamp_millis(253_402_300_800_000).unwrap(),
-        },
+        }
+        .into(),
     });
     assert_eq!(
         wire::ServerMessage::try_from(grant).err(),
         Some(error(
             "OnlineSession.expires_at_unix_ms",
+            Problem::OutOfRange
+        ))
+    );
+}
+
+#[test]
+fn a_bedrock_grant_ending_too_late_for_the_wire_isnt_sent() {
+    let ServerMessage::SessionGrant(mut grant) =
+        ServerMessage::try_from(bedrock_grant(|_| {})).unwrap()
+    else {
+        panic!("a grant");
+    };
+    let fleet_core::mc::GrantedSession::Bedrock(login) = &mut grant.credentials else {
+        panic!("a Bedrock login");
+    };
+    login.expires_at = DateTime::from_timestamp_millis(253_402_300_800_000).unwrap();
+
+    assert_eq!(
+        wire::ServerMessage::try_from(ServerMessage::SessionGrant(grant)).err(),
+        Some(error(
+            "BedrockSession.expires_at_unix_ms",
             Problem::OutOfRange
         ))
     );

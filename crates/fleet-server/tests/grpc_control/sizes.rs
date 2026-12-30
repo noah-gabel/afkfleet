@@ -63,6 +63,7 @@ fn largest_hello(name: &str) -> wire::AgentMessage {
         running: (0..MAX_BOTS).map(largest_snapshot).collect(),
         script_api: u32::MAX,
         facts: u32::MAX,
+        translator: true,
     }))
     .unwrap()
 }
@@ -136,6 +137,7 @@ async fn a_hello_with_more_than_1000_bots_is_refused_unread(
             running: vec![wire::BotSnapshot::default(); MAX_BOTS + 1],
             script_api: 1,
             facts: 0,
+            translator: false,
         })),
     };
 

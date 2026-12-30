@@ -42,6 +42,9 @@ pub fn seeds(name: &str) -> Vec<Vec<u8>> {
             "shared",
             "bot.start",
             "/spawn\n/home",
+            "bedrock",
+            "AfkBot#1234",
+            "2535400000000001",
         ]),
         "chat_sanitizer" => texts(&[
             "\u{40}\0§aHello\r\nworld",
@@ -289,6 +292,7 @@ fn agent_messages() -> Vec<Vec<u8>> {
                 running: Vec::new(),
                 script_api: 1,
                 facts: 1,
+                translator: true,
             })
         });
     let scripts = script_reports();
@@ -409,8 +413,51 @@ fn scripted_assignment() -> Option<ServerMessage> {
     }))
 }
 
-/// A welcome, an unassignment, a scripted bot's assignment and a watch of a
-/// bot's live facts, as the server sends them.
+/// A Bedrock bot's assignment, and the login it's granted, as a server will
+/// send them (ADR-0067). The token, the key and the player are made up.
+fn bedrock_messages() -> Option<[ServerMessage; 2]> {
+    use core::num::NonZeroU64;
+
+    use fleet_core::bot::{BotAccount, BotSpec, DesiredRunState};
+    use fleet_core::chat::{ChatFormats, ChatRate};
+    use fleet_core::disconnect::ConflictTexts;
+    use fleet_core::mc::{BedrockLogin, LoginKey};
+    use fleet_core::mode::ModeDefinition;
+    use fleet_proto::control::{Assignment, SessionGrant, SessionRequestId};
+
+    let bot_id = BotId::try_from(ID).ok()?;
+    let assignment = ServerMessage::Assign(Assignment {
+        spec: BotSpec {
+            id: bot_id,
+            account: BotAccount::Bedrock(ID.try_into().ok()?),
+            server: "mc.example.com".try_into().ok()?,
+            mode: ModeDefinition::afk(),
+            desired: DesiredRunState::Running,
+            conflict_texts: ConflictTexts::default(),
+            chat_rate: ChatRate::default(),
+            chat_formats: ChatFormats::default(),
+        },
+        restore: None,
+    });
+    let login = BedrockLogin {
+        token: "header.claims.signature".parse().ok()?,
+        key: LoginKey::try_from([1; LoginKey::LEN].as_slice()).ok()?,
+        device_id: ID.try_into().ok()?,
+        gamertag: "AfkBot#1234".parse().ok()?,
+        xuid: "2535400000000001".parse().ok()?,
+        expires_at: chrono::DateTime::from_timestamp(1_790_000_000, 0)?,
+    };
+    let grant = ServerMessage::SessionGrant(SessionGrant {
+        id: SessionRequestId::new(NonZeroU64::MIN),
+        bot_id,
+        credentials: login.into(),
+    });
+    Some([assignment, grant])
+}
+
+/// A welcome, an unassignment, a scripted bot's assignment, a watch of a
+/// bot's live facts, and a Bedrock bot's assignment and login, as the server
+/// sends them.
 fn server_messages() -> Vec<Vec<u8>> {
     let welcome = AgentId::try_from(ID).ok().map(|agent_id| {
         ServerMessage::Welcome(Welcome {
@@ -430,6 +477,7 @@ fn server_messages() -> Vec<Vec<u8>> {
         .chain(unassign)
         .chain(scripted_assignment())
         .chain(watch)
+        .chain(bedrock_messages().into_iter().flatten())
         .filter_map(|message| wire::ServerMessage::try_from(message).ok())
         .map(|message| message.encode_to_vec())
         .collect()
@@ -563,10 +611,26 @@ mod tests {
             ),
             "{slots:?}"
         );
-        // A welcome, an unassignment, a scripted bot's assignment and a
-        // watch of every part.
+        // A welcome, an unassignment, a scripted bot's assignment, a watch
+        // of every part, and a Bedrock bot's assignment and login.
         let server = server_messages();
-        assert_eq!(server.len(), 4);
+        assert_eq!(server.len(), 6);
+        let bedrock = wire::ServerMessage::decode(server[4].as_slice()).unwrap();
+        let Ok(ServerMessage::Assign(bedrock)) = ServerMessage::try_from(bedrock) else {
+            panic!("a Bedrock bot's assignment");
+        };
+        assert_eq!(
+            bedrock.spec.account.edition(),
+            fleet_core::account::Edition::Bedrock
+        );
+        let login = wire::ServerMessage::decode(server[5].as_slice()).unwrap();
+        let Ok(ServerMessage::SessionGrant(login)) = ServerMessage::try_from(login) else {
+            panic!("a grant");
+        };
+        assert_eq!(
+            login.credentials.edition(),
+            fleet_core::account::Edition::Bedrock
+        );
         let watch = wire::ServerMessage::decode(server[3].as_slice()).unwrap();
         let Ok(ServerMessage::WatchFacts(watch)) = ServerMessage::try_from(watch) else {
             panic!("a watch");

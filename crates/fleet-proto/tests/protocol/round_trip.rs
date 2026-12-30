@@ -190,6 +190,45 @@ mod every_value {
         }
     }
 
+    /// Each kind of account crosses as a wire case of its own: an account
+    /// that came back as another kind would be another player's.
+    #[test]
+    fn every_kind_of_account_crosses_as_its_own_wire_case_and_back() {
+        use fleet_core::bot::{BotAccount, BotSpec};
+        use wire::bot_account::Account;
+        let id = || uuid::Uuid::parse_str(REQUEST).unwrap().as_bytes().to_vec();
+        for (account, expected) in [
+            (
+                BotAccount::Offline("AfkBot1".parse().unwrap()),
+                Account::OfflineUsername("AfkBot1".to_owned()),
+            ),
+            (
+                BotAccount::Online(REQUEST.parse().unwrap()),
+                Account::OnlineAccountId(id()),
+            ),
+            (
+                BotAccount::Bedrock(REQUEST.parse().unwrap()),
+                Account::BedrockAccountId(id()),
+            ),
+        ] {
+            let spec = BotSpec {
+                id: BOT.parse().unwrap(),
+                account,
+                server: "mc.example.com".parse().unwrap(),
+                mode: fleet_core::mode::ModeDefinition::afk(),
+                desired: fleet_core::bot::DesiredRunState::Running,
+                conflict_texts: fleet_core::disconnect::ConflictTexts::default(),
+                chat_rate: fleet_core::chat::ChatRate::default(),
+                chat_formats: fleet_core::chat::ChatFormats::default(),
+            };
+
+            let written = wire::BotSpec::from(spec.clone());
+
+            assert_eq!(written.account.unwrap().account, Some(expected));
+            assert_eq!(infallible::<_, wire::BotSpec>(spec.clone()), Ok(spec));
+        }
+    }
+
     #[test]
     fn every_chat_kind_round_trips() {
         let mut chats = vec![IncomingChat::system("hello")];

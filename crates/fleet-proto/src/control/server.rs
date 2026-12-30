@@ -6,7 +6,7 @@ use core::time::Duration;
 use fleet_core::bot::{BotSpec, Lifecycle, StickyState};
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::{AgentId, BotId, ChatRequestId};
-use fleet_core::mc::SessionCredentials;
+use fleet_core::mc::{BedrockLogin, GrantedSession, SessionCredentials};
 
 use super::{ScreenRequest, SessionRequestId, WatchFacts, bots_from_wire, request_number};
 use crate::convert::{
@@ -91,20 +91,20 @@ pub struct SendChat {
 }
 
 /// The session credentials a bot asked for. Its `Debug` shows the session's
-/// kind and expiry, never the token, the name or the UUID.
+/// kind and expiry, never a secret, the name or an ID.
 #[derive(Clone)]
 pub struct SessionGrant {
     /// The request's number.
     pub id: SessionRequestId,
     /// The bot that asked.
     pub bot_id: BotId,
-    /// The credentials.
-    pub credentials: SessionCredentials,
+    /// The credentials: a Java account's or a Bedrock account's (ADR-0067).
+    pub credentials: GrantedSession,
 }
 
-/// Its number, its bot, and the session's kind and expiry; never the
-/// token, the name or the UUID (the threat model), like the wire's
-/// `OnlineSession`.
+/// Its number, its bot, and the session's kind and expiry; never a secret,
+/// the name or an ID (the threat model), like the wire's `OnlineSession` and
+/// `BedrockSession`.
 impl fmt::Debug for SessionGrant {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self {
@@ -120,23 +120,34 @@ impl fmt::Debug for SessionGrant {
     }
 }
 
-/// A session's kind, and an online session's expiry.
-struct SessionKind<'a>(&'a SessionCredentials);
+/// A session's kind, and when an online session or a Bedrock login ends.
+struct SessionKind<'a>(&'a GrantedSession);
 
 impl fmt::Debug for SessionKind<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Every field is named here, so a new one has to be placed: shown or
         // hidden.
         match self.0 {
-            SessionCredentials::Offline { username: _ } => {
+            GrantedSession::Bedrock(BedrockLogin {
+                token: _,
+                key: _,
+                device_id: _,
+                gamertag: _,
+                xuid: _,
+                expires_at,
+            }) => f
+                .debug_struct("Bedrock")
+                .field("expires_at", expires_at)
+                .finish_non_exhaustive(),
+            GrantedSession::Java(SessionCredentials::Offline { username: _ }) => {
                 f.debug_struct("Offline").finish_non_exhaustive()
             }
-            SessionCredentials::Online {
+            GrantedSession::Java(SessionCredentials::Online {
                 username: _,
                 uuid: _,
                 access_token: _,
                 expires_at,
-            } => f
+            }) => f
                 .debug_struct("Online")
                 .field("expires_at", expires_at)
                 .finish_non_exhaustive(),

@@ -24,6 +24,9 @@
 //!   [`forget_all`](ManagedCredentials::forget_all) wipe them, and win over
 //!   a grant already answered but not yet handed out: a grant is kept only
 //!   if no wipe for its bot came since its request was noted.
+//! - **Bedrock** (ADR-0067): this agent has no translator, so a Bedrock bot
+//!   gets no session: its request is refused before it's sent, and a Bedrock
+//!   login is refused and wiped, never handed out as a Java session.
 //! - **Secrets**: a token lives only in its `SecretString`, wiped when
 //!   dropped; nothing logged names a token, a name or a UUID, and the
 //!   provider's `Debug` shows only how many requests wait.
@@ -39,9 +42,10 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use fleet_core::account::Edition;
 use fleet_core::id::BotId;
 use fleet_core::mc::{
-    CredentialError, SessionCredentialProvider, SessionCredentials, SessionRequest,
+    CredentialError, GrantedSession, SessionCredentialProvider, SessionCredentials, SessionRequest,
 };
 use fleet_core::time;
 use fleet_proto::control::{SessionDenied, SessionGrant, SessionRequestId};
@@ -104,6 +108,18 @@ pub enum SessionAnswer {
 
 /// A passing problem: the actor backs off and asks again.
 const RETRYABLE: CredentialError = CredentialError { retryable: true };
+
+/// Refuses `bot` a session because it needs a Bedrock login, which nothing
+/// here can use: this agent has no translator (ADR-0067). Retryable, as
+/// nothing is wrong with the account: the bot waits, and an agent that has
+/// one can take it over.
+fn no_translator(bot: BotId) -> CredentialError {
+    warn!(
+        bot_id = %bot,
+        "a Bedrock bot can't join: this agent has no translator"
+    );
+    RETRYABLE
+}
 
 /// The managed provider; see the [module docs](self).
 pub struct ManagedCredentials<L> {
@@ -264,7 +280,14 @@ impl<L: SessionLink> ManagedCredentials<L> {
     /// Hands `answer`, as the stream read it, to the request waiting for it.
     pub fn answer(&self, answer: SessionAnswer) {
         let (number, bot, outcome) = match answer {
-            SessionAnswer::Grant(grant) => (grant.id, grant.bot_id, Ok(grant.credentials)),
+            SessionAnswer::Grant(grant) => (
+                grant.id,
+                grant.bot_id,
+                match grant.credentials {
+                    GrantedSession::Java(credentials) => Ok(credentials),
+                    GrantedSession::Bedrock(_) => Err(no_translator(grant.bot_id)),
+                },
+            ),
             SessionAnswer::Denied(denied) => (
                 denied.id,
                 denied.bot_id,
@@ -342,6 +365,14 @@ impl<L: SessionLink> ManagedCredentials<L> {
     /// docs](self).
     async fn ask(&self, request: SessionRequest) -> Result<SessionCredentials, CredentialError> {
         let bot = request.bot_id;
+        match request.account.edition() {
+            Edition::Java => {}
+            Edition::Bedrock => {
+                // A kept session is another account's, from before.
+                self.forget(bot);
+                return Err(no_translator(bot));
+            }
+        }
         if request.fresh {
             // The last session was rejected: it's never handed out again.
             self.state().wipe(bot);

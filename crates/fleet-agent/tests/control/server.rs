@@ -126,7 +126,7 @@ impl Call {
                     self.send(ServerMessage::SessionGrant(SessionGrant {
                         id: request.id,
                         bot_id: request.bot_id,
-                        credentials: SessionCredentials::Offline { username },
+                        credentials: SessionCredentials::Offline { username }.into(),
                     }))
                     .await;
                 }

@@ -14,6 +14,10 @@ const NAME: &str = "AfkBot1";
 const PROFILE: [u8; 16] = [
     0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0x4d, 0xef, 0x81, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
 ];
+/// The private key of a Bedrock login: one byte over and over, so that its
+/// form in any output is easy to look for.
+const KEY: [u8; 48] = [0x5A; 48];
+const XUID: u64 = 2_535_400_000_000_001;
 const BOT: [u8; 16] = [
     0x01, 0x8b, 0xcf, 0xe5, 0x68, 0x00, 0x7b, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab,
 ];
@@ -27,16 +31,36 @@ fn online(token: &str) -> wire::OnlineSession {
     }
 }
 
-fn grant(token: &str) -> wire::ServerMessage {
+/// A Bedrock login whose name and device are the Java session's.
+fn bedrock(token: &str) -> wire::BedrockSession {
+    wire::BedrockSession {
+        multiplayer_token: token.to_owned(),
+        login_key: KEY.to_vec(),
+        device_id: PROFILE.to_vec(),
+        gamertag: NAME.to_owned(),
+        xuid: XUID,
+        expires_at_unix_ms: Some(1_790_000_000_000),
+    }
+}
+
+fn grant_of(session: wire::session_grant::Session) -> wire::ServerMessage {
     wire::ServerMessage {
         msg: Some(wire::server_message::Msg::SessionGrant(
             wire::SessionGrant {
                 id: 1,
                 bot_id: BOT.to_vec(),
-                session: Some(wire::session_grant::Session::Online(online(token))),
+                session: Some(session),
             },
         )),
     }
+}
+
+fn grant(token: &str) -> wire::ServerMessage {
+    grant_of(wire::session_grant::Session::Online(online(token)))
+}
+
+fn bedrock_grant(token: &str) -> wire::ServerMessage {
+    grant_of(wire::session_grant::Session::Bedrock(bedrock(token)))
 }
 
 /// The ways the profile's UUID could show up in a `Debug` output: prost's byte
@@ -55,6 +79,13 @@ fn assert_hides_the_session(output: &str) {
     for form in profile_forms() {
         assert!(!output.contains(&form), "the profile printed: {output}");
     }
+    for form in ["90, 90", "5a5a", "5A5A"] {
+        assert!(!output.contains(form), "the key printed: {output}");
+    }
+    assert!(
+        !output.contains(&XUID.to_string()),
+        "the Xbox ID printed: {output}"
+    );
 }
 
 #[test]
@@ -70,8 +101,21 @@ fn an_online_session_prints_its_expiry_only() {
 }
 
 #[test]
-fn a_grant_and_everything_around_it_hide_the_session() {
-    let message = grant(TOKEN);
+fn a_bedrock_session_prints_its_end_only() {
+    assert_eq!(
+        format!("{:?}", bedrock(TOKEN)),
+        "BedrockSession { expires_at_unix_ms: Some(1790000000000), .. }"
+    );
+    assert_eq!(
+        format!("{:#?}", bedrock(TOKEN)),
+        "BedrockSession {\n    expires_at_unix_ms: Some(\n        1790000000000,\n    ),\n    ..\n}"
+    );
+}
+
+#[rstest::rstest]
+#[case::online(grant(TOKEN))]
+#[case::bedrock(bedrock_grant(TOKEN))]
+fn a_grant_and_everything_around_it_hide_the_session(#[case] message: wire::ServerMessage) {
     let wire::server_message::Msg::SessionGrant(inner) = message.msg.clone().unwrap() else {
         unreachable!("a grant");
     };
@@ -119,6 +163,10 @@ fn offline_grant() -> wire::ServerMessage {
     "credentials: Online { expires_at: 2026-09-21T14:13:20Z, .. }"
 )]
 #[case::offline(offline_grant(), "credentials: Offline { .. }")]
+#[case::bedrock(
+    bedrock_grant(TOKEN),
+    "credentials: Bedrock { expires_at: 2026-09-21T14:13:20Z, .. }"
+)]
 fn the_validated_grant_shows_its_kind_and_expiry_never_the_name_or_the_uuid(
     #[case] message: wire::ServerMessage,
     #[case] kind: &str,
@@ -148,6 +196,33 @@ fn a_refused_token_never_shows_in_the_error() {
             !output.contains("secret-token"),
             "the token printed: {output}"
         );
+    }
+}
+
+/// Whichever field of a Bedrock login is refused, the error names the field
+/// and never what stood in it, or in another one.
+#[rstest::rstest]
+#[case::the_token(|s: &mut wire::BedrockSession| s.multiplayer_token.push(' '), "multiplayer_token")]
+#[case::the_keys_length(|s: &mut wire::BedrockSession| s.login_key.push(0x5A), "login_key")]
+#[case::the_keys_number(|s: &mut wire::BedrockSession| s.login_key = vec![0xFF; 48], "login_key")]
+#[case::the_device(|s: &mut wire::BedrockSession| s.device_id.push(1), "device_id")]
+#[case::the_gamertag(|s: &mut wire::BedrockSession| s.gamertag.push('\n'), "gamertag")]
+#[case::the_xbox_id(|s: &mut wire::BedrockSession| s.xuid = 0, "xuid")]
+#[case::the_end(|s: &mut wire::BedrockSession| s.expires_at_unix_ms = None, "expires_at_unix_ms")]
+fn a_refused_bedrock_login_never_shows_in_the_error(
+    #[case] change: fn(&mut wire::BedrockSession),
+    #[case] field: &str,
+) {
+    let mut session = bedrock(TOKEN);
+    change(&mut session);
+    let message = grant_of(wire::session_grant::Session::Bedrock(session));
+
+    let error = ServerMessage::try_from(message).unwrap_err();
+
+    assert_eq!(error.field, format!("BedrockSession.{field}"));
+    for output in [error.to_string(), format!("{error:?}")] {
+        assert_hides_the_session(&output);
+        assert!(!output.contains("255, 255"), "the key printed: {output}");
     }
 }
 
@@ -229,6 +304,10 @@ fn every_field_named_like_a_secret_is_in_a_redacted_message() {
         "{seen:?}"
     );
     assert!(seen.contains(&"fleet.v1.Kick.key".to_owned()), "{seen:?}");
+    assert!(
+        seen.contains(&"fleet.v1.BedrockSession.login_key".to_owned()),
+        "{seen:?}"
+    );
     assert!(
         seen.contains(&"fleet.v1.EnrollRequest.token".to_owned()),
         "{seen:?}"
