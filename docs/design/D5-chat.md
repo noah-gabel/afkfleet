@@ -1,9 +1,9 @@
 # D5: chat, its classes and their styles
 
-- **Status:** draft, 2026-12-29. Nothing here is decided. The three options are built as prototypes and two reviewers have seen them. **The architecture review broke the draft's guard against forged lines,** so a second round is planned, with a fourth option; the user tries all of them with one task before any question is asked (T-3).
+- **Status:** draft, 2026-12-30. Nothing here is decided. Three options were built and seen by two reviewers. **The architecture review broke the draft's guard against forged lines,** so a second round rebuilt them with another rule and added a fourth option. The user tries all four with one task before any question is asked (T-3).
 - **Date:** 2026-12-29
 - **Builds on:** [D1](D1-structure.md) ("Servers" is two screens by role; Admin), [D2](D2-look-and-motion.md) (look 2, motion 2, "Pause updates", the moment "a line is added"), [D3](D3-modes.md) (lines of one kind in a row are grouped; "What it sent and read"), [D9](D9-presets.md) (a preset holds the chat classes; shipped, corrected by an admin, or a person's own), [D4](D4-bot-page.md) (the chat is a room of the bot's page), the build track's spikes [S2](../spikes/S2.md) and [S7](../spikes/S7.md) (what a Bedrock bot's chat looks like).
-- **Prototype:** `prototypes/`, "D5 · Chat", options A, B and C inside the decided structure and look.
+- **Prototype:** `prototypes/`, "D5 · Chat", options A, B, C and D inside the decided structure and look.
 
 ## The problem
 On a busy server most of a bot's chat isn't for the bot: adverts, votes, other people's sales, auctions, players talking to each other. Between them are the few lines a person opens the chat for:
@@ -226,6 +226,65 @@ Thirteen findings. Those that change the design:
 - **Counts over an hour** (B's chips, C's folds, A's "caught 180 lines") need a new, bounded query. Counts over the lines the app has loaded need nothing.
 - **"After my command"** can't be told from the server's times.
 - **A payment's receiver and amount** are read by everyone with View today, in the server's own answer.
+
+## The second round, as built
+Built on 2026-12-29 and 2026-12-30: the ten changes above in A, B and C, and option D. The made-up hour now has what real servers have: clans with their own names as tags, a plugin's private message, `/say` and `/me`, restart warnings, a centred announcement, and eleven forged lines.
+
+### The task, counted again
+By a script, with the app holding pages of 50 lines as the real one does. With the whole hour at once the counts differ by one or two.
+
+| Option | Lines passed to find the payout | Clicks | Scrolled at 800×600 / 1100×720 | Letters typed | By keys: Tab | other keys |
+|---|---|---|---|---|---|---|
+| A: marked lines | 77 | 8 | 2820 / 3300 px | 11 | 28 | 39 |
+| B: channels | 0 | 8 | 60 px | 0 | 20 | 21 |
+| C: a folded stream | 67 | 5 | 2220 / 2760 px | 0 | 31 | 19 |
+| D: folded, by pointing | 70 | 5 | 1860 / 1980 px | 0 | 17 | 29 |
+
+- **Folding doesn't shorten the way to the payout.** What fills those six minutes is players' talk and adverts nobody has put away yet, so A, C and D pass about seventy lines each. **Only B's chip leads there at once,** for one more press where the payout is on an earlier page ("Look further back").
+- **By the keys alone** B needs 41 presses, D 46, C 50 and A 67.
+- **The payout isn't among the 50 lines the app has first,** in any option. A, C and D load the earlier page by scrolling up; B says "0 payment lines in the 50 lines shown, since 14:28. Look further back".
+
+### What it needed that the plan didn't say
+- **The bot's own sale is told as a whole line too,** not only payments and replies: it stands for money and could be forged in the same way.
+- **A start is refused only where it could do harm:** where lines that stand out begin the same, or where a player's line that begins so has been seen. Taken literally, change 4 would refuse `[Vote]` as well, since a clan could be called "Vote", and then no advert with a tag could ever be put away. A clan named "Vote" still isn't put away: its lines have a player's form, and that wins.
+- **Private forms are tried before a clan's,** so a clan can't be named "me -> x" to hide a message.
+- **In B an admin who presses a line with a player's form can take that form away** ("This isn't how a player's line looks"). Nothing else led there.
+- **In D a press on a line something is already known of only explains it,** with a way to "Chat rules". What's put away is named by its tag ("Vote", "Auction"), one fold each. D doesn't fold the bot's sales.
+- **Restart warnings carry a mark of their own,** "Never folded or put away", set by the preset.
+- **A rule in words puts what changes in brackets:** "You paid (name) (amount)". Without them it ran together.
+- **"Show earlier lines" at the stream's head is in sight only for a moment,** because scrolling to it loads the next page.
+- **Where this round's brief and this document differed, the brief was built:** D has no "Edit the rule" behind its pointing sheet (a rule's text is only under "Chat rules"), and a Member's suggestion stays in B, so that question 4 can be tried.
+
+### The guard, checked again
+- **Red first:** against the first round's rules the new check failed in all 30 cases, in A, B and C on both editions. The clan named "Bank", a tag that closes its own bracket, a nickname with "~", one with a space, a rank before the name, a nickname that holds a sentence, and a message before the name were each called money. 381 lines on Java and 733 on Bedrock were called "Server".
+- **Now** all 117 cases pass, those among them.
+- **What still gets through, and can't be stopped:** a plugin that prints a player's free text alone on a line (a paid broadcast, a message of the day). `[Bank] You paid Trader22 900,00M` is then letter for letter the server's own line. Its mark says "Payment line", its tip says what counts, and it isn't brighter than a player's line.
+
+### What the prototype still pretends
+- **That a line the bot sent is the one the server sends back:** a line nobody is named for, which ends with one of the last eight things the bot said, is taken for its echo. A player who repeats the bot word for word through a plugin would be taken for it.
+- **How many lines there are before those it has.** The real app learns that from an empty page.
+- **"Nothing began so since 14:20"** is of the lines shown: a rule for something rare looks stopped.
+
+### At 800×600
+- **The bot's head, its bars and the rooms' names take 350 of the 600 pixels,** so the chat shows five lines in A, C and D and three to four in B. That's D4's page, and it decides more about the task than the four options do.
+- **A:** the way to a rule is the longest (the chat, "Chat rules", "New rule", a line from the list, a class made in a sheet over the form, back).
+- **B:** the chips take a row; with a Member's suggestion waiting, two or three lines are left. Its sheet needs scrolling once a class is picked.
+- **C:** the quietest stream. Its list of seven classes needs the whole height.
+- **D:** one line more than B. Its sheet is the only one that never scrolls for the task. A fold's line is cut at the end, and two folds under each other read a little like two adverts.
+- **In all four,** the button that counts new lines ("3 new", lower right) can cover the badge of the last line in sight. It did in the first round too.
+
+### Small points, each with what's proposed
+They count once the user has seen them.
+1. **Where "3 new" stands:** in the middle of the stream's foot, where no badge is.
+2. **A blank in a rule's words** is called "(item)" even where a command stands ("You may not use /(item) here"). Proposed: "(text)".
+3. **What "Look further back" found** stays until the room is left, also when the filter is. Proposed: it stays.
+4. **D's folds:** one for each kind put away, as built, or one for all as in C. Proposed: as built, since the fold's line then says what it holds.
+5. **B's "This isn't how a player's line looks":** kept, for admins.
+6. **The note after saving** stands over the stream's head, as the first round asked, and covers two of the five lines for a few seconds at 800×600. Proposed: it stays; the lines come back.
+7. **A fold line's focus outline** was cut by about a pixel at the stream's edge, once in three runs of the task by keys in D. To be mended when the topics are joined.
+
+### Checked on 2026-12-30
+On the merged build (`e63fd4a3`), by the orchestrator: the type check, the lint, both files built (the friends' file says "Nothing of Mojang's in it", and both are byte for byte the files the coder's runs used), `check-d5.mjs` in three pieces (117 done, nothing failed), `task-d5.mjs` with the whole hour and with pages (nothing failed) and in the user's own file (three runs: one failed with point 7, two passed), and 292 pictures, of which eleven were looked at, at 800×600. By the coder alone, on commits whose built files are the same as the last one's: every D5 control does something and shows its focus; the contrast of the decided look in A, B and C, nothing below its limit; in D one finding, which is point 1 (the button over a badge); and D7's, D4's, D2's and D6's checks still pass.
 
 ## Open questions for the user
 Asked one at a time, after the options were tried.
