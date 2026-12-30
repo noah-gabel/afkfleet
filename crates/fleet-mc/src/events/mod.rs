@@ -33,7 +33,7 @@ pub(crate) use bridge::{
     BridgeControl, EventCounters, EventSink, MenuReport, Phase, WorldPacket, bridge,
 };
 pub(crate) use kick::UnreadKickPlugin;
-pub(crate) use liveness::{LivenessPlugin, LivenessStamps};
+pub(crate) use liveness::{LivenessStamps, PacketLivenessPlugin};
 pub(crate) use map::Terminal;
 #[cfg(any(test, feature = "fuzzing"))]
 pub(crate) use map::map_event;

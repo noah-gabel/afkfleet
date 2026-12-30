@@ -23,11 +23,13 @@ use azalea::join::{ConnectOpts, StartJoinServerEvent};
 use azalea::protocol::account::Account;
 use azalea::protocol::address::{ResolvedAddr, ServerAddr};
 use azalea::protocol::resolve::ResolveError;
+use azalea::tick_broadcast::TickBroadcast;
 use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
 use fleet_core::id::BotId;
 use fleet_core::net::{Range, TargetPolicy};
 use fleet_core::value::{Host, ServerAddress};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::time::{self, Instant};
 use tracing::{Instrument as _, debug, info_span, warn};
 
@@ -231,6 +233,7 @@ impl Driver {
         );
         #[cfg(not(feature = "fault-injection"))]
         let mut app = session_app(stamps, events_tx, signing, respawns, games, bot_id);
+        let mut ticks = game_ticks(&app);
         // Variant C (ADR-0008 §1). The runner is a task of the host thread's
         // LocalSet, so closing the thread drops it and with it the World.
         let (ecs, start_running_systems, app_exit) = azalea::start_ecs_runner(app.main_mut());
@@ -264,6 +267,7 @@ impl Driver {
             let end = session_loop(
                 &sink,
                 &mut events,
+                &mut ticks,
                 &mut reports,
                 &mut app_exit,
                 &mut stop,
@@ -513,12 +517,14 @@ pub(super) enum LoopEnd {
 /// The branches are checked in a fixed order: the stop signal, the account's
 /// auth reports (so a refused join wins over the kick that follows it), the
 /// connect deadline until the bot has joined (so a server that keeps sending
-/// events can't starve it), the ECS runner, then the events. Every branch is
-/// cancel-safe: a oneshot, `mpsc::recv` and a sleep lose nothing when another
-/// branch wins.
+/// events can't starve it), the ECS runner, the game ticks (20 a second, each
+/// ahead of its own `Event::Tick`), then the events. Every branch is
+/// cancel-safe: a oneshot, `broadcast::recv`, `mpsc::recv` and a sleep lose
+/// nothing when another branch wins.
 pub(super) async fn session_loop(
     sink: &EventSink,
     events: &mut impl EventSource,
+    ticks: &mut Option<GameTicks>,
     reports: &mut Option<AuthReports>,
     app_exit: &mut Option<oneshot::Receiver<AppExit>>,
     stop: &mut oneshot::Receiver<()>,
@@ -547,6 +553,7 @@ pub(super) async fn session_loop(
                 warn!(?exit, "azalea's runner ended without being asked to, so the session ended as crashed");
                 sink.terminate(Terminal::Disconnected(DisconnectReason::SessionCrashed));
             }
+            () = next_tick(ticks) => sink.ticked(),
             event = events.recv() => {
                 if let Some(event) = event {
                     sink.forward(&event);
@@ -568,6 +575,29 @@ async fn next_report(reports: &mut Option<AuthReports>) -> Option<DisconnectReas
         Some(reports) => reports.recv().await,
         None => pending().await,
     }
+}
+
+/// Hears of each game tick of a session's App, once it's over: azalea sends
+/// the word in the tick, on the thread the session's loop waits on.
+pub(super) type GameTicks = broadcast::Receiver<()>;
+
+/// azalea's own word of every game tick `app` runs, whether or not the bot is
+/// in a world, so nothing of ours has to stand in the tick to stamp it.
+pub(super) fn game_ticks(app: &App) -> Option<GameTicks> {
+    let ticks = app.world().get_resource::<TickBroadcast>()?;
+    Some(ticks.subscribe())
+}
+
+/// The next game tick; pending forever once the App is gone. Ticks that ran
+/// while the loop had no turn are ticks as well, though fewer are heard of.
+async fn next_tick(ticks: &mut Option<GameTicks>) {
+    if let Some(running) = ticks {
+        match running.recv().await {
+            Ok(()) | Err(RecvError::Lagged(_)) => return,
+            Err(RecvError::Closed) => *ticks = None,
+        }
+    }
+    pending().await
 }
 
 /// How azalea's runner ended; pending forever once that's known. A oneshot
@@ -640,12 +670,20 @@ mod tests {
     }
 
     fn open() -> (EventSink, McEvents) {
-        bridge(
+        let (sink, events, _) = open_with_stamps();
+        (sink, events)
+    }
+
+    /// The same with the session's stamps.
+    fn open_with_stamps() -> (EventSink, McEvents, Arc<LivenessStamps>) {
+        let stamps = Arc::new(LivenessStamps::new(std::time::Instant::now()));
+        let (sink, events) = bridge(
             "018bcfe5-6800-7bab-abab-abababababab".parse().unwrap(),
             NonZeroUsize::new(8).unwrap(),
             Arc::new(EventCounters::default()),
-            Arc::new(LivenessStamps::new(std::time::Instant::now())),
-        )
+            Arc::clone(&stamps),
+        );
+        (sink, events, stamps)
     }
 
     /// Everything the bridge holds right now, without waiting.
@@ -748,6 +786,7 @@ mod tests {
 
     /// Runs the loop with `events` and the given inputs until it returns.
     struct Inputs {
+        ticks: Option<GameTicks>,
         reports: Option<AuthReports>,
         app_exit: Option<oneshot::Receiver<AppExit>>,
         stop: oneshot::Receiver<()>,
@@ -766,6 +805,7 @@ mod tests {
         let (stop_tx, stop_rx) = oneshot::channel();
         (
             Inputs {
+                ticks: None,
                 reports: Some(reports_rx),
                 app_exit: Some(exit_rx),
                 stop: stop_rx,
@@ -787,6 +827,7 @@ mod tests {
         session_loop(
             sink,
             events,
+            &mut inputs.ticks,
             &mut inputs.reports,
             &mut inputs.app_exit,
             &mut inputs.stop,
@@ -871,6 +912,49 @@ mod tests {
             drain(&mut events).await,
             [SessionEvent::Disconnected(DisconnectReason::AuthRejected)]
         );
+    }
+
+    /// The loop shares its thread with the App, so a tick may run while it
+    /// has no turn, and azalea keeps the word of the last one alone.
+    #[tokio::test(start_paused = true)]
+    async fn ticks_the_loop_had_no_turn_for_are_heard_of() {
+        let (tick, running) = broadcast::channel(1);
+        let (sink, _events, stamps) = open_with_stamps();
+        let (mut inputs, _senders) = inputs();
+        inputs.ticks = Some(running);
+        inputs.deadline = None;
+        let (_tx, mut rx) = mpsc::channel::<Event>(1);
+        let before = stamps.read();
+        for _ in 0..3 {
+            tick.send(()).unwrap();
+        }
+
+        let looped = run_loop(&sink, &mut rx, &mut inputs);
+        let outcome = time::timeout(SECOND, looped).await;
+
+        assert!(outcome.is_err(), "a missed tick ended the loop");
+        assert!(stamps.read().last_tick > before.last_tick);
+    }
+
+    /// The App is gone, and with it the word of its ticks: how the runner
+    /// ended is what ends the session, and no tick is made up.
+    #[tokio::test(start_paused = true)]
+    async fn an_app_that_is_gone_ticks_no_more() {
+        let (tick, running) = broadcast::channel(1);
+        let (sink, _events, stamps) = open_with_stamps();
+        let (mut inputs, _senders) = inputs();
+        inputs.ticks = Some(running);
+        inputs.deadline = None;
+        let (_tx, mut rx) = mpsc::channel::<Event>(1);
+        let before = stamps.read();
+        drop(tick);
+
+        let looped = run_loop(&sink, &mut rx, &mut inputs);
+        let outcome = time::timeout(SECOND, looped).await;
+
+        assert!(outcome.is_err(), "the loop ended without the runner");
+        assert_eq!(stamps.read(), before);
+        assert!(inputs.ticks.is_none());
     }
 
     #[tokio::test(start_paused = true)]

@@ -23,7 +23,7 @@ use azalea::{DefaultPlugins, Event};
 use tokio::sync::mpsc;
 use tracing::{Span, warn};
 
-use crate::events::{LivenessPlugin, LivenessStamps, RespawnWatchPlugin, UnreadKickPlugin};
+use crate::events::{LivenessStamps, PacketLivenessPlugin, RespawnWatchPlugin, UnreadKickPlugin};
 use crate::live::{self, LivePlugin};
 use crate::menu::{self, MenuPlugin};
 use crate::riding::RidingPlugin;
@@ -88,7 +88,7 @@ fn build_app_on<E: SystemExecutor + 'static>(
             .build()
             .disable::<AutoReconnectPlugin>()
             .disable::<AutoRespawnPlugin>(),
-        LivenessPlugin(stamps),
+        PacketLivenessPlugin(stamps),
         signing,
         respawns,
         // Which packets azalea couldn't read (ADR-0062).
@@ -389,7 +389,7 @@ mod tests {
         let app = app();
 
         assert!(app.is_plugin_added::<azalea::bot::BotPlugin>());
-        assert!(app.is_plugin_added::<LivenessPlugin>());
+        assert!(app.is_plugin_added::<PacketLivenessPlugin>());
         assert!(app.is_plugin_added::<UnreadPlugin>());
         assert!(app.is_plugin_added::<UnreadKickPlugin>());
         assert!(app.is_plugin_added::<UnreadLogPlugin>());
