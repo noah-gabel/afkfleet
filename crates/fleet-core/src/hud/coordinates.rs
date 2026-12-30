@@ -10,10 +10,11 @@
 //! back:
 //! - **an amount with spaces between its groups** (`Money 1 234 567`): such a
 //!   server's amounts can't be read from 1,000 up;
-//! - an amount with four decimals behind three digits or more (`1234.5678`),
-//!   or with more than four (`0.00012`), unless a suffix or a currency stands
-//!   right beside it; one in groups of two (`12,34,567`), and one of 16 digits
-//!   or more in groups;
+//! - an amount without groups that has three decimals from 1,000 up
+//!   (`1234.567`), four behind three digits or more (`123.4567`), or more than
+//!   four (`0.00012`), unless a suffix or a currency stands right beside it;
+//!   one in groups of two (`12,34,567`), and one of 16 digits or more in
+//!   groups;
 //! - a label that ends in a number, and its value (`Top 1 500`,
 //!   `Rank 3 1200`);
 //! - two values with only a mark or an icon between them where the first is
@@ -31,20 +32,21 @@
 //!   that ends in an axis's letter, with a number behind it (`Rank X 500`);
 //! - a date without all of its year (`29/12/26`, `29/12`), a version with a
 //!   number above 99 (`1.21.124`), a time from 100 hours up (`123:45:10`),
-//!   years alone (`2y`), opening hours (`18:00-20:00`), and an address with
-//!   its port.
+//!   years alone (`2y`), weeks and seconds alone (`2w 10s`), opening hours
+//!   (`18:00-20:00`), and an address with its port.
 //!
 //! **What it can't tell.** A place that's written as something servers show
 //! far more often is let through:
 //! - `1234/5678` as a count of a whole, also with a bar or an icon for the
 //!   slash, `1234-5678` as a range, `100x200` as a product;
-//! - `100,200`, `12,34` and `1234,567` as one number with decimals, as
+//! - `100,200`, `12,34` and `1234,56` as one number with decimals, as
 //!   `270,30` is, and with a dot for the comma as well;
 //! - `10:20:30` as a clock's time, `10.64.20` as a version, `100,120,200` as
 //!   one number in groups;
 //! - `X100` as a boost, one direction alone (`N 100`), and numbers with a unit
 //!   or a word between them (`100m 64m`);
-//! - `100W 200S` as weeks and seconds (the other way round it's no duration);
+//! - `64Y 100W 200S`, two directions behind a height, as years, weeks and
+//!   seconds;
 //! - `Base1234:5678` as a label that ends in a number, and its value;
 //! - axes in letters that `folded` doesn't know, such as Unicode's
 //!   mathematical bold ones.
@@ -332,10 +334,11 @@ fn push_numbers(digits: &str, tokens: &mut Vec<Token>) {
 
 /// Whether `digits`, with one `mark` among them, are two numbers and no
 /// amount: a server prints one with few decimals, and fewer the larger it is.
+/// One from 1,000 up with three of them would have its thousands in groups.
 fn are_two_numbers(digits: &str, mark: char) -> bool {
     digits.split_once(mark).is_some_and(|(first, second)| {
         let lens = (first.chars().count(), second.chars().count());
-        matches!(lens, (1.., 5..) | (3.., 4))
+        matches!(lens, (1.., 5..) | (3.., 4) | (4.., 3))
     })
 }
 
@@ -440,7 +443,8 @@ fn names_axes(tokens: &[Token]) -> bool {
 }
 
 /// Whether the line's numbers have units of time, two or more of them, the
-/// longer ones first: `2w 3d 10s`.
+/// longer ones first: `2w 3d 10s`. Weeks and seconds alone are none, since
+/// `100w 200s` is west and south. No other units are letters of the compass.
 fn is_a_duration(tokens: &[Token]) -> bool {
     let units: Vec<&str> = tokens
         .windows(2)
@@ -454,7 +458,9 @@ fn is_a_duration(tokens: &[Token]) -> bool {
     // Each one is looked for behind the one before it, so an `m` is a month
     // where that still fits.
     let mut shorter = UNITS.iter();
-    units.len() >= 2 && (units.iter()).all(|unit| shorter.any(|names| names.contains(unit)))
+    units.len() >= 2
+        && units != ["w", "s"]
+        && (units.iter()).all(|unit| shorter.any(|names| names.contains(unit)))
 }
 
 /// Rule 2: a word for coordinates or for a place, and its numbers.
@@ -646,6 +652,9 @@ mod tests {
     #[case::two_with_the_first_nearer("Base 100,2000")]
     #[case::two_with_a_dot("Base 1234.5678")]
     #[case::two_of_unequal_lengths("Base 12,34567")]
+    #[case::two_with_the_second_nearer("Base 1234,567")]
+    #[case::two_with_the_second_nearer_below_zero("Base -1234,567")]
+    #[case::two_with_the_second_nearer_and_a_dot("Base 12345.678")]
     // The first at the end of a word.
     #[case::the_first_glued("Base100/64/200")]
     #[case::the_first_glued_to_an_x("x100/64/200")]
@@ -683,6 +692,9 @@ mod tests {
     #[case::two_directions_glued("S100 E200")]
     #[case::two_directions_behind_their_numbers("100N 200W")]
     #[case::directions_no_duration_has("100s 200w")]
+    #[case::directions_a_duration_has("100W 200S")]
+    #[case::the_same_in_small_letters("Base 100w 200s")]
+    #[case::the_same_with_a_mark("100W, 200S")]
     #[case::directions_as_words("100 North, 200 West")]
     #[case::german_directions("100 Nord 200 Ost")]
     #[case::whole_german_words("Norden 100 Westen 200")]
@@ -714,9 +726,11 @@ mod tests {
     #[case::a_season_and_an_episode("S 12 E 4")]
     #[case::three_dimensions("Arena 16x16x16")]
     #[case::years_alone("Play time 2y")]
+    #[case::weeks_and_seconds("Play time 2w 10s")]
     #[case::a_long_version("Bedrock 1.21.124")]
     #[case::hours_above_99("Play time 123:45:10")]
     #[case::an_amount_with_four_decimals("Money 1234.5678")]
+    #[case::an_amount_with_three_decimals("Money 1234.567")]
     #[case::a_rate_with_five_decimals("Rate 0.00012")]
     #[case::an_amount_of_sixteen_digits_in_groups("Money 1.234.567.890.123.456")]
     #[case::an_amount_in_groups_of_two("Money 12,34,567")]
@@ -737,6 +751,10 @@ mod tests {
     #[case::an_amount_with_a_comma("Money 270,30")]
     #[case::four_decimals_behind_two_digits("Rate 12,3456")]
     #[case::four_decimals_and_a_suffix("Money 123.4567M")]
+    #[case::two_decimals_from_a_thousand_up("Money 1234,56")]
+    #[case::three_decimals_and_a_suffix("Money 1234.567M")]
+    #[case::a_price_with_three_decimals("Shop $1234.567")]
+    #[case::three_decimals_behind_three_digits("Money 123.456")]
     #[case::a_price_with_four_decimals("Shop $123.4567")]
     #[case::a_count("Stars 12")]
     #[case::a_count_below_zero("Karma -5")]
@@ -747,6 +765,8 @@ mod tests {
     #[case::a_play_time("Play time 12d 4h")]
     #[case::a_play_time_of_years("Play time 1y 20d 3h")]
     #[case::a_play_time_of_weeks("Play time 2w 3d 10s")]
+    #[case::a_play_time_of_weeks_and_days("Play time 2w 3d")]
+    #[case::a_play_time_of_minutes("Event 4m 30s")]
     #[case::a_play_time_with_months("Play time 1y 2m 3d")]
     #[case::a_play_time_with_months_and_minutes("Play time 1y 2m 3d 4h 5m")]
     #[case::a_countdown("Event 04m 30s")]
@@ -807,11 +827,10 @@ mod tests {
     #[case::one_axis_that_may_be_a_boost("X100")]
     #[case::a_decimal_comma("Base 100,200")]
     #[case::a_nearer_one_with_a_decimal_comma("Chunk 12,34")]
-    #[case::three_decimals("Base 1234,567")]
     #[case::a_numbered_label("Base1234:5678")]
     #[case::axes_in_letters_that_arent_folded("\u{1D417}: 100 \u{1D419}: 200")]
     #[case::numbers_with_units("Base 100m 64m 200m")]
-    #[case::directions_a_duration_has("100W 200S")]
+    #[case::a_height_and_directions_a_duration_has("64Y 100W 200S")]
     fn a_place_written_as_something_else_is_let_through(#[case] line: &str) {
         assert!(!reads_as_coordinates(line));
     }
