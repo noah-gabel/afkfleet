@@ -21,6 +21,8 @@
 //!   proxy (S16)
 //! - nothing is published but each path's own port, never a metrics port:
 //!   every service of every file has exactly its ports
+//! - the translator to Bedrock Edition is held to all of it, in a file of its
+//!   own that no host reads by default, and gets nothing of `.env` (ADR-0067)
 //! - Caddy is pinned the same everywhere, proxies only the app's routes,
 //!   drops its `Server` header and deletes the ticket and `q` from every
 //!   logged URI
@@ -46,6 +48,7 @@ const CADDY: &str = include_str!("../../../deploy/compose.caddy.yaml");
 const LOOPBACK: &str = include_str!("../../../deploy/compose.loopback.yaml");
 const GRPC: &str = include_str!("../../../deploy/compose.grpc.yaml");
 const REMOTE: &str = include_str!("../../../deploy/compose.agent.yaml");
+const BEDROCK: &str = include_str!("../../../deploy/compose.bedrock.yaml");
 const CADDYFILE: &str = include_str!("../../../deploy/Caddyfile");
 const PROD: &str = include_str!("../../../deploy/prod/server.toml");
 const ENV_EXAMPLE: &str = include_str!("../../../deploy/env.example");
@@ -85,13 +88,14 @@ fn secs(text: &str) -> Duration {
 }
 
 /// Every compose file of the release, by name.
-const FILES: [(&str, &str); 6] = [
+const FILES: [(&str, &str); 7] = [
     ("compose.yaml", COMPOSE),
     ("compose.edge.yaml", EDGE),
     ("compose.caddy.yaml", CADDY),
     ("compose.loopback.yaml", LOOPBACK),
     ("compose.grpc.yaml", GRPC),
     ("compose.agent.yaml", REMOTE),
+    ("compose.bedrock.yaml", BEDROCK),
 ];
 
 /// The names of the services `text` defines, in order.
@@ -124,9 +128,9 @@ fn own_keys<'a>(lines: &[&'a str]) -> Vec<&'a str> {
 const ANCHORED: [&str; 5] = ["user", "read_only", "cap_drop", "security_opt", "logging"];
 
 /// Every service of compose.yaml takes the anchor and sets none of its keys
-/// again, and no path's override sets one or `restart` on the server: a key
-/// of its own silently replaces the anchor's, with nothing in the file to
-/// show it.
+/// again, and no path's override sets one or `restart` on the server, nor the
+/// translator's file on the agent: a key of its own silently replaces the
+/// anchor's, with nothing in the file to show it.
 #[test]
 fn no_service_sets_the_anchors_keys_again() {
     for name in services(COMPOSE) {
@@ -149,6 +153,8 @@ fn no_service_sets_the_anchors_keys_again() {
             }
         }
     }
+    let own = own_keys(&service(BEDROCK, "agent"));
+    assert_eq!(own, ["networks", "depends_on"], "the translator's file");
 }
 
 /// The one-shot services run with small fixed limits, never `.env` knobs:
@@ -198,8 +204,8 @@ fn every_tmpfs_is_noexec_nosuid_and_nodev() {
         }
     }
     assert_eq!(
-        mounts, 7,
-        "server, agent, setup, maintenance, caddy (2), the remote agent"
+        mounts, 8,
+        "server, agent, setup, maintenance, caddy (2), the remote agent, the translator"
     );
 }
 
@@ -234,7 +240,7 @@ fn every_long_running_service_is_hardened() {
         let lines = trimmed(&service(COMPOSE, name));
         assert!(lines.contains(&"<<: *hardened"), "{name} isn't hardened");
     }
-    for (file, name) in [(CADDY, "caddy"), (REMOTE, "agent")] {
+    for (file, name) in [(CADDY, "caddy"), (REMOTE, "agent"), (BEDROCK, "translator")] {
         let lines = trimmed(&service(file, name));
         for item in HARDENING {
             assert!(lines.contains(&item), "{name} lacks {item}");
@@ -256,6 +262,8 @@ fn only_caddy_adds_a_capability_and_only_net_bind_service() {
         (COMPOSE, "files"),
         (COMPOSE, "maintenance"),
         (REMOTE, "agent"),
+        (BEDROCK, "translator"),
+        (BEDROCK, "agent"),
     ] {
         assert_eq!(value(&service(file, name), "cap_add"), None, "{name}");
     }
@@ -272,7 +280,7 @@ fn only_caddy_adds_a_capability_and_only_net_bind_service() {
             "{name}"
         );
     }
-    for file in [COMPOSE, EDGE, LOOPBACK, GRPC] {
+    for file in [COMPOSE, EDGE, LOOPBACK, GRPC, BEDROCK] {
         assert!(!file.contains("cap_add"));
     }
 }
@@ -285,6 +293,7 @@ fn only_caddy_adds_a_capability_and_only_net_bind_service() {
 #[case::maintenance(COMPOSE, "maintenance", "SERVER", "512m", "1.0", "256")]
 #[case::caddy(CADDY, "caddy", "CADDY", "256m", "0.5", "128")]
 #[case::remote_agent(REMOTE, "agent", "AGENT", "512m", "1.0", "512")]
+#[case::translator(BEDROCK, "translator", "TRANSLATOR", "1g", "1.0", "256")]
 fn every_limit_is_a_knob_and_memory_has_no_swap(
     #[case] file: &str,
     #[case] name: &str,
@@ -519,7 +528,8 @@ fn each_grace_period_outlasts_its_worst_case_shutdown() {
 }
 
 /// The binaries read `.env`'s settings (U18), each from the host's own
-/// file, which updates never replace; the proxy and the probe get none.
+/// file, which updates never replace; the proxy, the probe and the translator,
+/// which runs other people's code, get none.
 #[test]
 fn the_binaries_and_only_they_read_env() {
     for (file, name, reads) in [
@@ -531,6 +541,7 @@ fn the_binaries_and_only_they_read_env() {
         (COMPOSE, "maintenance", true),
         (CADDY, "caddy", false),
         (REMOTE, "agent", true),
+        (BEDROCK, "translator", false),
     ] {
         let lines = trimmed(&service(file, name));
         let env_file = lines.contains(&"env_file:")
@@ -598,7 +609,7 @@ type Published = (&'static str, &'static [&'static str]);
 #[test]
 fn nothing_is_published_but_each_paths_own_port() {
     let none: &[&str] = &[];
-    let expected: [(&str, &str, &[Published]); 6] = [
+    let expected: [(&str, &str, &[Published]); 7] = [
         (
             "compose.yaml",
             COMPOSE,
@@ -631,6 +642,11 @@ fn nothing_is_published_but_each_paths_own_port() {
             &[("server", &["\"${AFKFLEET_GRPC_PUBLISH:-7443}:7443\""])],
         ),
         ("compose.agent.yaml", REMOTE, &[("agent", none)]),
+        (
+            "compose.bedrock.yaml",
+            BEDROCK,
+            &[("translator", none), ("agent", none)],
+        ),
     ];
     for (file, text, published) in expected {
         let names: Vec<&str> = published.iter().map(|(name, _)| *name).collect();
@@ -727,6 +743,7 @@ fn the_images_come_from_env() {
         (COMPOSE, "agent", "AFKFLEET_AGENT_IMAGE"),
         (COMPOSE, "maintenance", "AFKFLEET_SERVER_IMAGE"),
         (REMOTE, "agent", "AFKFLEET_AGENT_IMAGE"),
+        (BEDROCK, "translator", "AFKFLEET_TRANSLATOR_IMAGE"),
     ] {
         let image = value(&service(file, name), "image").unwrap();
         assert!(
@@ -810,6 +827,7 @@ fn env_example_lists_every_variable_the_compose_files_read() {
         ("compose.caddy.yaml", CADDY),
         ("compose.loopback.yaml", LOOPBACK),
         ("compose.grpc.yaml", GRPC),
+        ("compose.bedrock.yaml", BEDROCK),
     ] {
         for variable in variables(file) {
             checked += 1;
@@ -819,12 +837,16 @@ fn env_example_lists_every_variable_the_compose_files_read() {
     assert!(checked > 20, "{checked}");
 }
 
-/// `env.example` names the two images in comments alone: a release's files
+/// `env.example` names the three images in comments alone: a release's files
 /// pin their own images by digest as the compose files' defaults, so a host
 /// `.env` sets one only to run other images (ADR-0022, S23, S34).
 #[test]
 fn env_example_names_the_images_in_comments_alone() {
-    for name in ["AFKFLEET_SERVER_IMAGE", "AFKFLEET_AGENT_IMAGE"] {
+    for name in [
+        "AFKFLEET_SERVER_IMAGE",
+        "AFKFLEET_AGENT_IMAGE",
+        "AFKFLEET_TRANSLATOR_IMAGE",
+    ] {
         let lines: Vec<&str> = ENV_EXAMPLE
             .lines()
             .filter(|line| {
