@@ -386,7 +386,7 @@ mod tests {
     }
 
     #[test]
-    fn the_trip_kinds_are_tick_and_packet() {
+    fn the_trip_kinds_are_tick_packet_and_world() {
         assert_eq!(trip_label(Stall::Tick), "tick");
         assert_eq!(trip_label(Stall::Packet), "packet");
         assert_eq!(trip_label(Stall::World), "world");
