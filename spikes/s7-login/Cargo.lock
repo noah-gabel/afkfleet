@@ -1418,7 +1418,7 @@ dependencies = [
 
 [[package]]
 name = "fleet-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "backon",
  "chrono",
@@ -1431,7 +1431,7 @@ dependencies = [
 
 [[package]]
 name = "fleet-mc"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "azalea",
  "azalea-language",

@@ -88,7 +88,7 @@ Docker Desktop's Linux writes the whole memory of a program that crashes into a 
 
 ### Its log
 
-ViaProxy logs to its console and to `logs/` in its own folder. That folder is in the container's memory and ends with it, and Docker keeps no log. Its console can hold the account's name, the server's address, chat, and in an error the whole answer of a login service. So the tool shows none of it as it comes: `src/filter.rs` has a list of the lines that may pass and rebuilds those from their numbers and known words. Everything else is only counted, as "a warning of such a kind". The tool takes Microsoft's page, the code, the login's end and the account's name only while it has asked for a login, each once, and the plugin's lines only with a word that it makes for each run. **So a run shows one page and one code, in step 4 above. Never enter a code at any other time.**
+ViaProxy logs to its console and to `logs/` in its own folder. That folder is in the container's memory and ends with it, and Docker keeps no log. Its console can hold the account's name, the server's address, chat, and in an error the whole answer of a login service. So the tool shows none of it as it comes: `src/filter.rs` has a list of the lines that may pass and rebuilds those from their numbers and known words. Everything else is only counted. A warning or an error is counted under a name of the tool's own, such as "unknown sound": `src/kinds.rs` has the names, and beside each the fixed words of the lines it stands for and their place in the translator's source. What changes in a line, such as a name or an address, goes nowhere. A warning that fits none is "a warning of another kind". The tool takes Microsoft's page, the code, the login's end and the account's name only while it has asked for a login, each once, and the plugin's lines only with a word that it makes for each run. **So a run shows one page and one code, in step 4 above. Never enter a code at any other time.**
 
 ## What it writes
 
@@ -249,6 +249,7 @@ bash rig/run.sh down proxied proxy   # the same server behind Velocity
 bash rig/run.sh down second lobby    # and a second server, to be moved to from the first
 bash rig/run.sh down secure https    # Geyser with a certificate
 bash rig/run.sh down plugin neither  # Geyser as a plugin in the server, which refuses /geyser
+bash rig/run.sh up kinds lively busy # which kinds of warnings come, at a stay of half an hour too
 bash rig/run.sh down
 ```
 
