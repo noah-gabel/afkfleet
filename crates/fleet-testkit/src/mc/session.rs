@@ -981,11 +981,11 @@ impl SessionController {
     }
 
     /// Makes a session whose ticks are frozen tick once more, now: its thread
-    /// got on for one moment.
+    /// got on for one moment. One that ticks, or that hung, stays as it is.
     pub fn tick_once(&self) {
         let mut state = self.shared.lock();
         if !state.hung {
-            state.frozen_tick = Some(now());
+            state.frozen_tick = state.frozen_tick.map(|_| now());
         }
     }
 

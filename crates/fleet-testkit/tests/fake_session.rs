@@ -835,6 +835,17 @@ async fn a_frozen_session_that_ticks_once_stands_still_from_there() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_single_tick_stops_no_session_that_ticks() {
+    let (session, _events, controller) = start().await;
+
+    controller.tick_once();
+    tokio::time::advance(Duration::from_secs(10)).await;
+
+    let now = tokio::time::Instant::now().into_std();
+    assert_eq!(session.liveness().last_tick, now);
+}
+
+#[tokio::test(start_paused = true)]
 async fn hang_after_ticks_on_without_a_packet_and_then_stops() {
     let (session, _events, controller) = start().await;
     let start = tokio::time::Instant::now().into_std();
