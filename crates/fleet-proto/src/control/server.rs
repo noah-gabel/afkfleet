@@ -133,7 +133,6 @@ impl fmt::Debug for SessionKind<'_> {
                 key: _,
                 device_id: _,
                 gamertag: _,
-                xuid: _,
                 expires_at,
             }) => f
                 .debug_struct("Bedrock")

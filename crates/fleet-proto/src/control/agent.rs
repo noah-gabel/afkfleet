@@ -62,9 +62,14 @@ pub struct Hello {
     pub facts: u32,
     /// Whether the agent has a translator, which alone lets it run a Bedrock
     /// bot: `false` for an agent from before them, whose hello doesn't say.
-    /// The server never assigns a bot with a
+    ///
+    /// The server must never send a bot with a
     /// [`BotAccount::Bedrock`](fleet_core::bot::BotAccount::Bedrock) to an
-    /// agent that didn't say it has one (ADR-0067).
+    /// agent that didn't say it has one (ADR-0071). **Nothing holds that
+    /// yet,** and nothing can send one: no account is a Bedrock account. The
+    /// part that lets one exist enforces it, in the placement and, as the
+    /// second fence, in the registry's `needs` and `runs`, for a reconcile,
+    /// an assignment and an update.
     pub translator: bool,
 }
 

@@ -3,8 +3,8 @@
 //! meets the other. What must hold whoever is older: a Bedrock bot is never
 //! read as a Java one, and a Bedrock login never as a Java session.
 //!
-//! The messages of the other releases are written out here as they were or
-//! might be, since the generated code knows only today's.
+//! What these tests read of the other releases' messages is written out here,
+//! since the generated code knows only today's.
 
 use fleet_core::bot::{BotAccount, BotSpec, DesiredRunState};
 use fleet_core::mc::GrantedSession;
@@ -16,8 +16,10 @@ use fleet_proto::generated as wire;
 use fleet_proto::{ConvertError, PROTOCOL_VERSION, Problem};
 use prost::Message;
 
-/// The messages a Bedrock account changed, as v0.5.1 and every release before
-/// it reads and writes them: the same numbers, without the new fields.
+/// Of the messages a Bedrock account changed, the fields these tests read,
+/// under the numbers they had before it. They aren't any release's whole
+/// messages: a hello's bots and most of an online session are left out, and
+/// the first releases' hello had no `script_api` and no `facts`.
 mod before {
     #[derive(Clone, PartialEq, prost::Message)]
     pub(super) struct Hello {
@@ -134,8 +136,7 @@ fn bedrock_grant() -> Vec<u8> {
         token: "not-a-real.multiplayer.token".parse().unwrap(),
         key: fleet_core::mc::LoginKey::try_from([0x5A; 48].as_slice()).unwrap(),
         device_id: uuid::Uuid::max().try_into().unwrap(),
-        gamertag: "AfkBot1".parse().unwrap(),
-        xuid: 2_535_400_000_000_001.try_into().unwrap(),
+        gamertag: Some("AfkBot1".parse().unwrap()),
         expires_at: chrono::DateTime::from_timestamp(1_790_000_000, 0).unwrap(),
     };
     let message = wire::ServerMessage::try_from(ServerMessage::SessionGrant(SessionGrant {
@@ -281,6 +282,70 @@ fn an_edition_this_version_doesnt_know_is_no_account() {
         BotSpec::try_from(spec),
         Err(ConvertError::new("BotAccount.account", Problem::Missing))
     );
+}
+
+/// Today's grant of a Bedrock login, but for `name` in the gamertag's place,
+/// as this version reads it.
+fn login_named(name: &str) -> Result<SessionGrant, ConvertError> {
+    let mut grant = wire::SessionGrant::decode(bedrock_grant().as_slice()).unwrap();
+    let Some(wire::session_grant::Session::Bedrock(session)) = &mut grant.session else {
+        panic!("a Bedrock login");
+    };
+    name.clone_into(&mut session.gamertag);
+    let message = wire::ServerMessage {
+        msg: Some(wire::server_message::Msg::SessionGrant(grant)),
+    };
+    let ServerMessage::SessionGrant(read) = ServerMessage::try_from(message)? else {
+        panic!("a grant");
+    };
+    Ok(read)
+}
+
+/// A later server may take a name this version doesn't. A grant it can't read
+/// would end the stream for every bot of the agent, so such a name costs the
+/// login its name and nothing else.
+#[rstest::rstest]
+#[case::that_fits("Afk Bot#1234", Some("Afk Bot#1234"))]
+#[case::of_the_longest_length(
+    "A2345678901234567890123456789012",
+    Some("A2345678901234567890123456789012")
+)]
+#[case::that_is_missing("", None)]
+#[case::one_character_too_long("A23456789012345678901234567890123", None)]
+#[case::far_too_long(&"A".repeat(100_000), None)]
+#[case::with_a_formatting_code("§cAfkBot1", None)]
+#[case::with_an_invisible_character("Afk\u{200D}Bot", None)]
+#[case::with_a_line_break("Afk\nBot", None)]
+#[case::with_a_space_behind("AfkBot1 ", None)]
+fn a_name_this_version_doesnt_take_costs_a_login_only_its_name(
+    #[case] name: &str,
+    #[case] read_as: Option<&str>,
+) {
+    let read = login_named(name).unwrap();
+
+    let GrantedSession::Bedrock(login) = &read.credentials else {
+        panic!("a Bedrock login");
+    };
+    assert_eq!(
+        login
+            .gamertag
+            .as_ref()
+            .map(fleet_core::value::Gamertag::as_str),
+        read_as
+    );
+    // The rest is what was sent.
+    let named = login_named("AfkBot1").unwrap();
+    let GrantedSession::Bedrock(sent) = named.credentials else {
+        panic!("a Bedrock login");
+    };
+    let sent = SessionGrant {
+        credentials: GrantedSession::Bedrock(fleet_core::mc::BedrockLogin {
+            gamertag: login.gamertag.clone(),
+            ..sent
+        }),
+        ..named
+    };
+    assert!(crate::same_grant(&read, &sent), "{read:?}");
 }
 
 #[test]

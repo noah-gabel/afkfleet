@@ -17,7 +17,7 @@ use chrono::{DateTime, Utc};
 use secrecy::{ExposeSecret, SecretBox, SecretString};
 use uuid::Uuid;
 
-use crate::value::{Gamertag, Xuid};
+use crate::value::Gamertag;
 
 /// Why a text isn't a [`MultiplayerToken`]. It never repeats the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -195,10 +195,11 @@ pub struct BedrockLogin {
     pub key: LoginKey,
     /// The device the login comes from.
     pub device_id: DeviceId,
-    /// The account's name as the server will see it.
-    pub gamertag: Gamertag,
-    /// The account's Xbox ID as the server will see it.
-    pub xuid: Xuid,
+    /// The account's name as the server will see it, for the bot's own
+    /// scripts. The login works without one: the server and the translator
+    /// read the name in the token. So a name nobody could read is `None`,
+    /// never a reason to refuse the login (ADR-0071).
+    pub gamertag: Option<Gamertag>,
     /// When the token ends.
     pub expires_at: DateTime<Utc>,
 }
@@ -221,7 +222,6 @@ pub(super) mod tests {
     /// A placeholder, not a real token.
     const TOKEN: &str = "not-a-real.multiplayer.token";
     const GAMERTAG: &str = "AfkBot1";
-    const XUID: &str = "2535400000000001";
     const DEVICE: Uuid = Uuid::from_u128(0x0123_4567_89ab_4def_8123_4567_89ab_cdef);
 
     /// P-384's order (`n` in SP 800-186), the first number that's no private
@@ -248,8 +248,7 @@ pub(super) mod tests {
             token: TOKEN.parse().unwrap(),
             key: LoginKey::try_from([0x5A; LoginKey::LEN].as_slice()).unwrap(),
             device_id: DeviceId::try_from(DEVICE).unwrap(),
-            gamertag: GAMERTAG.parse().unwrap(),
-            xuid: XUID.parse().unwrap(),
+            gamertag: Some(GAMERTAG.parse().unwrap()),
             expires_at: DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
         }
     }
@@ -366,7 +365,6 @@ pub(super) mod tests {
                 assert!(!output.contains(&form), "{output}");
             }
             assert!(!output.contains(GAMERTAG), "{output}");
-            assert!(!output.contains(XUID), "{output}");
             assert!(!output.contains(&DEVICE.to_string()), "{output}");
         }
     }

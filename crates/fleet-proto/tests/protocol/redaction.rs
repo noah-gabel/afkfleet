@@ -17,7 +17,6 @@ const PROFILE: [u8; 16] = [
 /// The private key of a Bedrock login: one byte over and over, so that its
 /// form in any output is easy to look for.
 const KEY: [u8; 48] = [0x5A; 48];
-const XUID: u64 = 2_535_400_000_000_001;
 const BOT: [u8; 16] = [
     0x01, 0x8b, 0xcf, 0xe5, 0x68, 0x00, 0x7b, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab, 0xab,
 ];
@@ -38,7 +37,6 @@ fn bedrock(token: &str) -> wire::BedrockSession {
         login_key: KEY.to_vec(),
         device_id: PROFILE.to_vec(),
         gamertag: NAME.to_owned(),
-        xuid: XUID,
         expires_at_unix_ms: Some(1_790_000_000_000),
     }
 }
@@ -82,10 +80,6 @@ fn assert_hides_the_session(output: &str) {
     for form in ["90, 90", "5a5a", "5A5A"] {
         assert!(!output.contains(form), "the key printed: {output}");
     }
-    assert!(
-        !output.contains(&XUID.to_string()),
-        "the Xbox ID printed: {output}"
-    );
 }
 
 #[test]
@@ -206,8 +200,6 @@ fn a_refused_token_never_shows_in_the_error() {
 #[case::the_keys_length(|s: &mut wire::BedrockSession| s.login_key.push(0x5A), "login_key")]
 #[case::the_keys_number(|s: &mut wire::BedrockSession| s.login_key = vec![0xFF; 48], "login_key")]
 #[case::the_device(|s: &mut wire::BedrockSession| s.device_id.push(1), "device_id")]
-#[case::the_gamertag(|s: &mut wire::BedrockSession| s.gamertag.push('\n'), "gamertag")]
-#[case::the_xbox_id(|s: &mut wire::BedrockSession| s.xuid = 0, "xuid")]
 #[case::the_end(|s: &mut wire::BedrockSession| s.expires_at_unix_ms = None, "expires_at_unix_ms")]
 fn a_refused_bedrock_login_never_shows_in_the_error(
     #[case] change: fn(&mut wire::BedrockSession),

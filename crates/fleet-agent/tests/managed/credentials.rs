@@ -99,9 +99,6 @@ fn grant_until(
     })
 }
 
-/// The Xbox ID of the Bedrock login the tests grant.
-const XUID: &str = "2535400000000001";
-
 /// A Bedrock login with the Java session's name and device, for whoever
 /// looks for either in an output.
 fn bedrock_grant(id: SessionRequestId, bot: BotId) -> SessionAnswer {
@@ -112,8 +109,7 @@ fn bedrock_grant(id: SessionRequestId, bot: BotId) -> SessionAnswer {
             token: "token-of-bedrock".parse().unwrap(),
             key: LoginKey::try_from([0x5A; LoginKey::LEN].as_slice()).unwrap(),
             device_id: DeviceId::try_from(*PROFILE.parse::<McUuid>().unwrap().as_uuid()).unwrap(),
-            gamertag: NAME.parse().unwrap(),
-            xuid: XUID.parse().unwrap(),
+            gamertag: Some(NAME.parse().unwrap()),
             expires_at: anchor() + TimeDelta::days(1),
         }
         .into(),
@@ -783,7 +779,6 @@ async fn no_log_line_holds_a_token_a_name_or_a_uuid() {
         "token-kept",
         "token-of-bedrock",
         "90, 90",
-        XUID,
         NAME,
         PROFILE,
         &PROFILE.replace('-', ""),

@@ -25,7 +25,7 @@ use fleet_core::script::{
     BlockGuard, CaptureDraft, CaptureKind, Identifier, MessageDraft, PatternDraft, Script,
     ScriptDraft, ScriptSource, ValueDraft, ValueKind, When,
 };
-use fleet_core::value::{AgentCapacity, AgentName, AgentVersion, Gamertag, ServerAddress, Xuid};
+use fleet_core::value::{AgentCapacity, AgentName, AgentVersion, Gamertag, ServerAddress};
 use fleet_proto::PROTOCOL_VERSION;
 use fleet_proto::control::{
     AgentMessage, Assignment, BotEvent, BotEventKind, Hello, MAX_AGENT_MESSAGE_BYTES, MAX_BOTS,
@@ -338,8 +338,7 @@ fn largest_login() -> BedrockLogin {
         token: "t".repeat(MultiplayerToken::MAX_LEN).parse().unwrap(),
         key: LoginKey::try_from([0xFE; LoginKey::LEN].as_slice()).unwrap(),
         device_id: DeviceId::try_from(uuid::Uuid::max()).unwrap(),
-        gamertag: wide(Gamertag::MAX_LEN).parse().unwrap(),
-        xuid: Xuid::try_from(u64::MAX).unwrap(),
+        gamertag: Some(wide(Gamertag::MAX_LEN).parse().unwrap()),
         expires_at: earliest(),
     }
 }

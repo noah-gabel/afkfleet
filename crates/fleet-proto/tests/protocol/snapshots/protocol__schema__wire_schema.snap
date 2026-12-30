@@ -51,8 +51,7 @@ message fleet.v1.BedrockSession
   2 login_key: bytes
   3 device_id: bytes
   4 gamertag: string
-  5 xuid: uint64
-  6 expires_at_unix_ms: optional int64
+  5 expires_at_unix_ms: optional int64
 message fleet.v1.BotAccount
   1 offline_username: string (oneof account)
   2 online_account_id: bytes (oneof account)

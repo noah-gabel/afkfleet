@@ -48,7 +48,6 @@ impl fmt::Debug for BedrockSession {
             login_key: _,
             device_id: _,
             gamertag: _,
-            xuid: _,
             expires_at_unix_ms,
         } = self;
         f.debug_struct("BedrockSession")

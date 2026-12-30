@@ -5,7 +5,7 @@
 use core::mem;
 
 use fleet_core::mc::{BedrockLogin, DeviceId, GrantedSession, LoginKey, SessionCredentials};
-use fleet_core::value::{Gamertag, McUsername, McUuid, Xuid};
+use fleet_core::value::{Gamertag, McUsername, McUuid};
 use secrecy::{ExposeSecret, SecretString};
 use zeroize::Zeroize;
 
@@ -83,8 +83,7 @@ fn login_to_wire(login: BedrockLogin) -> Result<BedrockSession, ConvertError> {
         multiplayer_token: login.token.secret().expose_secret().to_owned(),
         login_key: login.key.secret().expose_secret().to_vec(),
         device_id: login.device_id.get().as_bytes().to_vec(),
-        gamertag: login.gamertag.into(),
-        xuid: login.xuid.get(),
+        gamertag: login.gamertag.map_or_else(String::new, String::from),
         expires_at_unix_ms,
     })
 }
@@ -103,10 +102,9 @@ fn login_from_wire(session: &BedrockSession) -> Result<BedrockLogin, ConvertErro
             .map_err(|e| login_error("BedrockSession.login_key", e))?,
         device_id: DeviceId::try_from(uuid_from_wire(DEVICE, &session.device_id)?)
             .map_err(|_| ConvertError::new(DEVICE, Problem::Nil))?,
-        gamertag: Gamertag::try_from(session.gamertag.as_str())
-            .map_err(|e| login_error("BedrockSession.gamertag", e))?,
-        xuid: Xuid::try_from(session.xuid)
-            .map_err(|_| ConvertError::new("BedrockSession.xuid", Problem::Missing))?,
+        // A name that doesn't fit is no name: refusing the grant for it would
+        // end the stream for every bot of the agent (ADR-0071).
+        gamertag: Gamertag::try_from(session.gamertag.as_str()).ok(),
         expires_at: time_from_wire(LOGIN_ENDS, session.expires_at_unix_ms)?,
     })
 }

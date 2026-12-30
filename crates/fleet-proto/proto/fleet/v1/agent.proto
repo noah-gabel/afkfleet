@@ -80,8 +80,11 @@ message Hello {
   uint32 facts = 7;
   // Whether the agent has a translator, which alone lets it run a Bedrock
   // bot: false, or absent, for an agent without one, and so for every agent
-  // from before it. The server never assigns such an agent a Bedrock bot
-  // (ADR-0067): an agent from before them ends its stream at one.
+  // from before it. The server must never send such an agent a Bedrock bot
+  // (ADR-0071): an agent from before them ends its stream at one. Nothing
+  // holds that yet, and nothing can send one: no account is a Bedrock account.
+  // What first lets one exist enforces it, where the server places a bot and
+  // again where it sends one: in a reconcile, an assignment and an update.
   bool translator = 8;
 }
 
@@ -419,12 +422,13 @@ message BedrockSession {
   bytes login_key = 2;
   // The device the login comes from, a UUID as 16 bytes.
   bytes device_id = 3;
-  // The account's name as the server will see it, 1 to 32 characters.
+  // The account's name as the server will see it, for the bot's own scripts;
+  // empty where it isn't known. An agent reads a name it can't take, such as
+  // one over 32 characters, as no name: it never refuses the grant for it
+  // (ADR-0071).
   string gamertag = 4;
-  // The account's Xbox ID, never 0.
-  uint64 xuid = 5;
   // When the token ends.
-  optional int64 expires_at_unix_ms = 6;
+  optional int64 expires_at_unix_ms = 5;
 }
 
 // The answer to a session request the server can't grant.

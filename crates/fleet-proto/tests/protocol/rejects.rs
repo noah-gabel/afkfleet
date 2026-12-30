@@ -11,8 +11,7 @@ use fleet_core::disconnect::{ConflictTexts, ConflictTextsError, DisconnectReason
 use fleet_core::mc::{LoginKeyError, MultiplayerTokenError, SessionCredentials};
 use fleet_core::mode::{HotbarSlotError, LimitedStep, ModeDefinition, ModeError};
 use fleet_core::value::{
-    AgentCapacityError, AgentNameError, AgentVersionError, GamertagError, McUsernameError,
-    ServerAddressError,
+    AgentCapacityError, AgentNameError, AgentVersionError, McUsernameError, ServerAddressError,
 };
 use fleet_proto::control::{
     AgentMessage, BotEvent, BotEventKind, ServerMessage, SessionGrant, SessionRequestId, Welcome,
@@ -135,7 +134,6 @@ fn bedrock_session() -> wire::BedrockSession {
         login_key: vec![0x5A; 48],
         device_id: bytes(PROFILE),
         gamertag: "AfkBot1".to_owned(),
-        xuid: 2_535_400_000_000_001,
         expires_at_unix_ms: Some(AT),
     }
 }
@@ -878,22 +876,6 @@ fn other_spec() -> wire::BotSpec {
 #[case::bedrock_grant_nil_device(
     bedrock_grant(|s| s.device_id = vec![0; 16]),
     error("BedrockSession.device_id", Problem::Nil)
-)]
-#[case::bedrock_grant_without_a_gamertag(
-    bedrock_grant(|s| s.gamertag = String::new()),
-    error("BedrockSession.gamertag", Problem::Gamertag(GamertagError::InvalidLength { len: 0 }))
-)]
-#[case::bedrock_grant_gamertag_too_long(
-    bedrock_grant(|s| s.gamertag = "a".repeat(33)),
-    error("BedrockSession.gamertag", Problem::Gamertag(GamertagError::InvalidLength { len: 33 }))
-)]
-#[case::bedrock_grant_gamertag_with_a_formatting_code(
-    bedrock_grant(|s| s.gamertag = "§cAfkBot1".to_owned()),
-    error("BedrockSession.gamertag", Problem::Gamertag(GamertagError::NotPlain))
-)]
-#[case::bedrock_grant_without_an_xbox_id(
-    bedrock_grant(|s| s.xuid = 0),
-    error("BedrockSession.xuid", Problem::Missing)
 )]
 #[case::bedrock_grant_without_an_end(
     bedrock_grant(|s| s.expires_at_unix_ms = None),

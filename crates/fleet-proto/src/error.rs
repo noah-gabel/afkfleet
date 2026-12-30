@@ -6,8 +6,7 @@ use fleet_core::mc::{LoginKeyError, MultiplayerTokenError};
 use fleet_core::mode::{HotbarSlotError, ModeError};
 use fleet_core::script::ScriptError;
 use fleet_core::value::{
-    AgentCapacityError, AgentNameError, AgentVersionError, GamertagError, McUsernameError,
-    ServerAddressError,
+    AgentCapacityError, AgentNameError, AgentVersionError, McUsernameError, ServerAddressError,
 };
 
 /// Why a message can't be converted: which field, where in a list, and what's
@@ -114,9 +113,6 @@ pub enum Problem {
     /// A Bedrock login's private key that isn't one.
     #[error(transparent)]
     LoginKey(#[from] LoginKeyError),
-    /// An invalid gamertag.
-    #[error(transparent)]
-    Gamertag(#[from] GamertagError),
     /// An invalid chat message.
     #[error(transparent)]
     ChatMessage(#[from] ChatMessageError),

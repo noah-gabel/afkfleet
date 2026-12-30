@@ -443,8 +443,7 @@ fn bedrock_messages() -> Option<[ServerMessage; 2]> {
         token: "header.claims.signature".parse().ok()?,
         key: LoginKey::try_from([1; LoginKey::LEN].as_slice()).ok()?,
         device_id: ID.try_into().ok()?,
-        gamertag: "AfkBot#1234".parse().ok()?,
-        xuid: "2535400000000001".parse().ok()?,
+        gamertag: "AfkBot#1234".parse().ok(),
         expires_at: chrono::DateTime::from_timestamp(1_790_000_000, 0)?,
     };
     let grant = ServerMessage::SessionGrant(SessionGrant {

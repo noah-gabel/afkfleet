@@ -30,7 +30,7 @@ use fleet_core::script::{
     ReportText, Script, ScriptDraft, ScriptLogLine, ScriptPlace, ScriptProblem, ScriptState,
     ValueDraft, ValueKind, When,
 };
-use fleet_core::value::{AgentCapacity, Gamertag, McUsername, ServerAddress, Xuid};
+use fleet_core::value::{AgentCapacity, Gamertag, McUsername, ServerAddress};
 use fleet_proto::control::{
     AgentMessage, Assignment, BotEvent, BotEventKind, BotFacts, ChatFailedReason, Hello,
     LifecycleCommand, ScreenAnswer, ScreenOutcome, ScreenRequest, ScreenRequestId, ScreenUnseen,
@@ -605,20 +605,15 @@ pub(crate) fn bedrock_login() -> impl Strategy<Value = BedrockLogin> {
         token(),
         login_key(),
         uuid().prop_filter("not nil", |uuid| !uuid.is_nil()),
-        gamertag(),
-        prop_oneof![
-            1..=u64::MAX,
-            2_535_400_000_000_000..2_535_500_000_000_000_u64
-        ],
+        proptest::option::of(gamertag()),
         time(),
     )
         .prop_map(
-            |(token, key, device_id, gamertag, xuid, expires_at)| BedrockLogin {
+            |(token, key, device_id, gamertag, expires_at)| BedrockLogin {
                 token: token.parse().unwrap(),
                 key,
                 device_id: DeviceId::try_from(device_id).unwrap(),
                 gamertag,
-                xuid: Xuid::try_from(xuid).unwrap(),
                 expires_at,
             },
         )

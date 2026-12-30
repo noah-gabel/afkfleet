@@ -105,7 +105,6 @@ fn same_login(a: &BedrockLogin, b: &BedrockLogin) -> bool {
         && a.key.secret().expose_secret() == b.key.secret().expose_secret()
         && a.device_id == b.device_id
         && a.gamertag == b.gamertag
-        && a.xuid == b.xuid
         && a.expires_at == b.expires_at
 }
 
