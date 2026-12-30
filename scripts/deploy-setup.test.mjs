@@ -2332,7 +2332,10 @@ describe("setup.sh in a remote agent's folder (PR #99's review), against stubs",
   it("a remote agent's folder takes the translator's file, and its image from RELEASE", () => {
     for (const command of ["check", "update"]) {
       const result = run([command], {
-        envText: AGENT_ENV().replace("compose.agent.yaml", "compose.agent.yaml:compose.bedrock.yaml"),
+        envText: AGENT_ENV().replace(
+          "compose.agent.yaml",
+          "compose.agent.yaml:compose.bedrock.yaml",
+        ),
         prepare: agentFolder,
         responses: AGENT_RUNS(),
       });

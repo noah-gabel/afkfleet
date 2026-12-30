@@ -1,6 +1,6 @@
 // The release's push and merge, rehearsed (ADR-0047): scripts/release.mjs's own `push` and
 // `merge` steps run unchanged against a registry of this run's own on 127.0.0.1, with tiny
-// stand-in images for the server and the agent on both architectures, built as `just images`
+// stand-in images for each of the release's images on both architectures, built as `just images`
 // builds the real ones (`docker build`, no default attestations, as the release's build jobs set).
 // Every docker command the two steps run goes to that registry instead of GHCR, and its answers
 // come back naming GHCR, so each step does exactly what it does at a tag: the per-architecture
