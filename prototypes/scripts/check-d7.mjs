@@ -23,6 +23,7 @@ import {
   isThere,
   joined,
   make,
+  NEAR,
   overOf,
   press,
   rowOf,
@@ -1012,7 +1013,7 @@ const CHECKS = {
   },
   start: {
     says: "it starts the same everywhere: on its spot, selling, nobody plays, somebody behind it",
-    async does(page, option) {
+    async does(page, option, edition) {
       const isSo = async (when) => {
         await untilDrawn(page, option);
         expect(
@@ -1029,9 +1030,11 @@ const CHECKS = {
       await isSo("at first");
       if (option === "a") {
         // Behind it: half a turn away.
-        expect(!(await isNear(page)), "its eyes see what's behind it");
+        // On Bedrock nobody has a name: there it's "Player".
+        const near = edition === "bedrock" ? "Player" : NEAR;
+        expect(!(await isNear(page, near)), "its eyes see what's behind it");
         await named(page, "view-grip").first().focus();
-        for (let i = 0; i < 40 && !(await isNear(page)); i += 1) {
+        for (let i = 0; i < 40 && !(await isNear(page, near)); i += 1) {
           await page.keyboard.press("ArrowRight");
           await page.waitForTimeout(80);
         }
