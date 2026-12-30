@@ -455,6 +455,8 @@ mod tests {
 
     #[rstest]
     #[case::in_the_text("Base 100 64 -200", Number::Blank)]
+    #[case::as_an_amount_would_be("Base 1234,5678", Number::Blank)]
+    #[case::as_one_below_zero_would_be("Base -1234,5678", Number::Blank)]
     #[case::an_axis_as_the_label("Base X: 100", Number::Blank)]
     #[case::in_the_numbers_place("Base Y", Number::Fixed(text("64")))]
     #[case::half_in_the_numbers_place("Base 100", Number::Fixed(text("-200")))]

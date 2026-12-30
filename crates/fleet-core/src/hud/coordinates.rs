@@ -10,6 +10,10 @@
 //! back:
 //! - **an amount with spaces between its groups** (`Money 1 234 567`): such a
 //!   server's amounts can't be read from 1,000 up;
+//! - an amount with four decimals behind three digits or more (`1234.5678`),
+//!   or with more than four (`0.00012`), unless a suffix or a currency stands
+//!   right beside it; one in groups of two (`12,34,567`), and one of 16 digits
+//!   or more in groups;
 //! - a label that ends in a number, and its value (`Top 1 500`,
 //!   `Rank 3 1200`);
 //! - two values with only a mark or an icon between them where the first is
@@ -18,30 +22,42 @@
 //!   (`Money 5.000 -200`), a result (`3:1`);
 //! - three numbers with any marks (`TPS 20.0, 19.8, 20.0`,
 //!   `Online 12 / 40 / 100`, `16x16x16`);
+//! - each of these too where the first number ends a word (`Level5 (45)`,
+//!   `x2, 500`), but for a space or a colon behind it (`Lobby5 12`,
+//!   `Top1: 500`);
 //! - a boost or a number of items with a space (`Booster x 2`; `x2` is let
 //!   through), and a place in a queue with its length (`Position 12/40`);
-//! - two letters of the compass with a number each (`S 12 E 4`);
+//! - two letters of the compass with a number each (`S 12 E 4`), and a name
+//!   that ends in an axis's letter, with a number behind it (`Rank X 500`);
 //! - a date without all of its year (`29/12/26`, `29/12`), a version with a
-//!   number above 99 (`1.21.124`), a time from 100 hours up (`123:45:10`), and
-//!   years alone (`2y`).
+//!   number above 99 (`1.21.124`), a time from 100 hours up (`123:45:10`),
+//!   years alone (`2y`), opening hours (`18:00-20:00`), and an address with
+//!   its port.
 //!
 //! **What it can't tell.** A place that's written as something servers show
 //! far more often is let through:
 //! - `1234/5678` as a count of a whole, also with a bar or an icon for the
 //!   slash, `1234-5678` as a range, `100x200` as a product;
+//! - `100,200`, `12,34` and `1234,567` as one number with decimals, as
+//!   `270,30` is, and with a dot for the comma as well;
 //! - `10:20:30` as a clock's time, `10.64.20` as a version, `100,120,200` as
 //!   one number in groups;
 //! - `X100` as a boost, one direction alone (`N 100`), and numbers with a unit
-//!   or a word between them (`100m 64m`).
+//!   or a word between them (`100m 64m`);
+//! - `100W 200S` as weeks and seconds (the other way round it's no duration);
+//! - `Base1234:5678` as a label that ends in a number, and its value;
+//! - axes in letters that `folded` doesn't know, such as Unicode's
+//!   mathematical bold ones.
 
 use super::reader::is_a_sign_behind;
 use super::text::HudText;
 use crate::script::amount::{DecimalMark, parse_amount};
 
 /// Words that stand for coordinates: with any number on the line.
-const COORDINATES: [&str; 14] = [
+const COORDINATES: [&str; 15] = [
     "coord",
     "coords",
+    "cords",
     "coordinate",
     "coordinates",
     "coordenada",
@@ -60,26 +76,39 @@ const COORDINATES: [&str; 14] = [
 const PLACES: [&str; 6] = ["loc", "location", "ort", "pos", "position", "standort"];
 
 /// The compass, English and German, each word with the axis it goes along.
-const DIRECTIONS: [(&str, Axis); 13] = [
+const DIRECTIONS: [(&str, Axis); 25] = [
     ("n", Axis::Z),
     ("north", Axis::Z),
     ("nord", Axis::Z),
+    ("norden", Axis::Z),
+    ("nördlich", Axis::Z),
+    ("noerdlich", Axis::Z),
     ("s", Axis::Z),
     ("south", Axis::Z),
     ("süd", Axis::Z),
+    ("süden", Axis::Z),
+    ("südlich", Axis::Z),
     ("sued", Axis::Z),
+    ("sueden", Axis::Z),
+    ("suedlich", Axis::Z),
     ("e", Axis::X),
     ("east", Axis::X),
     ("o", Axis::X),
     ("ost", Axis::X),
+    ("osten", Axis::X),
+    ("östlich", Axis::X),
+    ("oestlich", Axis::X),
     ("w", Axis::X),
     ("west", Axis::X),
+    ("westen", Axis::X),
+    ("westlich", Axis::X),
 ];
 
-/// The units a duration is written in, the longest first.
+/// The units a duration is written in, the longest first. An `m` may be a
+/// month or a minute.
 const UNITS: [&[&str]; 8] = [
     &["y", "yr", "j"],
-    &["mo"],
+    &["mo", "m"],
     &["w"],
     &["d", "t"],
     &["h", "std"],
@@ -104,14 +133,15 @@ const UNITS: [&[&str]; 8] = [
 ///    where one mark says what else they are and neither is below zero: a
 ///    count of a whole or a range (`12/40`, `12 | 40`, `1-5`, and an icon may
 ///    be drawn as any of these marks), unless the first is above the second,
-///    and a product (`3 x 5`).
+///    and a product (`3 x 5`). The first may end a word (`Base100/64/200`).
 ///
 /// A number written with separators is one number while some server would
-/// write one so: `1,234,567` is, `100,64,200` isn't. No numbers in a row are a
-/// date with its whole year (`29.12.2026`, `29/12/2026`, `2026-12-29`), a
-/// clock's time (`12:30`, `12:30:45`), a version and an address (`26.4.1`,
-/// `192.0.2.10`); nor are numbers with a unit (`4m 30s`, `45%`, `$5`, `#3`).
-/// Such a duration's `y` is no axis (`1y 20d`).
+/// write one so: `1,234,567` and `270,30` are, `100,64,200` and `1234,5678`
+/// aren't. No numbers in a row are a date with its whole year (`29.12.2026`,
+/// `29/12/2026`, `2026-12-29`), a clock's time (`12:30`, `12:30:45`), a
+/// version and an address (`26.4.1`, `192.0.2.10`); nor are numbers with a
+/// unit (`4m 30s`, `45%`, `$5`, `#3`). Such a duration's `y` is no axis
+/// (`1y 20d`).
 pub(super) fn reads_as_coordinates(line: &str) -> bool {
     let tokens = tokens(line);
     names_axes(&tokens) || names_a_place(&tokens) || has_numbers_in_a_row(&tokens)
@@ -266,7 +296,9 @@ fn push_run(
 }
 
 /// What `text` starts with of digits, and of dots and commas that stand
-/// between two of them; nothing if it starts with a mark.
+/// alone between two of them. Nothing where two of these come first; one that
+/// comes first goes with the digit behind it, as in the `,5` that's left of
+/// `100,,5`.
 fn one_or_more_numbers(text: &str) -> &str {
     let digits_and_marks = starting_with(text, |c| c.is_numeric() || matches!(c, '.' | ','));
     let ends = |two: &str| digits_and_marks.find(two).unwrap_or(digits_and_marks.len());
@@ -279,13 +311,13 @@ fn one_or_more_numbers(text: &str) -> &str {
 /// The number or numbers that `digits`, digits with dots and commas between
 /// them, are.
 fn push_numbers(digits: &str, tokens: &mut Vec<Token>) {
-    let marks = digits.chars().filter(|c| matches!(c, '.' | ',')).count();
-    let between = if marks <= 1 || size(digits).is_some() {
-        None
-    } else if digits.contains(',') {
-        Some(',')
-    } else {
-        Some('.')
+    let mut marks = digits.chars().filter(|c| matches!(c, '.' | ','));
+    let between = match (marks.next(), marks.next()) {
+        (None, _) => None,
+        (Some(mark), None) => Some(mark).filter(|&mark| are_two_numbers(digits, mark)),
+        _ if size(digits).is_some() => None,
+        _ if digits.contains(',') => Some(','),
+        _ => Some('.'),
     };
     for (at, digits) in digits.split(|c| Some(c) == between).enumerate() {
         tokens.extend(between.filter(|_| at > 0).map(Token::Mark));
@@ -296,6 +328,15 @@ fn push_numbers(digits: &str, tokens: &mut Vec<Token>) {
             behind: Beside::Nothing,
         }));
     }
+}
+
+/// Whether `digits`, with one `mark` among them, are two numbers and no
+/// amount: a server prints one with few decimals, and fewer the larger it is.
+fn are_two_numbers(digits: &str, mark: char) -> bool {
+    digits.split_once(mark).is_some_and(|(first, second)| {
+        let lens = (first.chars().count(), second.chars().count());
+        matches!(lens, (1.., 5..) | (3.., 4))
+    })
 }
 
 /// How large the number `digits` is, as a count is written: a dot or a comma
@@ -401,7 +442,7 @@ fn names_axes(tokens: &[Token]) -> bool {
 /// Whether the line's numbers have units of time, two or more of them, the
 /// longer ones first: `2w 3d 10s`.
 fn is_a_duration(tokens: &[Token]) -> bool {
-    let units: Option<Vec<usize>> = tokens
+    let units: Vec<&str> = tokens
         .windows(2)
         .filter_map(|two| match two {
             [Token::Number(number), Token::Word(unit)] if number.behind == Beside::Letter => {
@@ -409,9 +450,11 @@ fn is_a_duration(tokens: &[Token]) -> bool {
             }
             _ => None,
         })
-        .map(|unit| UNITS.iter().position(|units| units.contains(&unit)))
         .collect();
-    units.is_some_and(|units| units.len() >= 2 && units.is_sorted_by(|long, short| long < short))
+    // Each one is looked for behind the one before it, so an `m` is a month
+    // where that still fits.
+    let mut shorter = UNITS.iter();
+    units.len() >= 2 && (units.iter()).all(|unit| shorter.any(|names| names.contains(unit)))
 }
 
 /// Rule 2: a word for coordinates or for a place, and its numbers.
@@ -443,20 +486,28 @@ fn has_numbers_in_a_row(tokens: &[Token]) -> bool {
                 && number_at(tokens, at.checked_add(1)).is_some()
         })
     };
-    let is_alone = |beside: Beside, at: Option<usize>| match beside {
-        Beside::Nothing => true,
-        Beside::Letter => is_an_x_between(at),
-        Beside::Unit => false,
-    };
     let mut last: Option<Number> = None;
     let mut numbers = 0;
     let mut marks = Vec::new();
     for (at, token) in tokens.iter().enumerate() {
         match token {
             Token::Number(number)
-                if is_alone(number.before, at.checked_sub(1))
-                    && is_alone(number.behind, at.checked_add(1)) =>
+                if number.before != Beside::Unit
+                    && match number.behind {
+                        Beside::Nothing => true,
+                        Beside::Letter => is_an_x_between(at.checked_add(1)),
+                        Beside::Unit => false,
+                    } =>
             {
+                // The first number may end a word, and then the label, too:
+                // `Lobby5 12` and `Top1: 500`, but not `Base100/64/200`.
+                let ended_a_label = numbers == 1
+                    && last.is_some_and(|last| last.before == Beside::Letter)
+                    && matches!(marks.as_slice(), [] | [':']);
+                if ended_a_label {
+                    last = None;
+                    numbers = 0;
+                }
                 numbers += 1;
                 if numbers >= 3 || last.is_some_and(|last| !is_no_place(last, *number, &marks)) {
                     return true;
@@ -555,6 +606,7 @@ mod tests {
     // A word for coordinates.
     #[case::a_word_and_two_numbers("Coords 100/200")]
     #[case::a_german_word("Koordinaten: 100")]
+    #[case::a_misspelt_word("Cords: 100/200")]
     #[case::a_word_in_small_capitals("\u{1D04}\u{1D0F}\u{1D0F}\u{280}\u{1D05}s 100/200")]
     #[case::the_axes_as_one_word("XYZ: 100 / 64 / 200")]
     #[case::a_place_and_two_numbers("Position 100/200")]
@@ -587,8 +639,24 @@ mod tests {
     #[case::hours_beyond_a_clock("Base 100:20:30")]
     #[case::signs_that_only_divide("Base 100#64#200")]
     #[case::two_with_a_sign_that_only_divides("Base 1234$5678")]
+    // One mark between two, which no amount has there.
+    #[case::two_with_a_comma("Base 1234,5678")]
+    #[case::two_with_a_comma_below_zero("Base -1234,5678")]
+    #[case::two_farther_out("Base 12345,67890")]
+    #[case::two_with_the_first_nearer("Base 100,2000")]
+    #[case::two_with_a_dot("Base 1234.5678")]
+    #[case::two_of_unequal_lengths("Base 12,34567")]
+    // The first at the end of a word.
+    #[case::the_first_glued("Base100/64/200")]
+    #[case::the_first_glued_to_an_x("x100/64/200")]
+    #[case::the_first_glued_with_spaces("Base100 / 64 / 200")]
+    #[case::two_glued_with_a_comma("Base1234,5678")]
+    #[case::two_glued_with_a_comma_and_a_space("Base1234, 5678")]
+    #[case::two_glued_that_fall("Base5678/1234")]
+    #[case::the_first_glued_with_colons("Base100:64:200")]
     #[case::an_x_between("Base 100x64x200")]
     #[case::an_x_between_with_spaces("Base 100 x 64 x 200")]
+    #[case::an_x_between_the_first_two("Base 100x64 200")]
     #[case::a_times_sign("Base 100\u{D7}64\u{D7}200")]
     #[case::two_with_an_x_below_zero("Base 100x-200")]
     #[case::a_whole_below_its_part("Base 5678/1234")]
@@ -617,6 +685,13 @@ mod tests {
     #[case::directions_no_duration_has("100s 200w")]
     #[case::directions_as_words("100 North, 200 West")]
     #[case::german_directions("100 Nord 200 Ost")]
+    #[case::whole_german_words("Norden 100 Westen 200")]
+    #[case::whole_german_words_behind("100 S\u{FC}den, 200 Osten")]
+    #[case::a_german_word_without_its_umlaut("Sueden 100 Osten 200")]
+    #[case::german_adverbs("100 n\u{F6}rdlich, 200 \u{F6}stlich")]
+    #[case::more_german_adverbs("100 s\u{FC}dlich, 200 westlich")]
+    #[case::german_adverbs_without_their_umlauts("100 noerdlich, 200 oestlich")]
+    #[case::the_last_adverb_without_its_umlaut("100 suedlich, 200 westlich")]
     #[case::a_height_among_them("Y 64 N 100")]
     // Held back by mistake: each is written as a place is, too.
     #[case::an_amount_in_groups_with_spaces("Money 1 234 567")]
@@ -641,6 +716,14 @@ mod tests {
     #[case::years_alone("Play time 2y")]
     #[case::a_long_version("Bedrock 1.21.124")]
     #[case::hours_above_99("Play time 123:45:10")]
+    #[case::an_amount_with_four_decimals("Money 1234.5678")]
+    #[case::a_rate_with_five_decimals("Rate 0.00012")]
+    #[case::an_amount_of_sixteen_digits_in_groups("Money 1.234.567.890.123.456")]
+    #[case::an_amount_in_groups_of_two("Money 12,34,567")]
+    #[case::a_rank_named_as_an_axis("Rank X 500")]
+    #[case::opening_hours("Open 18:00-20:00")]
+    #[case::an_address_with_its_port("192.0.2.10:25565")]
+    #[case::a_numbered_label_and_a_value_in_brackets("Level5 (45)")]
     fn coordinates_are_recognized(#[case] line: &str) {
         assert!(reads_as_coordinates(line));
     }
@@ -651,6 +734,10 @@ mod tests {
     #[case::an_amount("Money 270,30M")]
     #[case::a_grouped_amount("Money 1.234.567,89")]
     #[case::a_grouped_amount_with_commas("Money 1,234,567")]
+    #[case::an_amount_with_a_comma("Money 270,30")]
+    #[case::four_decimals_behind_two_digits("Rate 12,3456")]
+    #[case::four_decimals_and_a_suffix("Money 123.4567M")]
+    #[case::a_price_with_four_decimals("Shop $123.4567")]
     #[case::a_count("Stars 12")]
     #[case::a_count_below_zero("Karma -5")]
     #[case::a_count_of_a_whole("Online 12/40")]
@@ -660,6 +747,8 @@ mod tests {
     #[case::a_play_time("Play time 12d 4h")]
     #[case::a_play_time_of_years("Play time 1y 20d 3h")]
     #[case::a_play_time_of_weeks("Play time 2w 3d 10s")]
+    #[case::a_play_time_with_months("Play time 1y 2m 3d")]
+    #[case::a_play_time_with_months_and_minutes("Play time 1y 2m 3d 4h 5m")]
     #[case::a_countdown("Event 04m 30s")]
     #[case::a_ping("Ping 45ms")]
     #[case::a_clock("Time 12:30")]
@@ -691,6 +780,9 @@ mod tests {
     #[case::a_place_in_an_order("Rank #3 1200")]
     #[case::a_number_in_a_word("Tier-2 Miner")]
     #[case::a_number_behind_one_in_a_word("Lobby5 12")]
+    #[case::a_value_behind_a_numbered_label("Top1: 500")]
+    #[case::a_glued_count_of_a_whole("Lobby5/12")]
+    #[case::a_count_of_a_whole_behind_a_numbered_label("Lobby5 12/40")]
     #[case::a_place_in_a_queue("Position 12")]
     #[case::an_axis_without_a_number("Generation X")]
     #[case::one_direction("Floor 5 E 3")]
@@ -713,14 +805,24 @@ mod tests {
     #[case::a_version("Base 10.64.20")]
     #[case::one_number_in_groups("Base 100,120,200")]
     #[case::one_axis_that_may_be_a_boost("X100")]
+    #[case::a_decimal_comma("Base 100,200")]
+    #[case::a_nearer_one_with_a_decimal_comma("Chunk 12,34")]
+    #[case::three_decimals("Base 1234,567")]
+    #[case::a_numbered_label("Base1234:5678")]
+    #[case::axes_in_letters_that_arent_folded("\u{1D417}: 100 \u{1D419}: 200")]
     #[case::numbers_with_units("Base 100m 64m 200m")]
+    #[case::directions_a_duration_has("100W 200S")]
     fn a_place_written_as_something_else_is_let_through(#[case] line: &str) {
         assert!(!reads_as_coordinates(line));
     }
 
     proptest! {
         /// However a server words it: three whole numbers with one of these
-        /// between them, with anything in front.
+        /// between them, with anything in front. The class leaves out the
+        /// signs that say what a number counts (`$`, `#`, `%`), and the comma
+        /// and the dot, which the list has: out here the three are never one
+        /// number in groups. Of two numbers with either between them that
+        /// can't be said, and the tables above hold what's told apart.
         #[test]
         fn three_numbers_in_a_row_are_coordinates(
             label in "[A-Za-z:]{0,12}",
@@ -728,7 +830,9 @@ mod tests {
             x in prop_oneof![-30_000_000..-10_000_i32, 10_000..30_000_000_i32],
             (y, z) in (-64..320_i32, -30_000_000..30_000_000_i32),
             between in prop_oneof![
-                prop::sample::select(vec![" ", ", ", " / ", "/", "; ", " | ", ":", "x", " x ", "."])
+                prop::sample::select(vec![
+                    " ", ", ", " / ", "/", "; ", " | ", ":", "x", " x ", ".", ",",
+                ])
                     .prop_map(str::to_owned),
                 "[ -~&&[^0-9a-zA-Z$#%.,]]",
             ],
