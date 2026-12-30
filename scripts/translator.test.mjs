@@ -5,14 +5,15 @@
 // - The cage as deploy/compose.bedrock.yaml writes it: whoever changes it changes it here too.
 // - The keeper, a crate of its own beside the workspace: the workspace's lints, no dependency.
 // - Every image of a release: built, scanned and tested by the recipes, whichever they are.
-// - What the image carries: the versions its notices and its Dockerfile name.
+// - What the image carries: the versions its notices and its Dockerfile name; and how it starts
+//   Java, with which switches and settings nothing it writes can grow (the user's order).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { problems } from "./harness-pins.mjs";
+import { instructions, problems } from "./harness-pins.mjs";
 import { IMAGES } from "./release.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -213,6 +214,52 @@ describe("the translator's image", () => {
     assert.equal(viaproxy[1], viaproxy[2]);
     assert.ok(notices.includes(`/ViaProxy/tree/v${viaproxy[1]}>`), viaproxy[1]);
     assert.ok(notices.includes(java), java);
+  });
+
+  // The build's own check starts Java with a line of its own, so it can't notice a change here.
+  it("starts Java like this, word for word: no log file, no core, no crash report, no counters", () => {
+    const started = (keyword) =>
+      instructions(DOCKERFILE)
+        .filter((instruction) => instruction.startsWith(`${keyword} `))
+        .map((instruction) => JSON.parse(instruction.slice(keyword.length)));
+
+    assert.deepEqual(started("ENTRYPOINT"), [["/usr/local/bin/afkfleet-translator"]]);
+    assert.deepEqual(started("CMD"), [
+      [
+        "run",
+        "/opt/java/openjdk/bin/java",
+        "-Xmx512M",
+        "-XX:-CreateCoredumpOnCrash",
+        "-XX:+SuppressFatalErrorMessage",
+        "-XX:-UsePerfData",
+        "-XX:+DisableAttachMechanism",
+        "-XX:+ExitOnOutOfMemoryError",
+        "-Djava.awt.headless=true",
+        "-Djava.library.path=/opt/translator/native",
+        "-Dlibrary.jline.path=/opt/translator/native",
+        "-Dlog4j2.configurationFile=/opt/translator/log4j2.xml",
+        "-DskipUpdateCheck=true",
+        "-jar",
+        "/opt/translator/ViaProxy.jar",
+        "cli",
+        "--bind-address",
+        "0.0.0.0:25568",
+        "--backend-address",
+        "agent:19132",
+        "--backend-version",
+        "Bedrock 1.26.70",
+        "--auth-method",
+        "NONE",
+      ],
+    ]);
+  });
+
+  it("gives ViaBedrock these settings, word for word: nothing cached on disk", () => {
+    assert.deepEqual(written(read("translator/viabedrock.yml")), [
+      'blob-cache: "disabled"',
+      "translate-resource-packs: false",
+      'pack-cache: "disabled"',
+    ]);
   });
 
   it("has its build's shell script checked like the operators'", () => {
