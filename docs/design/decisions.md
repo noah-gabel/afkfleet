@@ -782,6 +782,14 @@ Said after both rounds' reviews and before the options were tried: "What I want 
 - **What they answer of the document's questions:** the kinds (2), what folds (3), who may make a rule (4 and 19: a Member changes their own look and suggests nothing), the palette (6), where rules are made (8), the payments filter (15), a line that mentions the bot (16), where "did it arrive" is answered (17), what a refused rule offers (18) and the room's height (20).
 - **What they touch in an earlier topic:** D4's band stays in sight with the balance in it, and the Chat room gets more lines; how the two fit at 800×600 is shown in the mended build before it counts.
 
+### D5-10. Option B, the channels (2026-12-30)
+Asked after the user had tried the four options; both second-round reviewers would have chosen D.
+- **Chosen, in the user's words:** "I like D5s option B the most it fits well with my vision of having clear structures and still a complete chat view with colors and so on."
+- **Not chosen:** A (marked lines, rules in a form), C (a folded stream with a closed set of classes), D (folded, by pointing).
+- **Reason (the user's):** clear structures, and still a whole chat with its colours.
+- **What it binds:** one stream under a row of chips, one chip for each kind, each a filter (D5-4). D5-1 to D5-9 are built into B once: what's put away folds with a count where B only made it grey (D5-8); a person changes their own look and suggests nothing to the admins (D5-3); B's one-press "This isn't how a player's line looks" goes, since a player's form is changed in the server's settings alone (D5-7).
+- **What B costs that the others don't, said to the user with the choice:** the chips take a row, so B shows the fewest lines at 800×600 before D5-9's "more lines" is built; and a chip that looks through earlier pages needs a bounded look-back from the server.
+
 ## D8: Bedrock accounts
 
 ### D8-1 to D8-5. Said before the options were built (2026-12-30)
