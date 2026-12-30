@@ -16,6 +16,9 @@
 //!   in its log or in a file. (The image's build tries every way out Java has.)
 //! - **What it changes:** a stack's rendered configuration with it on is the one
 //!   without it and these additions alone, for a remote agent's folder too.
+//! - **Turned off again** as the runbook says, it's gone, and the agent is
+//!   healthy on its own network alone. Compose leaves the translator's network
+//!   behind, with nobody on it, until the whole stack is uninstalled.
 //!
 //! The image has no shell and no tools, so what looks from the inside is a
 //! container of the test's own that joins the translator's network or its
@@ -23,11 +26,12 @@
 //! gathered and told together.
 
 use std::fmt::Write as _;
+use std::fs;
 
 use serde_json::Value;
 
 use super::RemovedOnDrop;
-use super::stack::{ProxyPath, QUICK, Spec, Stack};
+use super::stack::{ProxyPath, QUICK, SLOW, Spec, Stack};
 
 const PROJECT: &str = "afkfleet-smoke-bedrock";
 /// The one container the test starts on the host's own network, by name.
@@ -108,7 +112,10 @@ fn slow_smoke_the_translator_in_its_cage() {
         holes.0.join("\n- ")
     );
     stack.collect_logs();
+    check_it_goes_off(&mut stack, &ids);
+    stack.collect_logs();
     stack.transcript.assert_clean();
+    check_uninstalling_takes_its_network(&mut stack);
 }
 
 fn containers(stack: &mut Stack) -> Containers {
@@ -561,12 +568,64 @@ fn check_what_it_changes(stack: &mut Stack, holes: &mut Holes) {
     }
 }
 
-/// A stack without the translator's file has neither it nor its network.
-pub(crate) fn check_its_absent(stack: &mut Stack) {
-    let project = format!(
+/// Its file out of `COMPOSE_FILE`, and the runbook's line: it's gone, nobody is
+/// left on its network, and the agent comes back on its own alone. The server
+/// comes back too, as after every change of `.env`, which it reads; Caddy,
+/// which doesn't, goes on.
+fn check_it_goes_off(stack: &mut Stack, ids: &Containers) {
+    let settings = stack.dir().join(".env");
+    let on = fs::read_to_string(&settings).unwrap();
+    let off = on.replace(":compose.bedrock.yaml", "");
+    assert_ne!(on, off, "it was on");
+    fs::write(&settings, off).unwrap();
+
+    stack.ok(&["up", "--detach", "--wait", "--remove-orphans"], SLOW);
+
+    let services = project_services(stack);
+    assert!(!services.contains("translator"), "{services}");
+    let network = format!("{PROJECT}_bedrock");
+    let left = stack.docker(&[
+        "network",
+        "inspect",
+        "--format",
+        "{{len .Containers}} on it, internal: {{.Internal}}",
+        &network,
+    ]);
+    assert_eq!(left.stdout.trim(), "0 on it, internal: true");
+    let [agent, server] = ["agent", "server"].map(|service| {
+        let id = stack.container(service);
+        inspect(stack, &id)
+    });
+    for service in [&agent, &server] {
+        assert_eq!(
+            service.pointer("/State/Health/Status"),
+            Some(&serde_json::json!("healthy"))
+        );
+    }
+    assert_eq!(addresses(&agent).len(), 1, "the agent's own network alone");
+    assert_eq!(stack.container("caddy"), ids.caddy, "Caddy went on");
+}
+
+/// The runbook's uninstall, with the translator's file out of `COMPOSE_FILE`
+/// already, takes the network it left too.
+fn check_uninstalling_takes_its_network(stack: &mut Stack) {
+    let before = project_networks(stack);
+    assert!(before.contains("bedrock"), "{before}");
+    stack.ok(&["down", "--volumes", "--remove-orphans"], SLOW);
+    assert_eq!(project_networks(stack), "");
+}
+
+/// The label that marks what belongs to the stack.
+fn project_filter(stack: &Stack) -> String {
+    format!(
         "label=com.docker.compose.project={}",
         stack.compose.project()
-    );
+    )
+}
+
+/// The services with a container of the stack's, one a line.
+fn project_services(stack: &mut Stack) -> String {
+    let project = project_filter(stack);
     let services = stack.docker(&[
         "ps",
         "--all",
@@ -580,11 +639,12 @@ pub(crate) fn check_its_absent(stack: &mut Stack) {
         "{}",
         services.stdout
     );
-    assert!(
-        !services.stdout.contains("translator"),
-        "{}",
-        services.stdout
-    );
+    services.stdout
+}
+
+/// The stack's networks, one a line.
+fn project_networks(stack: &mut Stack) -> String {
+    let project = project_filter(stack);
     let networks = stack.docker(&[
         "network",
         "ls",
@@ -593,6 +653,15 @@ pub(crate) fn check_its_absent(stack: &mut Stack) {
         "--format",
         "{{.Name}}",
     ]);
-    assert!(networks.stdout.contains("_fleet"), "{}", networks.stdout);
-    assert!(!networks.stdout.contains("bedrock"), "{}", networks.stdout);
+    assert!(networks.success, "{}", networks.stderr);
+    networks.stdout
+}
+
+/// A stack without the translator's file has neither it nor its network.
+pub(crate) fn check_its_absent(stack: &mut Stack) {
+    let services = project_services(stack);
+    assert!(!services.contains("translator"), "{services}");
+    let networks = project_networks(stack);
+    assert!(networks.contains("_fleet"), "{networks}");
+    assert!(!networks.contains("bedrock"), "{networks}");
 }
