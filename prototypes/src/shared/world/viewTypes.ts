@@ -197,6 +197,9 @@ export type MadeView =
   | "old"
   | "new"
   | "changes"
+  /** No machine of the fleet has a free place for it; and one has again. */
+  | "no-place"
+  | "a-place"
   | "background"
   | "in-a-sale"
   | "in-a-payout"

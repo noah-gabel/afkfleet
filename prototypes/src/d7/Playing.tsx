@@ -33,6 +33,7 @@ import { failureOf, isAwaited, isDirect } from "../shared/world/setup";
 import type { Bot } from "../shared/world/types";
 import { GAME_NAME, PLAYED, type Play } from "../shared/world/viewing";
 import { useWorld } from "../shared/world/world";
+import { useTooSoon } from "./useTooSoon";
 import {
   CHAT_NOTICE,
   IF_YOU_DIE,
@@ -102,26 +103,11 @@ function usePress(bot: Bot, press: () => boolean): () => boolean {
   };
 }
 
-/**
- * For so long after the button has become another one, in real milliseconds, a press on it does nothing: it
- * was meant for the button that stood there, which can go by itself when a game ends.
- */
-const TOO_SOON = 700;
-function useTooSoon(is: string): () => boolean {
-  const last = useRef({ is, at: Number.NEGATIVE_INFINITY });
-  useLayoutEffect(() => {
-    if (last.current.is !== is) {
-      last.current = { is, at: performance.now() };
-    }
-  }, [is]);
-  return () => performance.now() - last.current.at < TOO_SOON;
-}
-
 /** The button, wherever it stands: over the picture in option A, in the page's head in the others. */
 export function PlayButton({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
   const { awaited, press: play, sheet } = usePlay(bot);
-  const { java, bedrock } = useViewSwitches();
+  const { java, bedrock, free } = useViewSwitches();
   const { has } = usePc();
   const [isSure, setSure] = useState(false);
   const press = usePress(bot, play);
@@ -139,8 +125,10 @@ export function PlayButton({ bot }: { bot: Bot }) {
           ? awaited.state
           : "joining";
   const isTooSoon = useTooSoon(mine ? "back" : theirs ? "take" : "play");
-  if (java === "hides" && has === "nothing" && is === "play") {
-    // With no Java Edition on this PC there's nothing to press.
+  const isPointless =
+    (java === "hides" && has === "nothing") || (free === "hides" && bot.noRoom === true);
+  if (isPointless && is === "play") {
+    // No Java Edition on this PC, or no place for the bot: a press could only say so.
     return null;
   }
   return (
@@ -184,7 +172,8 @@ export function PlayButton({ bot }: { bot: Bot }) {
                 Play as this bot
               </>
             ) : joining !== null ? (
-              waitsFor(joining.what)
+              // Shorter than the notice says it: a wide button would make the page's head higher.
+              `Waiting for the ${joining.what}…`
             ) : awaited.state === "starting" ? (
               "Starting your launcher…"
             ) : (
@@ -392,7 +381,7 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
     "relative surface-card",
     onPicture
       ? "pointer-events-auto max-h-full overflow-y-auto p-3"
-      : cx("pad-card", (result === null || !result.isOwn) && "min-h-43"),
+      : cx("pad-card", (result === null || !result.isOwn) && highOf(bot)),
   );
   if (asked !== null) {
     return <TakeBack bot={bot} by={asked} onDone={() => ask(null)} />;
@@ -422,8 +411,8 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
       >
         {joining !== null ? (
           <p data-name="waits-for-the-job">
-            Your Minecraft is there. {bot.name} is in the middle of a {joining.what}, and that's
-            never cut short: your game joins right after it.
+            Your Minecraft is there. A {joining.what} is never cut short: your game joins right
+            after it.
           </p>
         ) : isDirect(awaited.launcher) ? (
           <p>
@@ -447,7 +436,7 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
   if (game !== null && failure !== null) {
     return (
       // As high as what was said until then: it comes by itself, and must move nothing.
-      <div className={cx("grid", !onPicture && "min-h-43")}>
+      <div className={cx("grid", !onPicture && highOf(bot))}>
         <Failed
           bot={bot}
           game={game}
@@ -474,10 +463,15 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
         </p>
         <JoinedAs />
         <Trouble bot={bot} play={play} />
-        <p className="text-muted-foreground">
-          {saysChat ? <span data-name="chat-notice">{CHAT_NOTICE} </span> : null}
-          {isInTrouble(play) ? null : `${leaves} Closing your game gives it back too.`}
-        </p>
+        {isInTrouble(play) ? null : (
+          <p className="text-muted-foreground">
+            {saysChat ? <span data-name="chat-notice">{CHAT_NOTICE} </span> : null}
+            {leaves} Closing your game gives it back too.
+          </p>
+        )}
+        {bot.edition === "bedrock" && !isInTrouble(play) ? (
+          <p data-name="only-chests">{ONLY_CHESTS}</p>
+        ) : null}
       </Words>
     );
   }
@@ -504,6 +498,12 @@ function Cancel({ bot }: { bot: Bot }) {
     </Button>
   );
 }
+
+/**
+ * As high as what's said before the game joins, which takes a line more on Bedrock: what's said while they play,
+ * and what ends it without them, come by themselves and must move nothing.
+ */
+const highOf = ({ edition }: Bot): string => (edition === "bedrock" ? "min-h-49" : "min-h-43");
 
 const waitsFor = (what: "sale" | "payout") => `Waiting for the ${what} to finish…`;
 

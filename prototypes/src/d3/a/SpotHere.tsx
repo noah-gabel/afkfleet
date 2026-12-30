@@ -3,6 +3,7 @@
 // tuning panel has the other way too: then it asks first. It's never there where nobody chose the place: after a
 // death, in another world, or while the job lacks its tool.
 import { useState } from "react";
+import { useTooSoon } from "../../d7/useTooSoon";
 import { Confirm } from "../../d9/Confirm";
 import { useControls } from "../../frame/rights";
 import { useViewSwitches } from "../../frame/view";
@@ -33,6 +34,8 @@ export function SpotHere({ bot }: { bot: Bot }) {
   const setSpot = useSpotHere(bot);
   const has = useHasSpotHere(bot);
   const [asks, setAsks] = useState(false);
+  // "Undo" comes where the button was: a double click must not take back what its first half did.
+  const isTooSoon = useTooSoon(world.view?.oldSpot == null ? "use" : "undo");
   if (!has || setSpot === null) {
     return null;
   }
@@ -49,7 +52,11 @@ export function SpotHere({ bot }: { bot: Bot }) {
           data-name="undo-spot"
           variant="outline"
           size="sm"
-          onClick={() => act({ type: "view", step: { do: "undo-spot" } })}
+          onClick={() => {
+            if (!isTooSoon()) {
+              act({ type: "view", step: { do: "undo-spot" } });
+            }
+          }}
         >
           Undo
         </Button>
@@ -69,7 +76,15 @@ export function SpotHere({ bot }: { bot: Bot }) {
         data-name="use-here"
         variant="outline"
         size="sm"
-        onClick={here === "asks" ? () => setAsks(true) : use}
+        onClick={() => {
+          if (!isTooSoon()) {
+            if (here === "asks") {
+              setAsks(true);
+            } else {
+              use();
+            }
+          }
+        }}
       >
         Use where it stands now
       </Button>

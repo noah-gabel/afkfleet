@@ -84,6 +84,8 @@ const TO_VIEW: readonly { what: MadeView | OfThisPc; label: string }[] = [
   { what: "old", label: "Its machine is too old for the view" },
   { what: "new", label: "Its machine was updated for the view" },
   { what: "changes", label: "BerryBot changes worlds" },
+  { what: "no-place", label: "No machine of the fleet has a free place for BerryBot" },
+  { what: "a-place", label: "A machine has a free place for BerryBot" },
   { what: "pc-not", label: "This PC can't draw the view" },
   { what: "pc-slowly", label: "This PC draws slowly" },
   { what: "pc-well", label: "This PC draws it well again" },

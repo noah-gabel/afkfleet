@@ -31,7 +31,7 @@ import {
   plantsMesh,
   type TileAt,
 } from "./mesh";
-import { appsRows, callIt, freeRow, nameTag, type Taken } from "./nameTag";
+import { appsRows, callIt, freeRow, nameTag, ROW, type Taken } from "./nameTag";
 
 /** Where the camera is, beside the bot's own look or around it. */
 export interface Camera {
@@ -560,7 +560,7 @@ export class Picture {
           clientWidth - half - 2,
           Math.max(half + 2, ((at.x + 1) / 2) * clientWidth),
         );
-        const low = clientHeight - 24;
+        const low = clientHeight - ROW;
         const y = Math.min(low, Math.max(2, ((1 - at.y) / 2) * clientHeight - 22));
         const row = freeRow(taken, { x: x - half, y, wide: half * 2 }, 2, low);
         name.hidden = row === null;

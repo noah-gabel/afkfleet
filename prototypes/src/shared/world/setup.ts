@@ -768,7 +768,7 @@ function filledUp(world: World, { limit, notThese }: SetupWorld): World {
 }
 
 /** How long a bot takes to join, in real seconds. */
-const JOINS = 1.5;
+export const JOINS = 1.5;
 
 /** An admin approves the first account that waits: its bot begins, if its person has pressed Start. */
 function approved(world: World): World {
@@ -841,7 +841,8 @@ export const canWaitForRoom = ({ bots }: World): string | null =>
   )?.name ?? null;
 
 /** What stands on the bot while it waits, and what takes its place once it doesn't. */
-const NO_ROOM = "No machine of the fleet has a free place. It starts by itself once one has.";
+export const NO_ROOM =
+  "No machine of the fleet has a free place. It starts by itself once one has.";
 
 /** Every machine of the fleet has as many bots as it can run: the person's bot waits. */
 function withoutRoom(world: World): World {

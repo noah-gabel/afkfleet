@@ -4,8 +4,8 @@
 // themes, and it's cut where it's longer than a name.
 import { shortName } from "./beings";
 
-/** A name's row, with the gap to the next one. */
-const ROW = 22;
+/** A name's row: the label with its border, and the gap to the next one. */
+export const ROW = 24;
 
 export interface Taken {
   readonly x: number;

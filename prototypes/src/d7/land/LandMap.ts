@@ -5,7 +5,7 @@ import { namedIn, type Scene, type Seen, shortName } from "./beings";
 import { B, BUSHES, LOOKS, type Rgb } from "./blocks";
 import { chanceAt, type Land, landIn, roofOver, stageAt } from "./land";
 import { CHUNK } from "./mesh";
-import { appsRows, callIt, freeRow, nameTag, type Taken } from "./nameTag";
+import { appsRows, callIt, freeRow, nameTag, ROW, type Taken } from "./nameTag";
 
 /** What of the map is in sight: how far its middle is from the bot, and how large a block is. */
 export interface MapView {
@@ -272,7 +272,10 @@ export class LandMap {
             side: point.y < 0 ? "north" : point.y > high ? "south" : point.x < 0 ? "west" : "east",
             blocks: Math.round(Math.hypot(spot.x - bot.x, spot.z - bot.z)),
           }
-        : null,
+        : spot.y - bot.y > 3
+          ? // Its frame is on the map, and nothing there tells that it's far over the bot.
+            { side: "above", blocks: Math.round(spot.y - bot.y) }
+          : null,
     );
   }
 
@@ -328,9 +331,9 @@ export class LandMap {
       const left = Math.min(wide - long - 2, Math.max(2, x));
       const top = freeRow(
         taken,
-        { x: left, y: Math.min(high - 22, Math.max(2, y)), wide: long },
+        { x: left, y: Math.min(high - ROW, Math.max(2, y)), wide: long },
         2,
-        high - 22,
+        high - ROW,
       );
       name.hidden = top === null;
       if (top !== null) {

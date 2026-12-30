@@ -90,6 +90,10 @@ const QUESTIONS: {
     title: "Without Minecraft: Java Edition on this PC",
     names: { says: "The button says what's missing", hides: "There's no button" },
   },
+  free: {
+    title: "“Play as this bot” while the bot waits for a free place",
+    names: { says: "A press says why not", hides: "There's no button" },
+  },
   bedrock: {
     title: "On a Bedrock bot, that it takes Java Edition",
     names: { small: "In small letters", asks: "Asked at the first press" },

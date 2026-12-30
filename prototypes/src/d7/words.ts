@@ -19,7 +19,7 @@ import {
 export const CHAT_NOTICE =
   "Your game will say that chat messages can't be verified. That's expected here.";
 export const CHAT_MEANS =
-  "Your game says that chat messages can't be verified. That's expected, and nothing is wrong: it talks to the server through afkfleet, and others see your messages as unsigned.";
+  "Your game says that chat messages can't be verified. That's expected, and nothing is wrong: it talks to the server through afkfleet, and others may see a mark on your messages.";
 /** For so many games the sentence stands there, where the tuning panel says it goes after a while. */
 export const NOTICE_GAMES = 3;
 

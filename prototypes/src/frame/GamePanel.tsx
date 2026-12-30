@@ -23,7 +23,7 @@ const STEPS: readonly { what: GameStep; label: string }[] = [
 
 /** What the person's own game has on its screen: its line is there all the time, so the app stays where it is. */
 function shownIn({ view, setup }: World): string {
-  if (view?.play != null && view.kept === null) {
+  if (view?.play != null && !view.play.isLost && view.kept === null) {
     return view.play.isDead ? `“You died!”, as ${PLAYED}` : `you're in the game, as ${PLAYED}`;
   }
   if (view?.shows != null) {

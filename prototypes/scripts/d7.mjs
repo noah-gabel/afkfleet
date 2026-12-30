@@ -14,7 +14,15 @@ export const PICTURE = { a: "view-picture", b: "view-picture", c: "view-map" };
 
 /** A click on the part called `name`, the one with `words` in it. */
 export async function press(page, name, words = "") {
-  await named(page, name).filter({ hasText: words }).first().click({ timeout: 6_000 });
+  try {
+    await named(page, name).filter({ hasText: words }).first().click({ timeout: 6_000 });
+  } catch (error) {
+    throw /Timeout/.test(error.message)
+      ? new Error(
+          `“${name}” ${(await count(page, name)) === 0 ? "isn't there" : "can't be pressed"}`,
+        )
+      : error;
+  }
   await page.waitForTimeout(350);
 }
 
@@ -22,18 +30,33 @@ async function inThe(page, slot, name) {
   await page
     .locator(`[data-slot="${slot}"]`)
     .getByRole("button", { name, exact: true })
-    .evaluate((one) => {
-      if (one.disabled) {
-        throw new Error(`"${one.textContent}" is off: ${one.title}`);
-      }
-      one.click();
+    .evaluate(
+      (one) => {
+        if (one.disabled) {
+          throw new Error(`"${one.textContent}" is off: ${one.title}`);
+        }
+        one.click();
+      },
+      undefined,
+      { timeout: 5_000 },
+    )
+    .catch((error) => {
+      throw /Timeout/.test(error.message)
+        ? new Error(`there's no "${name}" in the ${slot}`)
+        : error;
     });
   await page.waitForTimeout(250);
 }
 /** Something out of the bar, without the pointer: it stays where it is, and the focus too. */
 export async function make(page, what) {
   await inThe(page, "make-it-happen", "Make it happen");
-  await inThe(page, "make-it-happen", what);
+  try {
+    await inThe(page, "make-it-happen", what);
+  } catch (error) {
+    // The list would stay open, and the next press on its button would close it.
+    await inThe(page, "make-it-happen", "Make it happen");
+    throw error;
+  }
 }
 /** What the person does in their own Minecraft. */
 export const game = (page, what) => inThe(page, "pretended-game", what);
@@ -169,3 +192,46 @@ export async function coloursOf(page, pen, name) {
     };
   }, picture.toString("base64"));
 }
+
+export function expect(isSo, words) {
+  if (!isSo) {
+    throw new Error(words);
+  }
+}
+export const count = (page, name) => named(page, name).count();
+export const isThere = async (page, name) => (await count(page, name)) > 0;
+
+/** BerryBot's row in the column. */
+export const rowOf = (page) =>
+  named(page, "bot-row").and(page.locator('[aria-label^="BerryBot"]')).first();
+
+/** The person's game has joined. */
+export async function joined(page, seconds = 8) {
+  await press(page, "play-as");
+  await until(page, () => isThere(page, "on-its-way"), "their Minecraft is on its way");
+  await game(page, "Your Minecraft joins");
+  await until(page, () => isThere(page, "give-back"), "they're in", seconds);
+  // Right after it has become “Give it back”, a press on the button does nothing.
+  await page.waitForTimeout(750);
+}
+/** What came of it, once it's said. */
+export const overOf = (page, seconds = 8) =>
+  until(
+    page,
+    async () => {
+      const over = named(page, "game-over").first();
+      return (await over.count()) === 0
+        ? null
+        : {
+            after: await over.getAttribute("data-after"),
+            kind: await over.getAttribute("data-how"),
+            how: (await wordsOf(page, "how-it-ended")) ?? "",
+            where: (await wordsOf(page, "where-it-is")) ?? "",
+            all: (await wordsOf(page, "game-over")) ?? "",
+            again: await isThere(page, "play-again"),
+            here: await isThere(page, "use-here"),
+          };
+    },
+    "it says what came of it",
+    seconds,
+  );

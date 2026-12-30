@@ -9,7 +9,7 @@ import { countOf, without } from "./items";
 import { kicked } from "./life";
 import { isTyped, lessWords, typedNow, withGame } from "./played";
 import { FARM_WORLD, hereOf, inLobby, isOnSpot, putBack } from "./post";
-import { type GameRun, isAwaited, setUp, withSetup } from "./setup";
+import { type GameRun, isAwaited, JOINS, NO_ROOM, noLongerWaits, setUp, withSetup } from "./setup";
 import { askedNow, jobDoing, withPlan } from "./turns";
 import type { BotTurns, Spot, Task } from "./turnTypes";
 import type { Bot, World } from "./types";
@@ -336,6 +336,10 @@ export function cannotMakeView(world: World, what: MadeView): string | null {
       return view.isOld ? "It is" : null;
     case "new":
       return view.isOld ? null : "It isn't too old";
+    case "no-place":
+      return isFree;
+    case "a-place":
+      return bot.noRoom === true ? null : "It doesn't wait for one";
     case "changes":
       return !isOn
         ? `${PLAYED} isn't online`
@@ -445,7 +449,24 @@ function gameEnds(world: World, how: HowOver, by: string | null = null): World {
     // Left at the death screen it comes back to life by itself, where the server lets everybody begin (S1).
     next = atSpawn(next);
   }
-  return checkedTool(homewards(next));
+  return checkedTool(rested(homewards(next)));
+}
+
+/** Left away from its spot its job rests at once: no line may say for a moment that it goes on. */
+function rested(world: World): World {
+  const bot = botOf(world);
+  const turns = bot?.turns;
+  return bot?.state !== "online" || turns == null || turns.offAt !== null || isOnSpot(turns)
+    ? world
+    : happened(
+        withTurns(world, (run) => ({ ...run, offAt: world.clock, goesOnAt: null })),
+        {
+          kind: "bot",
+          phrase: "paused its job: it isn't on its spot",
+          bot: PLAYED,
+          byItself: true,
+        },
+      );
 }
 
 /** With the switch on, a bot that isn't far from its spot goes back to it by itself. */
@@ -874,6 +895,21 @@ function madeToView(world: World, what: MadeView): World {
       return withView(world, { isOld: true });
     case "new":
       return withView(world, { isOld: false });
+    case "no-place":
+      return withBot(world, PLAYED, (bot) => ({
+        ...bot,
+        state: "waiting",
+        since: world.clock,
+        noRoom: true,
+        problem: NO_ROOM,
+      }));
+    case "a-place":
+      return withBot(world, PLAYED, (bot) => ({
+        ...noLongerWaits(bot),
+        state: "starting",
+        since: world.clock,
+        settlesAt: world.clock + JOINS * world.speed,
+      }));
     case "changes":
       return withView(
         withTurns(world, (turns) => inLobby(turns, world.clock + LASTS.lobby * world.speed)),

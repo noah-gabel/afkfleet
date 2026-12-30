@@ -45,6 +45,8 @@ export const VIEW_SWITCHES = {
   notice: ["always", "first"],
   /** No Minecraft: Java Edition on this PC. */
   java: ["says", "hides"],
+  /** "Play as this bot" on a bot that waits for a free place in the fleet. */
+  free: ["says", "hides"],
   /** That it takes Java Edition, for a Bedrock bot. */
   bedrock: ["small", "asks"],
   /** Which right Stop and Restart take while somebody plays. */
@@ -86,6 +88,7 @@ export const VIEW_START: ViewSwitches = {
   own: "as-set",
   notice: "always",
   java: "says",
+  free: "says",
   bedrock: "small",
   stop: "control",
   restart: "manage",
@@ -127,6 +130,7 @@ export const VIEW_PARTS: Readonly<Record<"view" | "playing", readonly ViewSwitch
     "own",
     "notice",
     "java",
+    "free",
     "bedrock",
     "stop",
     "restart",

@@ -48,8 +48,8 @@ Then open `http://localhost:5190`.
 | `node scripts/check-d5.mjs` | Checks in every option, on Java and on Bedrock, that no line a player made stands out, whatever it says; that a start can't be saved for lines that stand out, or where a player's form makes it; that what the bot said never counts as said to it; that every line the app has can be reached, and every count is of those; that “Look further back” ends; that a restart warning never folds; that a new line never moves the one a person is on, and that a server's new prefix breaks nothing. With names, only those (`forged`, `still`, `b`, `bedrock`). About ten minutes |
 | `node scripts/shots-d6.mjs` | D6's screenshots, into `target/shots/d6/`; words take only the ways with one of them in their title, such as `door`, and leave the other pictures. With the user's own file there, the ways to the game's pictures are walked in it too (`…-mine-…`) |
 | `node scripts/shots-d7.mjs` | D7's screenshots, into `target/shots/d7/`; words take only the ways with one of them in their title, such as `"in b"` or `bedrock`. With the user's own file there, a few ways are walked in it too (`…-mine-…`) |
-| `node scripts/task-d7.mjs` | Does D7's task in each option and both ways of playing, by mouse and by the keys alone, in both windows, and counts its presses, drags, scrolling and Tab stops, and whether Fieldmouse was in the picture without the camera being moved, into `target/shots/d7/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `a`, `b` or `c` that option alone |
-| `node scripts/check-d7.mjs` | Checks in every option, on Java and on Bedrock, that nothing is drawn before the view's room is opened or after it's left, and nothing below Manage; that the picture is really there, by its pixels; that every state without one says why and what helps; that nothing of a bot can be changed while somebody plays as it; that each way a game ends says so in its own words, and a bot left away from its spot never goes on by itself; that nobody's name covers another's; and that nothing that arrives moves what's under the pointer. Names take only those, and `a`, `b`, `c`, `java` or `bedrock` only there |
+| `node scripts/task-d7.mjs` | Does D7's task in each option and both ways of playing, by mouse and by the keys alone, in both windows, and counts its presses, drags, scrolling and Tab stops, and whether the words under the picture name Fieldmouse at once and the picture has it without the camera being moved, into `target/shots/d7/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `a`, `b` or `c` that option alone |
+| `node scripts/check-d7.mjs` | Checks in every option, on Java and on Bedrock, that nothing is drawn before the view's room is opened or after it's left, and nothing below Manage; that the picture is really there, by its pixels; that every state without one says why and what helps; that nothing of a bot can be changed while somebody plays as it; that each way a game ends says so in its own words, and a bot left away from its spot never goes on by itself; that nobody's name covers another's; and that nothing that arrives moves what's under the pointer. The second half is in `check-d7-said.mjs`: who's near in words; that whoever loses the right sees and reads nothing of where the bot is; that each kind of kick says what comes next, and the job's line the same; a job without a spot; a hole under it; names nobody would expect; a lost picture; and who reads what while sam plays. Names take only those, and `a`, `b`, `c`, `java` or `bedrock` only there |
 | `node scripts/task-d6.mjs` | Does D6's task as a Member, an Admin, the Owner and the Owner at their very first time, by mouse and by keyboard alone, in both windows, counts its pages and clicks, and checks that every stop on the way shows its focus, into `target/shots/d6/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `member`, `admin`, `owner` or `first-time` that one alone. About ten minutes |
 | `node scripts/measure-d6.mjs` | Measures the welcome, the connection and what else D6 adds to the motion: when each part begins and stands at speed 1. Then it ends the welcome by a press and by keys. Into `target/shots/d6/measured.md` |
 | `node scripts/check-invitation.mjs` | Checks what the door reads out of a pasted text, and what it refuses |
@@ -243,28 +243,30 @@ Choose **D7 · Live view and playing** in the bar, or open the file with `#topic
 
 **The task: “BerryBot stands in its farm. Is anybody near it? Then play as it for a moment, leave it somewhere else, and give it back. Does it go on selling?”** Do it in **A**, in **B** and in **C**, and in both ways of **Playing**; each starts from the same moment. The farm, the lobby and everybody in them are made up, and built by code.
 
-- **A · Through its eyes:** what the bot sees, as wide as the page. Drag to look around; the bot's own head doesn't turn. **Look where it looks** goes back. **Play as this bot**, and all that's said about your game, stand on the picture.
-- **B · From outside:** the bot from above and behind, turned by dragging, nearer and further with the wheel or + and −. A roof over the bot is cut open towards you, and its job's spot is marked on the ground.
-- **C · A map and a window:** the ground from straight above, with everybody as a dot with their name, and the bot's own view in a small window beside it. The map is drawn without 3D, so it works on a PC that can't draw the others. **Make it large** swaps the two.
+- **A · Through its eyes:** what the bot sees, as wide as the page. Drag to look around; the bot's own head doesn't turn. **Look ahead again** goes back. **Play as this bot** stands on the picture; what's said about your game stands there too once the picture fills the window, and over it on the page.
+- **B · From outside:** the bot from above and behind, turned by dragging, nearer and further with the wheel or + and −. It starts far enough away that the farm's entrance is in the picture. A roof over the bot is cut open towards you, and its job's spot is marked on the ground. **Its eyes** shows what A shows, and **From outside** goes back.
+- **C · A map and a window:** the ground from straight above, with everybody as a dot with their name, and the bot's own view in a small window beside it. The map is drawn without 3D, so it works on a PC that can't draw the others. **Make it large** swaps the two, and **Its eyes** shows what A shows.
 
-In every option the picture is one stop of Tab: the arrows look or turn, + and − zoom, and Home puts it back. **Fill the window** gives it all the room; Esc goes back. **?** says what the picture leaves out.
+Under the picture stands who's near, in words: “Fieldmouse, 6 blocks behind it”, or “BerryBot sees nobody within 32 blocks.” What there is to say about the picture itself (plain colours, a slow PC) stands there too, and never on the bot. A name that a server sends has a light, square ground of its own, is cut at 32 characters, and only the nearest twelve are written: the app's own words never look like that.
 
-**Playing** in the bar says how the app shows that you play: **On the page**, where the bot's page stays and what can't be changed meanwhile says so, or **A screen of its own**, one calm screen until you've read what came of it. For everybody else who sees the bot, both look the same.
+In every option the picture is one stop of Tab: the arrows look or turn, + and − zoom, and Home puts it back. **Fill the window** gives it all the room; Esc goes back. **?** says what the picture leaves out, and in C what the map's signs mean.
+
+**Playing** in the bar says how the app shows that you play: **On the page**, where the bot's page stays and what can't be changed meanwhile says so, or **A screen of its own**, one calm screen until you've read what came of it. For everybody else who sees the bot, both look the same. Both say who joined (“Your Minecraft joined as Robin_2.”), with **That wasn't me**, and every end says what the bot does next.
 
 ### Your game is pretended
-The prototype starts no game and looks for none. The strip under the app, **Your game, pretended**, stands for your own Minecraft once **Play as this bot** was pressed. Its buttons are off while they'd make no sense, and say why.
+The prototype starts no game and looks for none. The strip under the app, **Your game, pretended**, stands for your own Minecraft once **Play as this bot** was pressed. Its buttons are off while they'd make no sense, and say why. Its last line says what your Minecraft shows, also when somebody else ended the game: “alex took BerryBot back.”
 
 | It | What happens |
 |---|---|
-| Your Minecraft joins | You're in, and the bot's job waits |
-| Walk 40 blocks away; Walk back onto its spot; Go to the lobby | The bot is somewhere else when you give it back |
-| Take the berries out of its first slot | Its job has nothing to sell with |
+| Your Minecraft joins | You're in, and the bot's job waits. One time in two its job is in the middle of a sale, and your game joins after it |
+| Walk 40 blocks away; Fall into a hole; Walk back onto its spot; Go to the lobby | The bot is somewhere else when you give it back |
+| Take the berries out of its first slot | Its job has nothing to sell with. Afterwards **Move berries there** puts them back, without another game |
 | Die; Respawn | The death screen. Who leaves there gives back a bot that comes to life by itself |
 | Leave the game | The same as **Give it back** |
 | The connection stalls | After a few seconds the bot is given back by itself |
 
 ### The switches
-Under **Tuning**, the part **View**. A switch that's about another option is greyed.
+Under **Tuning**, the parts **View** and **Playing**. The first value of each is the start, and what's proposed: each switch is a question that isn't decided. One that's about another option is greyed.
 
 | In the hash (`view=`) | What it changes |
 |---|---|
@@ -272,33 +274,68 @@ Under **Tuning**, the part **View**. A switch that's about another option is gre
 | `pc`: `well`, `slowly`, `not` | What this PC can draw: all of it, less far and fewer pictures a second, or nothing in 3D |
 | `pictures`: `textures`, `flat` | The user's own file alone: Minecraft's textures, or the plain colours everybody else has |
 | `over`: `nothing`, `hud` | A: hearts, hunger, the hotbar and the last chat lines over the picture |
-| `reach`: `1`, `2`, `3` | How many chunks the view reaches each way |
-| `after`: `waits`, `walks` | A bot that's given back away from its spot: its job waits and you're asked, or it walks back by itself where it can |
+| `reach`: `2`, `1`, `3` | How many chunks the view reaches each way |
 | `full`: `again`, `line` | When all of the machine's views are in use: try again in a moment, or a place in a line |
+| `asks`: `10`, `1`, `5`, `30`, `60` | After how many minutes a view nobody touches asks “Are you still watching?” |
+| `hidden`: `out`, `shown` | Players the game hides, such as invisible ones |
+| `background`: `pauses`, `goes-on` | The view of a window in the background |
+| `cannot`: `says`, `map` | A and B on a PC that can't draw them: a sentence, or C's map |
+| `opens`: `room`, `filled` | At 800 × 600 the view opens in its room, or filling the window |
+| `after`: `waits`, `walks` | A bot that's given back away from its spot: its job waits and you're asked, or it walks back by itself where it can |
+| `spot`: `has`, `none` | Whether BerryBot's job has a spot. Without one it goes on where you left it |
+| `worlds`: `named`, `plain` | Whether the preset names the server's worlds. Without, the lobby is “another world” |
+| `here`: `undo`, `asks` | **Use where it stands now**: one press that can be undone, or a question first |
+| `payout`: `waits`, `at-once` | A payout that fell due during a game, once the bot is given back in another world |
+| `reminder`: `no`, `hour` | Whether the owner is told again of a bot that has stood away from its spot for an hour |
+| `own`: `as-set`, `page` | A game that ended without you is told where you played, or always on the bot's page |
+| `notice`: `always`, `first` | The sentence about unverified chat messages: every time, or for the first three games |
+| `java`: `says`, `hides` | **Play as this bot** without Minecraft: Java Edition on this PC |
+| `free`: `says`, `hides` | **Play as this bot** on a bot that waits for a free place in the fleet |
+| `bedrock`: `small`, `asks` | On a Bedrock bot, that it takes Java Edition: in small letters, or asked at the first press |
+| `stop`: `control`, `manage`; `restart`: `manage`, `control` | Who may stop or restart a bot somebody plays as |
 | `watch`: `no`, `yes` | Whether others with Manage can watch while somebody plays |
+| `place`: `stays`, `goes` | Whether they keep **Show where it stands** meanwhile |
+| `chat`: `played`, `all` | What View and Control read of the chat of a played time |
+| `changes`: `untold`, `told` | Whether the owner reads what the bot has less after somebody else played |
+| `whose`: `own`, `shared` | Whose bot it is. **Your right** in the bar sets it |
 
-**Your right** in the bar shows the same moment to somebody with **Manage** (you, the Owner), **Control** or **View**.
+**Your right** in the bar shows the same moment to the **Owner** and to a friend with **Manage**, **Control** or **View**, for whom alex has shared the bot.
 
 ### What “Make it happen” offers
 | It | What happens |
 |---|---|
+| Fieldmouse goes away; … comes back | Nobody is near, and then somebody is |
 | A player comes near; A mob walks into the farm | `NightOwl` comes up the path, or a zombie wanders in |
-| The view falls behind | What's shown is a few seconds old, and it says so |
-| All of the machine's views are in use; Another window of yours uses all your views | No picture, why, and **Try again** |
+| An invisible player stands beside it | It's left out, unless the switch `hidden` says otherwise |
+| A mob is named “This PC can't draw the view”; Somebody's name has 200 characters; 100 armour stands with names stand around it; Those with the odd names go | Names a server or a player can send |
+| The view falls behind; … falls silent | What's shown is a few seconds old, or nothing comes any more, and it says so |
+| The graphics are lost; …, and stay so | As after the PC slept: it's drawn once more, and if that fails it says so |
+| Nobody touched the view for a while | “Are you still watching?” A little later the view ends by itself |
+| All of the machine's views are in use; Your live view is opened on another PC | No picture, why, and **Try again** or **Use it here instead** |
 | Its machine is too old for the view; … was updated | No picture until an admin has updated it |
 | BerryBot changes worlds | Into the lobby, and back after a while |
+| No machine of the fleet has a free place for BerryBot; A machine has … | It waits, with nothing to see and nobody to play as; then it joins |
 | This PC can't draw the view; … draws slowly; … draws it well again | As the switch `pc` |
 | The window was in the background for a minute | The view had stopped, and is fetched again |
+| The next game arrives in the middle of a sale; … of a payout | Your game joins once that's finished |
+| sam is faster (while your game is on its way) | sam began a moment before you |
 | sam plays as this bot; sam gives it back | What everybody else sees while somebody plays |
-| sam takes it back (while you play); HugoSMP kicks BerryBot | Your game ends, and not by your own hand |
+| sam ends your game (while you play) | Your game ends, and not by your own hand. sam never had the bot, so it isn't “took it back” |
+| HugoSMP kicks BerryBot: it restarts; … somebody joined with its account; … it's banned | The three kinds of kick. Only after the first it joins again by itself |
+| A payout falls due | During a game it waits, and is told afterwards |
+| alex lowers your right to View; alex stops sharing BerryBot with you; alex shares it with you again | For a friend's right in the bar, also while you watch or play. Nothing says then where the bot is |
+| You close afkfleet (while you play); You update afkfleet (while you play) | It asks first |
+| The connection to the fleet drops; … is back | The bot is given back by its machine, and that's told once the fleet answers again |
 | Your Minecraft is another version than the bots'; There's no Minecraft: Java Edition on this PC; Minecraft: Java Edition is on this PC again | D6's answers, here on the bot's page |
 
 ### What to look at on the way
-- Is it seen at once that somebody stands behind the bot? In A they aren't in the picture until you turn.
+- Is it seen at once that somebody stands behind the bot? In A they aren't in the picture until you turn. Do you read the words under the picture, or look at it?
 - In B, is the bot found under its roof, and does the cut confuse?
 - In C, do you look at the map, at the window, or from one to the other?
 - Before your game joins: is the sentence about chat messages clear enough that the game's own notice frightens nobody?
 - After you gave it back: is it clear that the bot doesn't sell, why, and what to do?
+- Let it be ended in every way “Make it happen” has: does one of the sentences leave open what the bot does next?
+- Take the right away while you play, or look as Control or View while sam plays: is anything said that you shouldn't read, or missing that you'd want?
 - On the page or on a screen of its own: which one would you want to see when you come back from your game?
 
 ## Trying the first run
@@ -554,9 +591,11 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | D5, option B | `lines-like-this`, `who-wrote`, `by-player`, `by-server`, `class-choice`, `choose-reply` and so on, `choose-new`, `like-before`, `edit-the-rule`, `exact-rule`, `told-already`, `no-players`, `only-admins`, `chat-suggestion`, `look-at-suggestion`, `suggestion-sheet`, `take-suggestion`, `decline-suggestion`, `own-suggestion` |
 | D5, option C | `known-rules`, `known-classes`, `known-noise` and so on, `known-many`, `unknown-lines`, `all-classes`, `catches-now`, `known-start`, `start-delete`, `what-else`, `to-tick`, `like-before`, `ticked` |
 | D5, option D | `pointed-at`, `pointed-answers`, `in-my-way`, `a-players`, `like-before`, `told-already`, `open-chat-rules`, `pointed-rules` |
-| D7, in every option | `view-grip`, `view-lines`, `view-live`, `view-behind`, `view-slow`, `view-plain`, `to-this-pc`, `view-starting`, `view-not-now`, `view-again`, `view-cannot`, `view-needs`, `view-name`, `view-about`, `view-leaves-out`, `close-about`, `fill-window`, `filled-view`, `filled-bar`, `view-back`, `view-keys` |
-| D7: the pictures | `view-picture-box` and `view-picture` (A and B), `view-hud` and `play-on-picture` (A), `zoom-in` and `zoom-out` (B and C), `view-map-box`, `view-map`, `view-window`, `window-large`, `map-large`, `window-lines`, `spot-is-off` (C) |
-| D7: playing | `play-as`, `play-with-java`, `cancel-waiting`, `on-its-way`, `chat-notice`, `give-back`, `playing`, `play-lasts`, `play-dead`, `play-stalled`, `game-over`, `how-it-ended`, `where-it-is`, `play-again`, `use-here`, `read-it`, `take-back`, `take-back-confirm`, `given-already`, `card-play`, `see-game`, `locked-note`, `play-screen`, `play-before` |
+| D7, in every option | `view-grip`, `view-lines`, `view-live`, `view-behind`, `view-silent`, `view-starting`, `view-not-now`, `view-again`, `view-cannot`, `view-needs`, `view-name`, `still-watching`, `still-watching-yes`, `view-about`, `view-leaves-out`, `more-below`, `close-about`, `fill-window`, `filled-view`, `filled-bar`, `view-back`, `view-keys`, `not-shared` |
+| D7: under the picture | `under-view`, `who-is-near`, `near-one`, `how-drawn`, `view-slow`, `view-plain`, `to-this-pc` |
+| D7: the pictures | `view-picture-box` and `view-picture` (A and B), `view-hud` and `play-on-picture` (A), `its-eyes` and `its-own` (B and C), `zoom-in` and `zoom-out` (B and C), `map-instead` (A and B), `view-map-box`, `view-map`, `map-legend`, `view-window`, `window-large`, `map-large`, `spot-is-off` (C) |
+| D7: playing | `play-as`, `play-with-java`, `java-too`, `on-its-way`, `cancel-waiting`, `who-you-are`, `only-chests`, `waits-for-the-job`, `chat-notice`, `give-back`, `playing`, `joined-as`, `not-mine`, `play-lasts`, `play-dead`, `play-stalled`, `play-lost`, `take-back`, `take-back-confirm`, `given-already`, `card-play`, `see-game`, `locked-note`, `play-screen`, `play-before` |
+| D7: what came of it | `game-over`, `how-it-ended`, `server-said`, `where-it-is`, `payout-waits`, `what-to-do`, `move-berries`, `play-again`, `use-here`, `use-here-means`, `undo-spot`, `read-it`, `ends-game`, `restart-button`, `closing`, `close-anyway`, `keep-playing`, `place-not-now` |
 | D4, option C | `glance`, `rooms`, `room-job`, `room-inventory`, `room-chat`, `room-view`, `room-news`, `in-job`, `in-inventory`, `in-chat`, `in-view`, `item-beside` |
 | D3, option A: the job | `job-card`, `job-picture`, `job-settings`, `change-job`, `job-choices`, `job-choice`, `job-setup`, `job-needs-you`, `set-by-owner`, `item-field` |
 | D3, option A: its spot | `spot`, `spot-line`, `spot-room`, `off-its-spot`, `use-position` |
@@ -635,7 +674,7 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/d9/` | D9's screens: the list of servers, the shipped preset, one's own, the preset maker (`Maker.tsx`) with its sheets (`Looks.tsx`), the sidebar and the menu as the game draws them, and what a bot's screens say |
 | `src/d4/` | D4's page of a bot: `Board.tsx` (A), `Stage.tsx` (B) and `Rooms.tsx` (C) lay out the same parts. `told.ts` is all they know of a bot, `Slots.tsx` the inventory, `useMoving.ts` how an item is moved |
 | `src/d5/` | D5's chat: `a/`, `b/`, `c/` and `d/` are the options. `Stream.tsx` is the list that keeps still while somebody is on it, `Heads.tsx` what stands at its head, `Line.tsx` a line, `PressedRow.tsx` one that can be pressed, `Folds.tsx` and `foldRows.ts` what folds, `looks.tsx` how a class looks, `RuleForm.tsx` a rule as text, `WhereName.tsx` a player's form by a press on the name, `TryLine.tsx` “Try a line”, `draft.ts` and `Would.tsx` what a rule would catch before it's kept |
-| `src/d7/` | D7's view and playing: `a/`, `b/` and `c/` are the options. `stream.ts` says whether there's a view and why not, `Stage.tsx` what lies around and over a picture, `Shown.tsx` makes a picture and gives it back, `Playing.tsx` and `PlayScreen.tsx` are the two ways of playing, `words.ts` what's said of a game. `land/` is the made-up world: its blocks, who's in it, and what draws it in 3D (`Picture.ts`, with three.js) and as a map (`LandMap.ts`) |
+| `src/d7/` | D7's view and playing: `a/`, `b/` and `c/` are the options. `stream.ts` says whether there's a view and why not, `Stage.tsx` what lies around, over and under a picture, `Shown.tsx` makes a picture, gives it back and makes it once more when it was lost, `Eyes.tsx` what the bot sees, in every option, `Playing.tsx` and `PlayScreen.tsx` are the two ways of playing, `EndsGame.tsx` what asks before a game ends, `words.ts` every sentence that says how a game ended and what the bot does next. `land/` is the made-up world: its blocks, who's in it, and what draws it in 3D (`Picture.ts`, with three.js) and as a map (`LandMap.ts`) |
 | `src/d6/` | D6's screens: the door (`FirstScreens.tsx`, `Door.tsx`, `TwoFactor.tsx`), the guide (`StartGuide.tsx`, with its rail in `Stages.tsx`), the passage into the app (`Welcome.tsx`), the start card (`NextCard.tsx`), adding a bot (`AddBot.tsx`, `Linking.tsx`, `Limit.tsx`), “Your Minecraft” with its instances (`YourMinecraft.tsx`, `Instance.tsx`), the game's pictures, playing as a bot, and “This PC” |
 | `scripts/` | The one file, the textures, the screenshots, the checks and the measuring. `edge.mjs` is what they share, `screens.mjs` the screens the checks go through, `walks.mjs` the steps the screenshots of D4 to D9 are made of, `d5.mjs` and `d7.mjs` what D5's and D7's have in common |
 | `src/tokens.css` | A copy of the app's tokens, and each look's values and surfaces (`[data-look]`); what only the prototype needs is marked "Prototype only" |

@@ -22,7 +22,7 @@ const Dot = ({ colour }: { colour: string }) => (
   </>
 );
 
-export function Legend() {
+export function Legend({ hasSpot }: { hasSpot: boolean }) {
   return (
     <ul data-name="map-legend" className="grid grid-cols-2 gap-x-3 gap-y-1">
       <Sign means="The bot, and where it looks">
@@ -37,10 +37,12 @@ export function Legend() {
       <Sign means="An animal">
         <Dot colour={DOTS.cow} />
       </Sign>
-      <Sign means="Its spot, where its job goes on">
-        <rect x="3" y="3" width="12" height="12" fill="none" stroke={DARK} strokeWidth="4" />
-        <rect x="3" y="3" width="12" height="12" fill="none" stroke={SPOT} strokeWidth="2" />
-      </Sign>
+      {hasSpot ? (
+        <Sign means="Its spot, where its job goes on">
+          <rect x="3" y="3" width="12" height="12" fill="none" stroke={DARK} strokeWidth="4" />
+          <rect x="3" y="3" width="12" height="12" fill="none" stroke={SPOT} strokeWidth="2" />
+        </Sign>
+      ) : null}
       <Sign means="The edge of the roof over it">
         <path d="M2 9 H16" stroke={DARK} strokeWidth="4" />
         <path d="M2 9 H16" stroke="#ffffff" strokeWidth="2" strokeDasharray="4 3" />

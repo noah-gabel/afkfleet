@@ -76,7 +76,8 @@ export function MapAndWindow({ bot }: { bot: Bot }) {
                           className="inline-flex items-center gap-1.5 rounded-md bg-stage-panel px-2 py-0.5 text-note"
                         >
                           <MapPinIcon aria-hidden className="size-3.5 shrink-0" />
-                          Its spot is {off.blocks} blocks away, to the {off.side}
+                          Its spot is {off.blocks} blocks{" "}
+                          {off.side === "above" ? "above it" : `away, to the ${off.side}`}
                         </p>
                       )}
                       <Zooms zoom={hand.zoom} />
@@ -107,7 +108,9 @@ export function MapAndWindow({ bot }: { bot: Bot }) {
                 fill={fill}
                 kind={isEyes ? "picture" : "map"}
                 showsHidden={stream.showsHidden}
-                legend={isEyes ? undefined : <Legend />}
+                legend={
+                  isEyes ? undefined : <Legend hasSpot={bot.turns?.plan.post !== undefined} />
+                }
               >
                 {isOn ? (
                   <EyesSwitch

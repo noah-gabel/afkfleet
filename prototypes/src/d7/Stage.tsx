@@ -460,9 +460,7 @@ function HowDrawn({ stream }: { stream: Stream }) {
   return (
     <>
       {stream.isSlow ? (
-        <span data-name="view-slow">
-          This PC draws slowly, so the view shows less{both ? "." : ": only 16 blocks around."}
-        </span>
+        <span data-name="view-slow">This PC draws slowly, so the view reaches only 16 blocks.</span>
       ) : null}
       {stream.hasTextures ? null : (
         <span data-name="view-plain">
