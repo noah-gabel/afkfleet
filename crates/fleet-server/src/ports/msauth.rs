@@ -331,6 +331,50 @@ impl fmt::Display for OAuthCode {
     }
 }
 
+/// Why a text isn't a kept [`ServiceCode`]. It doesn't carry the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a kept service error code is 1 to 64 letters, digits and _")]
+pub struct ServiceCodeError;
+
+/// An error code of `PlayFab`'s or Minecraft's Bedrock services, kept only if
+/// it has a code's shape: 1 to 64 of `A`–`Z`, `a`–`z`, `0`–`9` and `_`.
+/// Anything else a service puts there is never kept, logged or shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceCode(String);
+
+impl ServiceCode {
+    /// The longest kept code.
+    const MAX_LEN: usize = 64;
+
+    /// The code's text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl FromStr for ServiceCode {
+    type Err = ServiceCodeError;
+
+    fn from_str(text: &str) -> Result<Self, ServiceCodeError> {
+        let shaped = (1..=Self::MAX_LEN).contains(&text.len())
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+        if shaped {
+            Ok(Self(text.to_owned()))
+        } else {
+            Err(ServiceCodeError)
+        }
+    }
+}
+
+impl fmt::Display for ServiceCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// The request an [`Failure::Unexpected`] answer came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Endpoint {
@@ -350,6 +394,19 @@ pub enum Endpoint {
     Entitlements,
     /// The account's Minecraft profile.
     Profile,
+    /// Xbox Live's device token, for a Bedrock account's device.
+    XboxDevice,
+    /// Xbox Live's sign-in for the game and the account at once (SISU), for
+    /// a Bedrock account.
+    XboxSisu,
+    /// Xbox Live's XSTS authorization for `PlayFab`, for a Bedrock account.
+    XstsPlayFab,
+    /// `PlayFab`'s login with the Xbox identity, for a Bedrock account.
+    PlayFabLogin,
+    /// Starting a session at Minecraft's Bedrock services.
+    BedrockSession,
+    /// Bedrock's multiplayer token for one connection's key.
+    MultiplayerToken,
 }
 
 impl Endpoint {
@@ -365,6 +422,12 @@ impl Endpoint {
             Self::MinecraftLogin => "minecraft login",
             Self::Entitlements => "entitlements",
             Self::Profile => "profile",
+            Self::XboxDevice => "xbox device",
+            Self::XboxSisu => "xbox sisu",
+            Self::XstsPlayFab => "xsts playfab",
+            Self::PlayFabLogin => "playfab login",
+            Self::BedrockSession => "bedrock session",
+            Self::MultiplayerToken => "multiplayer token",
         }
     }
 }
@@ -398,6 +461,12 @@ pub enum Rule {
     UnreadableOAuthError,
     /// An Xbox refusal without a readable `XErr`.
     UnreadableXboxError,
+    /// A refusal of Xbox Live's that says nothing about the account, by its
+    /// code; never secret.
+    XboxCode(u32),
+    /// An error code of `PlayFab`'s or Minecraft's Bedrock services that the
+    /// call doesn't map.
+    ServiceCode(ServiceCode),
 }
 
 impl fmt::Display for Rule {
@@ -413,6 +482,8 @@ impl fmt::Display for Rule {
             Self::OAuthCode(code) => write!(f, "OAuth code {code}"),
             Self::UnreadableOAuthError => f.write_str("unreadable OAuth error"),
             Self::UnreadableXboxError => f.write_str("unreadable Xbox error"),
+            Self::XboxCode(code) => write!(f, "Xbox error {code}"),
+            Self::ServiceCode(code) => write!(f, "service code {code}"),
         }
     }
 }
@@ -910,6 +981,31 @@ mod tests {
         assert_eq!(OAuthCode::try_from(text), Err(OAuthCodeError));
     }
 
+    // --- Service codes -----------------------------------------------------
+
+    #[rstest]
+    #[case::playfabs("AccountNotFound")]
+    #[case::minecrafts("UNAUTHORIZED_2")]
+    #[case::one_letter("x")]
+    #[case::longest("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl")]
+    fn a_service_code_of_the_kept_shape_is_kept(#[case] text: &str) {
+        let code: ServiceCode = text.parse().unwrap();
+
+        assert_eq!(code.as_str(), text);
+        assert_eq!(code.to_string(), text);
+    }
+
+    #[rstest]
+    #[case::empty("")]
+    #[case::too_long("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklm")]
+    #[case::space("Account Not Found")]
+    #[case::a_tokens_dot("abc.def")]
+    #[case::hyphen("not-found")]
+    #[case::non_ascii("É")]
+    fn a_service_code_of_another_shape_is_refused(#[case] text: &str) {
+        assert_eq!(text.parse::<ServiceCode>(), Err(ServiceCodeError));
+    }
+
     // --- Xbox refusals -----------------------------------------------------
 
     #[rstest]
@@ -960,6 +1056,12 @@ mod tests {
     #[case::minecraft_login(Endpoint::MinecraftLogin, "minecraft login")]
     #[case::entitlements(Endpoint::Entitlements, "entitlements")]
     #[case::profile(Endpoint::Profile, "profile")]
+    #[case::xbox_device(Endpoint::XboxDevice, "xbox device")]
+    #[case::xbox_sisu(Endpoint::XboxSisu, "xbox sisu")]
+    #[case::xsts_playfab(Endpoint::XstsPlayFab, "xsts playfab")]
+    #[case::playfab_login(Endpoint::PlayFabLogin, "playfab login")]
+    #[case::bedrock_session(Endpoint::BedrockSession, "bedrock session")]
+    #[case::multiplayer_token(Endpoint::MultiplayerToken, "multiplayer token")]
     fn each_endpoint_has_its_name(#[case] endpoint: Endpoint, #[case] name: &str) {
         assert_eq!(endpoint.to_string(), name);
     }
@@ -978,6 +1080,11 @@ mod tests {
     )]
     #[case::unreadable_oauth(Rule::UnreadableOAuthError, "unreadable OAuth error")]
     #[case::unreadable_xbox(Rule::UnreadableXboxError, "unreadable Xbox error")]
+    #[case::xbox_code(Rule::XboxCode(2_148_916_262), "Xbox error 2148916262")]
+    #[case::service_code(
+        Rule::ServiceCode("AccountBanned".parse().unwrap()),
+        "service code AccountBanned"
+    )]
     fn each_rule_names_what_it_checks(#[case] rule: Rule, #[case] text: &str) {
         assert_eq!(rule.to_string(), text);
     }

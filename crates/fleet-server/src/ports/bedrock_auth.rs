@@ -1,7 +1,18 @@
-//! The Bedrock account port (Plan.md P18.54; ADR-0067): what a Bedrock
-//! account's sign-in needs beside Java's ([`msauth`](super::msauth)).
+//! The Bedrock account port (Plan.md P18.54; ADR-0067):
+//! [`BedrockAuthProvider`] signs a Bedrock account in, up to the token one
+//! connection to a Bedrock server logs in with. Java's is
+//! [`msauth`](super::msauth), whose tokens, flow and [`Failure`] it shares:
+//! the account behind both is a Microsoft account.
 //!
-//! Two kinds of key pairs:
+//! The way there:
+//! 1. Microsoft's device-code flow, as for Java.
+//! 2. [`BedrockAuthProvider::bedrock_session`]: Xbox Live, `PlayFab` and
+//!    Minecraft's Bedrock services, up to a [`BedrockSession`]. It lasts for
+//!    hours.
+//! 3. [`BedrockAuthProvider::multiplayer_token`]: for each connection, a
+//!    token signed for that connection's key.
+//!
+//! Two kinds of key pairs, which [`BedrockKeys`] makes:
 //! - **The device's,** on P-256: Xbox Live ties an account's tokens to a
 //!   device, which proves itself by signing the requests that ask for them.
 //!   An account keeps its [`BedrockDevice`] from one login to the next. Its
@@ -11,13 +22,22 @@
 //!   with the private one. A [`LoginPair`] is made for one connection and
 //!   never kept.
 //!
-//! [`BedrockKeys`] makes both.
+//! The refresh token, the access token and the [`SessionHeader`] never leave
+//! the server either. A bot's agent gets the multiplayer token and its key,
+//! as it gets Java's session token (security rule 6).
 
 use core::fmt;
 
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use fleet_core::mc::{DeviceId, LoginKey};
 use fleet_core::system::RandomError;
-use secrecy::{ExposeSecret as _, SecretBox};
+use secrecy::{ExposeSecret as _, SecretBox, SecretString};
+
+use super::msauth::{
+    DeviceCode, DeviceFlow, Failure, MicrosoftTokens, MsAccessToken, PollOutcome, RefreshError,
+    RefreshToken, XboxRefusal, check_token,
+};
 
 /// Why bytes aren't a [`DeviceKey`]. It never holds a byte of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -196,11 +216,166 @@ pub trait BedrockKeys: Send + Sync + fmt::Debug {
     fn login_pair(&self) -> Result<LoginPair, KeyError>;
 }
 
+/// Why a text isn't a [`SessionHeader`]. It never repeats the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("a session header is `MCToken` and a token")]
+pub struct SessionHeaderError;
+
+/// What a request to Minecraft's Bedrock services is authorized with, as
+/// they gave it: `MCToken`, a space and a token. Whoever has it is the
+/// account there, so it stays on the server.
+#[derive(Clone)]
+pub struct SessionHeader(SecretString);
+
+impl SessionHeader {
+    /// What stands in front of the token.
+    const SCHEME: &'static str = "MCToken ";
+
+    /// The header's whole text, for the one request that sends it.
+    #[must_use]
+    pub fn expose_secret(&self) -> &str {
+        self.0.expose_secret()
+    }
+}
+
+impl TryFrom<SecretString> for SessionHeader {
+    type Error = SessionHeaderError;
+
+    fn try_from(text: SecretString) -> Result<Self, SessionHeaderError> {
+        let token = text
+            .expose_secret()
+            .strip_prefix(Self::SCHEME)
+            .ok_or(SessionHeaderError)?;
+        check_token(token).map_err(|_| SessionHeaderError)?;
+        Ok(Self(text))
+    }
+}
+
+/// Opaque: the token never reaches a log.
+impl fmt::Debug for SessionHeader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SessionHeader(..)")
+    }
+}
+
+/// An account's session at Minecraft's Bedrock services: what a
+/// multiplayer token is asked for with, for every connection until it ends.
+#[derive(Debug, Clone)]
+pub struct BedrockSession {
+    /// What authorizes the requests.
+    pub header: SessionHeader,
+    /// When it ends, as the service says it: at least a minute ahead. It
+    /// isn't bounded, so whoever keeps a session bounds how long.
+    pub expires_at: DateTime<Utc>,
+}
+
+/// Why a Bedrock session couldn't be started.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum BedrockSessionError {
+    /// Xbox Live refused the account, for a reason it names:
+    /// [`XboxRefusal::Other`] never comes here. A code nobody knows may be
+    /// about the request, so it's a [`Failure`].
+    #[error("Xbox Live refused the account: {0}")]
+    Xbox(XboxRefusal),
+    /// The account has no player at `PlayFab`: it never started Minecraft:
+    /// Bedrock Edition. The fleet never makes it one.
+    #[error("the account never started Minecraft: Bedrock Edition")]
+    NoPlayer,
+    /// The device's key couldn't sign.
+    #[error("the device's key can't be used: {0}")]
+    Key(#[from] KeyError),
+    /// Anything else.
+    #[error(transparent)]
+    Failed(#[from] Failure),
+}
+
+/// Why a multiplayer token couldn't be had.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MultiplayerError {
+    /// The service no longer takes the session: a new one is needed. It says
+    /// nothing about the account.
+    #[error("Minecraft's services no longer take the session")]
+    SessionRefused,
+    /// Anything else.
+    #[error(transparent)]
+    Failed(#[from] Failure),
+}
+
+/// A multiplayer token as the service gave it: nothing in it is checked yet.
+pub struct SignedToken {
+    /// The token's text.
+    pub token: SecretString,
+    /// When the service says it ends.
+    pub valid_until: DateTime<Utc>,
+}
+
+/// Only the end: whose token it is never reaches a log.
+impl fmt::Debug for SignedToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SignedToken")
+            .field("valid_until", &self.valid_until)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A Bedrock account's sign-in, step by step. Every call is bounded and
+/// sends each request once: the callers own retries and backoff.
+#[async_trait]
+pub trait BedrockAuthProvider: Send + Sync + fmt::Debug {
+    /// Starts a device-code flow.
+    ///
+    /// # Errors
+    /// A [`Failure`].
+    async fn start_device_flow(&self) -> Result<DeviceFlow, Failure>;
+
+    /// Polls `code` once. Declined and expired flows are outcomes, not
+    /// errors.
+    ///
+    /// # Errors
+    /// A [`Failure`].
+    async fn poll(&self, code: &DeviceCode) -> Result<PollOutcome, Failure>;
+
+    /// Exchanges `token` for a new access token and the refresh token to
+    /// store.
+    ///
+    /// # Errors
+    /// [`RefreshError::InvalidGrant`] when Microsoft refuses the token, or a
+    /// [`Failure`].
+    async fn refresh(&self, token: &RefreshToken) -> Result<MicrosoftTokens, RefreshError>;
+
+    /// Starts a session with `access`, from `device`: Xbox Live's device
+    /// token, its sign-in, its authorization for `PlayFab`, `PlayFab`'s login
+    /// and Minecraft's services. It never makes the account a player it
+    /// hasn't.
+    ///
+    /// # Errors
+    /// [`BedrockSessionError::Xbox`], [`BedrockSessionError::NoPlayer`],
+    /// [`BedrockSessionError::Key`], or a [`Failure`].
+    async fn bedrock_session(
+        &self,
+        access: &MsAccessToken,
+        device: &BedrockDevice,
+    ) -> Result<BedrockSession, BedrockSessionError>;
+
+    /// Asks with `session` for a token signed for `key`, one connection's.
+    /// What comes back isn't checked.
+    ///
+    /// # Errors
+    /// [`MultiplayerError::SessionRefused`] when the service no longer takes
+    /// the session, or a [`Failure`].
+    async fn multiplayer_token(
+        &self,
+        session: &BedrockSession,
+        key: &LoginPublicKey,
+    ) -> Result<SignedToken, MultiplayerError>;
+}
+
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::ports::msauth::MAX_TOKEN_BYTES;
 
     /// P-256's order (`n` in SP 800-186), the first number that's no private
     /// key.
@@ -285,5 +460,94 @@ mod tests {
             format!("{:?}", device.key),
             "DeviceKey(SecretBox<[u8; 32]>([REDACTED]))"
         );
+    }
+
+    // --- The session -------------------------------------------------------
+
+    fn secret(text: &str) -> SecretString {
+        SecretString::from(text.to_owned())
+    }
+
+    #[test]
+    fn a_session_header_is_kept_as_it_came() {
+        let header = SessionHeader::try_from(secret("MCToken abc.def-1")).unwrap();
+
+        assert_eq!(header.expose_secret(), "MCToken abc.def-1");
+    }
+
+    #[rstest]
+    #[case::nothing("")]
+    #[case::another_scheme("Bearer abc")]
+    #[case::the_schemes_case("mctoken abc")]
+    #[case::no_token("MCToken ")]
+    #[case::no_space("MCTokenabc")]
+    #[case::two_tokens("MCToken abc def")]
+    #[case::a_line_break("MCToken abc\r\nHost: example.com")]
+    #[case::non_ascii("MCToken abcé")]
+    #[case::too_long(&format!("MCToken {}", "x".repeat(MAX_TOKEN_BYTES + 1)))]
+    fn another_text_is_no_session_header(#[case] text: &str) {
+        assert_eq!(
+            SessionHeader::try_from(secret(text)).err(),
+            Some(SessionHeaderError)
+        );
+    }
+
+    #[test]
+    fn no_debug_shows_a_session_or_a_signed_token() {
+        let at = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        let session = BedrockSession {
+            header: SessionHeader::try_from(secret("MCToken afkfleet-port-session-marker"))
+                .unwrap(),
+            expires_at: at,
+        };
+        let token = SignedToken {
+            token: secret("afkfleet-port-token-marker"),
+            valid_until: at,
+        };
+
+        assert_eq!(
+            format!("{session:?}"),
+            format!("BedrockSession {{ header: SessionHeader(..), expires_at: {at:?} }}")
+        );
+        assert_eq!(
+            format!("{token:?}"),
+            format!("SignedToken {{ valid_until: {at:?}, .. }}")
+        );
+    }
+
+    // --- Texts -------------------------------------------------------------
+
+    #[rstest]
+    #[case::xbox(
+        BedrockSessionError::Xbox(XboxRefusal::Banned),
+        "Xbox Live refused the account: banned from Xbox Live"
+    )]
+    #[case::no_player(
+        BedrockSessionError::NoPlayer,
+        "the account never started Minecraft: Bedrock Edition"
+    )]
+    #[case::key(
+        BedrockSessionError::Key(KeyError::Refused),
+        "the device's key can't be used: the crypto library refused a key"
+    )]
+    #[case::failed(
+        BedrockSessionError::Failed(Failure::TimedOut),
+        "Microsoft didn't answer in time"
+    )]
+    fn each_session_error_has_its_text(#[case] error: BedrockSessionError, #[case] text: &str) {
+        assert_eq!(error.to_string(), text);
+    }
+
+    #[rstest]
+    #[case::refused(
+        MultiplayerError::SessionRefused,
+        "Minecraft's services no longer take the session"
+    )]
+    #[case::failed(
+        MultiplayerError::Failed(Failure::RateLimited),
+        "Microsoft is rate limiting the server"
+    )]
+    fn each_multiplayer_error_has_its_text(#[case] error: MultiplayerError, #[case] text: &str) {
+        assert_eq!(error.to_string(), text);
     }
 }
