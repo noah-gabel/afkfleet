@@ -48,10 +48,14 @@ From S7 and the user's word of 2026-12-29 ("Bedrock works on the real server"):
 | A server on a newer Bedrock version than the translator speaks | turns the bot away; the app says that the server runs another version |
 | A translator that dies | all its bots go with it and come back after 20 to 32 seconds |
 | **Whether an account linked today can be used, or must be linked again** | not known until the user's own check with a real account (ADR-0067, "The login through the vault") |
-| **Whether the app can tell which editions an account owns** | not planned: the edition is chosen at linking. Whether the sign-in could tell is asked of the build track |
-| **Whether a Bedrock account has a head to show** (D1-5) | not known; asked of the build track |
+| **Whether the app can tell which editions an account owns** | no: the edition is chosen at linking. An account without an Xbox profile can be told apart. Whether "doesn't own Bedrock Edition" can be told isn't known before that same check; a Bedrock login may not check ownership at all |
+| **Whether a Bedrock account has a head to show** (D1-5) | no. Nothing public serves a Bedrock skin by the account, and the bot joins with the translator's default skin anyway, so a head from the real skin would show what the server never sees |
+| One Microsoft account, linked once for each edition | works: two accounts in the app, each with its own sign-in, two bots, each counting towards the limit. A Java account linked today stays untouched |
+| Two such bots on a server that links a player's Java and Bedrock accounts | they're the same player there, so only one can be on at a time: the second to join puts the first off |
+| Whether a server answers the plugin's question (whether menus keep their items) | can be known shortly after the join, after the early version: yes, no, or not known yet |
+| The name the server shows for the bot | probably readable from the bot's own entry in the player list; not measured yet |
 
-The last three decide parts of the options below. What's still open of them goes to the build track before the user decides.
+The rows from the third-last on are the build track's answers of 2026-12-30 to the design track's questions, as its session summed them up.
 
 ## Who does what
 | | Member | Admin |
@@ -133,14 +137,14 @@ Most of this track's first recommendations didn't survive their reviews. The rev
 Asked one at a time, after the options were tried.
 
 1. **Which option,** or which parts of each.
-2. **An account that has both editions:** one bot whose edition can be switched, or two bots (they are two players to a server: BerryBot and BerryFan). Proposed: two bots, each counting towards the limit.
+2. **An account that has both editions:** two bots, each linked by itself and each counting towards the limit, which is how the build track plans it. What's left to ask: where the app says that on some servers the two are the same player and only one can be on at a time. Proposed: at linking the second, and on the bot that was put off.
 3. **A job that needs an anvil, a sign or a window with buttons:** shown dimmed with the reason (proposed), or not shown for a Bedrock bot.
 4. **A running job that meets such a window:** the bot hears nothing when the window closes. Proposed: the job stops after its wait and says "It waited for a window that a Bedrock bot can't open."
 5. **A bot stopped by a kick in unknown words:** what it offers. Proposed: "Start it again" and "Leave it stopped", and nothing that tries by itself (fixed by T-9).
 6. **A server nobody tried with a Bedrock bot:** allowed with "not tried" (proposed), or only servers with a preset that says it works.
 7. **The sentence about servers:** its exact words, and whether it stands only where the account is linked or also on the bot's page behind its "Bedrock" mark. Proposed: both.
 8. **The limit of 10 accounts a Member** (D6-23): one limit for both editions (proposed), or one each.
-9. **A Bedrock bot's picture** (D1-5): its head if the build track can fetch one, else the drawn head. Nothing to ask unless a third way is wanted.
+9. **A Bedrock bot's picture** (D1-5): the drawn head, since there's no head to fetch. Nothing to ask unless another way is wanted.
 10. **Slower selling:** said in "What works here" (proposed), or nowhere, since it still works.
 11. **The gamertag's leading dot** (`.BerryFan` on a server, `BerryFan` at Microsoft): which one the app shows. Proposed: the name the server uses, since that's what chat and `/pay` need.
 12. **For admins: a machine that can't run Bedrock bots.** Whether a machine can is set up on its host, not in the app (ADR-0067). Proposed: the machine's page says whether it can, what it costs in memory, and where the guide for setting it up is.
@@ -150,7 +154,9 @@ Asked one at a time, after the options were tried.
 A first list, to be made exact after the reviews and written into [needs.md](needs.md) once the questions are answered.
 
 - **An account's edition,** and for the bot the name the server knows it by.
-- **Answers the design waits for:** whether an account linked today can be a Bedrock bot without linking again (the user's own check); whether one Microsoft account can be linked once for each edition; whether the sign-in can tell that an account has no Bedrock profile; whether a Bedrock account has a head to fetch; whether a bot can say, once it joined, that its server keeps no menu's items.
+- **Answers the design still waits for:** whether the sign-in can tell that an account doesn't own Bedrock Edition (the user's own check after the plan's part D), and whether the name a server shows for the bot can be read (the rig).
+- **"This account has no Xbox profile"** as an end of linking of its own.
+- **Whether the bot's server keeps a menu's items,** as a live fact with three states.
 - **Linking's ends for Bedrock,** each one the app can tell apart: the account has no Bedrock profile, the sign-in for Bedrock was refused, and the ones linking has today.
 - **In a preset:** the server's address for Bedrock players, for each job the windows it opens (chest, anvil, sign, a window with buttons), and whether and when the server was tried with a Bedrock bot.
 - **A machine's ability to run Bedrock bots,** as a fact the app reads (the plan has it in the agent's hello), and the translator's state (running, restarting, how many bots it carries).
