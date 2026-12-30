@@ -349,7 +349,13 @@ describe("the Accounts screen", () => {
           accounts: async () => ({ items }),
           createOfflineAccount: async (request) => {
             items = [account(9, { kind: "offline", name: request.name })];
-            return { id: accountId(9), name: request.name, kind: "offline", status: "active" };
+            return {
+              id: accountId(9),
+              name: request.name,
+              kind: "offline",
+              edition: "java",
+              status: "active",
+            };
           },
         },
         {},

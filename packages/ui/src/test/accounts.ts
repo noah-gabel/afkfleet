@@ -24,6 +24,7 @@ export function account(n: number, changes: Partial<AccountResponse> = {}): Acco
     id: accountId(n),
     name: `AfkBot${n}`,
     kind: "microsoft",
+    edition: "java",
     status: "active",
     level: "manage",
     leavable: false,
@@ -95,5 +96,6 @@ export function linked(
     account_id: accountId(n),
     account_status: accountStatus,
     name: `AfkBot${n}`,
+    edition: "java",
   };
 }
