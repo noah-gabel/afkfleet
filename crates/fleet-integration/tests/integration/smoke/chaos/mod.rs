@@ -43,7 +43,8 @@ use fleet_api_types::bots::BotStatusKind;
 use fleet_client::ClientError;
 use fleet_proto::control::{KEEPALIVE_INTERVAL, KEEPALIVE_TIMEOUT};
 
-use self::world::{BOTS, Chaos, LOCAL, SECOND, until};
+pub(super) use self::world::until;
+use self::world::{BOTS, Chaos, LOCAL, SECOND};
 use super::stack::{QUICK, SLOW};
 
 /// The sum of every sample of the series `name` in `render`.
