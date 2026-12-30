@@ -50,11 +50,38 @@ import {
 
 const TOOL = "Sweet berries";
 
-/** On a bot's page: who's about to be sent out of the game, once "Take it back" was pressed. */
-export const AskContext = createContext<{
+/** What's asked under the page's head after a press in it, where one answer needs the page's width. */
+export interface Asking {
+  /** Who's about to be sent out of the game, once "Take it back" was pressed. */
   asked: string | null;
   ask: (by: string | null) => void;
-}>({ asked: null, ask: () => {} });
+  /** What begins a game as a Bedrock bot, once it's known that it takes Java Edition (tuning panel). */
+  java: { play: () => void } | null;
+  askJava: (java: { play: () => void } | null) => void;
+}
+export const AskContext = createContext<Asking>({
+  asked: null,
+  ask: () => {},
+  java: null,
+  askJava: () => {},
+});
+
+/** Whether `bot` is the person's now, or about to be: their game is on its way to it. */
+export function useIsTheirGame(bot: Bot): boolean {
+  const game = useWorld().world.setup?.game ?? null;
+  return isPlayedByMe(bot) || (game?.bot === bot.name && isAwaited(game));
+}
+
+/** What had the focus went by itself, with what stood there: `ref`'s part follows it, and takes it on. */
+function useFollows<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) {
+      ref.current?.focus({ preventScroll: true });
+    }
+  }, []);
+  return ref;
+}
 
 /** Whether the picture has the button, in place of the page's head (option A), and whether it's filled. */
 export const OnPictureContext = createContext<{
@@ -89,7 +116,7 @@ export function useSaysOnPicture(): boolean {
   return useIsOnPicture() && (isFilled || isTall);
 }
 
-const isMine = (bot: Bot) => bot.state === "taken" && bot.playedBy === undefined;
+export const isPlayedByMe = (bot: Bot) => bot.state === "taken" && bot.playedBy === undefined;
 
 /** Only one bot of the made-up fleet can really be played here. */
 function usePress(bot: Bot, press: () => boolean): () => boolean {
@@ -109,11 +136,12 @@ export function PlayButton({ bot }: { bot: Bot }) {
   const { awaited, press: play, sheet } = usePlay(bot);
   const { java, bedrock, free } = useViewSwitches();
   const { has } = usePc();
-  const [isSure, setSure] = useState(false);
   const press = usePress(bot, play);
-  const { asked, ask } = useContext(AskContext);
+  const latest = useRef(press);
+  latest.current = press;
+  const { asked, ask, java: asksJava, askJava } = useContext(AskContext);
   const joining = world.view?.joining ?? null;
-  const mine = isMine(bot);
+  const mine = isPlayedByMe(bot);
   const theirs = bot.state === "taken" && !mine;
   const is = mine
     ? "back"
@@ -150,8 +178,8 @@ export function PlayButton({ bot }: { bot: Bot }) {
             } else if (theirs) {
               ask(asked === null ? (bot.playedBy ?? null) : null);
             } else if (awaited === null) {
-              if (bot.edition === "bedrock" && bedrock === "asks" && !isSure) {
-                setSure(true);
+              if (bot.edition === "bedrock" && bedrock === "asks") {
+                askJava(asksJava === null ? { play: () => latest.current() } : null);
               } else {
                 press();
               }
@@ -195,22 +223,43 @@ export function PlayButton({ bot }: { bot: Bot }) {
           with Minecraft: Java Edition
         </span>
       ) : null}
-      {isSure && is === "play" ? (
-        <Confirm
-          name="java-too"
-          yes="Play"
-          onYes={() => {
-            setSure(false);
-            press();
-          }}
-          onNo={() => setSure(false)}
-        >
-          {bot.name} plays on Bedrock, but you play as it with Minecraft: Java Edition, which you
-          need on this PC.
-        </Confirm>
-      ) : null}
       {sheet}
     </span>
+  );
+}
+
+/** Asked before the first press does anything: nobody would guess that a Bedrock bot takes the other game. */
+function JavaToo({ bot, onYes, onNo }: { bot: Bot; onYes: () => void; onNo: () => void }) {
+  return (
+    <Confirm name="java-too" yes="Play" onYes={onYes} onNo={onNo}>
+      {bot.name} plays on Bedrock, but you play as it with Minecraft: Java Edition, which you need
+      on this PC.
+    </Confirm>
+  );
+}
+
+/**
+ * "Give it back" beside what's said of the game, where the picture that has the button lies under the window's
+ * edge meanwhile (option A, in a small window). It comes by itself, where "Cancel" may just have been.
+ */
+function GiveBack() {
+  const { world, act } = useWorld();
+  const button = useFollows<HTMLButtonElement>();
+  const isTooSoon = useTooSoon("back", true);
+  return (
+    <Button
+      ref={button}
+      data-name="give-back"
+      disabled={isLost(world)}
+      onClick={() => {
+        if (!isTooSoon()) {
+          act({ type: "view", step: { do: "give-back" } });
+        }
+      }}
+    >
+      <Undo2Icon aria-hidden />
+      Give it back
+    </Button>
   );
 }
 
@@ -226,8 +275,15 @@ export function CardPlay({ bot }: { bot: Bot }) {
   const manages = useManages()(bot);
   const { awaited, failed, press: play, sheet } = usePlay(bot, () => openBot(bot.name));
   const press = usePress(bot, play);
+  const { bedrock } = useViewSwitches();
   const [sure, setSure] = useState(false);
-  const mine = isMine(bot);
+  const mine = isPlayedByMe(bot);
+  const begin = () => {
+    setSure(false);
+    if (press()) {
+      openBot(bot.name);
+    }
+  };
   const theirs = bot.state === "taken" && !mine;
   const button = (name: string, label: ReactNode, onClick: () => void, said?: string) => (
     <Button
@@ -275,16 +331,14 @@ export function CardPlay({ bot }: { bot: Bot }) {
                       <GamepadIcon aria-hidden />
                       Play as this bot
                     </>,
-                    () => {
-                      if (press()) {
-                        openBot(bot.name);
-                      }
-                    },
+                    bot.edition === "bedrock" && bedrock === "asks" ? () => setSure(!sure) : begin,
                     `Play as ${bot.name}`,
                   )
                 : null}
       {theirs && sure ? (
         <TakeBack bot={bot} by={bot.playedBy ?? null} onDone={() => setSure(false)} />
+      ) : sure && bot.state === "online" ? (
+        <JavaToo bot={bot} onYes={begin} onNo={() => setSure(false)} />
       ) : null}
       {sheet}
     </div>
@@ -338,13 +392,15 @@ function useReader(bot: Bot): Reader {
 export function useResult(bot: Bot): Result | null {
   const { view } = useWorld().world;
   const reader = useReader(bot);
-  return view === null || bot.name !== PLAYED || isMine(bot) ? null : resultOf(bot, view, reader);
+  return view === null || bot.name !== PLAYED || isPlayedByMe(bot)
+    ? null
+    : resultOf(bot, view, reader);
 }
 
 /** Whether something is said about the person's own game, or asked about somebody else's. */
 function useSaid(bot: Bot) {
   const { world } = useWorld();
-  const { asked, ask } = useContext(AskContext);
+  const { asked, ask, java, askJava } = useContext(AskContext);
   const result = useResult(bot);
   const { view, setup } = world;
   const game = setup?.game?.bot === bot.name ? setup.game : null;
@@ -352,10 +408,12 @@ function useSaid(bot: Bot) {
     game,
     failure: game === null ? null : failureOf(game),
     awaited: game !== null && isAwaited(game) ? game : null,
-    play: isMine(bot) && view !== null ? view.play : null,
+    play: isPlayedByMe(bot) && view !== null ? view.play : null,
     result,
     asked,
     ask,
+    java,
+    askJava,
   };
 }
 
@@ -376,7 +434,8 @@ export function Game({ bot }: { bot: Bot }) {
 export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: boolean }) {
   const { world, act } = useWorld();
   const { after, notice } = useViewSwitches();
-  const { failure, awaited, game, play, result, asked, ask } = useSaid(bot);
+  const { failure, awaited, game, play, result, asked, ask, java, askJava } = useSaid(bot);
+  const hasButton = !useIsOnPicture() || onPicture;
   const place = cx(
     "relative surface-card",
     onPicture
@@ -385,6 +444,18 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
   );
   if (asked !== null) {
     return <TakeBack bot={bot} by={asked} onDone={() => ask(null)} />;
+  }
+  if (java !== null && awaited === null && bot.state === "online") {
+    return (
+      <JavaToo
+        bot={bot}
+        onYes={() => {
+          askJava(null);
+          java.play();
+        }}
+        onNo={() => askJava(null)}
+      />
+    );
   }
   const { joining = null, joins = 0 } = world.view ?? {};
   const leaves = after === "walks" ? walksBack(bot) : staysWhere(bot);
@@ -436,14 +507,14 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
   if (game !== null && failure !== null) {
     return (
       // As high as what was said until then: it comes by itself, and must move nothing.
-      <div className={cx("grid", !onPicture && highOf(bot))}>
+      <Follows className={cx("grid outline-none", !onPicture && highOf(bot))}>
         <Failed
           bot={bot}
           game={game}
           failure={failure}
           onChange={() => act({ type: "setup", step: { do: "play-over" } })}
         />
-      </div>
+      </Follows>
     );
   }
   if (play?.isLost === true) {
@@ -456,7 +527,12 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
   }
   if (play !== null) {
     return (
-      <Words name="playing" title={`You're playing as ${bot.name}`} className={place}>
+      <Words
+        name="playing"
+        title={`You're playing as ${bot.name}`}
+        aside={hasButton ? null : <GiveBack />}
+        className={place}
+      >
         <p data-name="play-lasts">
           For <span className="font-mono font-semibold">{lasted(world.clock - play.since)}</span>{" "}
           now. {didBefore(play.doing)}, and its job waits until you give it back.
@@ -478,10 +554,19 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
   return result === null ? null : <Over bot={bot} result={result} className={place} />;
 }
 
+function Follows({ className, children }: { className: string; children: ReactNode }) {
+  const box = useFollows<HTMLDivElement>();
+  return (
+    <div ref={box} data-name="follows" tabIndex={-1} className={className}>
+      {children}
+    </div>
+  );
+}
+
 /** Not beside the button, where it would make the page's head higher by itself. */
 function Cancel({ bot }: { bot: Bot }) {
   const { cancel } = usePlay(bot);
-  const button = useRef<HTMLButtonElement>(null);
+  const button = useFollows<HTMLButtonElement>();
   return (
     <Button
       ref={button}
@@ -491,7 +576,10 @@ function Cancel({ bot }: { bot: Bot }) {
       onClick={() => {
         const app = button.current?.closest('[data-slot="app-window"]');
         cancel();
-        app?.querySelector<HTMLElement>('[data-name="play-as"]')?.focus({ preventScroll: true });
+        // On the picture it's only there again once this is drawn.
+        requestAnimationFrame(() =>
+          app?.querySelector<HTMLElement>('[data-name="play-as"]')?.focus({ preventScroll: true }),
+        );
       }}
     >
       Cancel
@@ -597,13 +685,7 @@ export function Over({
   const { press: play, sheet } = usePlay(bot);
   const hasSpot = useHasSpotHere(bot);
   const { ended, server, what, todo, payout, isWell, offersAgain, offersMove } = result;
-  const box = useRef<HTMLElement>(null);
-  // What was pressed, or stood there with the focus, went with the game: this is what follows it.
-  useEffect(() => {
-    if (document.activeElement === document.body) {
-      box.current?.focus({ preventScroll: true });
-    }
-  }, []);
+  const box = useFollows<HTMLElement>();
   const read = () => {
     act({ type: "view", step: { do: "read" } });
     const app = box.current?.closest('[data-slot="app-window"]');

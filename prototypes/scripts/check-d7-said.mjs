@@ -845,6 +845,41 @@ export const SAID = {
       );
     },
   },
+  asks: {
+    says: "with the panel's switches it asks first, in a place of its own, and moves no button",
+    async does(page, option, edition, _pen, open) {
+      if (edition === "bedrock") {
+        await open(page, { view: "bedrock:asks" });
+        await untilDrawn(page, option);
+        const before = await topsOf(page, ["power-button", "restart-button"]);
+        await press(page, "play-as");
+        const said = (await wordsOf(page, "java-too")) ?? "";
+        expect(/with Minecraft: Java Edition, which you need/.test(said), `it asks “${said}”`);
+        expect(
+          JSON.stringify(await topsOf(page, ["power-button", "restart-button"])) ===
+            JSON.stringify(before),
+          "the question moves Stop and Restart",
+        );
+        expect(!(await isThere(page, "on-its-way")), "it doesn't wait for the answer");
+        await press(page, "confirm-no");
+        expect(!(await isThere(page, "java-too")), "Cancel leaves it there");
+        await press(page, "play-as");
+        await press(page, "confirm-yes");
+        await until(page, () => isThere(page, "on-its-way"), "after Play the game is on its way");
+      }
+      await open(page, { view: "here:asks" });
+      await untilDrawn(page, option);
+      await joined(page);
+      await game(page, "Walk 40 blocks away");
+      await press(page, "give-back");
+      await overOf(page);
+      await press(page, "use-here");
+      expect(await isThere(page, "use-here-confirm"), "“Use where it stands now” doesn't ask");
+      expect((await overOf(page)).after === "off", "it's its spot before the answer");
+      await press(page, "confirm-yes");
+      expect((await overOf(page)).after === "spot", "after the answer it isn't its spot");
+    },
+  },
   watched: {
     says: "a view nobody touches asks, goes on with Yes, and ends without an answer",
     async does(page, option) {
@@ -985,7 +1020,7 @@ export const SAID = {
     },
   },
   sight: {
-    says: "at 800×600 half of the picture is still in sight after a hand-back",
+    says: "at 800×600 the way back is in sight while they play, and half of the picture afterwards",
     async does(page, option, _edition, _pen, open) {
       const WAYS_BACK = {
         "on its spot": [],
@@ -1001,6 +1036,8 @@ export const SAID = {
         for (const step of steps) {
           await game(page, step);
         }
+        const back = await inSight(page, "give-back");
+        expect(back === 1, `${name}: “Give it back” is ${Math.round(back * 100)} % in sight`);
         await press(page, "give-back");
         await overOf(page);
         await page.waitForTimeout(500);

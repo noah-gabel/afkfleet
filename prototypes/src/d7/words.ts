@@ -164,9 +164,8 @@ function whereWords(bot: Bot, after: After, { manages, isNamed }: Reader): strin
     case "none":
       return `${name} is free again. It goes on where you left it.`;
     case "walking":
-      return manages
-        ? `${name} is ${offWords(bot)} and walks back. Its job goes on once it's there.`
-        : `${name} walks back to its spot. Its job goes on once it's there.`;
+      // How far it still is changes with every step.
+      return `${name} walks back to its spot. Its job goes on once it's there.`;
     case "off":
       return manages
         ? `${name} is ${offWords(bot)}. ${waits}`

@@ -206,7 +206,7 @@ export const rowOf = (page) =>
   named(page, "bot-row").and(page.locator('[aria-label^="BerryBot"]')).first();
 
 /** The person's game has joined. */
-export async function joined(page, seconds = 8) {
+export async function joined(page, seconds = 25) {
   await press(page, "play-as");
   await until(page, () => isThere(page, "on-its-way"), "their Minecraft is on its way");
   await game(page, "Your Minecraft joins");

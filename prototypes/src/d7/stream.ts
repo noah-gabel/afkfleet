@@ -312,7 +312,7 @@ export function useStream(bot: Bot): Stream {
             until === null || time >= until
             ? 0
             : Math.min(LAG, time - (until - LAGS_FOR));
-      return sceneAt(now, time, lag, hidden === "shown");
+      return sceneAt(now, time, lag, hidden === "shown", Number(reach) * 16);
     },
   };
 }

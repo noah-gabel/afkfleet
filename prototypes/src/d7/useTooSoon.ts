@@ -6,9 +6,12 @@ import { useLayoutEffect, useRef } from "react";
  */
 const TOO_SOON = 700;
 
-/** Whether a press comes too soon after a button became what it `is`. */
-export function useTooSoon(is: string): () => boolean {
-  const last = useRef({ is, at: Number.NEGATIVE_INFINITY });
+/**
+ * Whether a press comes too soon after a button became what it `is`. One that comes by itself `isNew`: then
+ * its first moment counts too.
+ */
+export function useTooSoon(is: string, isNew = false): () => boolean {
+  const last = useRef({ is, at: isNew ? performance.now() : Number.NEGATIVE_INFINITY });
   useLayoutEffect(() => {
     if (last.current.is !== is) {
       last.current = { is, at: performance.now() };

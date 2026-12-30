@@ -12,7 +12,13 @@ import type { Bot } from "../../shared/world/types";
 import { EyesPicture, LookAhead } from "../Eyes";
 import { type Hand, useHand } from "../hand";
 import { LOOKS, type Look } from "../looks";
-import { GameWords, OnPictureContext, PlayButton, useSaysOnPicture } from "../Playing";
+import {
+  GameWords,
+  OnPictureContext,
+  PlayButton,
+  useIsTheirGame,
+  useSaysOnPicture,
+} from "../Playing";
 import { Asks, Box, type Fill, Fills, Lines, NoView, OnIt, Tools, Under } from "../Stage";
 import { type Stream, useStream } from "../stream";
 
@@ -84,6 +90,7 @@ function Foot({
   hasGame: boolean;
   says: boolean;
 }) {
+  const isElsewhere = useIsTheirGame(bot) && !says;
   return (
     <div className="pointer-events-none absolute inset-x-2 top-11 bottom-2 z-10 flex flex-col justify-end gap-1.5">
       <div className="flex min-h-0 flex-1 items-end justify-between gap-3">
@@ -111,13 +118,16 @@ function Foot({
       >
         {hasBack ? <LookAhead hand={hand} /> : <span />}
         {hasGame ? <Hud bot={bot} /> : null}
-        <div
-          data-name="play-on-picture"
-          data-covers
-          className="pointer-events-auto justify-self-end rounded-lg bg-stage-panel p-1"
-        >
-          <PlayButton bot={bot} />
-        </div>
+        {/* From the press on it stands with the words, where those aren't on the picture: they push this down. */}
+        {isElsewhere ? null : (
+          <div
+            data-name="play-on-picture"
+            data-covers
+            className="pointer-events-auto justify-self-end rounded-lg bg-stage-panel p-1"
+          >
+            <PlayButton bot={bot} />
+          </div>
+        )}
       </OnIt>
     </div>
   );

@@ -6,6 +6,7 @@ import { MapPinIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { usePlaceShown } from "../../frame/page";
 import { useControls, useManages } from "../../frame/rights";
+import { useViewSwitches } from "../../frame/view";
 import { type Activity, useActivity } from "../../shared/activity";
 import { openProblem, Problem } from "../../shared/bot/Problem";
 import { isOnline } from "../../shared/bot/state";
@@ -177,13 +178,15 @@ function withOwnSpots(other: JobSetup, own: JobSetup, bot: Bot): JobSetup {
 function SpotLine({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   const manages = useManages()(bot);
+  const { place } = useViewSwitches();
   const isShown = usePlaceShown();
   const { turns } = bot;
   const post = turns?.plan.post;
   if (turns === null || post === undefined) {
     return null;
   }
-  if (world.view !== null && bot.state === "taken" && !manages) {
+  const isHidden = !manages || (place === "goes" && bot.playedBy !== undefined);
+  if (world.view !== null && bot.state === "taken" && isHidden) {
     // D7: whoever plays goes wherever they want, and that's theirs.
     return (
       <p data-name="spot-line" className="flex items-start gap-1.5 text-note text-muted-foreground">

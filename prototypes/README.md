@@ -243,7 +243,7 @@ Choose **D7 · Live view and playing** in the bar, or open the file with `#topic
 
 **The task: “BerryBot stands in its farm. Is anybody near it? Then play as it for a moment, leave it somewhere else, and give it back. Does it go on selling?”** Do it in **A**, in **B** and in **C**, and in both ways of **Playing**; each starts from the same moment. The farm, the lobby and everybody in them are made up, and built by code.
 
-- **A · Through its eyes:** what the bot sees, as wide as the page. Drag to look around; the bot's own head doesn't turn. **Look ahead again** goes back. **Play as this bot** stands on the picture; what's said about your game stands there too once the picture fills the window, and over it on the page.
+- **A · Through its eyes:** what the bot sees, as wide as the page. Drag to look around; the bot's own head doesn't turn. **Look ahead again** goes back. **Play as this bot** stands on the picture. What's said about your game stands there too once the picture fills the window; on the page it stands over the picture, with **Give it back** beside it.
 - **B · From outside:** the bot from above and behind, turned by dragging, nearer and further with the wheel or + and −. It starts far enough away that the farm's entrance is in the picture. A roof over the bot is cut open towards you, and its job's spot is marked on the ground. **Its eyes** shows what A shows, and **From outside** goes back.
 - **C · A map and a window:** the ground from straight above, with everybody as a dot with their name, and the bot's own view in a small window beside it. The map is drawn without 3D, so it works on a PC that can't draw the others. **Make it large** swaps the two, and **Its eyes** shows what A shows.
 

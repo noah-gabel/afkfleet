@@ -55,6 +55,7 @@ async function plays(page) {
     page,
     async () => (await named(page, "give-back").count()) > 0,
     "they're in, and can give it back",
+    25,
   );
   await page.waitForTimeout(800);
   await game(page, "Walk 40 blocks away");

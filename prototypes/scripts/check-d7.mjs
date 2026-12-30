@@ -836,10 +836,15 @@ const CHECKS = {
             );
           }
         }
-        // The one button changes its words, and stays the same one.
-        const now = await page.evaluate(() =>
-          document.activeElement === window.had ? null : document.activeElement?.dataset.name,
-        );
+        // The one button changes its words, and stays the same one; what follows a part that's gone has it.
+        const now = await page.evaluate(() => {
+          const on = document.activeElement;
+          const isWell =
+            on === window.had ||
+            (!window.had.isConnected &&
+              on?.closest('[data-key="game"], [data-name="follows"]') != null);
+          return isWell ? null : (on?.dataset.name ?? on?.tagName);
+        });
         expect(now === null, `${what}: the focus went to “${now}”`);
       };
       await settled();
@@ -987,8 +992,11 @@ const CHECKS = {
         `before it joins it says “${said}”`,
       );
       expect(
-        /Starting|Waiting for your Minecraft/.test(await wordsOf(page, "play-as")),
-        "the button doesn't say how far it is",
+        // In A the button has given its place to the words: they say it.
+        /Starting|Waiting for your Minecraft|is on its way/.test(
+          (await wordsOf(page, "play-as")) ?? said,
+        ),
+        "nothing says how far it is",
       );
       await press(page, "cancel-waiting");
       expect(!(await isThere(page, "on-its-way")), "Cancel doesn't end it");

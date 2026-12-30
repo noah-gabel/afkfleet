@@ -10,7 +10,7 @@
 // `…-mine-…` and are the user's alone. All of it takes about forty minutes, so rather in pieces.
 // Output: target/shots/d7/ (git ignores target/).
 import { existsSync } from "node:fs";
-import { game } from "./d7.mjs";
+import { game, until as untilSo } from "./d7.mjs";
 import { MINE, named } from "./edge.mjs";
 import { does, keys, make, picture, press, startWalks, until, wait } from "./walks.mjs";
 
@@ -37,7 +37,12 @@ const drag = (part) =>
   });
 /** The first pictures are on their way for a moment, and a button that has changed takes no press as long. */
 const SEEN = pause(1_600);
-const JOINS = [press("play-as"), pause(900), inGame("Your Minecraft joins"), pause(800)];
+/** One time in two the job is in the middle of a sale, and then the game joins after it. */
+const isIn = does("once it's in", async (page) => {
+  await untilSo(page, async () => (await named(page, "give-back").count()) > 0, "they're in", 25);
+  await page.waitForTimeout(800);
+});
+const JOINS = [press("play-as"), pause(900), inGame("Your Minecraft joins"), isIn];
 /** The page scrolled down until the picture is in sight as far as it can be. */
 const down = does("the page scrolled down", (page) =>
   named(page, "view-place")
@@ -64,7 +69,7 @@ const taskIn = (option, way) => [
   pause(800),
   picture("their-game-is-on-its-way"),
   inGame("Your Minecraft joins"),
-  pause(800),
+  isIn,
   picture("they-play"),
   ...(way === "page" ? [down, picture("they-play-scrolled-down")] : []),
   inGame("Walk 40 blocks away"),
@@ -386,7 +391,7 @@ for (const [size, choices] of TWICE) {
     pause(800),
     picture("their-game-is-on-its-way"),
     inGame("Your Minecraft joins"),
-    pause(800),
+    isIn,
     picture("they-play"),
     inGame("Take the berries out of its first slot"),
     press("give-back"),
@@ -420,7 +425,7 @@ await walk("Afterwards it walks back by itself", { o: "b", view: "after:walks" }
   picture("it-says-so-while-they-play"),
   inGame("Walk 40 blocks away"),
   press("give-back"),
-  until(/and walks back/, "it-walks-back"),
+  until(/walks back to its spot\. /, "it-walks-back"),
   until(/is on its spot/, "it-is-back"),
 ]);
 await walk("A place in a line for the view", { o: "b", view: "full:line" }, [

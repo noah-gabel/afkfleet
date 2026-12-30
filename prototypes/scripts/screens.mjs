@@ -817,7 +817,14 @@ const pressOff = (name) => (page) =>
     .first()
     .evaluate((one) => one.click());
 /** A button that has just become another one takes no press for a moment. */
-const IN = [press("play-as"), wait(600), game("Your Minecraft joins"), wait(600)];
+const IN = [
+  press("play-as"),
+  wait(600),
+  game("Your Minecraft joins"),
+  // One time in two its job is in the middle of a sale, and the game joins after it.
+  (page) => named(page, "give-back").first().waitFor({ timeout: 25_000 }),
+  wait(900),
+];
 const AWAY = [...IN, game("Walk 40 blocks away"), press("give-back"), wait(500)];
 const D7 = [
   ...["a", "b", "c"].flatMap((o) => {

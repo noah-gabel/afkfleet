@@ -191,6 +191,8 @@ export function sceneAt(
   at: number,
   late: number,
   showsHidden: boolean,
+  /** So many blocks around the bot are told: whoever is further away is neither drawn nor named. */
+  reach: number,
 ): Scene | null {
   const now = at - late;
   const { view } = world;
@@ -228,6 +230,7 @@ export function sceneAt(
     bot: self,
     pitch: isWalking || land !== "farm" ? 0 : PITCH,
     others: there
+      .filter((one) => farFrom(self, one) <= reach)
       .map((one) =>
         // On Bedrock the view knows what somebody is, and no names (spike S7).
         bot.edition === "bedrock" && (one.isNamed || one.kind === "player")

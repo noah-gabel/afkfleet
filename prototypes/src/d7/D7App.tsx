@@ -22,7 +22,15 @@ import { ThroughItsEyes } from "./a/ThroughItsEyes";
 import { FromOutside } from "./b/FromOutside";
 import { MapAndWindow } from "./c/MapAndWindow";
 import { Closing, EndsGame } from "./EndsGame";
-import { AskContext, CardPlay, Game, HeadPlay, OnPictureContext, useIsScreen } from "./Playing";
+import {
+  AskContext,
+  type Asking,
+  CardPlay,
+  Game,
+  HeadPlay,
+  OnPictureContext,
+  useIsScreen,
+} from "./Playing";
 import { PlayScreen } from "./PlayScreen";
 
 const VIEWS: Readonly<Record<ViewOption, ComponentType<{ bot: Bot }>>> = {
@@ -51,7 +59,8 @@ function BotPage({ bot }: { bot: Bot }) {
   const manages = useManages()(bot);
   const isScreen = useIsScreen(bot);
   const [asked, ask] = useState<string | null>(null);
-  const value = useMemo(() => ({ asked, ask }), [asked]);
+  const [java, askJava] = useState<Asking["java"]>(null);
+  const value = useMemo(() => ({ asked, ask, java, askJava }), [asked, java]);
   const played = view?.played ?? null;
   // What somebody typed and was told while they played as it isn't for everybody the bot is shared with.
   const isLess = !manages && chat === "played" && played !== null && bot.name === PLAYED;
