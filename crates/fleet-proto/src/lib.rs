@@ -25,7 +25,8 @@
 //!   and the problem, never the value.
 //! - **Secrets.** A generated message that holds a secret has no derived
 //!   `Debug`: its own never prints the secret, and its `Drop` wipes it. The
-//!   conversion moves the secret into a `SecretString` at once.
+//!   conversion moves the secret into a `SecretString`, or into a Bedrock
+//!   login's own types, at once.
 
 /// The protocol version this build speaks, which an agent sends in its hello.
 /// The protocol stays at 1 until the first release; after that, every change

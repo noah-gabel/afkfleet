@@ -15,7 +15,8 @@ use fleet_agent::telemetry::layer;
 use fleet_core::bot::BotAccount;
 use fleet_core::id::{AccountId, BotId};
 use fleet_core::mc::{
-    CredentialError, SessionCredentialProvider as _, SessionCredentials, SessionRequest,
+    BedrockLogin, CredentialError, DeviceId, LoginKey, SessionCredentialProvider as _,
+    SessionCredentials, SessionRequest,
 };
 use fleet_core::value::McUuid;
 use fleet_proto::control::{SessionDenied, SessionGrant, SessionRequestId};
@@ -94,7 +95,24 @@ fn grant_until(
     SessionAnswer::Grant(SessionGrant {
         id,
         bot_id: bot,
-        credentials: online(token, expires_at),
+        credentials: online(token, expires_at).into(),
+    })
+}
+
+/// A Bedrock login with the Java session's name and device, for whoever
+/// looks for either in an output.
+fn bedrock_grant(id: SessionRequestId, bot: BotId) -> SessionAnswer {
+    SessionAnswer::Grant(SessionGrant {
+        id,
+        bot_id: bot,
+        credentials: BedrockLogin {
+            token: "token-of-bedrock".parse().unwrap(),
+            key: LoginKey::try_from([0x5A; LoginKey::LEN].as_slice()).unwrap(),
+            device_id: DeviceId::try_from(*PROFILE.parse::<McUuid>().unwrap().as_uuid()).unwrap(),
+            gamertag: Some(NAME.parse().unwrap()),
+            expires_at: anchor() + TimeDelta::days(1),
+        }
+        .into(),
     })
 }
 
@@ -399,13 +417,130 @@ async fn an_offline_grant_is_handed_out_as_it_is() {
         bot_id: bot(1),
         credentials: SessionCredentials::Offline {
             username: "AfkBot1".parse().unwrap(),
-        },
+        }
+        .into(),
     }));
 
     assert!(matches!(
         now(asked).await.unwrap(),
         SessionCredentials::Offline { username } if username.as_str() == "AfkBot1"
     ));
+}
+
+// --- Bedrock (ADR-0067) ------------------------------------------------------------
+
+/// This agent has no translator, so nothing here can use a Bedrock login. It
+/// must never pass for a Java session, and the bot must not fail for good
+/// over it: the server may move it to an agent that can run it.
+#[tokio::test(start_paused = true)]
+async fn a_bedrock_login_is_refused_and_never_kept() {
+    let (capture, _guard) = capture_logs();
+    let link = FakeLink::default();
+    let provider = holding(&link, bot(1), "kept").await;
+    let asked = ask(&provider, request(bot(1), false));
+    let sent = link.wait_sent(2).await;
+
+    provider.answer(bedrock_grant(sent.id, bot(1)));
+
+    assert_eq!(now(asked).await.unwrap_err(), RETRYABLE);
+    let refused = capture
+        .text()
+        .lines()
+        .filter(|line| line.contains("no translator") && line.contains("WARN"))
+        .count();
+    assert_eq!(refused, 1, "{}", capture.text());
+    // Neither the login nor the Java session from before stands in for it.
+    link.answer(Err(Unsent::NoStream));
+    let without_a_stream = now(ask(&provider, request(bot(1), false))).await;
+    assert_eq!(without_a_stream.unwrap_err(), RETRYABLE);
+}
+
+/// The levels of the lines that say that this agent has no translator, and of
+/// those that say that an answer came too late.
+fn refused_and_late(capture: &LogBuffer) -> [Vec<String>; 2] {
+    [
+        "a Bedrock bot can't join: this agent has no translator",
+        "a session answer nobody waits for any more was dropped",
+    ]
+    .map(|message| {
+        capture
+            .lines_with(message)
+            .unwrap()
+            .iter()
+            .map(|line| line["level"].as_str().unwrap().to_owned())
+            .collect()
+    })
+}
+
+/// A late answer is dropped quietly (S3), whatever it holds: no bot waits for
+/// this login, so none was refused one.
+#[tokio::test(start_paused = true)]
+async fn a_bedrock_login_nobody_waits_for_is_dropped_as_any_late_answer() {
+    let (capture, _guard) = capture_logs();
+    let link = FakeLink::default();
+    let provider = provider(&link);
+    let dropped = ask(&provider, request(bot(1), false));
+    let sent = link.wait_sent(1).await;
+    dropped.abort();
+    let _ = dropped.await;
+
+    provider.answer(bedrock_grant(sent.id, bot(1)));
+
+    assert_eq!(
+        refused_and_late(&capture),
+        [vec![], vec!["DEBUG".to_owned()]],
+        "{}",
+        capture.text()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_bedrock_login_for_another_bot_refuses_neither_bot() {
+    let (capture, _guard) = capture_logs();
+    let link = FakeLink::default();
+    let provider = provider(&link);
+    let asked = ask(&provider, request(bot(1), false));
+    let sent = link.wait_sent(1).await;
+
+    provider.answer(bedrock_grant(sent.id, bot(2)));
+    let still = waiting(&asked).await;
+    provider.answer(grant(sent.id, bot(1), "its-own"));
+
+    assert!(still, "a mismatched answer answers nothing");
+    assert_eq!(token(&now(asked).await.unwrap()), "its-own");
+    assert_eq!(
+        refused_and_late(&capture),
+        [Vec::<String>::new(), vec![]],
+        "{}",
+        capture.text()
+    );
+}
+
+#[rstest]
+#[case::normal(false)]
+#[case::fresh(true)]
+#[tokio::test(start_paused = true)]
+async fn a_bedrock_bots_session_is_refused_without_asking_the_server(#[case] fresh: bool) {
+    let (capture, _guard) = capture_logs();
+    let link = FakeLink::default();
+    let provider = provider(&link);
+
+    let answer = now(ask(
+        &provider,
+        SessionRequest {
+            account: BotAccount::Bedrock(AccountId::new_v7(anchor(), [7; 10]).unwrap()),
+            ..request(bot(1), fresh)
+        },
+    ))
+    .await;
+
+    assert_eq!(answer.unwrap_err(), RETRYABLE);
+    assert_eq!(link.sent().len(), 0);
+    assert!(
+        capture.text().contains("no translator"),
+        "{}",
+        capture.text()
+    );
 }
 
 // --- Kept grants (S63) -----------------------------------------------------------
@@ -634,8 +769,9 @@ async fn its_debug_form_shows_how_many_requests_wait_and_nothing_else() {
 #[case::offline(SessionAnswer::Grant(SessionGrant {
     id: number(1),
     bot_id: bot(1),
-    credentials: SessionCredentials::Offline { username: NAME.parse().unwrap() },
+    credentials: SessionCredentials::Offline { username: NAME.parse().unwrap() }.into(),
 }), "Offline")]
+#[case::bedrock(bedrock_grant(number(1), bot(1)), "Bedrock { expires_at")]
 fn a_session_answers_debug_form_shows_no_name_or_uuid(
     #[case] answer: SessionAnswer,
     #[case] kind: &str,
@@ -673,14 +809,19 @@ async fn no_log_line_holds_a_token_a_name_or_a_uuid() {
     let sent = link.wait_sent(4).await;
     provider.answer(denial(sent.id, bot(1), true));
     let _ = asked.await;
+    // A Bedrock login, which this agent refuses.
+    let asked = ask(&provider, request(bot(1), false));
+    let sent = link.wait_sent(5).await;
+    provider.answer(bedrock_grant(sent.id, bot(1)));
+    let _ = asked.await;
     // A stream's end, and a kept grant handed out with no stream.
     let asked = ask(&provider, request(bot(2), false));
-    link.wait_sent(5).await;
+    link.wait_sent(6).await;
     provider.link_ended(LinkGeneration::new(1));
     link.answer(Ok(LinkGeneration::new(2)));
     let _ = asked.await;
     let asked = ask(&provider, request(bot(3), false));
-    let sent = link.wait_sent(6).await;
+    let sent = link.wait_sent(7).await;
     provider.answer(grant(sent.id, bot(3), "token-kept"));
     let _ = asked.await;
     link.answer(Err(Unsent::NoStream));
@@ -697,6 +838,8 @@ async fn no_log_line_holds_a_token_a_name_or_a_uuid() {
         "token-wrong-bot",
         "token-expiring",
         "token-kept",
+        "token-of-bedrock",
+        "90, 90",
         NAME,
         PROFILE,
         &PROFILE.replace('-', ""),

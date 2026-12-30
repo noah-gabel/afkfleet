@@ -1025,6 +1025,7 @@ mod tests {
                 "id": "018bcfe5-6800-7101-8101-010101010101",
                 "name": "AfkBot1",
                 "kind": "microsoft",
+                "edition": "bedrock",
                 "status": "active",
                 "level": "manage",
                 "leavable": false,
@@ -1059,6 +1060,7 @@ mod tests {
                 "id": "018bcfe5-6800-7101-8101-010101010101",
                 "name": "AfkBot1",
                 "kind": "offline",
+                "edition": "java",
                 "status": "active",
                 "level": "view",
                 "leavable": true

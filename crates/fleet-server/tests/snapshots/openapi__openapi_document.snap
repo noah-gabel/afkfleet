@@ -14,8 +14,12 @@ expression: document
         "type": "string"
       },
       "AccountLabel": {
-        "description": "An account named by its ID and Minecraft name.",
+        "description": "An account named by its ID, its Minecraft name and its edition.",
         "properties": {
+          "edition": {
+            "$ref": "#/components/schemas/Edition",
+            "description": "The edition it plays."
+          },
           "id": {
             "maxLength": 36,
             "type": "string"
@@ -27,7 +31,8 @@ expression: document
         },
         "required": [
           "id",
-          "name"
+          "name",
+          "edition"
         ],
         "type": "object"
       },
@@ -54,6 +59,10 @@ expression: document
       "AccountResponse": {
         "description": "An account as `GET /accounts`, `GET /accounts/awaiting-approval` and\n`GET /accounts/{id}` show it to the caller, and as approving it answers.\nWho owns it is shown only to Admins, the Owner and whoever holds Manage\non it (ADR-0018, group E).",
         "properties": {
+          "edition": {
+            "$ref": "#/components/schemas/Edition",
+            "description": "The edition it plays."
+          },
           "id": {
             "maxLength": 36,
             "type": "string"
@@ -95,6 +104,7 @@ expression: document
           "id",
           "name",
           "kind",
+          "edition",
           "status",
           "level",
           "leavable"
@@ -1310,6 +1320,10 @@ expression: document
       "CreatedOfflineAccountResponse": {
         "description": "The new offline account.",
         "properties": {
+          "edition": {
+            "$ref": "#/components/schemas/Edition",
+            "description": "`java`: only Java Edition has servers without a sign-in."
+          },
           "id": {
             "maxLength": 36,
             "type": "string"
@@ -1331,6 +1345,7 @@ expression: document
           "id",
           "name",
           "kind",
+          "edition",
           "status"
         ],
         "type": "object"
@@ -1357,6 +1372,14 @@ expression: document
           "liveness_timeout",
           "respawn_failed",
           "kick_unread"
+        ],
+        "type": "string"
+      },
+      "Edition": {
+        "description": "Which edition of Minecraft an account plays (ADR-0067).\nThis union lists the values this version knows; a newer server may send\nothers, so code that branches on it keeps a default branch.",
+        "enum": [
+          "java",
+          "bedrock"
         ],
         "type": "string"
       },
@@ -1856,6 +1879,10 @@ expression: document
           "account_status": {
             "$ref": "#/components/schemas/AccountStatus",
             "description": "`linked`: `pending` until approved, or `active` for the Owner's."
+          },
+          "edition": {
+            "$ref": "#/components/schemas/Edition",
+            "description": "`linked`: the edition the account plays; an older server names none,\nand it's Java's."
           },
           "expires_at": {
             "maxLength": 24,

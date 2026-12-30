@@ -268,6 +268,7 @@ impl Rig {
             running,
             script_api: 1,
             facts: fleet_proto::control::FACTS_LEVEL,
+            translator: false,
         });
         let first = outbound.next().await.expect("the hello");
         assert!(matches!(
@@ -335,7 +336,7 @@ impl Rig {
                     self.credentials.answer(SessionAnswer::Grant(SessionGrant {
                         id: request.id,
                         bot_id: request.bot_id,
-                        credentials: SessionCredentials::Offline { username },
+                        credentials: SessionCredentials::Offline { username }.into(),
                     }));
                 }
                 AgentMessage::Hello(_) | AgentMessage::Heartbeat => {}

@@ -1,6 +1,7 @@
 //! [`AccountKind`] and [`AccountStatus`]: what a linked Minecraft account is
 //! and where it stands, kept in `mc_accounts.kind`, `mc_accounts.status` and
-//! `mc_accounts.status_reason` (Plan.md P9.1, P9.5, ADR-0018).
+//! `mc_accounts.status_reason` (Plan.md P9.1, P9.5, ADR-0018). [`Edition`]
+//! says which of Minecraft's two games it plays (ADR-0067).
 //!
 //! A Microsoft account signs in through Microsoft and holds a refresh token
 //! in the server's vault. An offline account is only a name, for
@@ -37,6 +38,7 @@ use chrono::{DateTime, Utc};
 
 use crate::authz::Role;
 use crate::time::{add, elapsed};
+use crate::value::ServerAddress;
 
 /// Why a stored name isn't a known account kind, status or reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -44,6 +46,9 @@ pub enum AccountError {
     /// The name isn't one of the [`AccountKind`] names.
     #[error("unknown account kind")]
     UnknownKind,
+    /// The name isn't one of the [`Edition`] names.
+    #[error("unknown edition")]
+    UnknownEdition,
     /// The name isn't one of the [`AccountStatus`] names.
     #[error("unknown account status")]
     UnknownStatus,
@@ -91,6 +96,64 @@ impl FromStr for AccountKind {
 }
 
 impl fmt::Display for AccountKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Which of Minecraft's two games an account plays and a server speaks
+/// (ADR-0067).
+///
+/// The two share neither a protocol nor an identity: a Java account is a
+/// profile with a UUID, a Bedrock account an Xbox account with its
+/// [`Xuid`](crate::value::Xuid). There's no default on purpose: whoever reads
+/// a value that names no edition decides what that means, and says so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Edition {
+    /// Minecraft: Java Edition, which every account was before Bedrock
+    /// accounts came.
+    Java,
+    /// Minecraft: Bedrock Edition. A bot plays it through the agent's
+    /// translator alone.
+    Bedrock,
+}
+
+impl Edition {
+    /// Both editions, for the tests that check them all.
+    pub const ALL: [Self; 2] = [Self::Java, Self::Bedrock];
+
+    /// Returns the edition's stable name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Java => "java",
+            Self::Bedrock => "bedrock",
+        }
+    }
+
+    /// The port a server of this edition listens on when its address names
+    /// none.
+    #[must_use]
+    pub const fn default_port(self) -> u16 {
+        match self {
+            Self::Java => ServerAddress::DEFAULT_PORT,
+            Self::Bedrock => ServerAddress::BEDROCK_DEFAULT_PORT,
+        }
+    }
+}
+
+impl FromStr for Edition {
+    type Err = AccountError;
+
+    fn from_str(name: &str) -> Result<Self, AccountError> {
+        Self::ALL
+            .into_iter()
+            .find(|edition| edition.as_str() == name)
+            .ok_or(AccountError::UnknownEdition)
+    }
+}
+
+impl fmt::Display for Edition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
@@ -380,6 +443,38 @@ mod tests {
     }
 
     #[rstest]
+    #[case::java(Edition::Java, "java")]
+    #[case::bedrock(Edition::Bedrock, "bedrock")]
+    fn edition_names_are_stable_and_round_trip(#[case] edition: Edition, #[case] name: &str) {
+        assert_eq!(edition.as_str(), name);
+        assert_eq!(edition.to_string(), name);
+        assert_eq!(name.parse::<Edition>(), Ok(edition));
+    }
+
+    #[test]
+    fn every_edition_reads_back_from_its_name() {
+        for edition in Edition::ALL {
+            assert_eq!(edition.as_str().parse(), Ok(edition));
+        }
+    }
+
+    #[rstest]
+    #[case::wrong_case("Java")]
+    #[case::padded("bedrock ")]
+    #[case::unknown("education")]
+    #[case::empty("")]
+    fn unknown_edition_names_are_rejected(#[case] name: &str) {
+        assert_eq!(name.parse::<Edition>(), Err(AccountError::UnknownEdition));
+    }
+
+    #[rstest]
+    #[case::java(Edition::Java, 25_565)]
+    #[case::bedrock(Edition::Bedrock, 19_132)]
+    fn each_edition_has_its_own_default_port(#[case] edition: Edition, #[case] port: u16) {
+        assert_eq!(edition.default_port(), port);
+    }
+
+    #[rstest]
     #[case::not_owned(RefusalReason::NotOwned, "not_owned")]
     #[case::no_profile(RefusalReason::NoProfile, "no_profile")]
     #[case::xbox_banned(RefusalReason::XboxBanned, "xbox_banned")]
@@ -501,6 +596,7 @@ mod tests {
             AccountError::UnknownReason.to_string(),
             "unknown refusal reason"
         );
+        assert_eq!(AccountError::UnknownEdition.to_string(), "unknown edition");
     }
 
     // Linking.

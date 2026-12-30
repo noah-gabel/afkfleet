@@ -646,6 +646,7 @@ mod tests {
             running,
             script_api: 1,
             facts: 0,
+            translator: false,
         }
     }
 

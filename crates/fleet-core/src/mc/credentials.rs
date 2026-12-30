@@ -1,5 +1,6 @@
 //! [`SessionCredentials`]: what a bot needs to log in to a Minecraft server,
-//! and [`SessionCredentialProvider`], the port that hands them out.
+//! [`SessionCredentialProvider`], the port that hands them out, and
+//! [`GrantedSession`], what the server grants a bot of either edition.
 
 use core::future::Future;
 
@@ -7,11 +8,15 @@ use chrono::{DateTime, Utc};
 use secrecy::SecretString;
 use uuid::Uuid;
 
+use super::BedrockLogin;
+use crate::account::Edition;
 use crate::bot::BotAccount;
 use crate::id::BotId;
 use crate::value::McUsername;
 
-/// The credentials a session logs in with (ADR-0008 §9, ADR-0010).
+/// The credentials a session logs in with (ADR-0008 §9, ADR-0010): a Java
+/// session's. A Bedrock account's is a [`BedrockLogin`], a type of its own, so
+/// nothing that takes these can be handed one (ADR-0067).
 ///
 /// An agent never holds a Microsoft token: the server sends it a short-lived
 /// Minecraft session for each bot assigned to it (security rule 6). The
@@ -46,6 +51,42 @@ impl SessionCredentials {
         match self {
             Self::Offline { username } | Self::Online { username, .. } => username,
         }
+    }
+}
+
+/// What the server grants a bot for one connection attempt, by its account's
+/// edition (ADR-0067).
+///
+/// The two never stand for each other. Whoever takes a grant matches on it,
+/// and refuses the edition it can't run.
+#[derive(Debug, Clone)]
+pub enum GrantedSession {
+    /// A Java account's session.
+    Java(SessionCredentials),
+    /// A Bedrock account's login.
+    Bedrock(BedrockLogin),
+}
+
+impl GrantedSession {
+    /// The edition of the account this was granted for.
+    #[must_use]
+    pub const fn edition(&self) -> Edition {
+        match self {
+            Self::Java(_) => Edition::Java,
+            Self::Bedrock(_) => Edition::Bedrock,
+        }
+    }
+}
+
+impl From<SessionCredentials> for GrantedSession {
+    fn from(credentials: SessionCredentials) -> Self {
+        Self::Java(credentials)
+    }
+}
+
+impl From<BedrockLogin> for GrantedSession {
+    fn from(login: BedrockLogin) -> Self {
+        Self::Bedrock(login)
     }
 }
 
@@ -145,6 +186,17 @@ mod tests {
     #[case::online(online())]
     fn username_is_returned_for_both_kinds(#[case] credentials: SessionCredentials) {
         assert_eq!(credentials.username().as_str(), "AfkBot1");
+    }
+
+    #[rstest]
+    #[case::offline(offline().into(), Edition::Java)]
+    #[case::online(online().into(), Edition::Java)]
+    #[case::bedrock(crate::mc::bedrock::tests::login().into(), Edition::Bedrock)]
+    fn a_granted_session_names_its_edition(
+        #[case] granted: GrantedSession,
+        #[case] edition: Edition,
+    ) {
+        assert_eq!(granted.edition(), edition);
     }
 
     #[rstest]

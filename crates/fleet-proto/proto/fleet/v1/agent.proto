@@ -78,6 +78,14 @@ message Hello {
   // names a level of at least 1 (ADR-0063): an older agent ends its stream
   // at a message it can't read.
   uint32 facts = 7;
+  // Whether the agent has a translator, which alone lets it run a Bedrock
+  // bot: false, or absent, for an agent without one, and so for every agent
+  // from before it. The server must never send such an agent a Bedrock bot
+  // (ADR-0071): an agent from before them ends its stream at one. Nothing
+  // holds that yet, and nothing can send one: no account is a Bedrock account.
+  // What first lets one exist enforces it, where the server places a bot and
+  // again where it sends one: in a reconcile, an assignment and an update.
+  bool translator = 8;
 }
 
 // A sign of life. It carries no time: the server stamps it with its own clock.
@@ -377,11 +385,15 @@ message SessionGrant {
     OnlineSession online = 3;
     // An offline-mode account, for development.
     OfflineSession offline = 4;
+    // A login for a linked Bedrock account. An agent that doesn't know it
+    // finds no session here and refuses the grant, so it never runs one as a
+    // Java session (ADR-0067).
+    BedrockSession bedrock = 5;
   }
 }
 
-// A Minecraft session for a linked account. It holds a secret, so it never
-// prints its token (ADR-0019).
+// A Minecraft session for a linked Java account. It holds a secret, so it
+// never prints its token (ADR-0019).
 message OnlineSession {
   // The account's name.
   string username = 1;
@@ -397,6 +409,26 @@ message OnlineSession {
 message OfflineSession {
   // The name the bot logs in with.
   string username = 1;
+}
+
+// What one connection of a linked Bedrock account logs in with (ADR-0067).
+// It holds two secrets, so it never prints them.
+message BedrockSession {
+  // The multiplayer token as Minecraft's service signed it, 1 to 16384
+  // visible ASCII characters.
+  string multiplayer_token = 1;
+  // The private key the token was signed for: the number itself on the curve
+  // P-384, exactly 48 bytes, the highest first.
+  bytes login_key = 2;
+  // The device the login comes from, a UUID as 16 bytes.
+  bytes device_id = 3;
+  // The account's name as the server will see it, for the bot's own scripts;
+  // empty where it isn't known. An agent reads a name it can't take, such as
+  // one over 32 characters, as no name: it never refuses the grant for it
+  // (ADR-0071).
+  string gamertag = 4;
+  // When the token ends.
+  optional int64 expires_at_unix_ms = 5;
 }
 
 // The answer to a session request the server can't grant.

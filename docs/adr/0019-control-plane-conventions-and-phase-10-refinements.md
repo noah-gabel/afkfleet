@@ -6,6 +6,8 @@
 
 > Superseded in part by [ADR-0028](0028-a-session-is-enough.md) (2026-11-11, the user's decision): setting a bot's server address (S47) and disabling an agent need no step-up. Everything else here stands.
 
+> Added to by [ADR-0071](0071-the-wire-for-bedrock-accounts.md) (2026-12-30): `Hello.translator`, `BotAccount.bedrock_account_id` and `SessionGrant.bedrock` are additions, and the version stays 1. A Bedrock bot goes only to an agent whose hello says it has a translator, by the rule of ADR-0036 (D13) and ADR-0063 (F5).
+
 ## Context
 Phase 10 connects agents to the server: enrollment with a server-signed certificate, one gRPC stream per agent over mutual TLS, the scheduler and the reconciler, short-lived session grants, the agent's client and the server's batched ingest. The stream crosses the project's sharpest trust boundary after the public API. An agent host is one of the attackers in the threat model, and the server hands that stream the only Minecraft tokens that ever leave it.
 

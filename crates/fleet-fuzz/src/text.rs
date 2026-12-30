@@ -4,7 +4,7 @@
 use core::fmt::{Debug, Display};
 use core::str::FromStr;
 
-use fleet_core::account::{AccountKind, RefusalReason};
+use fleet_core::account::{AccountKind, Edition, RefusalReason};
 use fleet_core::audit::{AuditAction, AuditOutcome, TargetKind};
 use fleet_core::auth::{NewPassword, TotpCode};
 use fleet_core::authz::{CommandAllowlist, GrantLevel, ModeVisibility, Role};
@@ -15,12 +15,14 @@ use fleet_core::chat::{
 use fleet_core::disconnect::ConflictTexts;
 use fleet_core::enrollment::EnrollmentBundle;
 use fleet_core::id::{BotId, UserId};
+use fleet_core::mc::{LoginKey, MultiplayerToken};
 use fleet_core::mode::{ModeName, ModePreset};
 use fleet_core::net::{IpNet, PrivateTargets};
 use fleet_core::pki::CertFingerprint;
 use fleet_core::text::sanitize_untrusted;
 use fleet_core::value::{
-    AgentName, AgentVersion, McUsername, McUuid, ServerAddress, ServerKey, Username, UsernamePrefix,
+    AgentName, AgentVersion, Gamertag, McUsername, McUuid, ServerAddress, ServerKey, Username,
+    UsernamePrefix, Xuid,
 };
 use secrecy::SecretString;
 
@@ -78,6 +80,9 @@ pub fn value_objects(data: &[u8]) {
     from_str_reads_back::<GrantLevel>(text);
     from_str_reads_back::<ModeVisibility>(text);
     from_str_reads_back::<AccountKind>(text);
+    from_str_reads_back::<Edition>(text);
+    from_str_reads_back::<Gamertag>(text);
+    from_str_reads_back::<Xuid>(text);
     from_str_reads_back::<RefusalReason>(text);
     from_str_reads_back::<AuditOutcome>(text);
     from_str_reads_back::<ChatKind>(text);
@@ -91,6 +96,8 @@ pub fn value_objects(data: &[u8]) {
     let _ = EnrollmentBundle::try_from(text);
     let _ = NewPassword::try_from(SecretString::from(text));
     let _ = TotpCode::parse(text);
+    let _ = text.parse::<MultiplayerToken>();
+    let _ = LoginKey::try_from(data);
     // The lists, a line an entry.
     let lines: Vec<&str> = text.split('\n').collect();
     let _ = CommandAllowlist::try_new(&lines);

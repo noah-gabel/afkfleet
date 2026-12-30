@@ -98,6 +98,7 @@ async fn the_agent_says_hello_over_mtls_with_its_name_its_capacity_and_no_bots()
     assert_eq!(hello.capacity.get(), 4);
     assert_eq!(hello.protocol_version, PROTOCOL_VERSION);
     assert_eq!(hello.facts, FACTS_LEVEL);
+    assert!(!hello.translator, "this build has no translator yet");
     assert_eq!(hello.running, []);
     assert!(!certificates.contains(&ca.der), "its own certificate alone");
     if let Some(presented) = certificates.first() {
