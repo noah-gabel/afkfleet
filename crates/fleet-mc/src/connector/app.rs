@@ -24,6 +24,7 @@ use tokio::sync::mpsc;
 use tracing::{Span, warn};
 
 use crate::events::{LivenessStamps, PacketLivenessPlugin, RespawnWatchPlugin, UnreadKickPlugin};
+use crate::hud::{self, HudPlugin};
 use crate::live::{self, LivePlugin};
 use crate::menu::{self, MenuPlugin};
 use crate::riding::RidingPlugin;
@@ -101,6 +102,8 @@ fn build_app_on<E: SystemExecutor + 'static>(
         menus,
         // What a page shows of the bot while someone looks (ADR-0063).
         LivePlugin,
+        // The server's sidebar, as a player sees it (Plan.md P18.11).
+        HudPlugin,
     ));
     give_events_to_the_bot(&mut app, events);
     extra(&mut app);
@@ -109,9 +112,10 @@ fn build_app_on<E: SystemExecutor + 'static>(
 }
 
 /// Whether the place among the frame's packets matters of one with this name
-/// that azalea couldn't read: to the bot's screens, or to its live facts.
+/// that azalea couldn't read: to the bot's screens, to its live facts, or to
+/// its sidebar.
 pub(crate) fn placed(name: Option<&str>) -> bool {
-    menu::placed(name) || live::placed(name)
+    menu::placed(name) || live::placed(name) || hud::placed(name)
 }
 
 /// Makes `events` the bot's `LocalPlayerEvents` the moment azalea spawns the
@@ -393,6 +397,66 @@ mod tests {
         assert!(app.is_plugin_added::<UnreadPlugin>());
         assert!(app.is_plugin_added::<UnreadKickPlugin>());
         assert!(app.is_plugin_added::<UnreadLogPlugin>());
+    }
+
+    /// The sidebar's own tests add its plugin themselves.
+    #[test]
+    fn the_sessions_app_keeps_the_sidebar_its_server_shows() {
+        use azalea::chat::FormattedText;
+        use azalea::core::objectives::ObjectiveCriteria;
+        use azalea::protocol::common::number_formatting::NumberFormat;
+        use azalea::protocol::packets::game::c_set_display_objective::DisplaySlot;
+        use azalea::protocol::packets::game::{
+            ClientboundGamePacket, ClientboundSetDisplayObjective, ClientboundSetObjective,
+            ClientboundSetScore, c_set_objective,
+        };
+        use fleet_core::hud::SidebarLine;
+
+        /// A bot's profile, whose type fleet-mc doesn't name.
+        fn any<T: Default>() -> T {
+            T::default()
+        }
+        let mut app = app();
+        let profile = azalea::player::GameProfileComponent(any());
+        let bot = (app
+            .world_mut()
+            .spawn((LocalEntity, profile, azalea::InGameState)))
+        .id();
+        let objective_name = "hud".to_owned();
+
+        for packet in [
+            ClientboundGamePacket::SetObjective(ClientboundSetObjective {
+                objective_name: objective_name.clone(),
+                method: c_set_objective::Method::Add {
+                    display_name: FormattedText::from("Lobby"),
+                    render_type: ObjectiveCriteria::Integer,
+                    number_format: Some(NumberFormat::Blank),
+                },
+            }),
+            ClientboundGamePacket::SetDisplayObjective(ClientboundSetDisplayObjective {
+                slot: DisplaySlot::Sidebar,
+                objective_name: objective_name.clone(),
+            }),
+            ClientboundGamePacket::SetScore(ClientboundSetScore {
+                owner: "Money 5M".to_owned(),
+                objective_name,
+                score: 1,
+                display: None,
+                number_format: None,
+            }),
+        ] {
+            crate::testing::receive(&mut app, bot, packet);
+        }
+        app.update();
+
+        let seen = hud::read(app.world(), bot).lines();
+        assert!(
+            matches!(
+                seen.as_deref(),
+                Some([SidebarLine::Shown { text, .. }]) if text.as_str() == "Money 5M"
+            ),
+            "{seen:?}"
+        );
     }
 
     /// Bevy warns, at a schedule's first run, about every pair of systems

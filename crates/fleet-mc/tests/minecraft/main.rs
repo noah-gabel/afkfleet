@@ -30,6 +30,8 @@ mod containment;
 mod hand;
 mod harness;
 #[cfg(feature = "fault-injection")]
+mod hud;
+#[cfg(feature = "fault-injection")]
 mod live;
 #[cfg(feature = "fault-injection")]
 mod menus;
