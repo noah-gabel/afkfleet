@@ -109,6 +109,14 @@ pub enum SessionAnswer {
 /// A passing problem: the actor backs off and asks again.
 const RETRYABLE: CredentialError = CredentialError { retryable: true };
 
+/// Why an answer holds no session this agent can use.
+enum Refused {
+    /// The server denied it.
+    Denied(CredentialError),
+    /// It's a Bedrock login.
+    NoTranslator,
+}
+
 /// Refuses `bot` a session because it needs a Bedrock login, which nothing
 /// here can use: this agent has no translator (ADR-0067). Retryable, as
 /// nothing is wrong with the account: the bot waits, and an agent that has
@@ -285,15 +293,15 @@ impl<L: SessionLink> ManagedCredentials<L> {
                 grant.bot_id,
                 match grant.credentials {
                     GrantedSession::Java(credentials) => Ok(credentials),
-                    GrantedSession::Bedrock(_) => Err(no_translator(grant.bot_id)),
+                    GrantedSession::Bedrock(_) => Err(Refused::NoTranslator),
                 },
             ),
             SessionAnswer::Denied(denied) => (
                 denied.id,
                 denied.bot_id,
-                Err(CredentialError {
+                Err(Refused::Denied(CredentialError {
                     retryable: denied.retryable,
-                }),
+                })),
             ),
         };
         let mut state = self.state();
@@ -323,6 +331,10 @@ impl<L: SessionLink> ManagedCredentials<L> {
             return;
         }
         drop(state);
+        let outcome = outcome.map_err(|refused| match refused {
+            Refused::Denied(error) => error,
+            Refused::NoTranslator => no_translator(bot),
+        });
         // The request was dropped meanwhile: nothing to tell.
         let _ = waiting.reply.send(outcome);
     }
@@ -367,11 +379,7 @@ impl<L: SessionLink> ManagedCredentials<L> {
         let bot = request.bot_id;
         match request.account.edition() {
             Edition::Java => {}
-            Edition::Bedrock => {
-                // A kept session is another account's, from before.
-                self.forget(bot);
-                return Err(no_translator(bot));
-            }
+            Edition::Bedrock => return Err(no_translator(bot)),
         }
         if request.fresh {
             // The last session was rejected: it's never handed out again.

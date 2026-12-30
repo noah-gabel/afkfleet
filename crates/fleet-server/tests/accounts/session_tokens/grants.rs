@@ -29,7 +29,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::support::msauth::{Call, Script, gated};
 use crate::support::service::{
-    DAY, PROFILE, Setup, T0, at, bounded, mc_session, ms_tokens, setup_entry,
+    DAY, PROFILE, Setup, T0, at, bounded, json_logs, mc_session, ms_tokens, setup_entry,
 };
 
 /// The bot, its agent's live stream, and the grants that answer on it.
@@ -347,7 +347,8 @@ async fn a_fresh_request_gets_a_session_minted_after_it(
 
 /// A Bedrock bot must never get its account's Java session (ADR-0067). The
 /// server makes no Bedrock login yet, so such a bot gets none, and nobody at
-/// Microsoft is asked for one.
+/// Microsoft is asked for one. The reason tells this denial from every other
+/// one: the account's kind alone gives it here.
 #[sqlx::test(migrations = false)]
 async fn a_bedrock_bot_is_never_granted_a_java_session(
     _pool: SqlitePoolOptions,
@@ -367,6 +368,7 @@ async fn a_bedrock_bot_is_never_granted_a_java_session(
         "AfkOnline1",
     ))));
     setup.store.read_accounts_as_bedrock();
+    let (logs, _guard) = json_logs();
 
     bounded(rig.grant(1, false)).await;
     let answer = rig.answer().await;
@@ -375,6 +377,9 @@ async fn a_bedrock_bot_is_never_granted_a_java_session(
         matches!(&answer, ServerMessage::SessionDenied(denied) if denied.retryable && denied.id.get().get() == 1),
         "{answer:?}"
     );
+    let denials = logs.lines_with("a session request was denied").unwrap();
+    let reasons: Vec<_> = denials.iter().map(|line| &line["reason"]).collect();
+    assert_eq!(reasons, ["unsendable"], "{}", logs.text());
     assert_eq!(setup.fake.calls(), [], "Microsoft was never asked");
 }
 

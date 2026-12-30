@@ -455,6 +455,67 @@ async fn a_bedrock_login_is_refused_and_never_kept() {
     assert_eq!(without_a_stream.unwrap_err(), RETRYABLE);
 }
 
+/// The levels of the lines that say that this agent has no translator, and of
+/// those that say that an answer came too late.
+fn refused_and_late(capture: &LogBuffer) -> [Vec<String>; 2] {
+    [
+        "a Bedrock bot can't join: this agent has no translator",
+        "a session answer nobody waits for any more was dropped",
+    ]
+    .map(|message| {
+        capture
+            .lines_with(message)
+            .unwrap()
+            .iter()
+            .map(|line| line["level"].as_str().unwrap().to_owned())
+            .collect()
+    })
+}
+
+/// A late answer is dropped quietly (S3), whatever it holds: no bot waits for
+/// this login, so none was refused one.
+#[tokio::test(start_paused = true)]
+async fn a_bedrock_login_nobody_waits_for_is_dropped_as_any_late_answer() {
+    let (capture, _guard) = capture_logs();
+    let link = FakeLink::default();
+    let provider = provider(&link);
+    let dropped = ask(&provider, request(bot(1), false));
+    let sent = link.wait_sent(1).await;
+    dropped.abort();
+    let _ = dropped.await;
+
+    provider.answer(bedrock_grant(sent.id, bot(1)));
+
+    assert_eq!(
+        refused_and_late(&capture),
+        [vec![], vec!["DEBUG".to_owned()]],
+        "{}",
+        capture.text()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_bedrock_login_for_another_bot_refuses_neither_bot() {
+    let (capture, _guard) = capture_logs();
+    let link = FakeLink::default();
+    let provider = provider(&link);
+    let asked = ask(&provider, request(bot(1), false));
+    let sent = link.wait_sent(1).await;
+
+    provider.answer(bedrock_grant(sent.id, bot(2)));
+    let still = waiting(&asked).await;
+    provider.answer(grant(sent.id, bot(1), "its-own"));
+
+    assert!(still, "a mismatched answer answers nothing");
+    assert_eq!(token(&now(asked).await.unwrap()), "its-own");
+    assert_eq!(
+        refused_and_late(&capture),
+        [Vec::<String>::new(), vec![]],
+        "{}",
+        capture.text()
+    );
+}
+
 #[rstest]
 #[case::normal(false)]
 #[case::fresh(true)]
