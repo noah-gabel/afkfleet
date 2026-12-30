@@ -752,6 +752,22 @@ fn outside_the_game_state_no_other_reason_is_asked_for() {
 }
 
 /// Back in the game, the bot sends again.
+/// A server that moves the bot and then falls silent leaves it out of any
+/// world, where azalea reports no tick of it. The session goes on ticking, so
+/// it isn't one that hung (P18.49): what's missing is the server's packets.
+#[tokio::test]
+async fn a_bot_that_waits_between_two_worlds_still_ticks() {
+    let mut scene = Scene::in_the_game();
+    scene.is_configured_anew();
+    let before = scene.session.liveness();
+
+    scene.frames(1);
+
+    let after = scene.session.liveness();
+    assert!(after.last_tick > before.last_tick);
+    assert_eq!(after.last_packet, before.last_packet);
+}
+
 #[tokio::test]
 async fn a_line_goes_out_again_once_the_configuration_is_over() {
     let mut scene = Scene::in_the_game();

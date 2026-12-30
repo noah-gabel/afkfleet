@@ -17,7 +17,8 @@ use std::time::Instant;
 ///   ([`BotEvent::WatchdogTimeout`](crate::bot::BotEvent::WatchdogTimeout));
 /// - no packet for `packet_liveness_timeout`: the server froze or the link
 ///   died ([`DisconnectReason::LivenessTimeout`](crate::disconnect::DisconnectReason::LivenessTimeout)).
-///   Ticks are client-side and keep going then.
+///   Ticks are client-side and keep going then, also while the server keeps
+///   the bot out of any world.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Liveness {
     /// When the session last ran a game tick (20 a second while it's
