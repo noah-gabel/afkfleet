@@ -57,9 +57,13 @@ impl Label {
     }
 
     /// Whether `rest`, what follows the label on its line, begins with a `-`
-    /// that divides the two and is no sign.
+    /// that may only divide the two. Right behind a label it's a sign for
+    /// certain only after `:` and `=`, which divide the two themselves;
+    /// `Money €-5` can mean either. That's narrower than [`is_a_sign_behind`]
+    /// and a script's `number(text)`, which take it for a sign after every
+    /// character that's no letter or digit.
     pub(super) fn is_parted_by_a_dash(&self, rest: &str) -> bool {
-        rest.starts_with('-') && !is_a_sign_behind(self.as_str().chars().next_back())
+        rest.starts_with('-') && !self.as_str().ends_with([':', '='])
     }
 
     /// Whether `text`, a line's text with its icons marked, begins with this
@@ -95,9 +99,10 @@ fn in_one_word(last: char, next: char) -> bool {
     (last.is_alphabetic() && next.is_alphabetic()) || (last.is_numeric() && next.is_numeric())
 }
 
-/// Whether a `-` in front of a number is its sign, `before` being what
-/// stands right before the `-`: not behind a letter or a digit, as in `Tier-2`
-/// and `Lobby 1-5`.
+/// Whether a `-` in front of a number reads as its sign somewhere on a line,
+/// `before` being what stands right before the `-`: not behind a letter or a
+/// digit, as in `Tier-2` and `Lobby 1-5`. The coordinates rule goes by it.
+/// Right behind a label it's [`Label::is_parted_by_a_dash`] that says.
 pub(super) fn is_a_sign_behind(before: Option<char>) -> bool {
     !before.is_some_and(char::is_alphanumeric)
 }
@@ -297,18 +302,42 @@ mod tests {
         assert_eq!(label.begins("Top 10 500", false), Begins::No);
     }
 
-    /// Over ASCII it's what a script's `number(text)` goes by
-    /// ([`find_amount`]). Any other letter counts here too: the scripts' leaves
-    /// them out for the languages that write no space between words.
+    /// Whether a script's `number(text)` takes the dash behind `before` for a
+    /// sign ([`find_amount`]).
+    fn is_a_sign_to_a_script(before: char) -> bool {
+        find_amount(&format!("{before}-5"), DecimalMark::Point) == Some(-5.0)
+    }
+
+    /// Over ASCII it's what a script's goes by. Any other letter counts here
+    /// too: the scripts' leaves them out for the languages that write no space
+    /// between words.
     #[test]
-    fn a_dash_is_a_sign_where_it_is_one_to_a_script() {
+    fn a_dash_in_a_line_is_a_sign_where_it_is_one_to_a_script() {
         for before in ' '..='~' {
-            let is_sign = find_amount(&format!("{before}-5"), DecimalMark::Point) == Some(-5.0);
+            let is_sign = is_a_sign_to_a_script(before);
 
             assert_eq!(is_a_sign_behind(Some(before)), is_sign, "{before:?}");
         }
         assert!(is_a_sign_behind(None));
         assert!(!is_a_sign_behind(Some('\u{FC}')));
+    }
+
+    /// Right behind a label a sign needs more than a script asks for: a script
+    /// takes the dash for one behind every ASCII sign, this one behind `:` and
+    /// `=` alone. Behind a letter or a digit it's one to neither.
+    #[test]
+    fn a_dash_right_behind_a_label_is_a_sign_only_behind_a_colon_or_an_equals_sign() {
+        for last in ('!'..='~').chain(['\u{20AC}', '\u{2605}', '\u{FC}']) {
+            let label = Label::try_new(&format!("Money {last}")).unwrap();
+            let is_sign = matches!(last, ':' | '=');
+
+            assert_eq!(label.is_parted_by_a_dash("-5"), !is_sign, "{last:?}");
+            assert!(!label.is_parted_by_a_dash(" -5"), "{last:?}");
+            if last.is_ascii() {
+                let is_a_scripts = !last.is_ascii_alphanumeric();
+                assert_eq!(is_a_sign_to_a_script(last), is_a_scripts, "{last:?}");
+            }
+        }
     }
 
     #[rstest]

@@ -327,8 +327,20 @@ mod tests {
     #[case::a_range("Lobby 1", "Lobby 1-5", AMOUNT, own("-5"))]
     #[case::behind_a_letter_outside_ascii("Men\u{FC}", "Men\u{FC}-5", AMOUNT, own("-5"))]
     #[case::words("Clan", "Clan-Miners", ValueKind::Text, own("-Miners"))]
+    #[case::behind_a_currency(
+        "Guthaben \u{20AC}",
+        "Guthaben \u{20AC}-270,30M",
+        AMOUNT,
+        own("-270,30M")
+    )]
+    #[case::behind_a_bracket("Money (all)", "Money (all)-5", AMOUNT, own("-5"))]
+    #[case::behind_a_star("Stars \u{2605}", "Stars \u{2605}-12", AMOUNT, own("-12"))]
     #[case::behind_a_space("Money", "Money -5", AMOUNT, amount(-5.0, "-5"))]
+    #[case::behind_a_sign_and_a_space(
+        "Guthaben \u{20AC}", "Guthaben \u{20AC} -5", AMOUNT, amount(-5.0, "-5")
+    )]
     #[case::behind_a_colon("Money:", "Money:-5", AMOUNT, amount(-5.0, "-5"))]
+    #[case::behind_an_equals_sign("Money =", "Money =-5", AMOUNT, amount(-5.0, "-5"))]
     #[case::between_words("Clan", "Clan Mini-Miners", ValueKind::Text, ValueRead::Read {
         value: Value::Words,
         text: ServerText::clean("Mini-Miners", 64),
