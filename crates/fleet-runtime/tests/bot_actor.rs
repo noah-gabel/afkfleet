@@ -2382,6 +2382,92 @@ async fn healthy_stamps_never_trip_the_watchdog() {
     assert_eq!(bot.connects(), 1);
 }
 
+/// The machine stands still for `duration`: no session does anything, and
+/// every timer that would have gone off meanwhile does so late, at its end.
+async fn stand_still(controller: &SessionController, duration: Duration) {
+    controller.freeze_ticks();
+    controller.freeze_packets();
+    advance(duration).await;
+}
+
+/// A machine that stood still says nothing about the bot's
+/// session, however often it comes (P18.49).
+#[rstest]
+#[case::as_long_as_the_timeout(secs(30))]
+#[case::longer(secs(45))]
+#[case::for_hours(secs(5 * 3_600))]
+#[tokio::test(start_paused = true)]
+async fn a_machine_that_stood_still_ends_no_session(#[case] stall: Duration) {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+
+    for _ in 0..4 {
+        stand_still(&controller, stall).await;
+        controller.unfreeze();
+        tick_seconds(60).await;
+    }
+
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    assert_eq!(hangs(bot.state()).len(), 0);
+    assert_eq!(bot.last_disconnect(), None);
+    assert_eq!(bot.connects(), 1);
+}
+
+/// What the late look leaves open, the next one decides.
+#[rstest]
+#[case::hung(SessionController::hang, DisconnectReason::WatchdogTimeout, 1)]
+#[case::silent_server(
+    SessionController::freeze_packets,
+    DisconnectReason::LivenessTimeout,
+    0
+)]
+#[tokio::test(start_paused = true)]
+async fn a_session_that_stalls_while_the_machine_stands_still_is_given_up_at_the_next_look(
+    #[case] stall: fn(&SessionController),
+    #[case] reason: DisconnectReason,
+    #[case] counted: usize,
+) {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+    tick_seconds(5).await;
+    stall(&controller);
+
+    advance(secs(45)).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    tick_seconds(1).await;
+
+    assert!(matches!(bot.state(), BotState::Backoff { .. }));
+    assert_eq!(bot.last_disconnect(), Some(reason));
+    assert_eq!(hangs(bot.state()).len(), counted);
+}
+
+/// The session had its whole time before the machine stood still.
+#[tokio::test(start_paused = true)]
+async fn a_look_that_was_due_after_the_timeout_ends_the_session_however_late_it_comes() {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+    controller.hang();
+    tick_seconds(29).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+
+    advance(secs(45)).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
+}
+
+/// A look also comes late when the bot itself was busy, which mustn't keep a
+/// hung session.
+#[tokio::test(start_paused = true)]
+async fn a_hung_session_is_given_up_though_every_look_comes_late() {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+    controller.hang();
+
+    for _ in 0..5 {
+        advance(secs(6)).await;
+        assert!(matches!(bot.state(), BotState::Online { .. }));
+    }
+    advance(secs(6)).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_watchdog_checks_only_while_the_bot_is_online() {
     let bot = Setup::new(running()).start().await;

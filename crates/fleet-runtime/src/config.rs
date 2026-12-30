@@ -58,8 +58,11 @@ pub struct RuntimeConfig {
     /// `Disconnected(LivenessTimeout)` (Appendix A's
     /// `packet_liveness_timeout_secs`; ADR-0008 §5).
     pub packet_liveness_timeout: Duration,
-    /// How often the watchdog checks while the bot is Online. A zero period
-    /// counts as 1 ms, so the actor's loop can't spin.
+    /// How often the watchdog checks while the bot is Online, so a session is
+    /// given up at most one period after its timeout. A check that comes late,
+    /// because the machine stood still, judges the session as of when it was
+    /// due and leaves the rest to the next one. A zero period counts as 1 ms,
+    /// so the actor's loop can't spin.
     pub watchdog_period: Duration,
     /// How many bots the fleet holds at most, in any state, until each one's
     /// `Removed`. A new bot beyond that is refused with `AtCapacity`

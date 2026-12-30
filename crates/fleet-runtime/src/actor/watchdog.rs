@@ -16,21 +16,28 @@ pub(crate) enum Stall {
     Packet,
 }
 
-/// Compares `liveness` with `now`: a stamp is stale when it's at least its
-/// timeout old. When both are stale, the tick stall wins, because a hung
-/// host thread stops both (ADR-0010).
+/// What `liveness` says at a look that was `due` then: a stamp is stale when
+/// it was at least its timeout old. When both are stale, the tick stall wins,
+/// because a hung host thread stops both (ADR-0010).
 ///
-/// `now` is tokio's clock as a std `Instant`, never `Instant::now()` or
+/// **The moment the look was due counts, never the one it comes at.** On a
+/// machine that stood still the watchdog looks late, and the stamps are as old
+/// as the standstill, though no session did anything wrong (P18.49). At the
+/// moment the look was due they were fresh, so the session gets one more
+/// period, in which one that isn't hung stamps again. A session that hung
+/// before the look was due is found by it, however late it comes.
+///
+/// `due` is tokio's clock as a std `Instant`, never `Instant::now()` or
 /// `elapsed()`, so paused time controls the watchdog (ADR-0013). A stamp
-/// later than `now` counts as fresh.
+/// later than `due` counts as fresh.
 #[must_use]
 pub(super) fn stall(
     liveness: Liveness,
-    now: Instant,
+    due: Instant,
     tick_timeout: Duration,
     packet_timeout: Duration,
 ) -> Option<Stall> {
-    let stale = |stamp: Instant, timeout: Duration| now.saturating_duration_since(stamp) >= timeout;
+    let stale = |stamp: Instant, timeout: Duration| due.saturating_duration_since(stamp) >= timeout;
     if stale(liveness.last_tick, tick_timeout) {
         Some(Stall::Tick)
     } else if stale(liveness.last_packet, packet_timeout) {
@@ -47,20 +54,21 @@ mod tests {
 
     const TIMEOUT: Duration = Duration::from_secs(30);
 
-    /// `age` before `now`.
-    fn ago(now: Instant, age: Duration) -> Instant {
-        now.checked_sub(age).unwrap()
+    /// `age` before `due`.
+    fn ago(due: Instant, age: Duration) -> Instant {
+        due.checked_sub(age).unwrap()
     }
 
-    /// Stamps a tick and a packet `tick_age` and `packet_age` before `now`.
-    fn stamps(now: Instant, tick_age: Duration, packet_age: Duration) -> Liveness {
+    /// Stamps a tick and a packet `tick_age` and `packet_age` before `due`.
+    fn stamps(due: Instant, tick_age: Duration, packet_age: Duration) -> Liveness {
         Liveness {
-            last_tick: ago(now, tick_age),
-            last_packet: ago(now, packet_age),
+            last_tick: ago(due, tick_age),
+            last_packet: ago(due, packet_age),
         }
     }
 
-    fn now() -> Instant {
+    /// When the look was due.
+    fn due() -> Instant {
         tokio::time::Instant::now().into_std() + Duration::from_secs(3_600)
     }
 
@@ -76,22 +84,22 @@ mod tests {
         #[case] packet_age: Duration,
         #[case] expected: Option<Stall>,
     ) {
-        let now = now();
+        let due = due();
 
-        let found = stall(stamps(now, tick_age, packet_age), now, TIMEOUT, TIMEOUT);
+        let found = stall(stamps(due, tick_age, packet_age), due, TIMEOUT, TIMEOUT);
 
         assert_eq!(found, expected);
     }
 
     #[test]
     fn each_stamp_has_its_own_timeout() {
-        let now = now();
-        let liveness = stamps(now, Duration::from_secs(20), Duration::from_secs(20));
+        let due = due();
+        let liveness = stamps(due, Duration::from_secs(20), Duration::from_secs(20));
 
         assert_eq!(
             stall(
                 liveness,
-                now,
+                due,
                 Duration::from_secs(30),
                 Duration::from_secs(10)
             ),
@@ -100,7 +108,7 @@ mod tests {
         assert_eq!(
             stall(
                 liveness,
-                now,
+                due,
                 Duration::from_secs(10),
                 Duration::from_secs(30)
             ),
@@ -109,14 +117,14 @@ mod tests {
     }
 
     #[test]
-    fn stamps_later_than_now_are_fresh() {
-        let now = now();
-        let later = now + Duration::from_secs(5);
+    fn stamps_later_than_the_look_was_due_are_fresh() {
+        let due = due();
+        let later = due + Duration::from_secs(5);
         let liveness = Liveness {
             last_tick: later,
             last_packet: later,
         };
 
-        assert_eq!(stall(liveness, now, TIMEOUT, TIMEOUT), None);
+        assert_eq!(stall(liveness, due, TIMEOUT, TIMEOUT), None);
     }
 }
