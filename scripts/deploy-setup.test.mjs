@@ -2215,11 +2215,13 @@ describe("setup.sh keys-backup and keys-restore, against stubs", { skip: SH }, (
   });
 });
 
-/** The runbook's uninstall line for the release's images: each by its digest, from RELEASE. */
+/** The runbook's uninstall lines for the release's images: each by its digest, from RELEASE. */
 const UNINSTALL_IMAGES = String.raw`docker image rm "$(sed -n 's/^server_image=\([^:@]*\):[^@]*@/\1@/p' RELEASE)" "$(sed -n 's/^agent_image=\([^:@]*\):[^@]*@/\1@/p' RELEASE)"`;
+const UNINSTALL_TRANSLATOR = String.raw`docker image rm "$(sed -n 's/^translator_image=\([^:@]*\):[^@]*@/\1@/p' RELEASE)"`;
 
-describe("the runbook's uninstall line for the images, against a stub docker", { skip: SH }, () => {
-  it("the runbook's uninstall removes the release's two images by their digests", () => {
+describe("the runbook's uninstall lines for images, against a stub docker", { skip: SH }, () => {
+  /** What docker is asked by `line`, in a folder with a release's RELEASE. */
+  function asked(line) {
     const dir = mkdtempSync(join(tmpdir(), "afkfleet-uninstall-"));
     made.push(dir);
     mkdirSync(join(dir, "bin"));
@@ -2230,18 +2232,30 @@ describe("the runbook's uninstall line for the images, against a stub docker", {
     );
     chmodSync(join(dir, "bin", "docker"), 0o755);
 
-    const done = spawnSync("/bin/sh", ["-c", UNINSTALL_IMAGES], {
+    const done = spawnSync("/bin/sh", ["-c", line], {
       cwd: dir,
       env: { PATH: `${join(dir, "bin")}:${process.env.PATH}` },
       encoding: "utf8",
     });
 
     assert.equal(done.status, 0, done.stderr);
-    assert.deepEqual(readFileSync(join(dir, "args"), "utf8").split("\n").filter(Boolean), [
+    return readFileSync(join(dir, "args"), "utf8").split("\n").filter(Boolean);
+  }
+
+  it("the runbook's uninstall removes the server's and the agent's images by their digests", () => {
+    assert.deepEqual(asked(UNINSTALL_IMAGES), [
       "image",
       "rm",
       `ghcr.io/noah-gabel/afkfleet-server@sha256:${"a".repeat(64)}`,
       `ghcr.io/noah-gabel/afkfleet-agent@sha256:${"b".repeat(64)}`,
+    ]);
+  });
+
+  it("the runbook's uninstall removes the translator's image by its digest", () => {
+    assert.deepEqual(asked(UNINSTALL_TRANSLATOR), [
+      "image",
+      "rm",
+      `ghcr.io/noah-gabel/afkfleet-translator@sha256:${"c".repeat(64)}`,
     ]);
   });
 });

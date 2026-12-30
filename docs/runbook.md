@@ -14,6 +14,7 @@
 - [Installing](#installing)
 - [First login and inviting friends](#first-login-and-inviting-friends)
 - [Settings](#settings)
+  - [The translator to Bedrock Edition](#the-translator-to-bedrock-edition)
 - [Updating](#updating)
 - [Backups](#backups)
 - [Keeping backups off the host](#keeping-backups-off-the-host)
@@ -53,6 +54,7 @@ Everything below is afkfleet's own, and [Uninstalling](#uninstalling) removes it
 - **The backups' folder,** `/srv/afkfleet-backups/backups` by default, owned by the server's user (65532), inside a folder only root changes.
 - **The SFTP account** `afkfleet-backup`, if you let your PC pull the backups: the account, its key file and one sshd drop-in.
 - **The keys' copies** under `/root`, until you move them off the host.
+- **If you turn it on,** [the translator to Bedrock Edition](#the-translator-to-bedrock-edition): the container `translator`, the network `afkfleet_bedrock` and one more image; no volume, and no port of the host's.
 - **If you use them:** a dynamic-DNS update (a root-only file and a systemd timer) and the firewall openings you made.
 
 Success, once afkfleet runs: the host's other services run as they did before, and nothing on the host is new but what this list names.
@@ -276,6 +278,26 @@ What `.env` can't express (another network for the agent, say) goes into a `comp
 docker compose up --detach --wait
 ```
 
+### The translator to Bedrock Edition
+
+A service beside the agent, for bots on servers of Minecraft's Bedrock Edition ([ADR-0070](adr/0070-the-translator-as-a-third-image.md)). It's off by default, and **no bot uses it yet**: a host needs it for nothing today. It shares a network with the agent alone, which leads nowhere else, and takes up to 1 GiB of memory.
+
+**To turn it on,** add `:compose.bedrock.yaml` to `COMPOSE_FILE` in `.env`: behind the proxy path's files and `compose.grpc.yaml` (or behind `compose.agent.yaml`, on [an agent's own host](#agents-on-other-hosts)), and before a `compose.override.yaml` of yours. Then check the line and apply it. The server and the agent start anew, as after every change of `.env`, so this agent's bots leave and come back. Success: `check`'s line about `.env` names "and the translator", and compose says `Healthy` for it.
+
+```sh
+sh setup.sh check
+docker compose up --detach --wait
+```
+
+**To turn it off,** take `:compose.bedrock.yaml` out of `COMPOSE_FILE` again, then run both lines below. The first ends its container, which would run on without `--remove-orphans`; the server and the agent start anew once more. The second removes its network, which compose leaves behind, and which an uninstall no longer finds (on an agent's own host it's `afkfleet-agent_bedrock`). Success: compose says `Removed` for the translator, and Docker answers with the network's name.
+
+```sh
+docker compose up --detach --wait --remove-orphans
+docker network rm afkfleet_bedrock
+```
+
+**What it says** is counts and fixed texts, never a name, an address or chat: its log tells that something failed and how often, not for whom. It writes no log file, and its one folder is in memory and empty again at every start.
+
 ## Updating
 
 Two commands. `fetch` downloads a newer release's files, checks them (the sums, every name, that no file of the release was changed here) and puts them in place; it never touches `.env`, `compose.override.yaml` or `ca.crt`, and refuses an older release or one that needs a newer install first. `update` takes a backup with the running server, pulls the new images and starts the server before the rest; it refuses while the running server is newer than the folder's release. Success: `fetch` ends with `ok: this folder holds release X.Y.Z's files` and `update` with `ok: afkfleet is updated`.
@@ -374,7 +396,7 @@ sh setup.sh update
   docker compose ps
   ```
   Apps keep their version, since an app never installs an older one: beside 0.2.1 they show an error where they ask for what it lacks, such as a bot's "What it sees". To update again, remove the lines and run `update` as above, on the server's host first.
-- **Going back** in general is never an older `fetch`, which refuses: it's the older release's images named in `.env`, as above. A server rolled back past a mode feature reads such modes as corrupt: switch the bots off them, or delete them, before you go back. A server rolled back to 0.4.1 or older can't read a bot that failed with "Kicked, the reason couldn't be read" either, and answers its bots list with an error while one is stored: reset every such bot before you go back ([ADR-0062](adr/0062-a-packet-azalea-cant-read.md), U4).
+- **Going back** in general is never an older `fetch`, which refuses: it's the older release's images named in `.env`, as above. If [the translator](#the-translator-to-bedrock-edition) is on and you go back to 0.5.1 or older, turn it off first: the folder keeps the newer release's files, so it would run on beside an agent that doesn't know it. A server rolled back past a mode feature reads such modes as corrupt: switch the bots off them, or delete them, before you go back. A server rolled back to 0.4.1 or older can't read a bot that failed with "Kicked, the reason couldn't be read" either, and answers its bots list with an error while one is stored: reset every such bot before you go back ([ADR-0062](adr/0062-a-packet-azalea-cant-read.md), U4).
 - **When `fetch` stops halfway** it leaves `.afkfleet-fetch` for a look and says why; `RELEASE` still names the old release. Fix what it named, then remove the folder and fetch again. Success: as above.
   ```sh
   rm -r .afkfleet-fetch
@@ -631,7 +653,7 @@ The old host is gone, and you have a backup (pulled by your PC) and [the keys' c
 
 ## Metrics
 
-The server and the agent answer `GET /metrics` in Prometheus' text format, each on a port of its own, on the project's `fleet` network alone: nothing publishes either, and no proxy reaches them. The server's listens on its fixed address there (`AFKFLEET_SERVER_FLEET_ADDRESS`, `172.30.0.10` by default) port 9480, the agent's on 9481. The `probe` service (Caddy's pinned image and its `wget`, as the nonroot user) reads them from inside. Success: `# HELP afkfleet_…` and `# TYPE …` lines, then a line per series, such as `afkfleet_refresh_token_reuses_total 0`.
+The server and the agent answer `GET /metrics` in Prometheus' text format, each on a port of its own, on the project's `fleet` network alone: nothing publishes either, and no proxy reaches them. (With [the translator](#the-translator-to-bedrock-edition) on, it reaches the agent's too, over the network the two share.) The server's listens on its fixed address there (`AFKFLEET_SERVER_FLEET_ADDRESS`, `172.30.0.10` by default) port 9480, the agent's on 9481. The `probe` service (Caddy's pinned image and its `wget`, as the nonroot user) reads them from inside. Success: `# HELP afkfleet_…` and `# TYPE …` lines, then a line per series, such as `afkfleet_refresh_token_reuses_total 0`.
 
 ```sh
 docker compose run --rm probe
@@ -935,10 +957,16 @@ docker compose down --volumes --remove-orphans
 sudo sh host/sftp-backups.sh uninstall
 ```
 
-Then the release's two images, still from the folder: they were pulled by digest, so they carry no tag, and each goes by the digest reference `RELEASE` names. Success: for each, an `Untagged:` line with its `…@sha256:` reference, then `Deleted:` lines.
+Then the server's and the agent's images, still from the folder: they were pulled by digest, so they carry no tag, and each goes by the digest reference `RELEASE` names. Success: for each, an `Untagged:` line with its `…@sha256:` reference, then `Deleted:` lines.
 
 ```sh
 docker image rm "$(sed -n 's/^server_image=\([^:@]*\):[^@]*@/\1@/p' RELEASE)" "$(sed -n 's/^agent_image=\([^:@]*\):[^@]*@/\1@/p' RELEASE)"
+```
+
+And the translator's, if you ever turned it on. Success: the same for it; "No such image" means that it was never pulled.
+
+```sh
+docker image rm "$(sed -n 's/^translator_image=\([^:@]*\):[^@]*@/\1@/p' RELEASE)"
 ```
 
 Then the folders, the keys' copies under `/root` (each by its name) and the dynamic-DNS update if you made one. Success: no output.

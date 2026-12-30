@@ -59,6 +59,7 @@ const STEPS = "crates/fleet-integration/tests/integration/smoke/ops/steps.rs";
 const OPS = "crates/fleet-integration/tests/integration/smoke/ops/mod.rs";
 const SMOKE = "crates/fleet-integration/tests/integration/smoke/mod.rs";
 const STACK = "crates/fleet-integration/tests/integration/smoke/stack.rs";
+const TRANSLATOR = "crates/fleet-integration/tests/integration/smoke/translator.rs";
 const SFTP = "crates/fleet-integration/tests/integration/sftp/mod.rs";
 const SETUP_TESTS = "scripts/deploy-setup.test.mjs";
 
@@ -66,6 +67,7 @@ const CRASH = "smoke::ops::slow_ops_restore_after_a_crash";
 const NEW_HOST = "smoke::ops::slow_ops_new_host_from_the_keys_copy";
 const SFTP_TEST = "sftp::slow_sftp_backups_account";
 const METRICS = "smoke::slow_smoke_with_caddy";
+const TRANSLATOR_TEST = "smoke::translator::slow_smoke_the_translator_in_its_cage";
 
 /** A Node case in deploy-setup.test.mjs. */
 const setupCase = (name) => `${SETUP_TESTS} › ${name}`;
@@ -372,15 +374,42 @@ export const TESTED = [
   },
   {
     line: String.raw`docker image rm "$(sed -n 's/^server_image=\([^:@]*\):[^@]*@/\1@/p' RELEASE)" "$(sed -n 's/^agent_image=\([^:@]*\):[^@]*@/\1@/p' RELEASE)"`,
-    test: setupCase("the runbook's uninstall removes the release's two images by their digests"),
+    test: setupCase(
+      "the runbook's uninstall removes the server's and the agent's images by their digests",
+    ),
     file: SETUP_TESTS,
     literal: "const UNINSTALL_IMAGES = String.raw`docker image rm",
+  },
+  {
+    line: String.raw`docker image rm "$(sed -n 's/^translator_image=\([^:@]*\):[^@]*@/\1@/p' RELEASE)"`,
+    test: setupCase("the runbook's uninstall removes the translator's image by its digest"),
+    file: SETUP_TESTS,
+    literal: "const UNINSTALL_TRANSLATOR = String.raw`docker image rm",
+  },
+  {
+    line: "docker compose up --detach --wait --remove-orphans",
+    test: TRANSLATOR_TEST,
+    file: TRANSLATOR,
+    literal: 'stack.typed(&["up", "--detach", "--wait", "--remove-orphans"], SLOW)',
+  },
+  {
+    line: "docker network rm afkfleet_bedrock",
+    test: TRANSLATOR_TEST,
+    file: TRANSLATOR,
+    literal: 'stack.docker(&["network", "rm", &network])',
   },
   {
     line: "docker compose down --volumes --remove-orphans",
     test: CRASH,
     file: STEPS,
     literal: 'self.ok(&["down", "--volumes", "--remove-orphans"], SLOW)',
+    also: [
+      {
+        test: TRANSLATOR_TEST,
+        file: TRANSLATOR,
+        literal: 'stack.typed(&["down", "--volumes", "--remove-orphans"], SLOW)',
+      },
+    ],
   },
 ];
 
