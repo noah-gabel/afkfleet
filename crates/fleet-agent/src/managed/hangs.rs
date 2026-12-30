@@ -23,7 +23,7 @@ use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
 use chrono::DateTime;
-use fleet_core::bot::{HangNote, Hangs};
+use fleet_core::bot::HangNote;
 use fleet_core::id::BotId;
 use fleet_runtime::HangKeeper;
 use serde::{Deserialize, Serialize};
@@ -82,7 +82,7 @@ impl HangFile {
                 if !notes.is_empty() {
                     info!(
                         bots = notes.len(),
-                        "bots of this agent hung within its last run; their counts go on"
+                        "bots of this agent hung in its earlier runs; what's no hour old still counts"
                     );
                 }
                 notes
@@ -122,7 +122,7 @@ impl HangFile {
             if let Some(error) = error {
                 warn!(
                     %error,
-                    "what's noted of the bots' hangs can't be written; if the agent starts again now, it counts fewer"
+                    "what's noted of the bots' hangs can't be written; an agent that starts again now goes on from what was written last"
                 );
             }
             // Also when it failed: the bots go on, and the next change writes
@@ -137,35 +137,19 @@ impl HangFile {
 #[serde(deny_unknown_fields)]
 struct Stored {
     version: u32,
-    bots: BTreeMap<BotId, StoredNote>,
-}
-
-/// What the file holds of one bot.
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum StoredNote {
-    /// [`HangNote::GoesOn`]: when each hang was, in milliseconds since 1970
-    /// in UTC.
-    HungAtMs(Vec<i64>),
-    /// [`HangNote::Stopped`].
-    Stopped,
+    /// When each bot's last hangs were, in milliseconds since 1970 in UTC.
+    hung_at_ms: BTreeMap<BotId, Vec<i64>>,
 }
 
 impl Stored {
     fn of(notes: &BTreeMap<BotId, HangNote>) -> Self {
-        let bots = notes.iter().filter_map(|(&bot, note)| {
-            let note = match note {
-                HangNote::Nothing => return None,
-                HangNote::GoesOn(hangs) => {
-                    StoredNote::HungAtMs(hangs.times().map(|at| at.timestamp_millis()).collect())
-                }
-                HangNote::Stopped => StoredNote::Stopped,
-            };
-            Some((bot, note))
-        });
+        let times = |note: &HangNote| note.times().map(|at| at.timestamp_millis()).collect();
         Self {
             version: VERSION,
-            bots: bots.collect(),
+            hung_at_ms: notes
+                .iter()
+                .map(|(&bot, note)| (bot, times(note)))
+                .collect(),
         }
     }
 
@@ -173,22 +157,14 @@ impl Stored {
         if self.version != VERSION {
             return Err(LoadError::Version(self.version));
         }
-        self.bots
+        self.hung_at_ms
             .into_iter()
-            .map(|(bot, note)| {
-                let note = match note {
-                    StoredNote::HungAtMs(times) => {
-                        let times = times
-                            .into_iter()
-                            .map(|time| {
-                                DateTime::from_timestamp_millis(time).ok_or(LoadError::Time)
-                            })
-                            .collect::<Result<Vec<_>, _>>()?;
-                        HangNote::GoesOn(Hangs::at(times))
-                    }
-                    StoredNote::Stopped => HangNote::Stopped,
-                };
-                Ok((bot, note))
+            .map(|(bot, times)| {
+                let times = times
+                    .into_iter()
+                    .map(|time| DateTime::from_timestamp_millis(time).ok_or(LoadError::Time))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok((bot, HangNote::at(times)))
             })
             .collect()
     }

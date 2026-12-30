@@ -33,9 +33,10 @@ use crate::time;
 ///   that ended because the server had gone silent
 ///   ([`DisconnectReason::LivenessTimeout`]).
 ///
-/// **A clock that jumps:** a hang that lies in the future, because the clock
-/// went back, counts from the next hang on as if it had been then. One that
-/// jumps ahead lets earlier hangs age sooner.
+/// **A clock that jumps** between two runs of the agent: a hang that lies in
+/// the future, because the clock went back, counts as if it was when the next
+/// run started ([`HangNote::as_of`]). One that jumps ahead lets earlier hangs
+/// age sooner.
 ///
 /// [`DisconnectReason::WatchdogTimeout`]: crate::disconnect::DisconnectReason::WatchdogTimeout
 /// [`DisconnectReason::LivenessTimeout`]: crate::disconnect::DisconnectReason::LivenessTimeout
@@ -70,11 +71,8 @@ impl Hangs {
     /// the newest.
     #[must_use]
     pub fn at(times: impl IntoIterator<Item = DateTime<Utc>>) -> Self {
-        let mut times: Vec<_> = times.into_iter().collect();
-        times.sort_unstable();
-        let mut newest = times.into_iter().rev();
         Self {
-            times: core::array::from_fn(|_| newest.next()),
+            times: newest(times),
         }
     }
 
@@ -82,84 +80,145 @@ impl Hangs {
     /// bot takes.
     #[must_use]
     pub fn one_more(self, now: DateTime<Utc>) -> Option<Self> {
-        let still_counts = self
-            .times()
-            .map(|hang| hang.min(now))
-            .filter(|&hang| time::elapsed(hang, now) <= Self::WINDOW);
-        let mut hangs = core::iter::once(now).chain(still_counts).fuse();
+        let so_far = still_counting(self.times(), now);
+        let mut hangs = core::iter::once(now).chain(so_far).fuse();
         let times = core::array::from_fn(|_| hangs.next());
         hangs.next().is_none().then_some(Self { times })
     }
 }
 
-/// What of a bot's hangs outlives the agent that runs it: a session that hung
-/// can end the agent, so an agent that starts again goes on from its notes
-/// (Plan.md P18.49).
+/// What of a bot's hangs outlives the agent that runs it: when the last ones
+/// were, the one that stopped the bot included (Plan.md P18.49). A session
+/// that hung can end the agent, so an agent that starts again goes on from its
+/// notes.
+///
+/// It says when and never what became of the bot: whether that is enough to
+/// stop it is worked out where a bot starts ([`starts_at`](Self::starts_at)),
+/// as of then. So a note that is older than [`Hangs::WINDOW`] says nothing any
+/// more, whatever came between.
 ///
 /// A bot's actor notes it at every change of its state, before anything is
 /// told or done about the change. So a hang is noted before the session it
 /// ended is torn down, and before the bot connects again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum HangNote {
-    /// The bot goes on without any: nothing to keep.
-    #[default]
-    Nothing,
-    /// The bot goes on after these.
-    GoesOn(Hangs),
-    /// The bot stopped at its last hang, until someone resets it.
-    Stopped,
+pub struct HangNote {
+    /// The newest first, with the empty places at the end.
+    times: [Option<DateTime<Utc>>; Hangs::MOST],
 }
 
 impl HangNote {
-    /// What to note of a bot in `state`, or `None` where what was noted
-    /// stays: a bot that stopped, paused or failed for another reason counts
-    /// none, and only a new run says that the earlier ones are over. An agent
-    /// that shuts down stops its bots, so that must change nothing.
+    /// The bot goes on without any: nothing to keep.
+    pub const NOTHING: Self = Self {
+        times: [None; Hangs::MOST],
+    };
+
+    /// The hangs at `times`, in any order: of more than stop a bot, the
+    /// newest.
     #[must_use]
-    pub const fn of(state: &BotState) -> Option<Self> {
-        match *state {
-            BotState::AwaitingSession { hangs, .. }
-            | BotState::Connecting { hangs, .. }
-            | BotState::Online { hangs, .. }
-            | BotState::Backoff { hangs, .. } => Some(match hangs.times {
-                [None, ..] => Self::Nothing,
-                _ => Self::GoesOn(hangs),
-            }),
-            BotState::Failed {
-                reason: FailReason::ConnectionHung,
-            } => Some(Self::Stopped),
-            BotState::Stopped
-            | BotState::Stopping { .. }
-            | BotState::Paused { .. }
-            | BotState::Failed { .. } => None,
+    pub fn at(times: impl IntoIterator<Item = DateTime<Utc>>) -> Self {
+        Self {
+            times: newest(times),
         }
     }
 
-    /// Where a bot with this note starts, when an agent takes it on again and
-    /// nothing else is known of it. The caller then applies the bot's desired
-    /// state.
-    pub fn starts_at(self, desired: DesiredRunState) -> Transition {
-        match (self, desired) {
-            (Self::GoesOn(hangs), DesiredRunState::Running) => Transition {
-                state: BotState::AwaitingSession {
-                    attempt: NonZeroU32::MIN,
-                    fresh: false,
-                    unread_kicks: UnreadKicks::NONE,
-                    hangs,
-                },
-                effects: vec![Effect::RequestSession { fresh: false }],
-            },
-            (Self::Stopped, _) => {
-                let reason = FailReason::ConnectionHung;
-                Transition {
-                    state: BotState::Failed { reason },
-                    effects: vec![Effect::Notify(BotNotification::Failed { reason })],
-                }
+    /// When each of them was, the newest first.
+    pub fn times(self) -> impl Iterator<Item = DateTime<Utc>> {
+        self.times.into_iter().flatten()
+    }
+
+    /// What to note of a bot whose state went from `old` to `new` at `now`,
+    /// or `None` where what was noted stays: a bot that stopped, paused or
+    /// failed for another reason counts no hangs, and only a new run says that
+    /// the earlier ones are over. An agent that shuts down stops its bots, so
+    /// that must change nothing.
+    #[must_use]
+    pub fn of(old: &BotState, new: &BotState, now: DateTime<Utc>) -> Option<Self> {
+        if let Some(hangs) = new.hangs() {
+            return Some(Self::at(hangs.times()));
+        }
+        let stopped_at_its_last = matches!(
+            new,
+            BotState::Failed {
+                reason: FailReason::ConnectionHung
             }
-            (Self::Nothing | Self::GoesOn(_), _) => Transition {
+        );
+        old.hangs()
+            .filter(|_| stopped_at_its_last)
+            .map(|so_far| Self::at(so_far.times().chain([now])))
+    }
+
+    /// What the note says at `now`: without the hangs that are over, and one
+    /// in the future, because the clock went back, as if it was now. A run
+    /// takes its notes on so, which makes it true that a hang counts for an
+    /// hour more at most, whatever the clock did between two runs.
+    #[must_use]
+    pub fn as_of(self, now: DateTime<Utc>) -> Self {
+        Self::at(still_counting(self.times(), now))
+    }
+
+    /// Where a bot with this note starts at `now`, when an agent takes it on
+    /// again and nothing else is known of it: failed after as many hangs as
+    /// stop a bot, and otherwise with the ones that still count. The caller
+    /// then applies the bot's desired state.
+    pub fn starts_at(self, desired: DesiredRunState, now: DateTime<Utc>) -> Transition {
+        let note = self.as_of(now);
+        if note.times().count() >= Hangs::MOST {
+            let reason = FailReason::ConnectionHung;
+            return Transition {
+                state: BotState::Failed { reason },
+                effects: vec![Effect::Notify(BotNotification::Failed { reason })],
+            };
+        }
+        if note == Self::NOTHING || desired == DesiredRunState::Stopped {
+            return Transition {
                 state: BotState::Stopped,
                 effects: Vec::new(),
+            };
+        }
+        Transition {
+            state: BotState::AwaitingSession {
+                attempt: NonZeroU32::MIN,
+                fresh: false,
+                unread_kicks: UnreadKicks::NONE,
+                hangs: Hangs::at(note.times()),
             },
+            effects: vec![Effect::RequestSession { fresh: false }],
+        }
+    }
+}
+
+/// Which of the hangs at `times` count at `now`: a hang does for
+/// [`Hangs::WINDOW`], and one in the future as if it was now.
+fn still_counting(
+    times: impl Iterator<Item = DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> impl Iterator<Item = DateTime<Utc>> {
+    times
+        .map(move |hang| hang.min(now))
+        .filter(move |&hang| time::elapsed(hang, now) <= Hangs::WINDOW)
+}
+
+/// The newest of `times`, the newest first, with the empty places at the end.
+fn newest<const N: usize>(
+    times: impl IntoIterator<Item = DateTime<Utc>>,
+) -> [Option<DateTime<Utc>>; N] {
+    let mut times: Vec<_> = times.into_iter().collect();
+    times.sort_unstable();
+    let mut newest = times.into_iter().rev();
+    core::array::from_fn(|_| newest.next())
+}
+
+impl BotState {
+    /// The hangs the state counts, if it's one that does.
+    pub(crate) const fn hangs(&self) -> Option<Hangs> {
+        match *self {
+            Self::AwaitingSession { hangs, .. }
+            | Self::Connecting { hangs, .. }
+            | Self::Online { hangs, .. }
+            | Self::Backoff { hangs, .. } => Some(hangs),
+            Self::Stopped | Self::Stopping { .. } | Self::Paused { .. } | Self::Failed { .. } => {
+                None
+            }
         }
     }
 }
@@ -176,17 +235,6 @@ impl super::BotState {
             *hangs = so_far;
         }
         self
-    }
-
-    /// The hangs the state counts, if it's one that does.
-    pub(crate) fn hangs(self) -> Option<Hangs> {
-        match self {
-            Self::AwaitingSession { hangs, .. }
-            | Self::Connecting { hangs, .. }
-            | Self::Online { hangs, .. }
-            | Self::Backoff { hangs, .. } => Some(hangs),
-            _ => None,
-        }
     }
 }
 
@@ -334,13 +382,20 @@ mod tests {
         ]
     }
 
+    fn note(seconds: &[i64]) -> HangNote {
+        HangNote::at(seconds.iter().map(|&second| at(second)))
+    }
+
     #[rstest]
-    #[case::none(Hangs::NONE, HangNote::Nothing)]
-    #[case::one(hangs_at(&[100]), HangNote::GoesOn(hangs_at(&[100])))]
-    #[case::two(hangs_at(&[100, 200]), HangNote::GoesOn(hangs_at(&[100, 200])))]
-    fn a_running_bots_hangs_are_noted(#[case] hangs: Hangs, #[case] expected: HangNote) {
-        for state in running(hangs) {
-            assert_eq!(HangNote::of(&state), Some(expected), "{state:?}");
+    #[case::none(&[])]
+    #[case::one(&[100])]
+    #[case::two(&[100, 200])]
+    fn a_running_bots_hangs_are_noted(#[case] hangs: &[i64]) {
+        for state in running(hangs_at(hangs)) {
+            for old in [state, BotState::Stopped, KEPT_HANGING] {
+                let noted = HangNote::of(&old, &state, at(300));
+                assert_eq!(noted, Some(note(hangs)), "{old:?} to {state:?}");
+            }
         }
     }
 
@@ -348,9 +403,26 @@ mod tests {
         reason: FailReason::ConnectionHung,
     };
 
+    /// The note says when, and nothing of what became of the bot.
     #[test]
-    fn a_bot_that_stopped_at_its_last_hang_is_noted_so() {
-        assert_eq!(HangNote::of(&KEPT_HANGING), Some(HangNote::Stopped));
+    fn the_hang_that_stopped_the_bot_is_noted_with_the_others() {
+        for state in running(hangs_at(&[100, 200])) {
+            assert_eq!(
+                HangNote::of(&state, &KEPT_HANGING, at(300)),
+                Some(note(&[100, 200, 300])),
+                "{state:?}"
+            );
+        }
+    }
+
+    /// It starts failed, by its note or the server's word: no hang came to
+    /// the noted ones.
+    #[test]
+    fn a_bot_that_starts_failed_leaves_its_note() {
+        assert_eq!(
+            HangNote::of(&BotState::Stopped, &KEPT_HANGING, at(300)),
+            None
+        );
     }
 
     /// An agent that shuts down stops its bots, and none of them starts
@@ -364,32 +436,52 @@ mod tests {
     })]
     #[case::failed_otherwise(BotState::Failed { reason: FailReason::CrashLoop })]
     fn a_bot_that_isnt_running_leaves_its_note(#[case] state: BotState) {
-        assert_eq!(HangNote::of(&state), None);
+        let [online, ..] = running(hangs_at(&[100, 200]));
+
+        assert_eq!(HangNote::of(&online, &state, at(300)), None);
+    }
+
+    /// Three hangs stop a bot only within the hour, and an old one says
+    /// nothing any more.
+    #[rstest]
+    #[case::nothing(&[], &[])]
+    #[case::young(&[100, 200, 300], &[100, 200, 300])]
+    #[case::exactly_an_hour_old(&[0], &[0])]
+    #[case::older(&[-1], &[])]
+    #[case::the_oldest_is_over(&[-1, 200, 300], &[200, 300])]
+    #[case::all_are_over(&[-3_000, -2_000, -1], &[])]
+    #[case::in_the_future(&[24 * HOUR, 24 * HOUR + 60], &[HOUR, HOUR])]
+    #[case::one_of_each(&[-1, 200, 24 * HOUR], &[200, HOUR])]
+    fn a_note_is_read_as_of_now(#[case] noted: &[i64], #[case] expected: &[i64]) {
+        assert_eq!(note(noted).as_of(at(HOUR)), note(expected));
     }
 
     #[rstest]
-    #[case::nothing(HangNote::Nothing, DesiredRunState::Running)]
-    #[case::nothing_and_not_to_run(HangNote::Nothing, DesiredRunState::Stopped)]
-    #[case::hangs_and_not_to_run(HangNote::GoesOn(hangs_at(&[100])), DesiredRunState::Stopped)]
+    #[case::nothing(&[], DesiredRunState::Running)]
+    #[case::nothing_and_not_to_run(&[], DesiredRunState::Stopped)]
+    #[case::hangs_and_not_to_run(&[100], DesiredRunState::Stopped)]
+    #[case::hangs_that_are_over(&[-3_000, -2_000, -1], DesiredRunState::Running)]
     fn a_bot_starts_stopped_where_there_is_nothing_to_go_on_from(
-        #[case] note: HangNote,
+        #[case] noted: &[i64],
         #[case] desired: DesiredRunState,
     ) {
-        let start = note.starts_at(desired);
+        let start = note(noted).starts_at(desired, at(HOUR));
 
         assert_eq!(start.state, BotState::Stopped);
         assert_eq!(start.effects, []);
     }
 
     /// It connects at once, as a bot does that an agent takes on, and its
-    /// next hangs go on from the noted ones.
-    #[test]
-    fn a_bot_goes_on_from_its_noted_hangs() {
-        let hangs = hangs_at(&[100, 200]);
+    /// next hangs go on from the noted ones that still count.
+    #[rstest]
+    #[case::young(&[100, 200], &[100, 200])]
+    #[case::one_is_over(&[-1, 200], &[200])]
+    #[case::it_had_stopped_and_one_is_over(&[-1, 100, 200], &[100, 200])]
+    #[case::the_clock_went_back(&[24 * HOUR, 24 * HOUR], &[HOUR, HOUR])]
+    fn a_bot_goes_on_from_its_noted_hangs(#[case] noted: &[i64], #[case] expected: &[i64]) {
+        let start = note(noted).starts_at(DesiredRunState::Running, at(HOUR));
 
-        let start = HangNote::GoesOn(hangs).starts_at(DesiredRunState::Running);
-
-        assert_eq!(start.state, running(hangs)[0]);
+        assert_eq!(start.state, running(hangs_at(expected))[0]);
         assert_eq!(start.effects, [Effect::RequestSession { fresh: false }]);
         // The Start of its desired state changes nothing of it.
         let rules = BotRules {
@@ -401,17 +493,19 @@ mod tests {
             .unwrap(),
             conflict_texts: ConflictTexts::default(),
         };
-        let started = transition(&start.state, BotEvent::Start, at(300), &rules);
+        let started = transition(&start.state, BotEvent::Start, at(HOUR), &rules);
         assert_eq!(started.state, start.state);
         assert_eq!(started.effects, []);
     }
 
     /// Whoever gave the bot knows nothing of its end, so it's told again.
     #[rstest]
-    #[case(DesiredRunState::Running)]
-    #[case(DesiredRunState::Stopped)]
-    fn a_bot_that_stopped_at_its_last_hang_stays_stopped(#[case] desired: DesiredRunState) {
-        let start = HangNote::Stopped.starts_at(desired);
+    #[case::to_run(DesiredRunState::Running)]
+    #[case::not_to_run(DesiredRunState::Stopped)]
+    fn a_bot_noted_with_three_hangs_within_the_hour_starts_failed(
+        #[case] desired: DesiredRunState,
+    ) {
+        let start = note(&[0, 100, 200]).starts_at(desired, at(HOUR));
 
         assert_eq!(start.state, KEPT_HANGING);
         let reason = FailReason::ConnectionHung;
@@ -419,6 +513,14 @@ mod tests {
             start.effects,
             [Effect::Notify(BotNotification::Failed { reason })]
         );
+    }
+
+    #[test]
+    fn a_note_holds_the_newest_as_many_as_stop_a_bot() {
+        assert_eq!(note(&[300, 100, 400, 200]), note(&[200, 300, 400]));
+        assert!(note(&[100, 200]).times().eq([at(200), at(100)]));
+        assert_eq!(note(&[]), HangNote::NOTHING);
+        assert_eq!(HangNote::default(), HangNote::NOTHING);
     }
 
     #[test]

@@ -72,7 +72,7 @@ where
         metrics,
     } = parts;
     // Before the run has a bot: what its last run noted of their hangs.
-    let hangs = KeptHangs::start(&plane.cert_file).await;
+    let hangs = KeptHangs::start(&plane.cert_file, anchor).await;
     let Built {
         fleet,
         supervisor,
@@ -173,11 +173,11 @@ impl KeptHangs {
     /// holds nothing up.
     const END: Duration = Duration::from_secs(2);
 
-    /// Reads what the agent's last run noted beside `cert_file`, and keeps it
-    /// there from now on.
-    async fn start(cert_file: &Path) -> Self {
+    /// Reads what the agent's last run noted beside `cert_file`, as of this
+    /// run's `anchor`, and keeps it there from now on.
+    async fn start(cert_file: &Path, anchor: DateTime<Utc>) -> Self {
         let file = HangFile::beside(cert_file);
-        let notes = HangNotes::new(file.load().await);
+        let notes = HangNotes::new(&file.load().await, anchor);
         let stop = CancellationToken::new();
         let mut task = JoinSet::new();
         task.spawn(file.keep(notes.keeper(), stop.clone()).in_current_span());

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{
-    BotEvent, BotNotification, BotSnapshot, BotState, Effect, Transition, transition,
+    BotEvent, BotNotification, BotSnapshot, BotState, Effect, HangNote, Transition, transition,
 };
 
 use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
@@ -93,10 +93,12 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         ended_on_its_own: bool,
         now: DateTime<Utc>,
     ) {
-        self.state = transition.state;
+        let old = core::mem::replace(&mut self.state, transition.state);
         if changed {
             // First of all: what comes next may end the agent (P18.49).
-            self.hangs.note(self.spec.id, &self.state).await;
+            if let Some(note) = HangNote::of(&old, &self.state, now) {
+                self.hangs.note(self.spec.id, note).await;
+            }
             self.changed(now, ended_on_its_own);
         }
         for effect in transition.effects {

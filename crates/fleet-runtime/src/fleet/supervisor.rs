@@ -258,13 +258,15 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             return Err(FleetError::AtCapacity);
         }
         let id = spec.id;
-        let start = match restore {
-            Some(sticky) => Transition {
+        let start = if let Some(sticky) = restore {
+            Transition {
                 state: sticky.into(),
                 effects: Vec::new(),
-            },
+            }
+        } else {
             // Its last run may have been in another process of this agent.
-            None => self.hangs.of(id).starts_at(spec.desired),
+            let now = self.clock.now();
+            self.hangs.of(id).starts_at(spec.desired, now)
         };
         let entry = Entry {
             snapshot: SnapshotOwner::new(BotSnapshot {

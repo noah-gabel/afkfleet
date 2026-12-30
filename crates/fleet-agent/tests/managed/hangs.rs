@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use chrono::DateTime;
+use chrono::{DateTime, Utc};
 use fleet_agent::managed::conductor::Instruction;
 use fleet_agent::managed::hangs::HangFile;
-use fleet_core::bot::{HangNote, Hangs};
+use fleet_core::bot::HangNote;
 use fleet_core::id::BotId;
 use fleet_runtime::HangNotes;
 use rstest::rstest;
@@ -18,25 +18,27 @@ use tokio_util::sync::CancellationToken;
 
 use crate::conductor::capture;
 use crate::pki::test_dir;
-use crate::rig::{Rig, assign, bot, spec, spec_on};
+use crate::rig::{Rig, anchor, assign, bot, spec, spec_on};
 
 type Notes = BTreeMap<BotId, HangNote>;
 
 const UNREAD: &str =
     "what was noted of the bots' hangs can't be read; every bot starts without any";
-const UNWRITTEN: &str = "what's noted of the bots' hangs can't be written; if the agent starts again now, it counts fewer";
+const UNWRITTEN: &str = "what's noted of the bots' hangs can't be written; an agent that starts again now goes on from what was written last";
 
 /// Hangs at the given milliseconds since the epoch.
 fn hangs(times: &[i64]) -> HangNote {
-    HangNote::GoesOn(Hangs::at(
-        times
-            .iter()
-            .map(|&time| DateTime::from_timestamp_millis(time).unwrap()),
-    ))
+    HangNote::at(times.iter().map(|&time| at(time)))
 }
 
-const FIRST: i64 = 1_790_000_000_123;
-const SECOND: i64 = 1_790_000_060_456;
+fn at(time: i64) -> DateTime<Utc> {
+    DateTime::from_timestamp_millis(time).unwrap()
+}
+
+/// Within the last minutes before the rig starts ([`anchor`]).
+const FIRST: i64 = 1_789_999_900_123;
+const SECOND: i64 = 1_789_999_960_456;
+const THIRD: i64 = 1_789_999_961_000;
 
 /// The file beside the certificate in `dir`.
 fn file_in(dir: &Path) -> HangFile {
@@ -55,8 +57,8 @@ struct Kept {
 
 impl Kept {
     fn start(file: &HangFile, notes: Notes) -> Self {
-        let spares = (100..110).map(|spare| (bot(spare), HangNote::Stopped));
-        let notes = HangNotes::new(notes.into_iter().chain(spares).collect());
+        let spares = (100..110).map(|spare| (bot(spare), hangs(&[FIRST])));
+        let notes = HangNotes::new(&notes.into_iter().chain(spares).collect(), anchor());
         let stop = CancellationToken::new();
         let task = tokio::spawn(file.clone().keep(notes.keeper(), stop.clone()));
         Self {
@@ -104,7 +106,7 @@ fn some_notes() -> Notes {
     Notes::from([
         (bot(1), hangs(&[FIRST])),
         (bot(2), hangs(&[FIRST, SECOND])),
-        (bot(3), HangNote::Stopped),
+        (bot(3), hangs(&[FIRST, SECOND, THIRD])),
     ])
 }
 
@@ -144,7 +146,7 @@ async fn an_agents_next_run_reads_what_its_last_one_noted() {
 
 /// What a later version of the agent must still read.
 #[tokio::test]
-async fn the_file_holds_a_version_and_each_bots_times_or_that_it_stopped() {
+async fn the_file_holds_a_version_and_each_bots_times() {
     let file = file_in(&test_dir("hangs", "format"));
 
     write(&file, &some_notes()).await;
@@ -153,7 +155,7 @@ async fn the_file_holds_a_version_and_each_bots_times_or_that_it_stopped() {
     assert_eq!(
         text_of(&file),
         format!(
-            r#"{{"version":1,"bots":{{"{one}":{{"hung_at_ms":[{FIRST}]}},"{two}":{{"hung_at_ms":[{SECOND},{FIRST}]}},"{three}":"stopped"}}}}"#
+            r#"{{"version":1,"hung_at_ms":{{"{one}":[{FIRST}],"{two}":[{SECOND},{FIRST}],"{three}":[{THIRD},{SECOND},{FIRST}]}}}}"#
         )
     );
 }
@@ -171,14 +173,14 @@ async fn a_missing_file_notes_nothing_and_isnt_worth_a_word() {
 
 #[rstest]
 #[case::empty("empty", String::new())]
-#[case::cut_off("cut_off", r#"{"version":1,"bots":{"#.to_owned())]
+#[case::cut_off("cut_off", r#"{"version":1,"hung_at_ms":{"#.to_owned())]
 #[case::no_object("no_object", "[1]".to_owned())]
-#[case::another_version("version", r#"{"version":2,"bots":{}}"#.to_owned())]
-#[case::more_than_it_knows("field", r#"{"version":1,"bots":{},"more":1}"#.to_owned())]
-#[case::no_bot("bot", r#"{"version":1,"bots":{"AfkBot1":"stopped"}}"#.to_owned())]
-#[case::no_note("note", format!(r#"{{"version":1,"bots":{{"{}":"paused"}}}}"#, bot(1)))]
-#[case::no_time("time", format!(r#"{{"version":1,"bots":{{"{}":{{"hung_at_ms":[{}]}}}}}}"#, bot(1), i64::MAX))]
-#[case::too_large("size", format!(r#"{{"version":1,"bots":{{}}}}{}"#, " ".repeat(1024 * 1024)))]
+#[case::another_version("version", r#"{"version":2,"hung_at_ms":{}}"#.to_owned())]
+#[case::more_than_it_knows("field", r#"{"version":1,"hung_at_ms":{},"more":1}"#.to_owned())]
+#[case::no_bot("bot", r#"{"version":1,"hung_at_ms":{"AfkBot1":[1]}}"#.to_owned())]
+#[case::no_note("note", format!(r#"{{"version":1,"hung_at_ms":{{"{}":"stopped"}}}}"#, bot(1)))]
+#[case::no_time("time", format!(r#"{{"version":1,"hung_at_ms":{{"{}":[{}]}}}}"#, bot(1), i64::MAX))]
+#[case::too_large("size", format!(r#"{{"version":1,"hung_at_ms":{{}}}}{}"#, " ".repeat(1024 * 1024)))]
 #[tokio::test]
 async fn a_file_that_cant_be_read_is_one_warning_and_no_notes(
     #[case] name: &str,
@@ -223,17 +225,34 @@ async fn whatever_was_there_is_replaced_whole() {
 }
 
 #[tokio::test]
-async fn of_more_times_than_a_bot_goes_on_with_the_newest_count() {
+async fn of_more_times_than_stop_a_bot_the_newest_count() {
     let file = file_in(&test_dir("hangs", "more_times"));
-    let (one, third) = (bot(1), SECOND + 1);
-    let text = format!(
-        r#"{{"version":1,"bots":{{"{one}":{{"hung_at_ms":[{FIRST},{third},{SECOND}]}}}}}}"#
-    );
+    let (one, fourth) = (bot(1), THIRD + 1);
+    let text =
+        format!(r#"{{"version":1,"hung_at_ms":{{"{one}":[{FIRST},{fourth},{SECOND},{THIRD}]}}}}"#);
     fs::write(file.path(), text).unwrap();
 
     let notes = file.load().await;
 
-    assert_eq!(notes, Notes::from([(one, hangs(&[SECOND, third]))]));
+    assert_eq!(notes, Notes::from([(one, hangs(&[SECOND, THIRD, fourth]))]));
+}
+
+/// What a run puts right of its last one's notes reaches the file, though no
+/// bot changes anything: the run after it reads it so.
+#[tokio::test]
+async fn what_a_runs_start_puts_right_is_written() {
+    let file = file_in(&test_dir("hangs", "put_right"));
+    write(&file, &some_notes()).await;
+    let now = at(SECOND);
+
+    let notes = HangNotes::new(&file.load().await, now);
+    let stop = CancellationToken::new();
+    stop.cancel();
+    file.clone().keep(notes.keeper(), stop).await;
+
+    let read = file.load().await;
+    assert_eq!(read.get(&bot(2)), Some(&hangs(&[FIRST, SECOND])));
+    assert_eq!(read.get(&bot(3)), Some(&hangs(&[FIRST, SECOND, SECOND])));
 }
 
 /// The bots go on without it, and the next change tries again.
@@ -268,22 +287,22 @@ async fn a_file_that_cant_be_written_is_a_warning_a_change_until_it_can() {
 /// next counts anew, and so does this agent, if it gets the bot again.
 #[tokio::test(start_paused = true)]
 async fn a_full_reconcile_forgets_the_hangs_of_every_bot_it_leaves_out() {
-    let mut rig = Rig::noted(some_notes());
+    let mut rig = Rig::noted(&some_notes());
     rig.hello().await;
 
     rig.instruct(Instruction::Reconcile(vec![assign(spec(2), None)]))
         .await;
 
-    assert_eq!(rig.hangs.of(bot(1)), HangNote::Nothing);
+    assert_eq!(rig.hangs.of(bot(1)), HangNote::NOTHING);
     assert_eq!(rig.hangs.of(bot(2)), hangs(&[FIRST, SECOND]));
-    assert_eq!(rig.hangs.of(bot(3)), HangNote::Nothing);
+    assert_eq!(rig.hangs.of(bot(3)), HangNote::NOTHING);
     rig.stop().await;
 }
 
 /// The bot never ran here: it still waited for another one's removal.
 #[tokio::test(start_paused = true)]
 async fn an_unassign_of_a_bot_that_waits_forgets_its_hangs() {
-    let mut rig = Rig::noted(some_notes());
+    let mut rig = Rig::noted(&some_notes());
     rig.hello().await;
     rig.instruct(Instruction::Reconcile(vec![
         assign(spec(1), None),
@@ -296,7 +315,7 @@ async fn an_unassign_of_a_bot_that_waits_forgets_its_hangs() {
 
     rig.instruct(Instruction::Unassign(bot(2))).await;
 
-    assert_eq!(rig.hangs.of(bot(2)), HangNote::Nothing);
+    assert_eq!(rig.hangs.of(bot(2)), HangNote::NOTHING);
     assert_eq!(rig.hangs.of(bot(1)), hangs(&[FIRST]));
     rig.stop().await;
 }

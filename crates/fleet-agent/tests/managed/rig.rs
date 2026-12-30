@@ -188,8 +188,8 @@ impl Rig {
 
     /// The rig of an agent whose last run left `notes`, its conductor
     /// running.
-    pub(crate) fn noted(notes: BTreeMap<BotId, HangNote>) -> Self {
-        let mut rig = Self::built(runtime(), HangNotes::new(notes));
+    pub(crate) fn noted(notes: &BTreeMap<BotId, HangNote>) -> Self {
+        let mut rig = Self::built(runtime(), HangNotes::new(notes, anchor()));
         rig.conduct();
         rig
     }

@@ -4,6 +4,7 @@
 //! The tests keep the notes themselves, in place of the agent's file: a new
 //! fleet gets exactly what the last one's keeper was handed.
 
+use core::time::Duration;
 use std::collections::BTreeMap;
 
 use fleet_core::bot::{
@@ -18,8 +19,8 @@ use fleet_testkit::mc::SessionController;
 use rstest::rstest;
 
 use crate::harness::{
-    BOT, Harness, OTHER, Setup, advance, emit, id, ms, running, secs, settle, spec, step_seconds,
-    stopped,
+    BOT, Harness, OTHER, Setup, advance, anchor, emit, id, ms, running, secs, settle, spec,
+    step_seconds, stopped,
 };
 
 const KEPT_HANGING: BotState = BotState::Failed {
@@ -28,10 +29,11 @@ const KEPT_HANGING: BotState = BotState::Failed {
 
 type Notes = BTreeMap<BotId, HangNote>;
 
-/// A fleet that starts with `notes`, and whoever keeps them.
+/// A fleet that starts with `notes`, and whoever keeps them. Every fleet
+/// starts at the same moment by the wall clock, [`anchor`].
 async fn fleet(notes: Notes) -> (Harness, HangKeeper) {
     let mut setup = Setup::new();
-    setup.hangs = HangNotes::new(notes);
+    setup.hangs = HangNotes::new(&notes, anchor());
     let keeper = setup.hangs.keeper();
     (setup.start().await, keeper)
 }
@@ -59,12 +61,25 @@ async fn joined(fleet: &Harness, bot: &str, index: usize) -> SessionController {
     controller
 }
 
-/// How many hangs `note` goes on with.
-fn count(note: Option<&HangNote>) -> usize {
-    match note {
-        Some(HangNote::GoesOn(hangs)) => hangs.times().count(),
-        other => panic!("{other:?} goes on with none"),
-    }
+/// How many hangs are noted of the test's bot.
+fn count(notes: &Notes) -> usize {
+    notes.get(&id(BOT)).map_or(0, |note| note.times().count())
+}
+
+/// `notes` as a fleet reads them that starts `later` than the one they were
+/// made in.
+fn read_later(notes: &Notes, later: Duration) -> Notes {
+    let moved = |note: &HangNote| HangNote::at(note.times().map(|hang| hang - later));
+    notes
+        .iter()
+        .map(|(&bot, note)| (bot, moved(note)))
+        .collect()
+}
+
+/// `count` hangs, the last one `ago` before the fleet starts and each of the
+/// others a minute earlier.
+fn hung(count: u32, ago: Duration) -> HangNote {
+    HangNote::at((0..count).map(|earlier| anchor() - ago - secs(60) * earlier))
 }
 
 /// The agent ends after each hang without a word, as if it was killed: the
@@ -80,7 +95,8 @@ async fn a_bot_that_hangs_once_in_each_fleet_stops_at_its_third() {
         hang(&controller).await;
         notes = kept(&mut keeper).await.expect("the hang is noted");
 
-        assert_eq!(count(notes.get(&id(BOT))), hangs);
+        assert_eq!(count(&notes), hangs);
+        notes = read_later(&notes, secs(60));
         fleet.task.abort();
     }
     let (fleet, mut keeper) = fleet(notes).await;
@@ -89,49 +105,70 @@ async fn a_bot_that_hangs_once_in_each_fleet_stops_at_its_third() {
 
     hang(&controller).await;
     notes = kept(&mut keeper).await.expect("the hang is noted");
-    assert_eq!(notes, Notes::from([(id(BOT), HangNote::Stopped)]));
+    assert_eq!(count(&notes), 3);
     assert_eq!(fleet.state(BOT).await, KEPT_HANGING);
     fleet.task.abort();
 
-    // And it stays stopped in the next one.
-    let (fleet, _keeper) = self::fleet(notes).await;
+    // And it stays stopped in the next one, as long as that runs.
+    let (fleet, _keeper) = self::fleet(read_later(&notes, secs(60))).await;
     fleet.apply(running(BOT, "AfkBot1")).await;
     advance(secs(2 * 3_600)).await;
     assert_eq!(fleet.state(BOT).await, KEPT_HANGING);
     assert_eq!(fleet.fake.session_count(), 0);
 }
 
-/// An hour later the earlier hangs are over, also in another fleet: the
-/// tests' clocks all start at the same moment, so the notes are moved back
-/// instead.
+/// Two hangs that are still young when the bot starts, and over when its
+/// next one comes.
 #[tokio::test(start_paused = true)]
 async fn hangs_older_than_an_hour_dont_count_in_the_next_fleet_either() {
-    let (first, mut keeper) = fleet(Notes::new()).await;
-    first.apply(running(BOT, "AfkBot1")).await;
-    let controller = joined(&first, BOT, 0).await;
-    hang(&controller).await;
-    let hung = kept(&mut keeper).await.expect("the hang is noted");
-    first.task.abort();
-    let Some(HangNote::GoesOn(hangs)) = hung.get(&id(BOT)) else {
-        panic!("{hung:?}");
-    };
-    let long_ago = hangs
-        .times()
-        .flat_map(|hang| [hang - secs(3_600), hang - secs(3_601)]);
-    let notes = Notes::from([(
-        id(BOT),
-        HangNote::GoesOn(fleet_core::bot::Hangs::at(long_ago)),
-    )]);
-    let (fleet, mut keeper) = fleet(notes).await;
+    let (fleet, mut keeper) = fleet(Notes::from([(id(BOT), hung(2, secs(3_520)))])).await;
     fleet.apply(running(BOT, "AfkBot1")).await;
     let controller = joined(&fleet, BOT, 0).await;
 
-    // 1 s after the first fleet's hang, by the clock both start anew.
-    advance(secs(1)).await;
+    step_seconds(60).await;
     hang(&controller).await;
 
     let notes = kept(&mut keeper).await.expect("the hang is noted");
-    assert_eq!(count(notes.get(&id(BOT))), 1);
+    assert_eq!(count(&notes), 1);
+    assert!(matches!(fleet.state(BOT).await, BotState::Backoff { .. }));
+}
+
+/// Three hangs were noted, and since then nothing: the bot was reset where
+/// the note couldn't be written, or the agent didn't run. An old note stops
+/// no bot.
+#[rstest]
+#[case::the_oldest_is_over(secs(3_481), 2)]
+#[case::they_are_all_over(secs(7_200), 0)]
+#[tokio::test(start_paused = true)]
+async fn an_old_note_fails_no_bot(#[case] ago: Duration, #[case] left: usize) {
+    let (fleet, mut keeper) = fleet(Notes::from([(id(BOT), hung(3, ago))])).await;
+    let notes = kept(&mut keeper).await.expect("the old ones are dropped");
+    assert_eq!(count(&notes), left);
+
+    fleet.apply(running(BOT, "AfkBot1")).await;
+
+    joined(&fleet, BOT, 0).await;
+}
+
+/// The clock went back a day between two runs: a noted hang counts for an
+/// hour more, and no longer, whether or not the bot hangs in between.
+#[tokio::test(start_paused = true)]
+async fn hangs_noted_in_the_future_are_over_an_hour_after_the_start() {
+    let ahead = HangNote::at([anchor() + secs(86_400), anchor() + secs(86_460)]);
+    let (fleet, mut keeper) = fleet(Notes::from([(id(BOT), ahead)])).await;
+    let notes = kept(&mut keeper).await.expect("they are put right");
+    assert_eq!(
+        notes,
+        Notes::from([(id(BOT), HangNote::at([anchor(), anchor()]))])
+    );
+    fleet.apply(running(BOT, "AfkBot1")).await;
+    let controller = joined(&fleet, BOT, 0).await;
+
+    step_seconds(3_571).await;
+    hang(&controller).await;
+
+    let notes = kept(&mut keeper).await.expect("the hang is noted");
+    assert_eq!(count(&notes), 1);
     assert!(matches!(fleet.state(BOT).await, BotState::Backoff { .. }));
 }
 
@@ -180,15 +217,15 @@ async fn a_fleet_that_shuts_down_keeps_its_notes() {
 
     fleet.fleet.shutdown(secs(10)).await.unwrap();
 
-    assert_eq!(count(notes.get(&id(BOT))), 1);
+    assert_eq!(count(&notes), 1);
     assert_eq!(kept(&mut keeper).await, None, "nothing changed since");
 }
 
-/// Whoever gave the bot knew nothing of its end, so it's told; and only a
-/// reset starts it, with no hang behind it.
+/// Whoever gave the bot knew nothing of its end, so it's told; and as long as
+/// the agent runs only a reset starts it, with no hang behind it.
 #[tokio::test(start_paused = true)]
-async fn a_bot_noted_as_stopped_is_reported_and_starts_at_its_reset() {
-    let (mut fleet, mut keeper) = fleet(Notes::from([(id(BOT), HangNote::Stopped)])).await;
+async fn a_bot_noted_with_three_hangs_is_reported_and_starts_at_its_reset() {
+    let (mut fleet, mut keeper) = fleet(Notes::from([(id(BOT), hung(3, secs(60)))])).await;
 
     fleet.apply(running(BOT, "AfkBot1")).await;
     advance(secs(3_600)).await;
@@ -220,7 +257,7 @@ async fn a_bot_given_as_paused_is_paused_whatever_is_noted() {
     let paused = PauseReason::Conflict {
         kind: ConflictKind::DuplicateLogin,
     };
-    let (fleet, _keeper) = fleet(Notes::from([(id(BOT), HangNote::Stopped)])).await;
+    let (fleet, _keeper) = fleet(Notes::from([(id(BOT), hung(3, secs(60)))])).await;
 
     fleet
         .fleet
@@ -232,18 +269,11 @@ async fn a_bot_given_as_paused_is_paused_whatever_is_noted() {
     assert_eq!(fleet.state(BOT).await, BotState::Paused { reason: paused });
 }
 
-fn two_hangs() -> HangNote {
-    HangNote::GoesOn(fleet_core::bot::Hangs::at([
-        crate::harness::anchor(),
-        crate::harness::anchor(),
-    ]))
-}
-
 /// A bot that isn't to run starts none, and when someone starts it later,
 /// its earlier hangs are over.
 #[tokio::test(start_paused = true)]
 async fn a_bot_that_was_stopped_begins_without_its_noted_hangs() {
-    let (fleet, mut keeper) = fleet(Notes::from([(id(BOT), two_hangs())])).await;
+    let (fleet, mut keeper) = fleet(Notes::from([(id(BOT), hung(2, secs(60)))])).await;
     fleet.apply(stopped(BOT, "AfkBot1")).await;
     assert_eq!(fleet.state(BOT).await, BotState::Stopped);
     assert_eq!(kept(&mut keeper).await, None);
@@ -255,9 +285,9 @@ async fn a_bot_that_was_stopped_begins_without_its_noted_hangs() {
 
 /// Whoever gets the bot next, or the same agent later, starts it anew.
 #[rstest]
-#[case::a_running_bot(two_hangs(), DesiredRunState::Running)]
-#[case::a_stopped_bot(two_hangs(), DesiredRunState::Stopped)]
-#[case::a_failed_bot(HangNote::Stopped, DesiredRunState::Running)]
+#[case::a_running_bot(hung(2, secs(60)), DesiredRunState::Running)]
+#[case::a_stopped_bot(hung(2, secs(60)), DesiredRunState::Stopped)]
+#[case::a_failed_bot(hung(3, secs(60)), DesiredRunState::Running)]
 #[tokio::test(start_paused = true)]
 async fn a_removed_bot_is_forgotten_and_no_other(
     #[case] note: HangNote,

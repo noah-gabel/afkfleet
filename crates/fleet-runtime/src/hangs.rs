@@ -10,10 +10,12 @@
 //!    before anything is told or done about the change. Where someone keeps
 //!    the notes, it waits until this one is kept, at most [`KEEP_TIMEOUT`]:
 //!    after that the bot goes on all the same.
-//! 2. **The supervisor reads** a bot's note when the bot is given to it and
+//! 2. **A run takes the last one's notes on** as of its start
+//!    ([`HangNote::as_of`]), and has them kept so.
+//! 3. **The supervisor reads** a bot's note when the bot is given to it and
 //!    nothing else says where it starts, and forgets it once the bot is
 //!    removed.
-//! 3. **A [`HangKeeper`]** is whoever writes the notes down, one at a time:
+//! 4. **A [`HangKeeper`]** is whoever writes the notes down, one at a time:
 //!    the managed agent, into a file. Without one the notes last as long as
 //!    the fleet, and nobody waits.
 
@@ -21,7 +23,8 @@ use core::time::Duration;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use fleet_core::bot::{BotState, HangNote};
+use chrono::{DateTime, Utc};
+use fleet_core::bot::HangNote;
 use fleet_core::id::BotId;
 use tokio::sync::watch;
 use tracing::warn;
@@ -49,11 +52,20 @@ struct Book {
 }
 
 impl HangNotes {
-    /// The notes of an earlier run.
+    /// The notes of an earlier run, taken on at `now`. What that changes of
+    /// them is to be kept: a hang set back from the future would otherwise
+    /// be set back again by every run, and never be over.
     #[must_use]
-    pub fn new(notes: BTreeMap<BotId, HangNote>) -> Self {
+    pub fn new(earlier: &BTreeMap<BotId, HangNote>, now: DateTime<Utc>) -> Self {
+        let notes: BTreeMap<_, _> = earlier
+            .iter()
+            .map(|(&bot, note)| (bot, note.as_of(now)))
+            .filter(|&(_, note)| note != HangNote::NOTHING)
+            .collect();
+        // Version 0 is what is kept already.
+        let version = u64::from(notes != *earlier);
         Self(Arc::new(Shared {
-            book: watch::Sender::new(Book { version: 0, notes }),
+            book: watch::Sender::new(Book { version, notes }),
             kept: watch::Sender::new(None),
         }))
     }
@@ -65,15 +77,15 @@ impl HangNotes {
         book.notes.get(&bot).copied().unwrap_or_default()
     }
 
-    /// Notes what `state` says of `bot`'s hangs, and waits until that is
-    /// kept; see the [module docs](self).
-    pub(crate) async fn note(&self, bot: BotId, state: &BotState) {
-        let Some(note) = HangNote::of(state) else {
-            return;
-        };
-        let Some(version) = self.change(|notes| match note {
-            HangNote::Nothing => notes.remove(&bot).is_some(),
-            HangNote::GoesOn(_) | HangNote::Stopped => notes.insert(bot, note) != Some(note),
+    /// Notes `note` of `bot`, and waits until that is kept; see the
+    /// [module docs](self).
+    pub(crate) async fn note(&self, bot: BotId, note: HangNote) {
+        let Some(version) = self.change(|notes| {
+            if note == HangNote::NOTHING {
+                notes.remove(&bot).is_some()
+            } else {
+                notes.insert(bot, note) != Some(note)
+            }
         }) else {
             return;
         };
@@ -82,7 +94,7 @@ impl HangNotes {
         if tokio::time::timeout(KEEP_TIMEOUT, kept).await.is_err() {
             warn!(
                 bot_id = %bot,
-                "the note of the bot's hangs wasn't kept in time; the bot goes on, and an agent that starts again may count fewer"
+                "the note of the bot's hangs wasn't kept in time; the bot goes on, and an agent that starts again may go on from an earlier note"
             );
         }
     }
@@ -118,7 +130,8 @@ impl HangNotes {
     }
 
     /// Whoever keeps the notes from now on: one at a time. The notes of the
-    /// earlier run are kept already.
+    /// earlier run are kept already, as far as the start changed nothing of
+    /// them.
     #[must_use]
     pub fn keeper(&self) -> HangKeeper {
         let done = 0;
@@ -185,10 +198,6 @@ impl Unkept {
 
 #[cfg(test)]
 mod tests {
-    use core::num::NonZeroU32;
-
-    use chrono::DateTime;
-    use fleet_core::bot::{FailReason, Hangs, UnreadKicks};
     use tokio::time::Instant;
 
     use super::*;
@@ -199,30 +208,22 @@ mod tests {
             .unwrap()
     }
 
-    fn hangs(times: &[i64]) -> Hangs {
-        Hangs::at(
-            times
-                .iter()
-                .map(|&time| DateTime::from_timestamp(time, 0).unwrap()),
-        )
+    fn at(second: i64) -> DateTime<Utc> {
+        DateTime::from_timestamp(second, 0).unwrap()
     }
 
-    /// A bot that waits to connect again after `hangs`.
-    fn after(hangs: Hangs) -> BotState {
-        BotState::Backoff {
-            attempt: NonZeroU32::MIN,
-            fresh: false,
-            unread_kicks: UnreadKicks::NONE,
-            hangs,
-        }
+    /// Hangs at the given seconds.
+    fn hangs(seconds: &[i64]) -> HangNote {
+        HangNote::at(seconds.iter().map(|&second| at(second)))
     }
-
-    const KEPT_HANGING: BotState = BotState::Failed {
-        reason: FailReason::ConnectionHung,
-    };
 
     fn at_100() -> HangNote {
-        HangNote::GoesOn(hangs(&[100]))
+        hangs(&[100])
+    }
+
+    /// The notes of an earlier run, taken on at second 200.
+    fn earlier(notes: impl IntoIterator<Item = (BotId, HangNote)>) -> HangNotes {
+        HangNotes::new(&notes.into_iter().collect(), at(200))
     }
 
     /// Has `note` started, and not done yet.
@@ -235,27 +236,21 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_note_is_read_back_until_the_bot_runs_without_hangs() {
         let notes = HangNotes::default();
-        assert_eq!(notes.of(bot(1)), HangNote::Nothing);
+        assert_eq!(notes.of(bot(1)), HangNote::NOTHING);
 
-        notes.note(bot(1), &after(hangs(&[100]))).await;
-        notes.note(bot(2), &KEPT_HANGING).await;
+        notes.note(bot(1), at_100()).await;
+        notes.note(bot(2), hangs(&[100, 110, 120])).await;
         assert_eq!(notes.of(bot(1)), at_100());
-        assert_eq!(notes.of(bot(2)), HangNote::Stopped);
+        assert_eq!(notes.of(bot(2)), hangs(&[100, 110, 120]));
 
-        // The agent shuts down: that is no new start.
-        notes.note(bot(1), &BotState::Stopped).await;
-        notes.note(bot(2), &BotState::Stopped).await;
-        assert_eq!(notes.of(bot(1)), at_100());
-        assert_eq!(notes.of(bot(2)), HangNote::Stopped);
-
-        notes.note(bot(1), &after(Hangs::NONE)).await;
-        assert_eq!(notes.of(bot(1)), HangNote::Nothing);
-        assert_eq!(notes.of(bot(2)), HangNote::Stopped);
+        notes.note(bot(1), HangNote::NOTHING).await;
+        assert_eq!(notes.of(bot(1)), HangNote::NOTHING);
+        assert_eq!(notes.of(bot(2)), hangs(&[100, 110, 120]));
     }
 
     #[tokio::test(start_paused = true)]
     async fn the_notes_of_an_earlier_run_are_there_from_the_start() {
-        let notes = HangNotes::new(BTreeMap::from([(bot(1), at_100())]));
+        let notes = earlier([(bot(1), at_100())]);
 
         assert_eq!(notes.of(bot(1)), at_100());
         // They are kept already.
@@ -266,12 +261,38 @@ mod tests {
         );
     }
 
+    /// The clock went back between two runs: from the start on the hang is
+    /// one of now, for the next run too, or it would never be an hour old.
+    #[tokio::test(start_paused = true)]
+    async fn hangs_from_the_future_and_over_ones_are_put_right_at_the_start_and_kept_so() {
+        let notes = earlier([
+            (bot(1), hangs(&[100, 86_400])),
+            (bot(2), hangs(&[-3_401])),
+            (bot(3), at_100()),
+        ]);
+        let mut keeper = notes.keeper();
+
+        let unkept = tokio::time::timeout(Duration::from_secs(60), keeper.changed()).await;
+
+        let put_right = BTreeMap::from([(bot(1), hangs(&[100, 200])), (bot(3), at_100())]);
+        assert_eq!(notes.of(bot(1)), hangs(&[100, 200]));
+        assert_eq!(notes.of(bot(2)), HangNote::NOTHING);
+        let unkept = unkept.expect("what the start changed is to be kept");
+        assert_eq!(unkept.notes(), &put_right);
+        // Once.
+        keeper.done(&unkept);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(60), keeper.changed())
+                .await
+                .is_err()
+        );
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_note_waits_until_its_keeper_is_done_with_it() {
         let notes = HangNotes::default();
         let mut keeper = notes.keeper();
-        let state = after(hangs(&[100]));
-        let mut note = Box::pin(notes.note(bot(1), &state));
+        let mut note = Box::pin(notes.note(bot(1), at_100()));
         assert!(waits(&mut note).await);
 
         let unkept = keeper.changed().await;
@@ -288,14 +309,13 @@ mod tests {
     async fn notes_that_come_together_are_kept_together() {
         let notes = HangNotes::default();
         let mut keeper = notes.keeper();
-        let state = after(hangs(&[100]));
-        let mut first = Box::pin(notes.note(bot(1), &state));
-        let mut second = Box::pin(notes.note(bot(2), &state));
+        let mut first = Box::pin(notes.note(bot(1), at_100()));
+        let mut second = Box::pin(notes.note(bot(2), at_100()));
         assert!(waits(&mut first).await);
         assert!(waits(&mut second).await);
 
         let unkept = keeper.changed().await;
-        let mut third = Box::pin(notes.note(bot(3), &state));
+        let mut third = Box::pin(notes.note(bot(3), at_100()));
         assert!(waits(&mut third).await);
         keeper.done(&unkept);
 
@@ -315,7 +335,7 @@ mod tests {
         let _keeper = notes.keeper();
         let started = Instant::now();
 
-        notes.note(bot(1), &after(hangs(&[100]))).await;
+        notes.note(bot(1), at_100()).await;
 
         assert_eq!(started.elapsed(), KEEP_TIMEOUT);
         assert_eq!(notes.of(bot(1)), at_100());
@@ -326,26 +346,25 @@ mod tests {
     async fn nobody_waits_for_a_keeper_that_is_gone() {
         let notes = HangNotes::default();
         let keeper = notes.keeper();
-        let state = after(hangs(&[100]));
-        let mut note = Box::pin(notes.note(bot(1), &state));
+        let mut note = Box::pin(notes.note(bot(1), at_100()));
         assert!(waits(&mut note).await);
 
         drop(keeper);
 
         assert!(!waits(&mut note).await);
         let started = Instant::now();
-        notes.note(bot(2), &state).await;
+        notes.note(bot(2), at_100()).await;
         assert_eq!(started.elapsed(), Duration::ZERO);
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_note_that_changes_nothing_is_not_kept_again() {
-        let notes = HangNotes::new(BTreeMap::from([(bot(1), at_100())]));
+        let notes = earlier([(bot(1), at_100())]);
         let mut keeper = notes.keeper();
         let started = Instant::now();
 
-        notes.note(bot(1), &after(hangs(&[100]))).await;
-        notes.note(bot(2), &after(Hangs::NONE)).await;
+        notes.note(bot(1), at_100()).await;
+        notes.note(bot(2), HangNote::NOTHING).await;
         notes.forget(bot(2));
         notes.retain(|_| true);
 
@@ -360,15 +379,14 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_forgotten_bot_is_gone_from_what_is_kept_next() {
-        let all = (1..=3).map(|n| (bot(n), at_100())).collect();
-        let notes = HangNotes::new(all);
+        let notes = earlier((1..=3).map(|n| (bot(n), at_100())));
         let mut keeper = notes.keeper();
 
         notes.forget(bot(1));
         notes.retain(|id| id != bot(2));
 
-        assert_eq!(notes.of(bot(1)), HangNote::Nothing);
-        assert_eq!(notes.of(bot(2)), HangNote::Nothing);
+        assert_eq!(notes.of(bot(1)), HangNote::NOTHING);
+        assert_eq!(notes.of(bot(2)), HangNote::NOTHING);
         assert_eq!(notes.of(bot(3)), at_100());
         let unkept = keeper.changed().await;
         assert_eq!(unkept.notes(), &BTreeMap::from([(bot(3), at_100())]));
