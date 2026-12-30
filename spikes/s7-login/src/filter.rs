@@ -100,6 +100,7 @@ pub enum Said {
     Whole,
     BotAnswered,
     Sounds,
+    Drops,
     Elsewhere,
     World,
 }
@@ -141,6 +142,7 @@ const PLUGIN: &[(&str, Said)] = &[
     ),
     ("the bot has its answer", Said::BotAnswered),
     ("sounds left out: N", Said::Sounds),
+    ("drops N of N from slot N", Said::Drops),
     ("the server sends the bot elsewhere", Said::Elsewhere),
     ("the bot is put into another world", Said::World),
 ];
@@ -678,6 +680,10 @@ mod tests {
         assert_eq!(
             plugin("sounds left out: 101 nanos=5"),
             said(Said::Sounds, &[101], Some(5))
+        );
+        assert_eq!(
+            plugin("drops 1 of 64 from slot 8 nanos=5"),
+            said(Said::Drops, &[1, 64, 8], Some(5))
         );
     }
 
