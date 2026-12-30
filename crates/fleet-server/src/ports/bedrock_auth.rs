@@ -10,7 +10,8 @@
 //!    Minecraft's Bedrock services, up to a [`BedrockSession`]. It lasts for
 //!    hours.
 //! 3. [`BedrockAuthProvider::multiplayer_token`]: for each connection, a
-//!    token signed for that connection's key.
+//!    token signed for that connection's key, which
+//!    [`SignedToken::into_login`] checks and makes the login of.
 //!
 //! Two kinds of key pairs, which [`BedrockKeys`] makes:
 //! - **The device's,** on P-256: Xbox Live ties an account's tokens to a
@@ -26,6 +27,8 @@
 //! the server either. A bot's agent gets the multiplayer token and its key,
 //! as it gets Java's session token (security rule 6).
 
+mod signed_token;
+
 use core::fmt;
 
 use async_trait::async_trait;
@@ -38,6 +41,8 @@ use super::msauth::{
     DeviceCode, DeviceFlow, Failure, MicrosoftTokens, MsAccessToken, PollOutcome, RefreshError,
     RefreshToken, XboxRefusal, check_token,
 };
+
+pub use self::signed_token::{LoginTokenError, MadeLogin, SignedToken};
 
 /// Why bytes aren't a [`DeviceKey`]. It never holds a byte of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -301,23 +306,6 @@ pub enum MultiplayerError {
     Failed(#[from] Failure),
 }
 
-/// A multiplayer token as the service gave it: nothing in it is checked yet.
-pub struct SignedToken {
-    /// The token's text.
-    pub token: SecretString,
-    /// When the service says it ends.
-    pub valid_until: DateTime<Utc>,
-}
-
-/// Only the end: whose token it is never reaches a log.
-impl fmt::Debug for SignedToken {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SignedToken")
-            .field("valid_until", &self.valid_until)
-            .finish_non_exhaustive()
-    }
-}
-
 /// A Bedrock account's sign-in, step by step. Every call is bounded and
 /// sends each request once: the callers own retries and backoff.
 #[async_trait]
@@ -358,7 +346,7 @@ pub trait BedrockAuthProvider: Send + Sync + fmt::Debug {
     ) -> Result<BedrockSession, BedrockSessionError>;
 
     /// Asks with `session` for a token signed for `key`, one connection's.
-    /// What comes back isn't checked.
+    /// What comes back isn't checked: [`SignedToken::into_login`] is.
     ///
     /// # Errors
     /// [`MultiplayerError::SessionRefused`] when the service no longer takes
@@ -493,25 +481,17 @@ mod tests {
     }
 
     #[test]
-    fn no_debug_shows_a_session_or_a_signed_token() {
+    fn no_debug_shows_a_session() {
         let at = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
         let session = BedrockSession {
             header: SessionHeader::try_from(secret("MCToken afkfleet-port-session-marker"))
                 .unwrap(),
             expires_at: at,
         };
-        let token = SignedToken {
-            token: secret("afkfleet-port-token-marker"),
-            valid_until: at,
-        };
 
         assert_eq!(
             format!("{session:?}"),
             format!("BedrockSession {{ header: SessionHeader(..), expires_at: {at:?} }}")
-        );
-        assert_eq!(
-            format!("{token:?}"),
-            format!("SignedToken {{ valid_until: {at:?}, .. }}")
         );
     }
 
