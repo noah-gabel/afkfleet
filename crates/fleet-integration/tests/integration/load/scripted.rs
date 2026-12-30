@@ -58,7 +58,7 @@ use fleet_core::script::{
     LookingAt, Position, Script, ScriptDraft, Snapshot,
 };
 use fleet_runtime::{
-    Fleet, FleetEventKind, FleetParts, OfflineCredentials, RuntimeConfig, ScriptEvent,
+    Fleet, FleetEventKind, FleetParts, HangNotes, OfflineCredentials, RuntimeConfig, ScriptEvent,
 };
 use fleet_script::{EXAMPLES, Instance, Moment, Outcome, Presence, compile};
 use fleet_testkit::mc::{EmitOutcome, FakeConnector, FakeEvents, FakeSession, SessionController};
@@ -603,6 +603,7 @@ impl Run {
             anchor: anchor(),
             seed: 1,
             stopwatch: Arc::new(OsStopwatch::start()),
+            hangs: HangNotes::default(),
         })
         .expect("a fleet");
         tokio::spawn(supervisor.run(stop.child_token()));

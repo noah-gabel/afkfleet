@@ -49,8 +49,8 @@ use fleet_core::mc::SessionEvent;
 use fleet_core::mode::{Action, ModeDefinition, Schedule, Step as ModeStep};
 use fleet_core::resilience::RetryPolicy;
 use fleet_runtime::{
-    ChatTicket, Fleet, FleetError, FleetEvent, FleetEventKind, FleetParts, RuntimeConfig,
-    SendChatError,
+    ChatTicket, Fleet, FleetError, FleetEvent, FleetEventKind, FleetParts, HangNotes,
+    RuntimeConfig, SendChatError,
 };
 use fleet_testkit::mc::{EmitOutcome, FakeConnector, SessionController};
 use proptest::collection::vec;
@@ -650,6 +650,7 @@ impl<'r> Chaos<'r> {
             anchor: anchor(),
             seed: case.seed,
             stopwatch: std::sync::Arc::new(fleet_testkit::stopwatch::ManualStopwatch::standing()),
+            hangs: HangNotes::default(),
         })
         .unwrap();
         connector.observe(fleet.subscribe());

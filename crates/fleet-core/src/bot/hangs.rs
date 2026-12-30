@@ -1,10 +1,15 @@
 //! [`Hangs`]: how often a bot's sessions hung within the last hour, and when
-//! that's enough to stop it (Plan.md P18.49).
+//! that's enough to stop it; and [`HangNote`], what of it outlives the agent
+//! (Plan.md P18.49).
 
+use core::num::NonZeroU32;
 use core::time::Duration;
 
 use chrono::{DateTime, Utc};
 
+use super::{
+    BotNotification, BotState, DesiredRunState, Effect, FailReason, Transition, UnreadKicks,
+};
 use crate::time;
 
 /// When the bot's last sessions hung: the ones the watchdog gave up because
@@ -21,7 +26,8 @@ use crate::time;
 /// It's part of the bot's running states, so
 /// [`transition`](super::transition) alone changes it, and
 /// [`restore`](super::restore) keeps it when the actor crashes:
-/// - It starts at none with every deliberate start.
+/// - It starts at none with every deliberate start. An agent that starts again
+///   is none: it goes on from what it noted ([`HangNote`]).
 /// - A hang adds one, also after a session that lasted the stable period.
 /// - Nothing else changes it: no kick, no lost connection, and no session
 ///   that ended because the server had gone silent
@@ -60,6 +66,18 @@ impl Hangs {
         self.times.into_iter().flatten()
     }
 
+    /// The hangs at `times`, in any order: of more than a bot goes on with,
+    /// the newest.
+    #[must_use]
+    pub fn at(times: impl IntoIterator<Item = DateTime<Utc>>) -> Self {
+        let mut times: Vec<_> = times.into_iter().collect();
+        times.sort_unstable();
+        let mut newest = times.into_iter().rev();
+        Self {
+            times: core::array::from_fn(|_| newest.next()),
+        }
+    }
+
     /// The hangs with one more at `now`, or `None` when that's the last the
     /// bot takes.
     #[must_use]
@@ -71,6 +89,79 @@ impl Hangs {
         let mut hangs = core::iter::once(now).chain(still_counts).fuse();
         let times = core::array::from_fn(|_| hangs.next());
         hangs.next().is_none().then_some(Self { times })
+    }
+}
+
+/// What of a bot's hangs outlives the agent that runs it: a session that hung
+/// can end the agent, so an agent that starts again goes on from its notes
+/// (Plan.md P18.49).
+///
+/// A bot's actor notes it at every change of its state, before anything is
+/// told or done about the change. So a hang is noted before the session it
+/// ended is torn down, and before the bot connects again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum HangNote {
+    /// The bot goes on without any: nothing to keep.
+    #[default]
+    Nothing,
+    /// The bot goes on after these.
+    GoesOn(Hangs),
+    /// The bot stopped at its last hang, until someone resets it.
+    Stopped,
+}
+
+impl HangNote {
+    /// What to note of a bot in `state`, or `None` where what was noted
+    /// stays: a bot that stopped, paused or failed for another reason counts
+    /// none, and only a new run says that the earlier ones are over. An agent
+    /// that shuts down stops its bots, so that must change nothing.
+    #[must_use]
+    pub const fn of(state: &BotState) -> Option<Self> {
+        match *state {
+            BotState::AwaitingSession { hangs, .. }
+            | BotState::Connecting { hangs, .. }
+            | BotState::Online { hangs, .. }
+            | BotState::Backoff { hangs, .. } => Some(if hangs.times[0].is_none() {
+                Self::Nothing
+            } else {
+                Self::GoesOn(hangs)
+            }),
+            BotState::Failed {
+                reason: FailReason::ConnectionHung,
+            } => Some(Self::Stopped),
+            BotState::Stopped
+            | BotState::Stopping { .. }
+            | BotState::Paused { .. }
+            | BotState::Failed { .. } => None,
+        }
+    }
+
+    /// Where a bot with this note starts, when an agent takes it on again and
+    /// nothing else is known of it. The caller then applies the bot's desired
+    /// state.
+    pub fn starts_at(self, desired: DesiredRunState) -> Transition {
+        match (self, desired) {
+            (Self::GoesOn(hangs), DesiredRunState::Running) => Transition {
+                state: BotState::AwaitingSession {
+                    attempt: NonZeroU32::MIN,
+                    fresh: false,
+                    unread_kicks: UnreadKicks::NONE,
+                    hangs,
+                },
+                effects: vec![Effect::RequestSession { fresh: false }],
+            },
+            (Self::Stopped, _) => {
+                let reason = FailReason::ConnectionHung;
+                Transition {
+                    state: BotState::Failed { reason },
+                    effects: vec![Effect::Notify(BotNotification::Failed { reason })],
+                }
+            }
+            (Self::Nothing | Self::GoesOn(_), _) => Transition {
+                state: BotState::Stopped,
+                effects: Vec::new(),
+            },
+        }
     }
 }
 
@@ -133,6 +224,9 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::bot::{BotEvent, BotRules, PauseReason, transition};
+    use crate::disconnect::{ConflictKind, ConflictTexts};
+    use crate::resilience::RetryPolicy;
 
     const HOUR: i64 = 3_600;
 
@@ -194,6 +288,137 @@ mod tests {
         assert_eq!(
             hangs_at(&[100, 200]).one_more(at(24 * HOUR)),
             Some(hangs_at(&[24 * HOUR]))
+        );
+    }
+
+    #[rstest]
+    #[case::none(&[], &[])]
+    #[case::one(&[100], &[100])]
+    #[case::the_oldest_first(&[100, 200], &[100, 200])]
+    #[case::the_newest_first(&[200, 100], &[100, 200])]
+    #[case::more_than_a_bot_goes_on_with(&[300, 100, 200], &[200, 300])]
+    fn hangs_are_read_back_from_their_times(#[case] times: &[i64], #[case] expected: &[i64]) {
+        let times = times.iter().map(|&time| at(time));
+
+        assert_eq!(Hangs::at(times), hangs_at(expected));
+    }
+
+    const N1: NonZeroU32 = NonZeroU32::MIN;
+
+    /// Every running state after `hangs`.
+    fn running(hangs: Hangs) -> [BotState; 4] {
+        [
+            BotState::AwaitingSession {
+                attempt: N1,
+                fresh: false,
+                unread_kicks: UnreadKicks::NONE,
+                hangs,
+            },
+            BotState::Connecting {
+                attempt: N1,
+                auth_retried: false,
+                unread_kicks: UnreadKicks::NONE,
+                hangs,
+            },
+            BotState::Online {
+                since: at(0),
+                attempt: N1,
+                unread_kicks: UnreadKicks::NONE,
+                hangs,
+            },
+            BotState::Backoff {
+                attempt: N1,
+                fresh: false,
+                unread_kicks: UnreadKicks::NONE,
+                hangs,
+            },
+        ]
+    }
+
+    #[rstest]
+    #[case::none(Hangs::NONE, HangNote::Nothing)]
+    #[case::one(hangs_at(&[100]), HangNote::GoesOn(hangs_at(&[100])))]
+    #[case::two(hangs_at(&[100, 200]), HangNote::GoesOn(hangs_at(&[100, 200])))]
+    fn a_running_bots_hangs_are_noted(#[case] hangs: Hangs, #[case] expected: HangNote) {
+        for state in running(hangs) {
+            assert_eq!(HangNote::of(&state), Some(expected), "{state:?}");
+        }
+    }
+
+    const KEPT_HANGING: BotState = BotState::Failed {
+        reason: FailReason::ConnectionHung,
+    };
+
+    #[test]
+    fn a_bot_that_stopped_at_its_last_hang_is_noted_so() {
+        assert_eq!(HangNote::of(&KEPT_HANGING), Some(HangNote::Stopped));
+    }
+
+    /// An agent that shuts down stops its bots, and none of them starts
+    /// anew by that.
+    #[rstest]
+    #[case::stopping(BotState::Stopping { restart: false })]
+    #[case::stopping_to_restart(BotState::Stopping { restart: true })]
+    #[case::stopped(BotState::Stopped)]
+    #[case::paused(BotState::Paused {
+        reason: PauseReason::Conflict { kind: ConflictKind::DuplicateLogin }
+    })]
+    #[case::failed_otherwise(BotState::Failed { reason: FailReason::CrashLoop })]
+    fn a_bot_that_isnt_running_leaves_its_note(#[case] state: BotState) {
+        assert_eq!(HangNote::of(&state), None);
+    }
+
+    #[rstest]
+    #[case::nothing(HangNote::Nothing, DesiredRunState::Running)]
+    #[case::nothing_and_not_to_run(HangNote::Nothing, DesiredRunState::Stopped)]
+    #[case::hangs_and_not_to_run(HangNote::GoesOn(hangs_at(&[100])), DesiredRunState::Stopped)]
+    fn a_bot_starts_stopped_where_there_is_nothing_to_go_on_from(
+        #[case] note: HangNote,
+        #[case] desired: DesiredRunState,
+    ) {
+        let start = note.starts_at(desired);
+
+        assert_eq!(start.state, BotState::Stopped);
+        assert_eq!(start.effects, []);
+    }
+
+    /// It connects at once, as a bot does that an agent takes on, and its
+    /// next hangs go on from the noted ones.
+    #[test]
+    fn a_bot_goes_on_from_its_noted_hangs() {
+        let hangs = hangs_at(&[100, 200]);
+
+        let start = HangNote::GoesOn(hangs).starts_at(DesiredRunState::Running);
+
+        assert_eq!(start.state, running(hangs)[0]);
+        assert_eq!(start.effects, [Effect::RequestSession { fresh: false }]);
+        // The Start of its desired state changes nothing of it.
+        let rules = BotRules {
+            retry: RetryPolicy::try_new(
+                Duration::from_secs(5),
+                Duration::from_secs(300),
+                Duration::from_secs(300),
+            )
+            .unwrap(),
+            conflict_texts: ConflictTexts::default(),
+        };
+        let started = transition(&start.state, BotEvent::Start, at(300), &rules);
+        assert_eq!(started.state, start.state);
+        assert_eq!(started.effects, []);
+    }
+
+    /// Whoever gave the bot knows nothing of its end, so it's told again.
+    #[rstest]
+    #[case(DesiredRunState::Running)]
+    #[case(DesiredRunState::Stopped)]
+    fn a_bot_that_stopped_at_its_last_hang_stays_stopped(#[case] desired: DesiredRunState) {
+        let start = HangNote::Stopped.starts_at(desired);
+
+        assert_eq!(start.state, KEPT_HANGING);
+        let reason = FailReason::ConnectionHung;
+        assert_eq!(
+            start.effects,
+            [Effect::Notify(BotNotification::Failed { reason })]
         );
     }
 

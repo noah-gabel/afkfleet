@@ -15,7 +15,7 @@ use fleet_core::id::BotId;
 use fleet_core::mc::SessionEvent;
 use fleet_core::mode::{Action, ModeDefinition, ModeDraft, Schedule, Step};
 use fleet_core::resilience::{CircuitPolicy, RetryPolicy};
-use fleet_runtime::{Fleet, FleetEvent, FleetEventKind, FleetParts, RuntimeConfig};
+use fleet_runtime::{Fleet, FleetEvent, FleetEventKind, FleetParts, HangNotes, RuntimeConfig};
 use fleet_testkit::mc::{EmitOutcome, FakeConnector, FakeCredentials, SessionController};
 use fleet_testkit::stopwatch::ManualStopwatch;
 use tokio::sync::broadcast;
@@ -174,6 +174,8 @@ pub(crate) struct Setup {
     /// What the fleet's scripts' hooks are timed by: standing still unless
     /// a test moves it.
     pub(crate) stopwatch: ManualStopwatch,
+    /// What's noted of the bots' hangs: nothing unless a test says so.
+    pub(crate) hangs: HangNotes,
 }
 
 impl Setup {
@@ -184,6 +186,7 @@ impl Setup {
             fake: FakeConnector::new(),
             credentials: FakeCredentials::new(),
             stopwatch: ManualStopwatch::standing(),
+            hangs: HangNotes::default(),
         }
     }
 
@@ -200,6 +203,7 @@ impl Setup {
             anchor: anchor(),
             seed: 1,
             stopwatch: Arc::new(self.stopwatch.clone()),
+            hangs: self.hangs.clone(),
         }
     }
 

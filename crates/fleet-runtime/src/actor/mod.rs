@@ -70,6 +70,7 @@ use crate::clock::RuntimeClock;
 use crate::config::RuntimeConfig;
 use crate::event::FleetEvent;
 use crate::facts::FactsSlot;
+use crate::hangs::HangNotes;
 use crate::look::{LOOK_TIMEOUT, LookError};
 use crate::metrics;
 use crate::script::{ScriptPrograms, ScriptSlot, ScriptTurns};
@@ -118,6 +119,9 @@ pub struct BotActorParts<C, P> {
     /// What a script's hook is timed by: the OS's monotonic clock in an
     /// agent, a manual one in tests (ADR-0040's amendment).
     pub stopwatch: Arc<dyn Stopwatch>,
+    /// What's noted of the fleet's hangs: the actor notes its bot's, before it
+    /// tells or does anything about them (P18.49).
+    pub hangs: HangNotes,
     /// Where the actor publishes the bot's snapshot. Its current value is
     /// the bot's last published snapshot, and each publish moves the bot in
     /// the `afkfleet_bots{state}` gauge (P4.9).
@@ -216,6 +220,7 @@ pub struct BotActor<C: MinecraftConnector, P> {
     programs: ScriptPrograms,
     turns: ScriptTurns,
     stopwatch: Arc<dyn Stopwatch>,
+    hangs: HangNotes,
     /// Whether the event being applied is a Stop: the mode it ends is
     /// ended in an orderly way (Plan.md P15.17).
     orderly: bool,
@@ -286,6 +291,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             programs,
             turns,
             stopwatch,
+            hangs,
             snapshot,
             breaker,
             start,
@@ -319,6 +325,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             programs,
             turns,
             stopwatch,
+            hangs,
             orderly: false,
             inbox,
             span: info_span!("bot", bot_id = %spec.id),
@@ -898,6 +905,7 @@ mod tests {
             programs: ScriptPrograms::new(),
             turns: ScriptTurns::new(),
             stopwatch: Arc::new(ManualStopwatch::standing()),
+            hangs: HangNotes::default(),
             snapshot: snapshots.publisher(),
             breaker: watch::Sender::new(CircuitBreaker::new(policy)),
             start: Transition {

@@ -41,7 +41,7 @@ use chrono::{DateTime, Utc};
 use fleet_core::bot::BotSpec;
 use fleet_core::mc::MinecraftConnector;
 use fleet_core::value::AgentName;
-use fleet_runtime::{Fleet, FleetParts, OfflineCredentials, ShutdownReport, Supervisor};
+use fleet_runtime::{Fleet, FleetParts, HangNotes, OfflineCredentials, ShutdownReport, Supervisor};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument as _, Span, error, info, info_span};
@@ -335,6 +335,7 @@ fn build<C: MinecraftConnector>(
         anchor,
         seed,
         stopwatch: Arc::new(crate::stopwatch::OsStopwatch::start()),
+        hangs: HangNotes::default(),
     })
     .map_err(StartupError::Setup)?;
     diagnostics::register();

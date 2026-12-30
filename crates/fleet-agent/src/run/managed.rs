@@ -20,7 +20,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use fleet_core::mc::MinecraftConnector;
 use fleet_core::value::{AgentCapacity, AgentVersion};
-use fleet_runtime::{Fleet, FleetParts, RuntimeClock, Supervisor};
+use fleet_runtime::{Fleet, FleetParts, HangNotes, RuntimeClock, Supervisor};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tonic::transport::Uri;
@@ -201,6 +201,7 @@ fn build<C: MinecraftConnector>(
         anchor,
         seed,
         stopwatch: Arc::new(crate::stopwatch::OsStopwatch::start()),
+        hangs: HangNotes::default(),
     })
     .map_err(StartupError::Setup)?;
     diagnostics::register();

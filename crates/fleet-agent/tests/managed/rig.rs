@@ -22,7 +22,7 @@ use fleet_core::mode::ModePreset;
 use fleet_core::resilience::{CircuitPolicy, RetryPolicy};
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion, McUsername};
 use fleet_proto::control::{AgentMessage, Assignment, BotEventKind, Hello, SessionGrant};
-use fleet_runtime::{Fleet, FleetParts, RuntimeClock, RuntimeConfig};
+use fleet_runtime::{Fleet, FleetParts, HangNotes, RuntimeClock, RuntimeConfig};
 use fleet_testkit::mc::{EmitOutcome, FakeConnector, SessionController};
 use tokio::task::JoinSet;
 use tokio_stream::StreamExt as _;
@@ -198,6 +198,7 @@ impl Rig {
             anchor: anchor(),
             seed: 1,
             stopwatch: Arc::new(fleet_testkit::stopwatch::ManualStopwatch::standing()),
+            hangs: HangNotes::default(),
         })
         .unwrap();
         let (inbox, instructions) = conductor::inbox();

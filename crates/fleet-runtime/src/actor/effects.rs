@@ -82,8 +82,9 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         }
     }
 
-    /// Takes on `transition` at `now`: its state, published if `changed`,
-    /// then its effects, in order.
+    /// Takes on `transition` at `now`: its state, which is noted
+    /// ([`HangNotes`](crate::HangNotes)) and published if `changed`, then its
+    /// effects, in order.
     async fn enter(
         &mut self,
         transition: Transition,
@@ -93,6 +94,8 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
     ) {
         self.state = transition.state;
         if changed {
+            // First of all: what comes next may end the agent (P18.49).
+            self.hangs.note(self.spec.id, &self.state).await;
             self.changed(now, ended_on_its_own);
         }
         for effect in transition.effects {

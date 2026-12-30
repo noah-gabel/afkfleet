@@ -31,7 +31,7 @@ use fleet_core::resilience::{CircuitBreaker, CircuitPolicy, RetryPolicy};
 use fleet_core::time;
 use fleet_runtime::{
     ActorExit, BotActor, BotActorParts, BotCommand, BotInbox, ChatBucket, ChatError, ChatTickets,
-    CrashedTask, FleetEvent, FleetEventKind, InboxError, RuntimeClock, RuntimeConfig,
+    CrashedTask, FleetEvent, FleetEventKind, HangNotes, InboxError, RuntimeClock, RuntimeConfig,
     SnapshotOwner,
 };
 use fleet_testkit::mc::{
@@ -227,6 +227,7 @@ struct Setup {
     script: fleet_runtime::ScriptSlot,
     /// What a script's hooks are timed by.
     stopwatch: fleet_testkit::stopwatch::ManualStopwatch,
+    hangs: HangNotes,
 }
 
 impl Setup {
@@ -249,6 +250,7 @@ impl Setup {
             breaker: None,
             script: fleet_runtime::ScriptSlot::new(),
             stopwatch: fleet_testkit::stopwatch::ManualStopwatch::standing(),
+            hangs: HangNotes::default(),
         }
     }
 
@@ -283,6 +285,7 @@ impl Setup {
             programs: fleet_runtime::ScriptPrograms::new(),
             turns: fleet_runtime::ScriptTurns::new(),
             stopwatch: std::sync::Arc::new(self.stopwatch.clone()),
+            hangs: self.hangs.clone(),
             snapshot: snapshot.publisher(),
             breaker: breaker_tx,
             start: self.start,

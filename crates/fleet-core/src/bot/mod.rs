@@ -38,7 +38,8 @@
 //! published, without skipping the backoff. A [`StickyState`] is a Paused or
 //! Failed state that outlives the actor and the agent: the server passes it
 //! back when it assigns the bot, so a bot never connects over a human playing
-//! on its account (ADR-0013).
+//! on its account (ADR-0013). A [`HangNote`] is what of a bot's hangs outlives
+//! the agent: the agent keeps it itself, and goes on from it.
 //!
 //! The actor's side of the contract:
 //! - It holds the session credentials; events carry none.
@@ -68,7 +69,7 @@ mod unread_kicks;
 pub use chat::{ChatFacts, ChatRefusal, judge_chat};
 pub use effect::{BotNotification, Effect};
 pub use event::BotEvent;
-pub use hangs::Hangs;
+pub use hangs::{HangNote, Hangs};
 pub use last_state::{LastReport, LastState, LastStateError};
 pub use lifecycle::{CommandEffect, CommandFacts, CommandRefusal, Lifecycle, Reach, judge_command};
 pub use restore::restore;
