@@ -141,8 +141,9 @@ enum Op {
     /// The bot's next connects panic, and its session is kicked so they
     /// come one backoff apart.
     CrashBurst(usize),
-    /// The bot's next sessions join and then never tick again, this many.
-    HangBurst(usize),
+    /// The bot's next sessions never tick again, this many: `true` once they
+    /// joined, `false` before.
+    HangBurst(usize, bool),
     /// A changed spec, applied.
     Spec(SpecChange),
     Restart,
@@ -235,7 +236,12 @@ fn op() -> BoxedStrategy<Op> {
         (6, just(Op::Panic(CrashAt::Perform))),
         (3, just(Op::Panic(CrashAt::Teardown))),
         (3, (1..=MAX_CRASHES).prop_map(Op::CrashBurst).boxed()),
-        (2, (1..=Hangs::MOST).prop_map(Op::HangBurst).boxed()),
+        (
+            2,
+            (1..=Hangs::MOST, any::<bool>())
+                .prop_map(|(count, joined)| Op::HangBurst(count, joined))
+                .boxed(),
+        ),
         (2, just(Op::Spec(SpecChange::Mode))),
         (3, just(Op::Spec(SpecChange::Server))),
         (3, just(Op::Spec(SpecChange::Desired))),
@@ -275,6 +281,8 @@ enum Join {
     Never,
     /// It joins, and then its game stands still.
     Hang,
+    /// It hangs before it joins.
+    HangFirst,
 }
 
 /// The test's server side, shared with its task: it joins every new
@@ -289,7 +297,7 @@ struct Server {
     delays: BTreeMap<BotId, Duration>,
     /// The bots whose session an auth rejection reached, in order.
     rejected: Vec<BotId>,
-    /// The sessions that stood still from their join on.
+    /// The sessions that stood still from their join on, or before it.
     hung: Vec<SessionController>,
 }
 
@@ -337,6 +345,10 @@ async fn serve(
             Some(Join::Hang) => {
                 let _ = controller.emit(SessionEvent::Joined);
                 controller.freeze_ticks();
+                server.lock().unwrap().hung.push(controller);
+            }
+            Some(Join::HangFirst) => {
+                controller.hang();
                 server.lock().unwrap().hung.push(controller);
             }
             Some(Join::Never) => {
@@ -992,9 +1004,10 @@ impl<'r> Chaos<'r> {
             }
             Op::Panic(place) => self.panic(index, place),
             Op::CrashBurst(count) => self.crash_burst(index, count),
-            Op::HangBurst(count) => {
+            Op::HangBurst(count, joined) => {
+                let join = if joined { Join::Hang } else { Join::HangFirst };
                 for _ in 0..count {
-                    self.join(id, Join::Hang);
+                    self.join(id, join);
                 }
             }
             Op::Spec(_)

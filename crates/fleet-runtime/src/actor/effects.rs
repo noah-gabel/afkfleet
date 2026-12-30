@@ -21,6 +21,7 @@ use fleet_core::resilience::CircuitBreaker;
 use fleet_core::time;
 use rand::rngs::StdRng;
 use rand::{Rng as _, SeedableRng as _};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument as _, debug, error, info, warn};
 
@@ -133,7 +134,8 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             self.retry = None;
         }
         if matches!(self.state, BotState::Online { .. }) {
-            // The watchdog checks only while the bot is Online (P4.6).
+            // From here on it's the stamps that count (P4.6), no longer the
+            // deadline of the join.
             self.arm_watchdog();
         } else {
             self.respawn = None;
@@ -238,6 +240,11 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             Ok(Ok((handle, events))) => {
                 self.generation = self.generation.saturating_add(1);
                 let token = self.run_token.child_token();
+                // The session's own timeout runs from before now, so it ends
+                // long before this one unless its thread hangs.
+                let join_by = Instant::now()
+                    .checked_add(self.config.connect_timeout)
+                    .and_then(|timeout| timeout.checked_add(self.config.watchdog_timeout));
                 // Reads nothing while nobody watches the bot's facts, and ends
                 // with the session (ADR-0063).
                 self.readers.spawn(
@@ -249,12 +256,14 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
                 self.session = Some(Session {
                     handle,
                     generation: self.generation,
+                    join_by,
                     token,
                     runner: None,
                     held: Arc::new(AtomicBool::new(false)),
                     name,
                 });
                 self.session_events = Some(events);
+                self.arm_watchdog();
             }
             Ok(Err(ConnectError::HostUnavailable)) => {
                 self.connect_failed(ConnectFailure::HostUnavailable);

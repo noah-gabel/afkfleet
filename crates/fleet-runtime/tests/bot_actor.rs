@@ -2560,21 +2560,111 @@ async fn a_hung_session_is_given_up_though_every_look_comes_late() {
     assert_eq!(hangs(bot.state()), [bot.clock.now()]);
 }
 
+/// The connector ends a session that takes too long to join, by the connect
+/// timeout. Until then nothing about its stamps ends it.
 #[tokio::test(start_paused = true)]
-async fn the_watchdog_checks_only_while_the_bot_is_online() {
+async fn a_connecting_sessions_stamps_are_not_looked_at() {
     let bot = Setup::new(running()).start().await;
     let controller = bot.session(0).await;
     controller.freeze_ticks();
     controller.freeze_packets();
 
-    tick_seconds(60).await;
+    tick_seconds(59).await;
 
-    assert_eq!(
-        bot.state(),
-        connecting(n(1)),
-        "the connect timeout covers it"
-    );
+    assert_eq!(bot.state(), connecting(n(1)));
     assert_eq!(bot.last_disconnect(), None);
+}
+
+/// The connect timeout runs where the session runs, so one that hangs can't
+/// end itself by it: the bot gives it up the watchdog's timeout later.
+#[tokio::test(start_paused = true)]
+async fn a_session_that_hangs_before_it_joined_is_given_up_and_counted() {
+    let bot = Setup::new(running()).start().await;
+    let controller = bot.session(0).await;
+    controller.hang();
+
+    tick_seconds(59).await;
+    assert_eq!(bot.state(), connecting(n(1)));
+    tick_seconds(1).await;
+
+    assert_eq!(bot.state(), after_hangs(backoff(n(1)), &[bot.clock.now()]));
+    assert_eq!(
+        bot.last_disconnect(),
+        Some(DisconnectReason::WatchdogTimeout)
+    );
+    assert!(controller.is_torn_down());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_third_session_that_hangs_before_it_joined_stops_the_bot() {
+    let bot = Setup::new(running()).start().await;
+
+    for index in 0..3 {
+        bot.session(index).await.hang();
+        tick_seconds(60).await;
+        advance(secs(60)).await;
+    }
+
+    assert_eq!(bot.state(), KEPT_HANGING);
+    assert_eq!(bot.connects(), 3);
+}
+
+/// A server that answers slowly or not at all is the connector's to tell.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_never_lets_the_bot_join_counts_no_hang() {
+    let bot = Setup::new(running()).start().await;
+
+    for index in 0..4 {
+        let controller = bot.session(index).await;
+        controller.freeze_packets();
+        tick_seconds(30).await;
+        emit(
+            &controller,
+            SessionEvent::ConnectionFailed(ConnectFailure::TimedOut),
+        );
+        settle().await;
+        assert!(matches!(bot.state(), BotState::Backoff { .. }));
+        assert_eq!(hangs(bot.state()).len(), 0);
+        advance(secs(900)).await;
+    }
+
+    assert_eq!(bot.connects(), 5);
+}
+
+/// The connector's timeout is as late as the bot's own then, so it goes
+/// first.
+#[rstest]
+#[case::the_connector_ends_it(SessionEvent::ConnectionFailed(ConnectFailure::TimedOut), false)]
+#[case::it_joins_after_all(SessionEvent::Joined, true)]
+#[tokio::test(start_paused = true)]
+async fn a_machine_that_stood_still_while_a_bot_connected_counts_no_hang(
+    #[case] event: SessionEvent,
+    #[case] online: bool,
+) {
+    let bot = Setup::new(running()).start().await;
+    let controller = bot.session(0).await;
+    tick_seconds(5).await;
+
+    advance(secs(300)).await;
+    assert_eq!(bot.state(), connecting(n(1)));
+    emit(&controller, event);
+    tick_seconds(5).await;
+
+    assert_eq!(matches!(bot.state(), BotState::Online { .. }), online);
+    assert_eq!(hangs(bot.state()).len(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_that_hangs_while_the_bot_connects_and_the_machine_stands_still_is_given_up() {
+    let bot = Setup::new(running()).start().await;
+    let controller = bot.session(0).await;
+    controller.hang();
+
+    advance(secs(300)).await;
+    assert_eq!(bot.state(), connecting(n(1)));
+    tick_seconds(1).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
 }
 
 #[tokio::test(start_paused = true)]

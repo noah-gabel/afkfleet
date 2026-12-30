@@ -9,7 +9,8 @@ use fleet_core::mc::Liveness;
 /// How an online session stalled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stall {
-    /// No tick for the watchdog timeout: the session hung.
+    /// No tick for the watchdog timeout: the session hung. Also one that
+    /// hadn't joined that long after its connect timeout.
     Tick,
     /// No packet for the liveness timeout: the server froze or the link
     /// died. Ticks are client-side and keep going then.

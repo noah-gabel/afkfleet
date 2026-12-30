@@ -24,7 +24,8 @@ pub struct RuntimeConfig {
     pub session_request_timeout: Duration,
     /// How long a session may take from `connect()` until the bot has
     /// joined (Appendix A, ADR-0011). The actor also bounds `connect()`
-    /// itself with it.
+    /// itself with it, and gives a session that hasn't ended itself by
+    /// `watchdog_timeout` later up as hung.
     pub connect_timeout: Duration,
     /// How many commands a bot actor's inbox holds. A command beyond that is
     /// refused instead of waiting.
@@ -61,7 +62,7 @@ pub struct RuntimeConfig {
     /// `packet_liveness_timeout_secs`; ADR-0008 §5). Shorter or longer than
     /// `watchdog_timeout`, it never hides a session that hung.
     pub packet_liveness_timeout: Duration,
-    /// How often the watchdog checks while the bot is Online, so a session is
+    /// How often the watchdog checks while the bot has a session, so one is
     /// given up at most one period after its timeout. A check that comes late,
     /// because the machine stood still, judges the session as of when it was
     /// due and leaves the rest to the next one. A zero period counts as 1 ms,

@@ -36,6 +36,7 @@ pub(crate) mod watchdog;
 
 use core::fmt;
 use core::future::Future;
+use core::mem::discriminant;
 use core::ops::ControlFlow;
 use core::pin::Pin;
 use core::time::Duration;
@@ -243,7 +244,7 @@ pub struct BotActor<C: MinecraftConnector, P> {
     /// A death the actor is respawning, from `Effect::Respawn` until the
     /// server confirms it with `Respawned` (ADR-0020, S23).
     death_open: bool,
-    /// The watchdog's next check and when it's due, while the bot is Online.
+    /// The watchdog's next check and when it's due, while the bot has a session.
     watchdog: Slot<Instant>,
     session: Option<Session<C::Session>>,
     session_events: Option<C::Events>,
@@ -650,23 +651,36 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
     /// session with `WatchdogTimeout`, a stall of the server's with
     /// `LivenessTimeout`, after the ready session events; otherwise the next
     /// check is armed.
+    ///
+    /// Before the bot has joined only [`join_by`](Session::join_by) counts: a
+    /// session that is past it hung, since one that didn't would have ended
+    /// itself. After a standstill of the machine both are over at once, and
+    /// the look that was due before leaves the session one more period to say
+    /// so.
     async fn check_liveness(&mut self, due: Instant) {
         let Some(session) = &self.session else {
             return;
         };
         let generation = session.generation;
-        let found = watchdog::stall(
-            session.handle.liveness(),
-            due.into_std(),
-            self.config.watchdog_timeout,
-            self.config.packet_liveness_timeout,
-        );
+        let looked_at = discriminant(&self.state);
+        let found = if matches!(self.state, BotState::Online { .. }) {
+            watchdog::stall(
+                session.handle.liveness(),
+                due.into_std(),
+                self.config.watchdog_timeout,
+                self.config.packet_liveness_timeout,
+            )
+        } else {
+            let hung = session.join_by.is_some_and(|join_by| due >= join_by);
+            hung.then_some(Stall::Tick)
+        };
         let Some(found) = found else {
             self.arm_watchdog();
             return;
         };
         self.drain().await;
-        if !self.is_current_online(generation) {
+        // The events may have ended the session, or said that it joined.
+        if !self.is_current(generation) || discriminant(&self.state) != looked_at {
             return;
         }
         // Counted only now: a trip that the drained events overtook ended
@@ -699,12 +713,16 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         }));
     }
 
-    /// Whether the session with `generation` is still the bot's, online.
-    fn is_current_online(&self, generation: u64) -> bool {
+    /// Whether the session with `generation` is still the bot's.
+    fn is_current(&self, generation: u64) -> bool {
         self.session
             .as_ref()
             .is_some_and(|session| session.generation == generation)
-            && matches!(self.state, BotState::Online { .. })
+    }
+
+    /// Whether the session with `generation` is still the bot's, online.
+    fn is_current_online(&self, generation: u64) -> bool {
+        self.is_current(generation) && matches!(self.state, BotState::Online { .. })
     }
 
     /// Ends the actor: applies the ready session events, stops the bot
@@ -862,9 +880,22 @@ mod tests {
         ))
     }
 
-    /// An actor whose bot is online in the fake's first session, driven by
-    /// hand instead of by `run`, so a test can line inputs up exactly.
+    /// An actor whose bot is online in the fake's first session.
     async fn online() -> (
+        BotActor<FakeConnector, FakeCredentials>,
+        SnapshotOwner,
+        SessionController,
+    ) {
+        let (mut actor, snapshots, controller) = connecting().await;
+        assert_eq!(controller.emit(SessionEvent::Joined), EmitOutcome::Queued);
+        actor.drain().await;
+        assert!(matches!(actor.state, BotState::Online { .. }));
+        (actor, snapshots, controller)
+    }
+
+    /// An actor whose bot connects with the fake's first session, driven by
+    /// hand instead of by `run`, so a test can line inputs up exactly.
+    async fn connecting() -> (
         BotActor<FakeConnector, FakeCredentials>,
         SnapshotOwner,
         SessionController,
@@ -928,9 +959,7 @@ mod tests {
         let answer = wait(&mut actor.session_request).await;
         let _ = actor.handle(Input::Answer(answer)).await;
         let controller = connector.session(0).await;
-        assert_eq!(controller.emit(SessionEvent::Joined), EmitOutcome::Queued);
-        actor.drain().await;
-        assert!(matches!(actor.state, BotState::Online { .. }));
+        assert!(matches!(actor.state, BotState::Connecting { .. }));
         (actor, snapshots, controller)
     }
 
@@ -1230,6 +1259,26 @@ mod tests {
             snapshots.borrow().last_disconnect,
             Some(DisconnectReason::Kicked(_))
         ));
+    }
+
+    /// The bot joined at the last moment: its session didn't hang.
+    #[tokio::test(start_paused = true)]
+    async fn a_queued_join_goes_before_the_connect_deadline() {
+        let (mut actor, snapshots, controller) = connecting().await;
+        tokio::time::advance(Duration::from_secs(60)).await;
+        assert_eq!(controller.emit(SessionEvent::Joined), EmitOutcome::Queued);
+
+        let _ = actor.handle(look_now()).await;
+
+        assert!(matches!(
+            snapshots.borrow().state,
+            BotState::Online {
+                hangs: Hangs::NONE,
+                ..
+            }
+        ));
+        assert_eq!(snapshots.borrow().last_disconnect, None);
+        assert!(actor.watchdog.is_some());
     }
 
     // The trip counter (P4.9): the drained events can only be lined up
