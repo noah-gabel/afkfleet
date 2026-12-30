@@ -432,7 +432,8 @@ export function Under({ bot, stream }: { bot: Bot; stream: Stream }) {
   return (
     <div
       data-name="under-view"
-      className="flex shrink-0 flex-col text-note leading-5 whitespace-nowrap"
+      // Where the page scrolls it ends here: the last link's outline needs these four pixels.
+      className="flex shrink-0 flex-col pb-1 text-note leading-5 whitespace-nowrap"
     >
       <p data-name="who-is-near" className="flex min-h-5 min-w-0 items-baseline gap-x-4">
         {seen === null ? null : (
