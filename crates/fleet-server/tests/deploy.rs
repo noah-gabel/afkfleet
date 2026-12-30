@@ -7,7 +7,7 @@
 //! - every base image is pinned by tag and index digest, the shared stages
 //!   are the agent's word for word, and both images run on one base
 //! - each build selects its own binary alone, and the labels name the
-//!   repository's source and licence
+//!   repository's source and licence, the translator's image's too
 //! - the folders the image makes are exactly those the production config
 //!   names, owner-only and the nonroot user's; it runs as that user and has
 //!   no VOLUME, so a forgotten mount can't go unnoticed
@@ -28,6 +28,7 @@ use fleet_testkit::dockerfile::{every, final_stage, from_image, only, stage};
 
 const SERVER: &str = include_str!("../../../deploy/docker/server.Dockerfile");
 const AGENT: &str = include_str!("../../../deploy/docker/agent.Dockerfile");
+const TRANSLATOR: &str = include_str!("../../../deploy/docker/translator.Dockerfile");
 const WORKSPACE: &str = include_str!("../../../Cargo.toml");
 const PROD: &str = include_str!("../../../deploy/prod/server.toml");
 
@@ -211,7 +212,11 @@ fn each_build_selects_its_own_binary_alone() {
 
 #[test]
 fn the_labels_name_the_repositorys_source_and_licence() {
-    for (text, title) in [(SERVER, "afkfleet-server"), (AGENT, "afkfleet-agent")] {
+    for (text, title) in [
+        (SERVER, "afkfleet-server"),
+        (AGENT, "afkfleet-agent"),
+        (TRANSLATOR, "afkfleet-translator"),
+    ] {
         let label = one(text, title, "LABEL");
         for expected in [
             format!(r#"org.opencontainers.image.title="{title}""#),
