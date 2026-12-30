@@ -121,10 +121,9 @@ impl HangNote {
             BotState::AwaitingSession { hangs, .. }
             | BotState::Connecting { hangs, .. }
             | BotState::Online { hangs, .. }
-            | BotState::Backoff { hangs, .. } => Some(if hangs.times[0].is_none() {
-                Self::Nothing
-            } else {
-                Self::GoesOn(hangs)
+            | BotState::Backoff { hangs, .. } => Some(match hangs.times {
+                [None, ..] => Self::Nothing,
+                _ => Self::GoesOn(hangs),
             }),
             BotState::Failed {
                 reason: FailReason::ConnectionHung,
