@@ -1,6 +1,6 @@
 # D5: chat, its classes and their styles
 
-- **Status:** draft, 2026-12-30. The option isn't decided yet. Three options were built and seen by two reviewers. **The architecture review broke the draft's guard against forged lines,** so a second round rebuilt them with another rule and added a fourth option, and two more reviewers saw that. **The user has said what the chat does in whichever option is chosen (D5-1 to D5-9).** They try all four with one task, are asked which one, and the rest is mended once in that option.
+- **Status:** decided in its main lines, 2026-12-30. Three options were built and seen by two reviewers. **The architecture review broke the draft's guard against forged lines,** so a second round rebuilt them with another rule and added a fourth option, and two more reviewers saw that. **The user chose option B (D5-10) and said what the chat does in it (D5-1 to D5-16).** A third round builds that once; two questions wait for it.
 - **Date:** 2026-12-29
 - **Builds on:** [D1](D1-structure.md) ("Servers" is two screens by role; Admin), [D2](D2-look-and-motion.md) (look 2, motion 2, "Pause updates", the moment "a line is added"), [D3](D3-modes.md) (lines of one kind in a row are grouped; "What it sent and read"), [D9](D9-presets.md) (a preset holds the chat classes; shipped, corrected by an admin, or a person's own), [D4](D4-bot-page.md) (the chat is a room of the bot's page), the build track's spikes [S2](../spikes/S2.md) and [S7](../spikes/S7.md) (what a Bedrock bot's chat looks like).
 - **Prototype:** `prototypes/`, "D5 · Chat", options A, B, C and D inside the decided structure and look.
@@ -358,18 +358,24 @@ The sentence in the app can then be true: "Filled: the line fits the server's ow
 ### What else the reviews leave to mend, in the chosen option
 From the second round's architecture review, beside what D5-6 and D5-8 already settle: the order in which forms are tried and what a name in a form may hold (finding 6), "Reply line" and "Sale line" for the two other kinds read from the text (9), the next longer start when a short one is refused (11), quotes round the server's text in a fold's line (14), and B's button that takes a player's form away with one press, which goes (8; D5-7 puts that into the server's settings). From the player: words for the marks nobody understood, a real restart warning in the made-up hour, and the fifteen sentences of its section 5.
 
-## Open questions for the user
-Asked one at a time, after the options were tried. The numbers are the earlier list's; what D5-1 to D5-9 answered is gone (2 to 4, 6, 8, 15 to 20).
+## The option, and what was asked after it
+**The user chose B, the channels** (D5-10, 2026-12-30): "it fits well with my vision of having clear structures and still a complete chat view with colors and so on." Both second-round reviewers would have chosen D; what the user wants from D, folding with a count, is D5-8 and goes into B.
 
-1. **Which option,** or which parts of each. Asked first.
-5. **A person's own filter** (the chip they last chose, what they unfolded): kept on this PC, or fresh at every start.
-7. **Today's chat formats:** they become the rules for "a player's line" by themselves, so no admin has to type them again.
-9. **The admin's people screen** (D6-23, "Raise the limit"), which D6 left for this topic: one line in a person's row, as built there, or a sheet.
-10. **On a shared bot, who may read to whom and how much was paid?** D3-12 says Manage, for a job's setting. The server's answer in the chat tells everyone with View today.
-11. **Who may read what's whispered to a bot,** and that somebody whispered: everyone with View, as today, or Control and up.
-12. **What "filled" may say** (D5-5), once the mended build has shown it.
-14. **The names of a private preset's kinds** stand on each line: seen by everyone who sees the bot, as D4-12 decided for the values' labels, or hidden below Manage.
-21. **Where a person's own look is kept** (D5-3): with their account, so it follows them to another PC, or on this PC. Proposed: with the account.
+Asked one at a time after the choice, and answered (D5-11 to D5-16):
+- **Payment lines** are read whole by everyone who sees the bot. The design track had recommended holding back the name and the amount below Manage.
+- **What's whispered to a bot** is read by everyone who sees it.
+- **A person's own look** is kept with their account.
+- **The chosen chip and the open folds** are kept while the app is open.
+- **A private preset's kinds** show their names and colours to everyone who sees the bot.
+- **An admin raises a person's limit** in a sheet for the person, not in the row. The design track had recommended the row.
+
+**Taken without asking, as the design track's reading:** today's chat formats become the rules for "a player's line" by themselves.
+
+## Open questions for the user
+Both wait for the third round's build, which shows them.
+
+1. **How a row of many chips fits at 800×600:** one row with the rest under "More", one row that scrolls sideways, or two rows. Together with how small the band is in the Chat room (D5-9).
+2. **What "filled" may say** (D5-5).
 
 ## What the build track would have to deliver
 The architecture review's list, to be made exact in [needs.md](needs.md) once the questions are answered.
