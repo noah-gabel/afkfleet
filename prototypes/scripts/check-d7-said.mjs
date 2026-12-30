@@ -888,7 +888,10 @@ export const SAID = {
       await until(page, () => isThere(page, "still-watching"), "it asks");
       const asks = (await wordsOf(page, "still-watching")) ?? "";
       expect(/^Are you still watching\? Yes$/.test(asks), `it asks “${asks}”`);
-      await named(page, "view-grip").first().hover();
+      // Beside the question, which lies over the middle of a low picture.
+      const picture = await named(page, "view-grip").first().boundingBox();
+      await page.mouse.move(picture.x + picture.width / 2, picture.y + 60);
+      await page.mouse.move(picture.x + picture.width / 2 + 30, picture.y + 64, { steps: 4 });
       await page.waitForTimeout(600);
       expect(await isThere(page, "still-watching"), "it's gone before it was answered");
       await press(page, "still-watching-yes");
