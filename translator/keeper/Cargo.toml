@@ -1,0 +1,36 @@
+# The translator's keeper (ADR-0067, part A): a program of its own beside the workspace, so that the
+# image's build compiles and tests it offline from this folder alone. It has no dependency and stays
+# without one: whatever it had would come into the image's build from the network.
+[package]
+name = "afkfleet-translator"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+# The workspace's lints, word for word (Cargo.toml at the repository's root); scripts/translator.test.mjs
+# holds the two equal.
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+indexing_slicing = "deny"
+await_holding_lock = "deny"
+large_futures = "warn"
+
+[profile.release]
+strip = true

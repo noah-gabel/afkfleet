@@ -1,0 +1,130 @@
+//! The health check: a knock at the translator's port.
+//!
+//! The kernel completes a connection for a program that listens, whether or not the program still runs
+//! its loop. So a connection alone proves nothing. The knock says that it has nothing to send, and the
+//! translator then closes the connection from its own loop: that close is the answer.
+
+use std::io::{self, Read};
+use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::time::{Duration, Instant};
+
+/// How long a knock may take in all. The image's health check allows 5 s.
+const PATIENCE: Duration = Duration::from_secs(4);
+
+/// Knocks at `address` and waits for the other side's close.
+///
+/// # Errors
+///
+/// Nothing listens there, or no answer came in time.
+pub(crate) fn knock(address: SocketAddr) -> io::Result<()> {
+    knock_within(address, PATIENCE)
+}
+
+fn knock_within(address: SocketAddr, patience: Duration) -> io::Result<()> {
+    let end = Instant::now() + patience;
+    let mut knock = TcpStream::connect_timeout(&address, patience)?;
+    knock.shutdown(Shutdown::Write)?;
+    let mut answer = [0_u8; 512];
+    loop {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        knock.set_read_timeout(Some(left))?;
+        match knock.read(&mut answer) {
+            Ok(0) => return Ok(()),
+            Ok(_) => {}
+            // It closed without a goodbye: its loop did that too.
+            Err(error) if error.kind() == io::ErrorKind::ConnectionReset => return Ok(()),
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::net::{Ipv4Addr, TcpListener};
+    use std::thread;
+
+    use super::*;
+
+    /// Long enough for a busy machine where an answer comes, short where none does.
+    const LONG: Duration = Duration::from_secs(20);
+    const SHORT: Duration = Duration::from_millis(200);
+
+    fn listener() -> (TcpListener, SocketAddr) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        (listener, address)
+    }
+
+    #[test]
+    fn a_program_that_takes_the_connection_and_closes_it_is_well() {
+        let (listener, address) = listener();
+        let taken = thread::spawn(move || {
+            let (mut taken, _) = listener.accept().unwrap();
+            let mut heard = Vec::new();
+            taken.read_to_end(&mut heard).unwrap();
+            // It may say something first.
+            taken.write_all(b"bye").unwrap();
+            heard
+        });
+
+        knock_within(address, LONG).unwrap();
+
+        assert_eq!(
+            taken.join().unwrap(),
+            Vec::<u8>::new(),
+            "a knock says nothing"
+        );
+    }
+
+    #[test]
+    fn a_port_that_the_kernel_answers_for_a_program_that_doesnt_is_not_well() {
+        let (listener, address) = listener();
+        // The connection itself comes about, which is what a bare look at the port would see.
+        TcpStream::connect(address).unwrap();
+
+        let error = knock_within(address, SHORT).unwrap_err();
+
+        assert!(
+            matches!(
+                error.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+            ),
+            "{error:?}"
+        );
+        drop(listener);
+    }
+
+    #[test]
+    fn a_program_that_talks_on_and_never_closes_is_not_well() {
+        let (listener, address) = listener();
+        let talks = thread::spawn(move || {
+            let (mut taken, _) = listener.accept().unwrap();
+            while taken.write_all(b"still here").is_ok() {
+                thread::yield_now();
+            }
+        });
+
+        let error = knock_within(address, SHORT).unwrap_err();
+
+        assert!(
+            matches!(
+                error.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+            ),
+            "{error:?}"
+        );
+        talks.join().unwrap();
+    }
+
+    #[test]
+    fn a_port_where_nothing_listens_is_not_well() {
+        let (listener, address) = listener();
+        drop(listener);
+
+        knock_within(address, LONG).unwrap_err();
+    }
+}
