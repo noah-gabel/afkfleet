@@ -43,6 +43,8 @@ struct Session {
     account: String,
     bot: BotId,
     ended: bool,
+    /// Whether the case made it hang.
+    hung: bool,
     controller: SessionController,
 }
 
@@ -93,6 +95,31 @@ impl Ledger {
             session.controller.emit(SessionEvent::Disconnected(reason)),
             EmitOutcome::Queued
         );
+    }
+
+    /// Makes `bot`'s live session hang for good.
+    pub(crate) fn hang(&self, bot: BotId) {
+        let mut book = self.0.lock().unwrap();
+        let session = book
+            .runs
+            .iter_mut()
+            .filter(|run| !run.dead)
+            .flat_map(|run| run.sessions.iter_mut())
+            .rfind(|session| session.bot == bot && session.live())
+            .expect("the bot has a live session");
+        session.hung = true;
+        session.controller.hang();
+    }
+
+    /// How many sessions of `run` hung and were given up: each of their
+    /// threads would still be there.
+    pub(crate) fn abandoned(&self, run: usize) -> usize {
+        let book = self.0.lock().unwrap();
+        book.runs[run]
+            .sessions
+            .iter()
+            .filter(|session| session.hung && !session.live())
+            .count()
     }
 
     /// Has `bot`'s live session report `event`, as its server would send
@@ -195,6 +222,7 @@ impl Ledger {
             account,
             bot,
             ended: false,
+            hung: false,
             controller: controller.clone(),
         });
         if joined {

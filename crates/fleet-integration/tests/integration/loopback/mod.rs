@@ -11,6 +11,7 @@ mod agent_restart;
 mod certificate_renewal;
 mod chat;
 mod conflict_texts;
+mod kept_hanging;
 mod killed_mid_stream;
 mod live_facts;
 mod mode_edit;

@@ -62,6 +62,9 @@ pub(crate) struct RunOptions {
     /// Whether the metrics endpoint listens, on a loopback port of its own:
     /// off, as without `[metrics]`, but where a case scrapes it (P13.4).
     pub(crate) metrics: bool,
+    /// `[runtime] watchdog_timeout`: the default, but where a case's sessions
+    /// hang.
+    pub(crate) watchdog: Duration,
 }
 
 impl RunOptions {
@@ -77,6 +80,7 @@ impl RunOptions {
             )
             .unwrap(),
             metrics: false,
+            watchdog: RuntimeConfig::default().watchdog_timeout,
         }
     }
 }
@@ -149,7 +153,8 @@ impl Agent {
     /// Runs the agent as `options` say, its bots booked in `ledger`.
     pub(crate) fn start(&mut self, ledger: &Ledger, options: RunOptions) {
         let connector = ledger.run(&self.name);
-        self.launch(options, connector.clone(), self.plane.clone());
+        let threads = Threads(Some((ledger.clone(), connector.run())));
+        self.launch(options, connector.clone(), threads, self.plane.clone());
         if let Some(running) = &mut self.running {
             running.connector = Some(connector);
         }
@@ -167,17 +172,23 @@ impl Agent {
         };
         let connector = AzaleaConnector::new(&McConfig::default())
             .with_targets(AgentMode::ControlPlane(plane.clone()).target_policy());
-        self.launch(options, connector, plane);
+        self.launch(options, connector, Threads(None), plane);
     }
 
     /// Runs the agent on `connector` with `plane`.
-    fn launch<C>(&mut self, options: RunOptions, connector: C, plane: ControlPlaneConfig)
-    where
+    fn launch<C>(
+        &mut self,
+        options: RunOptions,
+        connector: C,
+        threads: Threads,
+        plane: ControlPlaneConfig,
+    ) where
         C: fleet_core::mc::MinecraftConnector,
     {
         assert!(self.running.is_none(), "the agent isn't running");
-        let (signals, task, metrics_port) =
-            spawn_run(&self.name, &self.dir, plane, self.seed, options, connector);
+        let (signals, task, metrics_port) = spawn_run(
+            &self.name, &self.dir, plane, self.seed, options, connector, threads,
+        );
         self.running = Some(Running {
             connector: None,
             signals,
@@ -245,16 +256,26 @@ impl Agent {
         assert!(outcome.report.is_some(), "the fleet confirmed its shutdown");
     }
 
+    /// Waits until the run ends by itself with too many abandoned threads:
+    /// every bot that could left its server first.
+    pub(crate) async fn reached_its_abandoned_limit(&mut self) {
+        self.ended(Exit::AbandonedLimit).await;
+    }
+
     /// Waits until the server's refusal ends the run by itself: every bot
     /// left its server first.
     pub(crate) async fn refused(&mut self) {
+        self.ended(Exit::Refused).await;
+    }
+
+    async fn ended(&mut self, exit: Exit) {
         let mut running = self.running.take().expect("the agent runs");
         let outcome = tokio::time::timeout(PATIENCE, running.task.join_next())
             .await
-            .expect("the refusal ends the run")
+            .expect("the run ends by itself")
             .unwrap()
             .unwrap();
-        assert_eq!(outcome.exit, Exit::Refused);
+        assert_eq!(outcome.exit, exit);
         assert!(outcome.report.is_some(), "the fleet confirmed its shutdown");
     }
 
@@ -282,6 +303,7 @@ fn spawn_run<C>(
     seed: u64,
     options: RunOptions,
     connector: C,
+    threads: Threads,
 ) -> (mpsc::Sender<Signal>, JoinSet<Outcome>, Option<SocketAddr>)
 where
     C: fleet_core::mc::MinecraftConnector,
@@ -291,6 +313,7 @@ where
         name: AgentName::try_from(name).unwrap(),
         runtime: RuntimeConfig {
             max_bots: NonZeroUsize::new(options.capacity).unwrap(),
+            watchdog_timeout: options.watchdog,
             ..RuntimeConfig::default()
         },
         mc: McConfig::default(),
@@ -325,7 +348,7 @@ where
         run(RunParts {
             config,
             connector: Arc::new(connector),
-            diagnostics: Quiet,
+            diagnostics: threads,
             signals: Signals(receiver),
             heartbeat: Beats,
             anchor: SystemClock.now(),
@@ -367,7 +390,8 @@ pub(crate) fn run_from_files(
     options: RunOptions,
 ) -> (mpsc::Sender<Signal>, JoinSet<Outcome>) {
     let connector = Ledger::default().run(name);
-    let (signals, task, _) = spawn_run(name, dir, plane_in(dir, url), seed, options, connector);
+    let plane = plane_in(dir, url);
+    let (signals, task, _) = spawn_run(name, dir, plane, seed, options, connector, Threads(None));
     (signals, task)
 }
 
@@ -456,13 +480,21 @@ pub(crate) async fn enroll_files(
     }
 }
 
-/// Never samples anything: the fake connector has no host threads.
-#[derive(Debug, Clone, Copy)]
-struct Quiet;
+/// The host threads of a run on the ledger's connector: a hung session's can't
+/// be stopped, so it counts as abandoned once the bot has given the session
+/// up, as fleet-mc's pool counts it. Without a ledger, nothing is sampled.
+#[derive(Debug, Clone)]
+struct Threads(Option<(Ledger, usize)>);
 
-impl HostDiagnostics for Quiet {
+impl HostDiagnostics for Threads {
     fn sample(&self) -> HostSample {
-        HostSample::default()
+        HostSample {
+            abandoned_threads: self
+                .0
+                .as_ref()
+                .map_or(0, |(ledger, run)| ledger.abandoned(*run)),
+            ..HostSample::default()
+        }
     }
 }
 
