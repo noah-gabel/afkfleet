@@ -715,10 +715,11 @@ describe("setup.sh, run against stubs", { skip: SH }, () => {
   });
 });
 
-/** A release's `server_image` and `agent_image`, pinned by digest. */
+/** A release's `server_image`, `agent_image` and `translator_image`, pinned by digest. */
 const RELEASED = {
   server: `ghcr.io/noah-gabel/afkfleet-server:0.1.0@sha256:${"a".repeat(64)}`,
   agent: `ghcr.io/noah-gabel/afkfleet-agent:0.1.0@sha256:${"b".repeat(64)}`,
+  translator: `ghcr.io/noah-gabel/afkfleet-translator:0.1.0@sha256:${"c".repeat(64)}`,
 };
 
 /** A RELEASE file of version 0.1.0 with `images`, listing no file. */
@@ -729,6 +730,7 @@ function releaseText(images = RELEASED, version = "0.1.0") {
     `updates_from=${version}`,
     `server_image=${images.server}`,
     `agent_image=${images.agent}`,
+    ...(images.translator ? [`translator_image=${images.translator}`] : []),
     "",
   ].join("\n");
 }
@@ -778,9 +780,13 @@ describe("setup.sh with a release's files, against stubs", { skip: SH }, () => {
   });
 
   it("refuses an image variable in its own environment, which compose would prefer", () => {
-    for (const name of ["AFKFLEET_SERVER_IMAGE", "AFKFLEET_AGENT_IMAGE"]) {
+    for (const name of [
+      "AFKFLEET_SERVER_IMAGE",
+      "AFKFLEET_AGENT_IMAGE",
+      "AFKFLEET_TRANSLATOR_IMAGE",
+    ]) {
       const result = run(["check"], {
-        envText: RELEASE_ENV(),
+        envText: withFiles("compose.yaml:compose.loopback.yaml:compose.bedrock.yaml")(),
         prepare: withRelease(),
         extraEnv: { [name]: "afkfleet-server:dev" },
       });
@@ -808,6 +814,66 @@ describe("setup.sh with a release's files, against stubs", { skip: SH }, () => {
         /RELEASE's server_image isn't an image pinned by its digest/,
         server,
       );
+    }
+  });
+
+  /** `.env` with `files` as its COMPOSE_FILE, and no image line. */
+  const withFiles = (files) => () =>
+    RELEASE_ENV().replace(/^COMPOSE_FILE=.*$/m, `COMPOSE_FILE=${files}`);
+
+  it("takes the translator's file on every path, and its image from RELEASE", () => {
+    for (const [files, says] of [
+      [
+        "compose.yaml:compose.edge.yaml:compose.caddy.yaml:compose.bedrock.yaml",
+        "the caddy proxy path and the translator",
+      ],
+      [
+        "compose.yaml:compose.edge.yaml:compose.bedrock.yaml:compose.override.yaml",
+        "the container proxy path and the translator and compose.override.yaml",
+      ],
+      [
+        "compose.yaml:compose.loopback.yaml:compose.grpc.yaml:compose.bedrock.yaml",
+        "the host proxy path with remote agents and the translator",
+      ],
+    ]) {
+      const result = run(["check"], { envText: withFiles(files)(), prepare: withRelease() });
+
+      assert.equal(result.code, 0, `${files}: ${result.stderr}`);
+      assert.ok(result.stdout.includes(`ok: .env: ${says}\n`), result.stdout);
+      for (const image of Object.values(RELEASED)) {
+        assert.ok(joined(result.calls).includes(`image inspect ${image}`), image);
+      }
+    }
+  });
+
+  it("without the translator's file, never asks for its image", () => {
+    const result = run(["init"], { envText: RELEASE_ENV(), prepare: withRelease() });
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /translator/);
+    assert.ok(!joined(result.calls).some((call) => call.includes("translator")));
+  });
+
+  it("refuses the translator's file out of its place, and a release that has no translator", () => {
+    const { server, agent } = RELEASED;
+    for (const [files, text, says] of [
+      [
+        "compose.yaml:compose.loopback.yaml:compose.bedrock.yaml:compose.grpc.yaml",
+        releaseText(),
+        /COMPOSE_FILE in \.env isn't one of the paths env\.example lists/,
+      ],
+      ["compose.bedrock.yaml", releaseText(), /COMPOSE_FILE in \.env isn't one of the paths/],
+      [
+        "compose.yaml:compose.loopback.yaml:compose.bedrock.yaml",
+        releaseText({ server, agent }),
+        /RELEASE's translator_image isn't an image pinned by its digest/,
+      ],
+    ]) {
+      const result = run(["init"], { envText: withFiles(files)(), prepare: withRelease(text) });
+
+      assert.equal(result.code, 1, files);
+      assert.match(result.stderr, says, files);
+      assert.ok(!joined(result.calls).some((call) => /^compose (run|up|exec)/.test(call)), files);
     }
   });
 
@@ -918,6 +984,7 @@ function bundleOf(version, updatesFrom = version) {
     created: "2026-11-07T12:00:00Z",
     serverDigest: `sha256:${"a".repeat(64)}`,
     agentDigest: `sha256:${"b".repeat(64)}`,
+    translatorDigest: `sha256:${"c".repeat(64)}`,
     owner: "noah-gabel",
   });
 }
@@ -2260,6 +2327,51 @@ describe("setup.sh in a remote agent's folder (PR #99's review), against stubs",
     for (const result of [none, fetching]) {
       assert.ok(!joined(result.calls).some((call) => /^compose (pull|up)/.test(call)));
     }
+  });
+
+  it("a remote agent's folder takes the translator's file, and its image from RELEASE", () => {
+    for (const command of ["check", "update"]) {
+      const result = run([command], {
+        envText: AGENT_ENV().replace("compose.agent.yaml", "compose.agent.yaml:compose.bedrock.yaml"),
+        prepare: agentFolder,
+        responses: AGENT_RUNS(),
+      });
+
+      assert.equal(result.code, 0, `${command}: ${result.stderr}`);
+      assert.ok(
+        result.stdout.includes("ok: .env: a remote agent's folder and the translator\n"),
+        result.stdout,
+      );
+      // Compose pulls an update's images itself; check looks for them first.
+      const inspected = joined(result.calls).filter((call) => call.startsWith("image inspect"));
+      assert.deepEqual(
+        inspected,
+        command === "check"
+          ? [`image inspect ${RELEASED.agent}`, `image inspect ${RELEASED.translator}`]
+          : [],
+        command,
+      );
+    }
+  });
+
+  it("update says that it may be the translator that didn't come up, when it's on", () => {
+    const failing = (files) =>
+      run(["update"], {
+        envText: AGENT_ENV().replace("compose.agent.yaml", files),
+        prepare: agentFolder,
+        responses: [...AGENT_RUNS(), { when: "compose up --detach --wait", code: 1 }],
+      });
+
+    const agent = failing("compose.agent.yaml");
+    const both = failing("compose.agent.yaml:compose.bedrock.yaml");
+
+    assert.equal(agent.code, 1);
+    assert.match(agent.stderr, /the agent didn't come up healthy: docker compose logs agent says/);
+    assert.equal(both.code, 1);
+    assert.match(
+      both.stderr,
+      /the agent or the translator didn't come up healthy: docker compose ps says which service/,
+    );
   });
 
   it("check in a remote agent's folder checks the agent's image alone, and no port", () => {
