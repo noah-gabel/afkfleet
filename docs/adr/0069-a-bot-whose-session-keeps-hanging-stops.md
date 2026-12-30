@@ -23,7 +23,7 @@ With `FailReason::ConnectionHung` (`connection_hung` on the wire and in the API)
 - **In the app:** "Stopped responding several times within an hour: Reset to try again". The existing Reset and Start are the way back; there's no new button and no new route.
 
 ### H2. A hang is a session whose own ticks stopped
-For the watchdog's timeout (`WatchdogTimeout`, 30 s by default). The tick is stamped by the App's own game tick on the session's thread, whatever the server does, also between two worlds and in the configuration state.
+For the watchdog's timeout (`WatchdogTimeout`, 30 s by default). The tick is stamped on the session's thread after each game tick of its App, whatever the server does, also between two worlds and in the configuration state: the session's loop hears azalea's own tick broadcast. The stamp moves exactly once a tick, and nothing of ours runs inside the tick.
 
 **Before this, the tick was stamped only while the bot was in a world,** so a bot kept between two worlds for 30 s looked hung. It no longer does.
 
@@ -70,6 +70,7 @@ In UTC, in milliseconds. Within a run the clock is the start's wall clock plus t
 - **After a standstill a session has 25 s to tick again.** A machine that gives it no turn for that long, or that stands still six times in a row with no tick between, counts a hang for each online bot. So can anything else that gives the agent no processor time for more than 30 s of looks (heavy swapping, a hard processor limit).
 - **A few very rare orders still read as a silent server,** and such a hang isn't counted: the server was quiet for part of its timeout while the session ticked, one or more long frames with no packet read between them add the rest (5 s each at most), and the session hangs right behind. With the defaults that needs 25 s of quiet and a frame of 5 s; a short packet timeout makes it likelier (with 10 s: 5 s of quiet and one frame of 5 s). A bot that's dead when its session hangs ends by its failed respawns first where the watchdog's timeout is set longer than those take.
 - A managed agent's shutdown can take two seconds more: the shutdown timeout plus 8 s. The compose files' 20 s still hold the 10 s default.
+- **A session whose every frame takes longer than a tick** gives its loop no turn, so no tick is stamped and it counts as hung. The watchdog gave such a session up before too (it hears no events and answers no calls); new is only that the third within an hour stops the bot. Read in azalea's runner, not measured.
 - `afkfleet_watchdog_trips_total` has a third kind, `world`.
 - **An older server can't read the new reason,** as with `kick_unread` (ADR-0062): the server is updated before the agents, and before going back to an older server such bots are reset or stopped. An older app shows the bare value `connection_hung`.
 
@@ -91,5 +92,6 @@ In UTC, in milliseconds. Within a run the clock is the start's wall clock plus t
   - four bots, three hang at once each time, and the agent exits at its limit three times; each stops at its own third hang.
 - Both run with the two timeouts equal, as by default, and each session ticks on behind its last packet before it hangs: with H3's rule taken out, both fail.
 - **Three reviews,** each by a reviewer that hadn't seen the work; the third read the watchdog's count alone and found no way in which it gives up a healthy bot or counts a hang that wasn't one. Of the first two: the first found the hung session that read as a silent server (H3), the session that hangs before it joined (H5), the bot kept in no world and the note without an age (H7); the second found what a standstill still cost (H4).
-- `just check` on the last code commit: exit 0.
+- `just check` on the fourth round's last code commit: exit 0.
+- **CI's slow tests were red on the sixth round's code, four of 74:** until then the tick stamp moved twice in each game tick in a world (once inside the tick, once at azalea's `Event::Tick` behind it), and the slow tests count ticks by its moves, so they waited half as long as they said. The bot's own ticks were as on `main`, and the watchdog, which reads times, judged as before. The eighth round takes the stamp once, behind the tick, with a test on the real App and the real loop that counts the moves (2 a tick before, 1 after; outside a world 1 both times).
 - A silent server three times within the hour stops nothing; mixed with hangs, only the hangs count; a machine that stood still for 30 s, 45 s and 5 h ends no session, also where the session ticks again or its server sends again only 24 s later, and also before the bot joined; a session that hangs while the machine stands still is given up 25 s later and counted; a session that hangs before it joined is counted; a bot kept in no world is brought back without a count.
