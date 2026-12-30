@@ -867,6 +867,33 @@ mod bounds {
         board
     }
 
+    /// Such an owner is in doubt once its team is removed: nobody knows whether
+    /// it's one of those that had no room.
+    #[test]
+    fn a_kept_owner_isnt_known_any_more_once_its_team_is_removed() {
+        let mut board = lacking_a_member();
+        assert_eq!(lines(&board), ["Money one5", "?"]);
+
+        board.apply(BoardUpdate::TeamRemoved { team: "line" });
+
+        assert_eq!(lines(&board), ["?", "?"]);
+    }
+
+    /// The doubt stays until the board begins anew, also when no team is left
+    /// for an owner to be in.
+    #[test]
+    fn a_member_that_had_no_room_is_in_doubt_though_every_team_is_removed() {
+        let mut board = lacking_a_member();
+        board.apply(BoardUpdate::TeamRemoved { team: "line" });
+        board.apply(BoardUpdate::TeamRemoved { team: "many" });
+        assert!(board.teams.is_empty() && board.members.is_empty());
+
+        assert_eq!(lines(&board), ["?", "?"]);
+        // One that's told of again is known.
+        board.team("rank", around("", ""), &["Stars 1"]);
+        assert_eq!(lines(&board), ["?", "Stars 1"]);
+    }
+
     /// Players come and go on a large server, each with a rank's team. What
     /// the board does know stays known.
     #[test]
@@ -1246,14 +1273,21 @@ fn what_was_missed_never_makes_a_read_wrong() {
         ValueKind::Count,
         ValueKind::Text,
     ]);
-    // How often a value was read for certain behind a lost packet, and a
-    // label said to be missing there.
+    // In how many cases a value was read for certain behind a lost packet, and
+    // in how many a label was said to be missing there. Cases and not looks:
+    // what's known stays so for many looks of one case.
     let (read_behind, missing_behind) = (Cell::new(0_u32), Cell::new(0_u32));
-    let mut runner = TestRunner::new(ProptestConfig::with_source_file(file!()));
+    let config = ProptestConfig::with_source_file(file!());
+    // Six of the 256 cases of a run here, 25 of CI's 1,000. Measured: a sound
+    // board reads a value in 16 to 29 of 256 and in 78 to 91 of 1,000, one
+    // that only ever recovers from a lost slot in 1 to 7 and in 13 to 26.
+    let enough = (config.cases / 40).max(1);
+    let mut runner = TestRunner::new(config);
 
     let outcome = runner.run(&(told(), kinds), |(told, kind)| {
         let (mut whole, mut bots) = (Board::default(), Board::default());
         let mut has_lost = false;
+        let (mut has_read, mut has_missed) = (false, false);
         for (op, unread) in sent(told) {
             op.tell(&mut whole);
             if unread {
@@ -1267,16 +1301,12 @@ fn what_was_missed_never_makes_a_read_wrong() {
                 let read = bots.sidebar(ME).read(&label, kind);
                 let wrong = wrong(&read, &whole, &label, kind);
                 prop_assert!(wrong.is_none(), "{label:?}: {}", wrong.unwrap_or_default());
-                if has_lost {
-                    let count = match read {
-                        ValueRead::Read { .. } => &read_behind,
-                        ValueRead::Missing => &missing_behind,
-                        ValueRead::OwnText(_) | ValueRead::NotKnown => continue,
-                    };
-                    count.set(count.get() + 1);
-                }
+                has_read |= has_lost && matches!(read, ValueRead::Read { .. });
+                has_missed |= has_lost && read == ValueRead::Missing;
             }
         }
+        read_behind.set(read_behind.get() + u32::from(has_read));
+        missing_behind.set(missing_behind.get() + u32::from(has_missed));
         Ok(())
     });
 
@@ -1284,8 +1314,14 @@ fn what_was_missed_never_makes_a_read_wrong() {
         panic!("{error}\n{runner}");
     }
     let (read, missing) = (read_behind.get(), missing_behind.get());
-    assert!(read > 0, "no value was read behind a lost packet");
-    assert!(missing > 0, "no label was missing behind a lost packet");
+    assert!(
+        read >= enough,
+        "a value was read behind a loss in {read} cases only"
+    );
+    assert!(
+        missing >= enough,
+        "a label was missing behind a loss in {missing} cases only"
+    );
 }
 
 proptest! {

@@ -307,7 +307,11 @@ struct Member {
 /// is a bound. What goes beyond one is dropped and [counted](Board::dropped),
 /// never kept in place of something else, and the lines it may belong to
 /// aren't known. Of a member without room that's the lines of every owner the
-/// board has no record of; one it has a record of stays known.
+/// board has no record of; one it has a record of stays known. That lasts
+/// until the board begins anew, also when no packet was lost and every team is
+/// gone: a server that puts 4,097 owners into a team and removes it again may
+/// leave a line unknown that no team draws around. It errs on the safe side,
+/// and few servers have so many.
 ///
 /// **A packet nobody could read** ([`unread`](Board::unread)) says only which
 /// kind it was. So the board notes when it was told each thing, and a line is
@@ -347,7 +351,8 @@ pub struct Board {
     /// Whether the server may have a team the board hasn't.
     lacks_teams: bool,
     /// Whether an owner without a record here may be in a team all the same:
-    /// one had no room.
+    /// one had no room. It's never taken back, not even once every team is
+    /// removed: only a new board begins without it.
     lacks_members: bool,
     /// Who is in a team; and who is in none, where that isn't what having no
     /// record says.
