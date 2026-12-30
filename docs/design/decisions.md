@@ -790,6 +790,43 @@ Asked after the user had tried the four options; both second-round reviewers wou
 - **What it binds:** one stream under a row of chips, one chip for each kind, each a filter (D5-4). D5-1 to D5-9 are built into B once: what's put away folds with a count where B only made it grey (D5-8); a person changes their own look and suggests nothing to the admins (D5-3); B's one-press "This isn't how a player's line looks" goes, since a player's form is changed in the server's settings alone (D5-7).
 - **What B costs that the others don't, said to the user with the choice:** the chips take a row, so B shows the fewest lines at 800×600 before D5-9's "more lines" is built; and a chip that looks through earlier pages needs a bounded look-back from the server.
 
+### D5-11. Everyone who sees a bot reads its payment lines whole (2026-12-30)
+Asked because D3-12 hides a payout's receiver and amount below Manage "in every view", while the server's own line in the chat tells both to everyone with View, and the "Payments" chip leads straight to it.
+- **Chosen:** everyone who sees the bot.
+- **Not chosen:** Manage only, with the name and the amount held back on lines that fit the preset's payment form (the design track's recommendation); Control and up.
+- **What it binds:** the chat stays whole for everyone with View. **It narrows D3-12:** the receiver and the amount are Manage's in the job's settings and in the app's own words about a payout, not in the server's lines in the chat. The share sheet says that whoever sees the bot reads its chat, payments included.
+
+### D5-12. Everyone who sees a bot reads what's whispered to it (2026-12-30)
+- **Chosen:** everyone who sees the bot, as today.
+- **Not chosen:** Control and up; Manage only.
+- **Reason (the design track's, accepted):** one rule for the whole chat is easier to understand than a chat with holes.
+- **What it binds:** a private message and its count show to everyone with View. The share sheet's sentence names private messages too.
+
+### D5-13. A person's own look is kept with their account (2026-12-30)
+- **Chosen:** with the account.
+- **Not chosen:** on this PC; on this PC with export and import.
+- **Reason (the design track's, accepted):** it follows the person to another PC and survives a reinstall; customising is real work.
+- **What it binds:** the server stores, per person and server, what that person changed over the fleet's default (D5-3).
+
+### D5-14. The chosen chip and the open folds are kept while the app is open (2026-12-30)
+- **Chosen:** kept while the app is open; after a restart every chat starts on "All" with its folds closed.
+- **Not chosen:** always "All" when the room is opened; kept on the PC for good.
+- **Reason (the design track's, accepted):** a chat that opens on "Payments" a day later looks empty or broken.
+
+### D5-15. A private preset's kinds show their names and colours to everyone who sees the bot (2026-12-30)
+- **Chosen:** names and colours, for everyone who sees the bot.
+- **Not chosen:** only the shipped kinds below Manage.
+- **Reason (the design track's, accepted):** as D4-12 has it for a private preset's values. The preset's rules stay hidden.
+
+### D5-16. An admin raises a person's limit in a sheet for the person (2026-12-30)
+Left over from D6-23, which D6 handed to this topic.
+- **Chosen:** a sheet for the person, with their role, their accounts and the limit.
+- **Not chosen:** one line in the person's row, as the D6 prototype had it (the design track's recommendation).
+- **What it binds:** the people screen's row opens a sheet; the limit is changed there. The D6 prototype's row is changed when the topics are joined.
+
+- **Not asked, the design track's reading:** today's chat formats become the rules for "a player's line" by themselves, so no admin types them again.
+- **Still to ask, once the mended build shows them:** how a row of many chips fits at 800×600, and what "filled" may say (D5-5).
+
 ## D8: Bedrock accounts
 
 ### D8-1 to D8-5. Said before the options were built (2026-12-30)
