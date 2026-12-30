@@ -256,7 +256,7 @@ fn the_release_labels_come_from_build_args_in_the_last_stage_alone() {
     }
 }
 
-/// `just images` hands both builds the release's labels from the
+/// `just images` hands all three builds the release's labels from the
 /// environment, empty outside a release, so the release workflow's own
 /// `just test-stack` rebuilds the very images it then pushes (R24).
 #[test]
@@ -284,7 +284,7 @@ fn just_images_passes_the_release_labels_from_the_environment() {
         // Paper harness's (ADR-0049).
         .filter(|line| !line.contains("shots") && !line.contains("paper"))
         .collect();
-    assert_eq!(builds.len(), 2, "{builds:?}");
+    assert_eq!(builds.len(), 3, "{builds:?}");
     for build in builds {
         for arg in [
             r#"--build-arg "VERSION={{ release_version }}""#,
