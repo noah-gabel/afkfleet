@@ -77,9 +77,11 @@
 //!   validating constructors. Changes to stored JSON are additive only, and a
 //!   new action or schedule type fails to load on an older server instead of
 //!   running in part. Runtime types such as [`bot::BotState`], [`bot::BotSpec`],
-//!   [`disconnect::DisconnectReason`] and [`mc::SessionCredentials`] have no
-//!   serde: their wire formats come with the proto and DTO conversions.
-//! - **Secrets** are `SecretString`s, whose `Debug` output is redacted.
+//!   [`disconnect::DisconnectReason`], [`mc::SessionCredentials`] and
+//!   [`mc::BedrockLogin`] have no serde: their wire formats come with the proto
+//!   and DTO conversions.
+//! - **Secrets** are `SecretString`s or `SecretBox`es, whose `Debug` output is
+//!   redacted.
 
 pub mod account;
 pub mod agent;
