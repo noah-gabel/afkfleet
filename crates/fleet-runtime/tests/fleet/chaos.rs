@@ -28,10 +28,10 @@
 //!
 //! It runs a fixed 500 cases, as an exception to `PROPTEST_CASES`, and
 //! fails if any coverage target was never reached: a crash loop, a
-//! duplicate-login pause, a bot that kept hanging, the fresh-token retry, a fresh retry after a
-//! backoff (ADR-0020, S1), a sticky re-add, a
-//! teardown still running at a connect, a trip of each kind, and a probe
-//! while a crashed session tears down.
+//! duplicate-login pause, a bot that kept hanging, the fresh-token retry, a
+//! fresh retry after a backoff (ADR-0020, S1), a sticky re-add, a teardown
+//! still running at a connect, a trip of each kind, and a probe while a
+//! crashed session tears down.
 
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -176,6 +176,8 @@ enum Stall {
     Packets,
     /// It stops ticking.
     Ticks,
+    /// Its server takes the bot out of its world for good.
+    World,
 }
 
 #[derive(Debug, Clone)]
@@ -228,6 +230,7 @@ fn op() -> BoxedStrategy<Op> {
         (3, just(Op::Stall(Stall::Hang))),
         (3, just(Op::Stall(Stall::Packets))),
         (2, just(Op::Stall(Stall::Ticks))),
+        (2, just(Op::Stall(Stall::World))),
         (
             6,
             (0..=MAX_TEARDOWN_SECS).prop_map(Op::SlowTeardown).boxed(),
@@ -415,11 +418,12 @@ enum Target {
     TeardownAtConnect,
     TickTrip,
     PacketTrip,
+    WorldTrip,
     ProbeInCrashTeardown,
 }
 
 impl Target {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::CrashLoop,
         Self::DuplicateLoginPause,
         Self::KeptHanging,
@@ -429,6 +433,7 @@ impl Target {
         Self::TeardownAtConnect,
         Self::TickTrip,
         Self::PacketTrip,
+        Self::WorldTrip,
         Self::ProbeInCrashTeardown,
     ];
 
@@ -443,6 +448,7 @@ impl Target {
             Self::TeardownAtConnect => "teardown running at a connect",
             Self::TickTrip => "tick trip",
             Self::PacketTrip => "packet trip",
+            Self::WorldTrip => "world trip",
             Self::ProbeInCrashTeardown => "probe while a crashed session tears down",
         }
     }
@@ -992,6 +998,7 @@ impl<'r> Chaos<'r> {
                         Stall::Hang => session.hang(),
                         Stall::Packets => session.freeze_packets(),
                         Stall::Ticks => session.freeze_ticks(),
+                        Stall::World => session.leave_world(),
                     }
                     self.bots[index].stalls.push(session);
                 }
@@ -1310,6 +1317,9 @@ impl<'r> Chaos<'r> {
         }
         if self.recorder.trips("packet") > 0 {
             self.reached.insert(Target::PacketTrip);
+        }
+        if self.recorder.trips("world") > 0 {
+            self.reached.insert(Target::WorldTrip);
         }
         if self
             .connector

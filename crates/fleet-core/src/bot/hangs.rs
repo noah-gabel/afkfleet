@@ -149,8 +149,8 @@ impl HangNote {
 
     /// What the note says at `now`: without the hangs that are over, and one
     /// in the future, because the clock went back, as if it was now. A run
-    /// takes its notes on so, which makes it true that a hang counts for an
-    /// hour more at most, whatever the clock did between two runs.
+    /// takes the last one's notes on this way, so a hang counts for an hour
+    /// more at most, whatever the clock did in between.
     #[must_use]
     pub fn as_of(self, now: DateTime<Utc>) -> Self {
         Self::at(still_counting(self.times(), now))

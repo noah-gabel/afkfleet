@@ -82,7 +82,7 @@ impl HangFile {
                 if !notes.is_empty() {
                     info!(
                         bots = notes.len(),
-                        "bots of this agent hung in its earlier runs; what's no hour old still counts"
+                        "bots of this agent hung in its earlier runs; the hangs of the last hour still count"
                     );
                 }
                 notes
