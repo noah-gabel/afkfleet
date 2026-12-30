@@ -282,9 +282,10 @@ pub enum BedrockSessionError {
     /// about the request, so it's a [`Failure`].
     #[error("Xbox Live refused the account: {0}")]
     Xbox(XboxRefusal),
-    /// The account has no player at `PlayFab`: it never started Minecraft:
-    /// Bedrock Edition. The fleet never makes it one.
-    #[error("the account never started Minecraft: Bedrock Edition")]
+    /// The account has no player at `PlayFab`, as one that never started
+    /// Minecraft Bedrock. The fleet never makes it one: the user opens the
+    /// game once with the account.
+    #[error("the account has no Bedrock player")]
     NoPlayer,
     /// The device's key couldn't sign.
     #[error("the device's key can't be used: {0}")]
@@ -502,10 +503,7 @@ mod tests {
         BedrockSessionError::Xbox(XboxRefusal::Banned),
         "Xbox Live refused the account: banned from Xbox Live"
     )]
-    #[case::no_player(
-        BedrockSessionError::NoPlayer,
-        "the account never started Minecraft: Bedrock Edition"
-    )]
+    #[case::no_player(BedrockSessionError::NoPlayer, "the account has no Bedrock player")]
     #[case::key(
         BedrockSessionError::Key(KeyError::Refused),
         "the device's key can't be used: the crypto library refused a key"

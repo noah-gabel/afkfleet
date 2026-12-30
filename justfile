@@ -81,9 +81,10 @@ test-ms-account *filter:
 # own account, then Xbox Live, PlayFab and Minecraft's services up to the token a bot
 # would log in to a Bedrock server with. Everything stays in memory, and it joins no
 # server. It prints a link and a code to enter, then fixed texts: pass or FAIL, yes or
-# no, a range or a rounded time, never a token, a key, the name or the Xbox ID. It
-# needs the user's real account, so only the user runs it; the AI never does. It signs
-# in as the game's Android app; `nintendo` in its place signs in as the Switch's.
+# no, a range or a rounded time, never a token, a key, the name or the Xbox ID; its last
+# lines are the RESULT. It needs the user's real account, so only the user runs it; the
+# AI never does. It signs in as the game's Android app. Only if that run says FAILED,
+# `nintendo` signs in once as the Switch's, to compare.
 test-ms-account-bedrock $AFKFLEET_BEDROCK_CLIENT="android":
     cargo nextest run -p fleet-server --profile manual --no-capture manual_bedrock_sign_in
 

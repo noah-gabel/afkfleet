@@ -84,8 +84,8 @@ const SISU_PATH: &str = "/authorize";
 pub enum BedrockClient {
     /// Minecraft on Android: the one the spike measured, and the server's.
     Android,
-    /// Minecraft on the Nintendo Switch: `prismarine-auth`'s, only for the
-    /// user's own check (Plan.md P18.54).
+    /// Minecraft on the Nintendo Switch: `prismarine-auth`'s, only to compare
+    /// in the user's own check, where it failed as Android's (Plan.md P18.54).
     Nintendo,
 }
 

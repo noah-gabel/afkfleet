@@ -16,6 +16,12 @@
 //!   known one. Never a token, a key, the name or the Xbox ID.
 //! - Every log line, at every level and from every target, is captured in
 //!   memory and searched for every value the run saw.
+//! - **Its last lines are the result** ([`conclude`]). An account that
+//!   `PlayFab` doesn't let in is never a pass: if it has played, the user
+//!   stops the work there.
+//!
+//! It signs in as the game's Android app. The Switch's is only for a second
+//! run, to compare, where the first one failed.
 //!
 //! [`check`] is the whole of it, over the port. So the tests below run the
 //! code the user runs, against [`Scripted`], and look for its values in what
@@ -93,8 +99,19 @@ const KNOWN_CODES: [&str; 24] = [
 struct Report {
     lines: Vec<String>,
     failed: bool,
+    /// How `PlayFab` refused the account, if it did.
+    refused: Option<Refused>,
     /// Every value the run saw.
     seen: Vec<String>,
+}
+
+/// How `PlayFab` didn't let an account in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refused {
+    /// It knows no player of the account.
+    NoPlayer,
+    /// Any other answer than a login.
+    AtPlayFab,
 }
 
 impl Report {
@@ -160,19 +177,20 @@ async fn check(
     let step = "Minecraft session";
     let session = match provider.bedrock_session(&tokens.access, &device).await {
         Ok(session) => session,
+        // The fact alone: what it means depends on whether the account has
+        // played, which only the user knows ([`conclude`]). It's no pass.
         Err(BedrockSessionError::NoPlayer) => {
-            return report.say(
-                "player at PlayFab: no. PlayFab answered AccountNotFound, so this account never \
-                 started Minecraft: Bedrock Edition. The rest needs a player.",
-            );
+            report.failed = true;
+            report.refused = Some(Refused::NoPlayer);
+            return report.say("player at PlayFab: NONE (PlayFab answered AccountNotFound)");
         }
         Err(error) => {
-            if let BedrockSessionError::Failed(Failure::Unexpected {
-                endpoint: Endpoint::BedrockSession,
-                ..
-            }) = &error
-            {
-                report.say("player at PlayFab: yes");
+            if let BedrockSessionError::Failed(Failure::Unexpected { endpoint, .. }) = &error {
+                match endpoint {
+                    Endpoint::PlayFabLogin => report.refused = Some(Refused::AtPlayFab),
+                    Endpoint::BedrockSession => report.say("player at PlayFab: yes"),
+                    _ => {}
+                }
             }
             return report.fail(step, session_label(&error));
         }
@@ -335,6 +353,42 @@ async fn first_token(
     }
 }
 
+/// Says what the whole run means, last of all. The check can't know whether
+/// the account has played, so where it isn't let in, the result says what
+/// that means for one that has: it's what the user stops the work for.
+fn conclude(report: &mut Report, app: BedrockClient) {
+    const HAS_PLAYED: &str = "  If this account HAS played Minecraft Bedrock: it DOES NOT GET \
+                              THROUGH this way. Stop here: nothing more is built until you have \
+                              decided.";
+    let lines: &[&str] = match (report.refused, app) {
+        (Some(Refused::NoPlayer), _) => &[
+            "RESULT: NO PLAYER. PlayFab knows none of this account, and the check made none.",
+            HAS_PLAYED,
+            "  If it has never played: that is the right answer, and the app will say: Open \
+             Minecraft Bedrock once with this account, then try again.",
+        ],
+        (Some(Refused::AtPlayFab), _) => &[
+            "RESULT: PLAYFAB DID NOT LET THIS ACCOUNT IN, for another reason than a missing \
+             player (see the FAIL line).",
+            HAS_PLAYED,
+        ],
+        (None, _) if !report.failed => {
+            &["RESULT: PASS. This account gets through, and no player was made for it."]
+        }
+        (None, BedrockClient::Android) => &[
+            "RESULT: FAILED. The FAIL line says where.",
+            "  Only now, to compare: run `just test-ms-account-bedrock nintendo` once, and show \
+             both reports.",
+        ],
+        (None, BedrockClient::Nintendo) => {
+            &["RESULT: FAILED as the Switch's app. The FAIL line says where. Show both reports."]
+        }
+    };
+    for line in lines {
+        report.say(*line);
+    }
+}
+
 /// The claims in `token`, or nothing where they can't be read.
 fn claims(token: &str) -> Value {
     token
@@ -439,7 +493,8 @@ async fn manual_bedrock_sign_in() {
         clean,
         "a value the run saw was logged",
     );
-    assert!(!report.failed, "a step failed: see the lines above");
+    conclude(&mut report, app);
+    assert!(!report.failed, "not a pass: see RESULT above");
 }
 
 /// The HTTP status of the adapter's failed call, from its one log line: a
@@ -708,13 +763,113 @@ async fn an_account_without_a_player_ends_the_check_with_an_answer() {
     })
     .await;
 
-    assert!(!report.failed);
+    assert!(
+        report.failed,
+        "a green end would hide an account that has played"
+    );
     assert_eq!(
         lines(&report)[2..],
+        ["player at PlayFab: NONE (PlayFab answered AccountNotFound)"]
+    );
+}
+
+/// The result's lines of a run against `scripted`, as `app`.
+async fn result(scripted: &Scripted, app: BedrockClient) -> Vec<String> {
+    let mut report = run(scripted).await;
+    let before = report.lines.len();
+    conclude(&mut report, app);
+    report.lines.split_off(before)
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_result_of_an_account_that_gets_through_is_a_pass() {
+    assert_eq!(
+        result(&Scripted::default(), BedrockClient::Android).await,
+        ["RESULT: PASS. This account gets through, and no player was made for it."]
+    );
+}
+
+/// An account that has played and isn't let in is what the user stops the
+/// work for, so the result says it for both kinds of account.
+#[rstest]
+#[case::android(BedrockClient::Android)]
+#[case::the_switch(BedrockClient::Nintendo)]
+#[tokio::test(start_paused = true)]
+async fn the_result_without_a_player_says_what_it_means_for_an_account_that_has_played(
+    #[case] app: BedrockClient,
+) {
+    let scripted = Scripted {
+        session: Box::new(|_| Err(BedrockSessionError::NoPlayer)),
+        ..Scripted::default()
+    };
+
+    assert_eq!(
+        result(&scripted, app).await,
         [
-            "player at PlayFab: no. PlayFab answered AccountNotFound, so this account never started Minecraft: Bedrock Edition. The rest needs a player."
+            "RESULT: NO PLAYER. PlayFab knows none of this account, and the check made none.",
+            "  If this account HAS played Minecraft Bedrock: it DOES NOT GET THROUGH this way. Stop here: nothing more is built until you have decided.",
+            "  If it has never played: that is the right answer, and the app will say: Open Minecraft Bedrock once with this account, then try again.",
         ]
     );
+}
+
+#[rstest]
+#[case::a_code(Rule::ServiceCode("PlayerCreationDisabled".parse().unwrap()))]
+#[case::a_status(Rule::Status(403))]
+#[case::an_answer_without_a_ticket(Rule::Missing("SessionTicket"))]
+#[tokio::test(start_paused = true)]
+async fn the_result_of_a_refusal_at_playfab_says_it_too(#[case] rule: Rule) {
+    let scripted = Scripted {
+        session: Box::new(move |_| Err(failure(Endpoint::PlayFabLogin, rule.clone()).into())),
+        ..Scripted::default()
+    };
+
+    assert_eq!(
+        result(&scripted, BedrockClient::Android).await,
+        [
+            "RESULT: PLAYFAB DID NOT LET THIS ACCOUNT IN, for another reason than a missing player (see the FAIL line).",
+            "  If this account HAS played Minecraft Bedrock: it DOES NOT GET THROUGH this way. Stop here: nothing more is built until you have decided.",
+        ]
+    );
+}
+
+#[rstest]
+#[case::before_playfab(|| failure(Endpoint::XboxSisu, Rule::Status(400)).into())]
+#[case::behind_playfab(|| failure(Endpoint::BedrockSession, Rule::Status(403)).into())]
+#[case::no_connection(|| Failure::Unreachable.into())]
+#[tokio::test(start_paused = true)]
+async fn only_the_result_of_another_failure_names_the_switchs_app(
+    #[case] error: fn() -> BedrockSessionError,
+) {
+    let scripted = || Scripted {
+        session: Box::new(move |_| Err(error())),
+        ..Scripted::default()
+    };
+
+    assert_eq!(
+        result(&scripted(), BedrockClient::Android).await,
+        [
+            "RESULT: FAILED. The FAIL line says where.",
+            "  Only now, to compare: run `just test-ms-account-bedrock nintendo` once, and show both reports.",
+        ]
+    );
+    assert_eq!(
+        result(&scripted(), BedrockClient::Nintendo).await,
+        ["RESULT: FAILED as the Switch's app. The FAIL line says where. Show both reports."]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failure_behind_the_session_is_a_failure_too() {
+    let scripted = Scripted {
+        claims: json!({ "cpk": "AAAA" }),
+        ..Scripted::default()
+    };
+
+    let lines = result(&scripted, BedrockClient::Android).await;
+
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0], "RESULT: FAILED. The FAIL line says where.");
 }
 
 #[rstest]
