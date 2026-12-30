@@ -962,7 +962,7 @@ const D7 = [
     SAM,
   ],
   ["D7 C, a PC that can't draw it", d7("c", { view: "pc:not" }), [wait(1500)]],
-  ["D7 C, its window made large", d7("c"), [wait(1500), press("window-large"), wait(500)]],
+  ["D7 C, its window made large", d7("c"), [wait(1500), press("its-eyes"), wait(500)]],
   ["D7, a screen of its own", d7("b", { playing: "screen" }), [wait(1500), ...IN]],
   [
     "D7, a screen of its own, dead",

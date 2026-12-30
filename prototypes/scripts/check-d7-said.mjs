@@ -1022,23 +1022,31 @@ export const SAID = {
   sight: {
     says: "at 800×600 the way back is in sight while they play, and half of the picture afterwards",
     async does(page, option, _edition, _pen, open) {
+      const steps = (...all) => all.map((one) => () => game(page, one));
       const WAYS_BACK = {
         "on its spot": [],
-        "40 blocks away": ["Walk 40 blocks away"],
-        "in the lobby": ["Go to the lobby"],
-        "without its berries": ["Take the berries out of its first slot"],
+        "40 blocks away": steps("Walk 40 blocks away"),
+        "in a hole": steps("Fall into a hole"),
+        "in the lobby": steps("Go to the lobby"),
+        "with a payout that waits": [
+          () => make(page, "A payout falls due"),
+          ...steps("Go to the lobby"),
+        ],
+        "without its berries": steps("Take the berries out of its first slot"),
+        dead: steps("Die"),
+        "not theirs": [],
       };
       const parts = [];
-      for (const [name, steps] of Object.entries(WAYS_BACK)) {
+      for (const [name, does] of Object.entries(WAYS_BACK)) {
         await open(page, {});
         await untilDrawn(page, option);
         await joined(page);
-        for (const step of steps) {
-          await game(page, step);
+        for (const step of does) {
+          await step();
         }
         const back = await inSight(page, "give-back");
         expect(back === 1, `${name}: “Give it back” is ${Math.round(back * 100)} % in sight`);
-        await press(page, "give-back");
+        await press(page, name === "not theirs" ? "not-mine" : "give-back");
         await overOf(page);
         await page.waitForTimeout(500);
         const part = await inSight(page, BOX[option]);
@@ -1092,6 +1100,11 @@ export const SAID = {
         expect(/server can't be reached/.test(lost) && /gives BerryBot back/.test(lost), lost);
         const theirs = await theirMinecraft(page);
         expect(/can't be reached/.test(theirs), `${way}: their Minecraft shows “${theirs}”`);
+        if (way === "page") {
+          // It isn't theirs to give back any more.
+          const line = await wordsOf(page, "job-line");
+          expect(/waited while you played$/.test(line), `the job's line says “${line}”`);
+        }
         await make(page, "The connection to the fleet is back");
         const back = await overOf(page);
         expect(back.kind === "fleet" && back.after === "spot", `${way}: “${back.all}”`);

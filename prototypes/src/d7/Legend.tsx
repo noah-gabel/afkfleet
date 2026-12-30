@@ -37,6 +37,9 @@ export function Legend({ hasSpot }: { hasSpot: boolean }) {
       <Sign means="An animal">
         <Dot colour={DOTS.cow} />
       </Sign>
+      <Sign means="An armour stand">
+        <Dot colour={DOTS.stand} />
+      </Sign>
       {hasSpot ? (
         <Sign means="Its spot, where its job goes on">
           <rect x="3" y="3" width="12" height="12" fill="none" stroke={DARK} strokeWidth="4" />

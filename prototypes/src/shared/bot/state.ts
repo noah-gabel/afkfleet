@@ -58,12 +58,14 @@ export function stateOf(
 }
 
 /** What the job of a bot waits for while somebody plays as it. */
-export const whenHandedBack = ({ playedBy, gives }: Bot): string =>
-  gives
-    ? `Its job waits until ${playedBy === undefined ? "you give" : `${playedBy} gives`} it back`
-    : playedBy === undefined
-      ? "Its job goes on when you hand it back"
-      : `Its job goes on when ${playedBy} hands it back`;
+export const whenHandedBack = ({ playedBy, gives, isCut }: Bot): string =>
+  isCut
+    ? "Its job waited while you played"
+    : gives
+      ? `Its job waits until ${playedBy === undefined ? "you give" : `${playedBy} gives`} it back`
+      : playedBy === undefined
+        ? "Its job goes on when you hand it back"
+        : `Its job goes on when ${playedBy} hands it back`;
 
 /** Since when, or why, in one short line; empty where there's nothing to say. */
 export function stateSince(bot: Bot, clock: number): string {

@@ -402,14 +402,20 @@ export function Asks({ stream }: { stream: Stream }) {
 function Somebody({ one: { name, what, where } }: { one: Near }) {
   return (
     <span data-name="near-one" className="inline-flex min-w-0 items-baseline">
-      {what === "" ? null : <span className="shrink-0 first-letter:uppercase">{what}</span>}
-      {name === null ? null : (
+      {name === null ? (
+        // In one piece, so that nothing reads a gap before the comma.
+        <span className="shrink-0 first-letter:uppercase">
+          {what}, {where}
+        </span>
+      ) : (
         <>
-          {what === "" ? null : <span>&nbsp;</span>}
+          {what === "" ? null : (
+            <span className="shrink-0 first-letter:uppercase">{what}&nbsp;</span>
+          )}
           <span className="min-w-0 truncate server-name px-1 leading-4">{name}</span>
+          <span className="shrink-0">, {where}</span>
         </>
       )}
-      <span className="shrink-0">, {where}</span>
     </span>
   );
 }

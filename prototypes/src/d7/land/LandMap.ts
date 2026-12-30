@@ -336,6 +336,10 @@ export class LandMap {
         high - ROW,
       );
       name.hidden = top === null;
+      if (one.id === "bot") {
+        // Nobody's name covers the arrow: whoever stands right beside the bot has theirs above or below it.
+        taken.push({ x: point.x - round * 1.2, y: point.y - ROW / 2, wide: round * 2.4 });
+      }
       if (top !== null) {
         sees.push(shortName(one.name));
         name.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;

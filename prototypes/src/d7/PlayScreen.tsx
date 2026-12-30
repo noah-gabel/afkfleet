@@ -50,7 +50,10 @@ export function PlayScreen({ bot }: { bot: Bot }) {
               {didBefore(play.doing)}
               {play.soldAt === null || play.soldAt > play.since
                 ? ""
-                : `; its last sale was ${lasted(play.since - play.soldAt)} before you came`}
+                : play.since - play.soldAt < 5
+                  ? // The game waited for it.
+                    "; its last sale was just before you came"
+                  : `; its last sale was ${lasted(play.since - play.soldAt)} before you came`}
               . Its job waits until you give it back.
             </p>
             <Trouble bot={bot} play={play} />

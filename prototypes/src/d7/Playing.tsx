@@ -698,6 +698,8 @@ export function Over({
     });
   };
   const lines = [ended, server, what].filter((one) => one !== null).length;
+  // Beside the button it takes no line of its own from the picture under it (800×600).
+  const isBeside = todo !== null && offersAgain;
   return (
     <section
       ref={box}
@@ -732,7 +734,7 @@ export function Over({
             </p>
           )}
           {payout === null ? null : <p data-name="payout-waits">{payout}</p>}
-          {todo === null ? null : (
+          {todo === null || isBeside ? null : (
             <p data-name="what-to-do" className="text-muted-foreground">
               {todo}
             </p>
@@ -765,6 +767,14 @@ export function Over({
             >
               Play again
             </Button>
+          ) : null}
+          {isBeside ? (
+            <p
+              data-name="what-to-do"
+              className="min-w-0 flex-1 basis-56 text-note text-muted-foreground"
+            >
+              {todo}
+            </p>
           ) : null}
           <SpotHere bot={bot} />
           {onScreen ? (

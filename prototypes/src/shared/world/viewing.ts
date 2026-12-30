@@ -442,7 +442,7 @@ function gameEnds(world: World, how: HowOver, by: string | null = null): World {
       walk: null,
     },
   };
-  next = withBot(next, PLAYED, ({ playedBy: _by, ...one }) =>
+  next = withBot(next, PLAYED, ({ playedBy: _by, isCut: _cut, ...one }) =>
     one.state === "taken" ? { ...one, state: "online", since: world.clock } : one,
   );
   if (view.play.isDead) {
@@ -1168,10 +1168,14 @@ export function fleetTurned(world: World, isLost: boolean): World {
     return world;
   }
   return isLost
-    ? withView(world, {
-        play: { ...view.play, isLost: true },
-        shows: `afkfleet's server can't be reached. ${PLAYED} was given back.`,
-      })
+    ? withBot(
+        withView(world, {
+          play: { ...view.play, isLost: true },
+          shows: `afkfleet's server can't be reached. ${PLAYED} was given back.`,
+        }),
+        PLAYED,
+        (bot) => ({ ...bot, isCut: true }),
+      )
     : withPlayed(
         happened(gameEnds(world, "fleet"), {
           kind: "bot",

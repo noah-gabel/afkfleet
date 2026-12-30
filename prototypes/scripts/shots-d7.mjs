@@ -45,7 +45,7 @@ const isIn = does("once it's in", async (page) => {
 const JOINS = [press("play-as"), pause(900), inGame("Your Minecraft joins"), isIn];
 /** The page scrolled down until the picture is in sight as far as it can be. */
 const down = does("the page scrolled down", (page) =>
-  named(page, "view-place")
+  named(page, "under-view")
     .first()
     .evaluate((one) => one.scrollIntoView({ block: "end" })),
 );
@@ -217,10 +217,10 @@ for (const [size, choices] of TWICE) {
     press("zoom-in"),
     pause(500),
     picture("nearer"),
-    press("window-large"),
+    press("its-eyes"),
     pause(900),
     picture("the-window-is-large"),
-    press("map-large"),
+    press("its-own"),
     pause(900),
     picture("the-map-is-large-again"),
   ]);

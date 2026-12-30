@@ -85,6 +85,8 @@ export interface Bot {
   playedBy?: string;
   /** D7: who plays as it "gives it back", in that topic's words. */
   gives?: true;
+  /** D7: the fleet can't be reached while the person plays as it: it's given back without them. */
+  isCut?: true;
   /**
    * D7: it's `stopped` by its server, and doesn't come back by itself: somebody joined with its account, or the
    * server lets it in no more.
