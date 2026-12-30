@@ -21,7 +21,7 @@ import { Button, cx, StatusLine } from "../shared/ui";
 import { isLost } from "../shared/world/facts";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import { type Near, whoIsNear } from "./land/beings";
+import { type Near, type Scene, whoIsNear } from "./land/beings";
 import type { Again, Stream } from "./stream";
 import { leftOut } from "./words";
 
@@ -398,10 +398,62 @@ export function Asks({ stream }: { stream: Stream }) {
   );
 }
 
-/** Somebody near the bot. What the server calls them looks unlike every other word. */
-function Somebody({ one: { name, what, where } }: { one: Near }) {
+/** The most that are named in one line, where there's room for them. */
+const MOST = 4;
+
+/**
+ * Who's near the bot, in one line: as many as fit into it whole, and how many more there are. It's measured
+ * before anything is painted, since the server chooses how long the names are.
+ */
+function WhoIsNear({ name, scene, reach }: { name: string; scene: Scene; reach: number }) {
+  const line = useRef<HTMLParagraphElement>(null);
+  const [width, setWidth] = useState(0);
+  const [fits, setFits] = useState({ what: "", many: MOST });
+  // Whatever could need another number: the words themselves, and the room for them.
+  const what = JSON.stringify([width, whoIsNear(scene, reach, MOST)]);
+  const many = fits.what === what ? fits.many : MOST;
+  const { near, more, isEmpty } = whoIsNear(scene, reach, many);
+  useLayoutEffect(() => {
+    const { current } = line;
+    if (current === null) {
+      return;
+    }
+    const watch = new ResizeObserver(() => setWidth(current.clientWidth));
+    watch.observe(current);
+    return () => watch.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const { current } = line;
+    if (current !== null && near.length > 1 && current.scrollWidth > current.clientWidth) {
+      setFits({ what, many: near.length - 1 });
+    }
+  }, [what, near.length]);
   return (
-    <span data-name="near-one" className="inline-flex min-w-0 items-baseline">
+    <p
+      ref={line}
+      data-name="who-is-near"
+      className="flex min-h-5 min-w-0 items-baseline gap-x-4 overflow-hidden"
+    >
+      {isEmpty ? (
+        <span className="shrink-0">
+          {name} sees nobody within {reach} blocks.
+        </span>
+      ) : null}
+      {near.map((one) => (
+        <Somebody key={one.id} one={one} isAlone={near.length === 1} />
+      ))}
+      {more === 0 ? null : <span className="shrink-0">and {more} more</span>}
+    </p>
+  );
+}
+
+/** Somebody near the bot. What the server calls them looks unlike every other word. */
+function Somebody({ one: { name, what, where }, isAlone }: { one: Near; isAlone: boolean }) {
+  return (
+    <span
+      data-name="near-one"
+      className={cx("inline-flex items-baseline", isAlone ? "min-w-0" : "shrink-0")}
+    >
       {name === null ? (
         // In one piece, so that nothing reads a gap before the comma.
         <span className="shrink-0 first-letter:uppercase">
@@ -425,31 +477,18 @@ function Somebody({ one: { name, what, where } }: { one: Near }) {
  * drawn. It's there as well where nothing can be drawn.
  */
 export function Under({ bot, stream }: { bot: Bot; stream: Stream }) {
-  const isCompact = useIsCompact();
   const scene = stream.refusal === null && stream.starting === null ? stream.scene() : null;
-  const reach = stream.asked * 16;
-  const seen = scene === null ? null : whoIsNear(scene, reach, isCompact ? 2 : 4);
   return (
     <div
       data-name="under-view"
       // Where the page scrolls it ends here: the last link's outline needs these four pixels.
       className="flex shrink-0 flex-col pb-1 text-note leading-5 whitespace-nowrap"
     >
-      <p data-name="who-is-near" className="flex min-h-5 min-w-0 items-baseline gap-x-4">
-        {seen === null ? null : (
-          <>
-            {seen.isEmpty ? (
-              <span>
-                {bot.name} sees nobody within {reach} blocks.
-              </span>
-            ) : null}
-            {seen.near.map((one) => (
-              <Somebody key={one.id} one={one} />
-            ))}
-            {seen.more === 0 ? null : <span className="shrink-0">and {seen.more} more</span>}
-          </>
-        )}
-      </p>
+      {scene === null ? (
+        <p data-name="who-is-near" className="min-h-5" />
+      ) : (
+        <WhoIsNear name={bot.name} scene={scene} reach={stream.asked * 16} />
+      )}
       <p data-name="how-drawn" className="flex min-h-5 min-w-0 gap-x-4 text-muted-foreground">
         <HowDrawn stream={stream} />
       </p>

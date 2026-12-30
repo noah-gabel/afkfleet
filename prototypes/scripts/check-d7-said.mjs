@@ -161,6 +161,32 @@ const namesNow = (page) =>
     };
   });
 
+/** What's wrong with the line that says who's near: words over words, beyond the window, or a name cut again. */
+const wordsWrong = (page) =>
+  app(page).evaluate((frame) => {
+    const line = [...frame.querySelectorAll('[data-name="who-is-near"]')].filter((one) =>
+      one.checkVisibility(),
+    )[0];
+    const { right: end } = line.getBoundingClientRect();
+    const near = line.querySelectorAll('[data-name="near-one"]').length;
+    const parts = [...line.querySelectorAll("span")]
+      .filter((one) => one.dataset.name !== "near-one")
+      .map((one) => ({
+        text: one.textContent.trim(),
+        left: one.getBoundingClientRect().left,
+        right: one.getBoundingClientRect().right,
+        isCut: one.scrollWidth > one.clientWidth + 1 && one.classList.contains("truncate"),
+      }));
+    const wrong = parts.flatMap(({ text, left, right, isCut }, nth) => [
+      ...(nth > 0 && left < parts[nth - 1].right - 0.5
+        ? [`“${text}” lies over “${parts[nth - 1].text}”`]
+        : []),
+      ...(right > end + 0.5 ? [`“${text}” goes on beyond the window`] : []),
+      ...(isCut && near > 1 ? [`“${text}” is cut, and ${near} are named`] : []),
+    ]);
+    return { near, wrong };
+  });
+
 /** How much of the picture is to be seen in the app's window without scrolling, from 0 to 1. */
 const inSight = (page, name) =>
   app(page).evaluate((frame, what) => {
@@ -242,6 +268,44 @@ export const SAID = {
       await untilDrawn(page, option);
       await make(page, "Fieldmouse goes away");
       await says(/^BerryBot sees nobody within 32 blocks\.$/, "with nobody there");
+    },
+  },
+  whole: {
+    says: "who's near is written whole, side by side, in both windows and whatever they're called",
+    async does(page, option, edition, _pen, open) {
+      for (const w of [800, 1100]) {
+        await open(page, { w });
+        await untilDrawn(page, option);
+        const holds = async (when, seconds) => {
+          const end = Date.now() + seconds * 1_000;
+          let most = 0;
+          while (Date.now() < end) {
+            const { near, wrong } = await wordsWrong(page);
+            expect(wrong.length === 0, `${w}, ${when}: ${wrong.join("; ")}`);
+            most = Math.max(most, near);
+            await page.waitForTimeout(100);
+          }
+          return most;
+        };
+        await make(page, "A player comes near");
+        await page.waitForTimeout(4_000);
+        const two = await holds("with two players", 3);
+        expect(two === 2, `${w}: with two players ${two} are named`);
+        await make(page, "A mob walks into the farm");
+        await make(page, "A mob is named “This PC can't draw the view”");
+        await make(page, "Somebody's name has 200 characters");
+        await holds("with the odd names", 3);
+        await make(page, "100 armour stands with names stand around it");
+        const some = await holds("with a hundred more", 3);
+        expect(some >= 1, `${w}: with a hundred more nobody is named`);
+        expect(
+          edition === "bedrock" || /and \d+ more$/.test(await wordsOf(page, "who-is-near")),
+          `${w}: it doesn't say how many more there are`,
+        );
+        await press(page, "fill-window");
+        await page.waitForTimeout(600);
+        await holds("filling the window", 2);
+      }
     },
   },
   eyes: {
