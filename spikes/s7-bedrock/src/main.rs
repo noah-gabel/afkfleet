@@ -9,6 +9,10 @@
 //! what doesn't work is what the spike is for.
 
 mod crossing;
+mod farm;
+mod inside;
+mod measure;
+mod stay;
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -65,6 +69,8 @@ type Events = Arc<Mutex<Vec<(Instant, SessionEvent)>>>;
 #[derive(Default)]
 struct Raw {
     clicks: VecDeque<usize>,
+    /// One click beside the menu, by its mouse button.
+    beside: Option<u8>,
     sent: Vec<Instant>,
     /// The state the server last gave each window, which every click names.
     states: std::collections::HashMap<i32, u32>,
@@ -79,6 +85,22 @@ fn send_raw(raw: Res<RawClicks>, mut me: Query<(Entity, &mut Inventory), With<Lo
     let Ok((bot, mut inventory)) = me.single_mut() else { return };
     if inventory.id == 0 {
         raw.clicks.clear(); // the menu is gone
+    }
+    if let Some(button) = raw.beside.take() {
+        let count = if button == 0 { inventory.carried.count() } else { 1 };
+        inventory.carried.split(count as u32);
+        let click = ServerboundContainerClick {
+            container_id: inventory.id,
+            state_id: raw.states.get(&inventory.id).copied().unwrap_or_default(),
+            slot_num: -999,
+            button_num: button,
+            click_type: ClickType::Pickup,
+            changed_slots: Default::default(),
+            carried_item: HashedStack::from_item_stack(&inventory.carried),
+        };
+        commands.trigger(SendGamePacketEvent::new(bot, click.into_variant()));
+        commands.trigger(SendGamePacketEvent::new(bot, ServerboundClientCommand { action: ClientCommand::RequestStats }.into_variant()));
+        return;
     }
     let Some(slot) = raw.clicks.pop_front() else { return };
     // A whole stack onto the empty cursor, or the cursor's into an empty slot. After a click that was
@@ -122,6 +144,7 @@ fn read_raw(raw: Res<RawClicks>, mut packets: MessageReader<ReceiveGamePacketEve
 struct Bot {
     raw: RawClicks,
     wire: crossing::Wire,
+    flow: stay::Flow,
     label: String,
     /// The bot's name on the server.
     name: String,
@@ -145,7 +168,18 @@ async fn docker(args: &[&str]) -> String {
     }
 }
 
+/// What the server has logged since it started.
+async fn server_log() -> String {
+    if inside::console().is_some() {
+        return std::fs::read_to_string(inside::folder().join("server/latest.log")).unwrap_or_default();
+    }
+    docker(&["logs", paper()]).await
+}
+
 async fn rcon(command: &str) -> String {
+    if let Some(console) = inside::console() {
+        return console.run(command).await;
+    }
     docker(&["exec", paper(), "rcon", command]).await
 }
 
@@ -386,7 +420,7 @@ impl Bot {
 
     /// What the harness logged of the bot in this step, a line each.
     async fn log(&self, what: &str) -> Vec<String> {
-        let out = docker(&["logs", paper()]).await;
+        let out = server_log().await;
         out.lines()
             .skip(self.logged.load(Relaxed))
             .filter(|line| line.contains(what) && line.contains(&format!("player={} ", self.name)))
@@ -902,7 +936,7 @@ impl Bot {
         ));
         self.show_clicks().await;
         // What the server read, in its order: c a click, q the plugin's question behind it.
-        let order: String = docker(&["logs", paper()]).await.lines().skip(self.logged.load(Relaxed))
+        let order: String = server_log().await.lines().skip(self.logged.load(Relaxed))
             .filter(|line| line.contains(&format!("player={} ", self.name)))
             .filter_map(|line| if line.contains("harness-click") { Some('c') } else if line.contains("s7-asked") { Some('q') } else { None }).collect();
         self.say(&format!("fill {how}: the server read {order}"));
@@ -1010,7 +1044,7 @@ impl Bot {
         self.chat(&format!("/server {onto}")).await;
         // From here on the rig asks the other server.
         ON_SECOND.fetch_xor(true, Relaxed);
-        self.logged.store(docker(&["logs", paper()]).await.lines().count(), Relaxed);
+        self.logged.store(server_log().await.lines().count(), Relaxed);
         until_some(|| async { rcon("list").await.contains(&self.name) }).await;
         self.say(&format!("move {how} to {onto}: there after {:?}: {}", asked.elapsed(), rcon("list").await));
         tokio::time::sleep(Duration::from_secs(3)).await;
@@ -1448,7 +1482,7 @@ async fn load(connector: &AzaleaConnector, label: &str, address: &str, prefix: &
     for n in 1..=count {
         let account = format!("AfkBot{n}");
         if let Some((session, events)) = connect(connector, address, &account, n).await {
-            bots.push(Arc::new(Bot { label: format!("{label}-{n}"), name: format!("{prefix}{account}"), session, events, logged: Default::default(), raw: RawClicks::default(), wire: Default::default() }));
+            bots.push(Arc::new(Bot { label: format!("{label}-{n}"), name: format!("{prefix}{account}"), session, events, logged: Default::default(), raw: RawClicks::default(), wire: Default::default(), flow: Default::default() }));
         }
     }
     println!("S7 {label} {} of {count} bots joined", bots.len());
@@ -1542,19 +1576,29 @@ async fn main() {
         agent(std::env::args().nth(2).as_deref().unwrap_or_default()).await;
         return;
     }
+    if std::env::args().nth(1).as_deref() == Some("measure") {
+        return measure::measure(std::env::args().nth(2).and_then(|n| n.parse().ok()).unwrap_or(10));
+    }
     let (Some(label), Some(address), Some(name)) = (args.next(), args.next(), args.next()) else {
         eprintln!("s7-bot <label> <address> <name on the server> <step>…");
         return;
     };
-    assert!(address.starts_with("127.0.0.1:"), "loopback only");
-    // The rig is on 127.0.0.1, which the line above holds.
+    // The rig is on 127.0.0.1; inside its own network (compose.stay.yaml), which leads nowhere else, it's a name.
+    let address = match address.as_str() {
+        "translator:25568" | "paper:25565" => tokio::net::lookup_host(&address).await.unwrap().next().unwrap().to_string(),
+        _ => address,
+    };
+    assert!(address.starts_with("127.0.0.1:") || inside::console().is_some(), "loopback only");
     let raw = RawClicks::default();
     let for_app = raw.clone();
     let wire = crossing::Wire::default();
     let wires = wire.clone();
+    let flow = stay::Flow::default();
+    let flows = flow.clone();
     let connector = AzaleaConnector::new(&McConfig::default()).with_targets(TargetPolicy::Unchecked).with_app_hook(move |_, app: &mut App| {
         app.insert_resource(for_app.clone()).add_systems(GameTick, send_raw).add_systems(Update, read_raw);
         crossing::watches(app, &wires);
+        stay::watches(app, &flows);
     });
     let steps: Vec<String> = args.collect();
     if let Some((count, seconds)) = steps.first().and_then(|step| step.strip_prefix("many:")).and_then(|rest| rest.split_once(':')) {
@@ -1570,11 +1614,11 @@ async fn main() {
         println!("S7 {label} the bot didn't join");
         std::process::exit(1);
     };
-    let bot = Bot { label, name, session, events, logged: Default::default(), raw, wire };
+    let bot = Bot { label, name, session, events, logged: Default::default(), raw, wire, flow };
     tokio::time::sleep(Duration::from_secs(3)).await;
     for step in &steps {
         println!("--- {step}");
-        bot.logged.store(docker(&["logs", paper()]).await.lines().count(), Relaxed);
+        bot.logged.store(server_log().await.lines().count(), Relaxed);
         let (step, number) = step.split_once(':').unwrap_or((step, ""));
         match step {
             "identity" => bot.identity().await,
@@ -1610,6 +1654,10 @@ async fn main() {
             "cannot" => bot.cannot().await,
             "respawn" => bot.respawn().await,
             "link" => bot.link(&connector).await,
+            "stay" => bot.stay(number).await,
+            "drops" => bot.drops().await,
+            "cart" => bot.cart(&connector, &address).await,
+            "press" => bot.press(number).await,
             other => println!("no step {other}"),
         }
         if !bot.alive() {

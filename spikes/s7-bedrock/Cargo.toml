@@ -24,7 +24,7 @@ azalea = { git = "https://github.com/azalea-rs/azalea", rev = "b6c40c373424ebbf5
 # What the agent's own `main.rs` starts a run with.
 chrono = { version = "0.4", default-features = false, features = ["now"] }
 rustls = { version = "0.23", default-features = false }
-tokio = { version = "1.54.1", default-features = false, features = ["macros", "process", "rt-multi-thread", "time"] }
+tokio = { version = "1.54.1", default-features = false, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["env-filter", "fmt"] }
 
 # As the root's: azalea from git takes simdnbt 0.11.0 from crates.io (ADR-0055).

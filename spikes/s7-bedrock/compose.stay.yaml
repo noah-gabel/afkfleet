@@ -1,0 +1,66 @@
+# Over compose.yaml, for a run that goes on when whoever started it is gone (stay.sh; Plan.md P18.10,
+# part 0): the bot and what measures the translator are containers of the rig's too, and all they write
+# goes into the run's folder on the PC, S7_RUN.
+services:
+  paper:
+    ports: !reset []
+    volumes: ["console:/console", "${S7_RUN}/server:/paper/logs"]
+    # The console's password is new at each start; the bot asks the server through it.
+    post_start:
+      - user: root
+        command: ["sh", "-c", "until grep '^rcon.password=' /paper/server.properties > /console/password; do sleep 0.2; done"]
+  translator:
+    ports: !reset []
+    # As the login tool runs it (../s7-login/translator/run.sh), and as a build would: the same switches
+    # for Java, the same limits. ViaProxy's own log files lie on the disk, so that they don't count as its
+    # memory: a build turns them off or bounds them (ADR-0067, part A).
+    entrypoint: ["java", "-XX:-CreateCoredumpOnCrash", "-Xmx512M", "-DskipUpdateCheck=true", "-jar", "/ViaProxy.jar", "cli"]
+    command: ["--bind-address", "0.0.0.0:25568", "--backend-address", "geyser:19132", "--backend-version", "Bedrock 1.26.70", "--auth-method", "NONE"]
+    environment:
+      S7_SHIFT: "single"
+      S7_LABEL: "0"
+    extra_hosts: ["update.viaversion.com:127.0.0.1"]
+    volumes: ["log:/viaproxy/logs"]
+    tmpfs: ["/tmp:uid=1000,gid=1000,mode=0700,exec"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ulimits:
+      core: 1
+    mem_limit: 1g
+    memswap_limit: 1g
+    pids_limit: 256
+  bot:
+    # The JDK's image, by the rig's own pin: `measure` needs its jcmd. The program is stay.sh's build.
+    image: &jdk eclipse-temurin@sha256:80f67fb3d6f76e2d817d98a4cc2a9cf05f054d4e6adc5e2144bde671d722e63f
+    user: "1000:1000"
+    command: ["sh", "-c", "cp /app/s7-bedrock /tmp/ && exec /tmp/s7-bedrock chain translator:25568 .AfkBot1 $$S7_STEPS"]
+    environment:
+      S7_OUT: /out
+      S7_RCON: "paper:25575"
+      S7_RCON_PASSWORD: /console/password
+      S7_STEPS: "${S7_STEPS:-stay:10/2}"
+    networks: [rig]
+    dns: ["127.0.0.1"]
+    volumes: ["console:/console:ro", "${S7_RUN}:/out", "${S7_APP}:/app:ro"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: &there
+      translator:
+        condition: service_healthy
+  measure:
+    image: *jdk
+    user: "1000:1000"
+    command: ["sh", "-c", "cp /app/s7-bedrock /tmp/ && exec /tmp/s7-bedrock measure $$S7_EVERY"]
+    environment:
+      S7_OUT: /out
+      S7_EVERY: "${S7_EVERY:-10}"
+    network_mode: none
+    # The translator's processes, to read its memory by; it ends with them.
+    pid: "service:translator"
+    volumes: ["${S7_RUN}:/out", "log:/logs:ro", "${S7_APP}:/app:ro"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: *there
+volumes:
+  console:
+  log:
