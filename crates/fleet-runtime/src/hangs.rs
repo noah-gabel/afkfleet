@@ -30,8 +30,7 @@ use tracing::warn;
 /// milliseconds; a bot whose agent's disk hangs still goes on.
 const KEEP_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// What's noted of the bots' hangs; see the [module docs](self). Clones share
-/// it.
+/// What's noted of the bots' hangs, by bot. Clones share it.
 #[derive(Debug, Clone, Default)]
 pub struct HangNotes(Arc<Shared>);
 
