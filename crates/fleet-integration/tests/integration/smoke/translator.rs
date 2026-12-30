@@ -16,9 +16,9 @@
 //!   in its log or in a file. (The image's build tries every way out Java has.)
 //! - **What it changes:** a stack's rendered configuration with it on is the one
 //!   without it and these additions alone, for a remote agent's folder too.
-//! - **Turned off again** as the runbook says, it's gone, and the agent is
-//!   healthy on its own network alone. Compose leaves the translator's network
-//!   behind, with nobody on it, until the whole stack is uninstalled.
+//! - **Turned off again** as the runbook says, it's gone with its network, and
+//!   the agent is healthy on its own alone. Then the runbook's uninstall leaves
+//!   nothing behind.
 //!
 //! The image has no shell and no tools, so what looks from the inside is a
 //! container of the test's own that joins the translator's network or its
@@ -115,7 +115,7 @@ fn slow_smoke_the_translator_in_its_cage() {
     check_it_goes_off(&mut stack, &ids);
     stack.collect_logs();
     stack.transcript.assert_clean();
-    check_uninstalling_takes_its_network(&mut stack);
+    check_uninstalling_leaves_nothing(&mut stack);
 }
 
 fn containers(stack: &mut Stack) -> Containers {
@@ -568,10 +568,11 @@ fn check_what_it_changes(stack: &mut Stack, holes: &mut Holes) {
     }
 }
 
-/// Its file out of `COMPOSE_FILE`, and the runbook's line: it's gone, nobody is
-/// left on its network, and the agent comes back on its own alone. The server
-/// comes back too, as after every change of `.env`, which it reads; Caddy,
-/// which doesn't, goes on.
+/// Its file out of `COMPOSE_FILE`, and the runbook's two lines: it's gone, and
+/// so is its network, which compose leaves behind with nobody on it, and which
+/// an uninstall leaves too once no file names it. The agent comes back on its
+/// own network alone. The server comes back too, as after every change of
+/// `.env`, which it reads; Caddy, which doesn't, goes on.
 fn check_it_goes_off(stack: &mut Stack, ids: &Containers) {
     let settings = stack.dir().join(".env");
     let on = fs::read_to_string(&settings).unwrap();
@@ -579,19 +580,15 @@ fn check_it_goes_off(stack: &mut Stack, ids: &Containers) {
     assert_ne!(on, off, "it was on");
     fs::write(&settings, off).unwrap();
 
-    stack.ok(&["up", "--detach", "--wait", "--remove-orphans"], SLOW);
+    stack.typed(&["up", "--detach", "--wait", "--remove-orphans"], SLOW);
+    let network = format!("{PROJECT}_bedrock");
+    let removed = stack.docker(&["network", "rm", &network]);
+    assert!(removed.success, "{}", removed.stderr);
 
     let services = project_services(stack);
     assert!(!services.contains("translator"), "{services}");
-    let network = format!("{PROJECT}_bedrock");
-    let left = stack.docker(&[
-        "network",
-        "inspect",
-        "--format",
-        "{{len .Containers}} on it, internal: {{.Internal}}",
-        &network,
-    ]);
-    assert_eq!(left.stdout.trim(), "0 on it, internal: true");
+    let networks = project_networks(stack);
+    assert!(!networks.lines().any(|name| name == network), "{networks}");
     let [agent, server] = ["agent", "server"].map(|service| {
         let id = stack.container(service);
         inspect(stack, &id)
@@ -606,12 +603,10 @@ fn check_it_goes_off(stack: &mut Stack, ids: &Containers) {
     assert_eq!(stack.container("caddy"), ids.caddy, "Caddy went on");
 }
 
-/// The runbook's uninstall, with the translator's file out of `COMPOSE_FILE`
-/// already, takes the network it left too.
-fn check_uninstalling_takes_its_network(stack: &mut Stack) {
-    let before = project_networks(stack);
-    assert!(before.contains("bedrock"), "{before}");
-    stack.ok(&["down", "--volumes", "--remove-orphans"], SLOW);
+/// The runbook's uninstall, as an operator types it, with the translator turned
+/// off before: nothing of it is left on the host.
+fn check_uninstalling_leaves_nothing(stack: &mut Stack) {
+    stack.typed(&["down", "--volumes", "--remove-orphans"], SLOW);
     assert_eq!(project_networks(stack), "");
 }
 

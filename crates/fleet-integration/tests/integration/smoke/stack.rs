@@ -369,6 +369,22 @@ impl Stack {
         finished.stdout
     }
 
+    /// `docker compose <args>` as an operator types it, kept; fails unless it
+    /// succeeds. The folder alone says which project it is, where `ok` names
+    /// it with `-p`: given a name, `down` removes whatever carries the
+    /// project's label, and without one only what the files still name.
+    pub(crate) fn typed(&mut self, args: &[&str], deadline: Duration) {
+        let mut command = std::process::Command::new("docker");
+        command.current_dir(self.dir()).arg("compose").args(args);
+        let finished = finish(command, None, deadline).unwrap();
+        self.transcript.keep(&finished);
+        assert!(
+            finished.success,
+            "docker compose {args:?} failed:\n{}\n{}",
+            finished.stdout, finished.stderr
+        );
+    }
+
     /// The one-time steps (S14, S18), then every service up and healthy;
     /// `setup.sh init` as `root` says on CI.
     pub(crate) fn set_up_as(&mut self, root: Root) {
