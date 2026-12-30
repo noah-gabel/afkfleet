@@ -822,7 +822,7 @@ const IN = [
   wait(600),
   game("Your Minecraft joins"),
   // One time in two its job is in the middle of a sale, and the game joins after it.
-  (page) => named(page, "give-back").first().waitFor({ timeout: 25_000 }),
+  until("give-back"),
   wait(900),
 ];
 const AWAY = [...IN, game("Walk 40 blocks away"), press("give-back"), wait(500)];
