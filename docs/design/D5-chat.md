@@ -328,7 +328,7 @@ Fifteen findings. **"The guard is much better than in the first round. Every lin
 **Checked by the orchestrator:** the mark for a line that names the bot, the "has been seen" condition, ADR-0037's sentences on `/say` and free text, D9-7's and needs.md's wording are as the review says. Its lines were not run again.
 
 ### Where this leaves the options
-- **Both reviewers of both rounds put A last,** and the player gave up its main task twice.
+- **The players of both rounds put A last,** and each gave up its main task. Neither architecture review chose it.
 - **D is both second-round reviewers' choice.** The player would add B's "Payments" chip; the architecture review would leave it out, since it gathers forged payments in one place.
 - **What's left is mended once, in the option the user chooses,** not in all four: findings 1, 4, 5, 6, 9, 11 and 14, the player's words and marks, a real restart warning in the made-up hour, and "what to do instead" at a refusal. Findings 2, 3, 7, 12 and 13 are for the build track's list.
 
