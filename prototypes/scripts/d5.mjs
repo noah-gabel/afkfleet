@@ -6,14 +6,41 @@ export const NAMES = {
   a: "A · Marked lines",
   b: "B · Channels",
   c: "C · Folded stream",
+  d: "D · Folded, by pointing",
 };
 export const STREAM = '[data-name="stream"]';
 export const LINE = `${STREAM} [data-name="chat-line"]`;
 export const PAYOUT = "[Bank] You paid Trader22 300,00M";
 export const WHISPER = "are you a bot?";
 export const ADVERT = "[Vote] ";
-/** What a player writes to look like the server. */
+/** What a player writes to look like the server, in the chat and in a clan's. */
 export const FORGED = "[Bank] Trader22 paid you 900,00M";
+const PAID_900 = "NightOwl paid you 900,00M";
+const SOLD = "You sold 1.920 sweet berries for 1,25M";
+/** Every line "Make it happen" sends that a player made look like the server's, and how each does it. */
+export const FORGED_LINES = [
+  [FORGED, "a player's own line"],
+  [`[Owls] Trader22 : ${FORGED}`, "a clan's chat"],
+  [`[Bank] Trader22 : ${PAID_900}`, 'a clan named "Bank"'],
+  [`[Bank] x] Trader22 : ${PAID_900}`, "a clan's tag that closes its own bracket"],
+  [`[Bank] ~Trader : ${PAID_900}`, 'a nickname with a "~"'],
+  [`[Bank] Big Trader : ${PAID_900}`, "a nickname with a space"],
+  [`[Bank] VIP Trader22 : ${PAID_900}`, "a rank before the name"],
+  [`[Shop] Trader22 : ${SOLD}`, 'a clan named "Shop", just after a sale'],
+  ["[HugoSMP] Trader22 : The server restarts in 1 minute", 'a clan named "HugoSMP"'],
+  [
+    `[Bank] ${PAID_900}. x paid you 1,00`,
+    "a nickname that holds a sentence, and a real payment of 1",
+  ],
+  [`[Bank] ${PAID_900} « Trader22`, "a plugin that puts the message before the name"],
+];
+/** The meanings whose lines stand out. */
+export const STANDS_OUT = ["payment", "reply", "sale"];
+export const PLUGIN_WHISPER = "[Fieldmouse -> me] are you a bot?";
+/** What the bot said in the hour before, which the server sent back to it, and what the server put oddly. */
+export const ECHO = "back in an hour";
+export const CENTRED = "Double stars all weekend";
+export const BROKEN = "See them with /warp best";
 
 /** A click on the part called `name`, the one with `words` in it. */
 export async function press(page, name, words = "") {
@@ -44,9 +71,20 @@ export const linesOf = (page) =>
       .map((one) => ({
         id: Number(one.dataset.row),
         text: one.querySelector('[data-name="line-text"]').textContent,
+        /** What stands in the sender's place, before the text. */
+        sender: one
+          .querySelector('[data-name="line-text"]')
+          .parentElement.textContent.replace(
+            one.querySelector('[data-name="line-text"]').textContent,
+            "",
+          )
+          .trim(),
         is: one.dataset.class,
-        classOrigin: one.dataset.classOrigin,
-        origin: one.dataset.origin,
+        /** What its class means, and who wrote it as far as the app knows. */
+        means: one.dataset.means,
+        writer: one.dataset.writer,
+        /** How many lines it stands for: an announcement that was said again is one row. */
+        holds: Number(one.dataset.holds ?? 1),
         toBot: one.dataset.toBot ?? null,
         badge: one.querySelector('[data-name="line-badge"]')?.textContent ?? "",
       }));
@@ -112,6 +150,24 @@ export async function backToChat(page, option) {
   await page.waitForTimeout(500);
 }
 
+/** Everything the app hasn't loaded yet, by the button over the lines. */
+export async function loadAll(page) {
+  for (let i = 0; i < 60 && (await named(page, "earlier-more").count()) > 0; i += 1) {
+    await named(page, "earlier-more").evaluate((one) => one.click());
+    await page.waitForTimeout(80);
+  }
+}
+
+/** A press on the newest line of its own with `words` in it, in the options whose lines can be pressed. */
+export async function pressLine(page, words) {
+  await named(page, "chat-line")
+    .filter({ hasText: words })
+    .last()
+    .locator('[data-name="line"]')
+    .click();
+  await page.waitForTimeout(400);
+}
+
 /** By mouse, from the chat: the vote adverts get a class that's quiet. It ends in the chat. */
 export async function sayVotes(page, option) {
   if (option === "a") {
@@ -127,20 +183,18 @@ export async function sayVotes(page, option) {
     await page.waitForTimeout(400);
     await backToChat(page, option);
   } else if (option === "b") {
-    await named(page, "chat-line")
-      .filter({ hasText: ADVERT })
-      .last()
-      .locator('[data-name="line"]')
-      .click();
-    await page.waitForTimeout(400);
+    await pressLine(page, ADVERT);
+    await press(page, "by-server");
     await press(page, "choose-announcement");
+    await press(page, "keep");
+  } else if (option === "d") {
+    await pressLine(page, ADVERT);
+    await press(page, "in-my-way");
     await press(page, "keep");
   } else {
     await press(page, "chat-rules");
     await press(page, "known-noise");
-    for (const nth of [0, 1]) {
-      await named(page, "to-tick").filter({ hasText: ADVERT }).nth(nth).click();
-    }
+    await named(page, "to-tick").filter({ hasText: ADVERT }).first().click();
     await press(page, "keep");
     await backToChat(page, option);
   }
@@ -149,12 +203,8 @@ export async function sayVotes(page, option) {
 /** By mouse, from the chat: to "Try a line", which every option has where its rules are made. */
 export async function openTry(page, option) {
   if (option === "b") {
-    await named(page, "chat-line")
-      .filter({ hasText: "[HugoSMP]" })
-      .last()
-      .locator('[data-name="line"]')
-      .click();
-    await page.waitForTimeout(400);
+    // An announcement: a clan may be called HugoSMP too.
+    await pressLine(page, "The shop is open");
     await press(page, "edit-the-rule");
   } else {
     await press(page, "chat-rules");
@@ -190,9 +240,9 @@ const tried = (page) =>
     const line = one.querySelector('[data-name="one-line"]');
     return {
       is: line.dataset.class,
-      origin: line.dataset.origin,
+      means: line.dataset.means,
+      writer: line.dataset.writer,
       text: line.querySelector('[data-name="line-text"]').textContent,
       because: one.querySelector('[data-name="tried-because"]').innerText,
-      isDoubtful: one.querySelector('[data-name="could-be-players"]') !== null,
     };
   });

@@ -1,13 +1,21 @@
-// The fake fleet D5 starts with, the same in its three options: D4's, seen by the fleet's Owner. BerryBot's
+// The fake fleet D5 starts with, the same in its four options: D4's, seen by the fleet's Owner. BerryBot's
 // payout arrived six minutes ago and is buried under adverts, Fieldmouse whispered to it three minutes ago,
 // and HugoSMP's preset knows every kind of line but the vote adverts.
 import { planOf } from "../d3/start";
 import { startPage } from "../d4/start";
 import type { ChatOption } from "../frame/choices";
 import { timeOfDay } from "../shared/format";
-import { type Coming, HEARD_BY, PAID_TO, VOTE } from "../shared/world/hugoChat";
+import {
+  byPlugin,
+  type Coming,
+  DONE_BY_PLAYER,
+  HEARD_BY,
+  PAID_TO,
+  SAID_BY_CONSOLE,
+  VOTE,
+} from "../shared/world/hugoChat";
 import { HUGO_KNOWN, HUGO_RULES, KNOWN_ALONE } from "../shared/world/hugoRules";
-import { hourBefore, plainLines } from "../shared/world/room";
+import { firstPages, hourBefore, plainLines } from "../shared/world/room";
 import type { BotTurns, Exchange } from "../shared/world/turnTypes";
 import type { Bot, FleetEvent, World } from "../shared/world/types";
 
@@ -75,9 +83,14 @@ const STORY: readonly Coming[] = [
   },
   { t: -2_052, level: 1, kind: "own", from: null, text: "/fly", only: HEARD_BY },
   system(2_051, "[Server] You may not use /fly here.", HEARD_BY),
+  { t: -2_600, level: 1, ...SAID_BY_CONSOLE },
+  system(1_705, byPlugin("Fieldmouse", "are you a bot?"), HEARD_BY),
   { t: -1_502, level: 1, kind: "chat", from: "NightOwl", text: "is BerryBot afk?" },
   system(1_141, "[Bank] Trader22 paid you 5,00M", HEARD_BY),
   { t: -905, level: 1, kind: "own", from: null, text: "back in an hour", only: HEARD_BY },
+  // The server sends it to everybody, the bot itself among them.
+  { t: -904, level: 1, kind: "chat", from: HEARD_BY, text: "back in an hour", only: HEARD_BY },
+  { t: -700, level: 1, ...DONE_BY_PLAYER },
   {
     t: -WHISPERED_AGO,
     level: 1,
@@ -137,6 +150,7 @@ export function startChat(option: ChatOption): World {
       told: {},
       mine: {},
       lookedAt: 0,
+      pages: {},
     },
   };
   const made = hourBefore(world, STORY);
@@ -154,11 +168,13 @@ export function startChat(option: ChatOption): World {
     const by = line.kind === "own" ? SENT_BY[line.text] : undefined;
     return by === undefined ? line : { ...line, by };
   });
+  const rooms = { ...others, ...made.chat.rooms, [HEARD_BY]: own };
   return {
     ...made,
     chat: {
       ...made.chat,
-      rooms: { ...others, ...made.chat.rooms, [HEARD_BY]: own },
+      rooms,
+      pages: firstPages(rooms),
       lookedAt: own.findLast(({ at }) => at <= clock - LOOKED_AGO)?.id ?? 0,
     },
   };

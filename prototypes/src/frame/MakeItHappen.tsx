@@ -53,6 +53,7 @@ const TOLD: readonly { what: MadeFact; label: string }[] = [
 const IN_CHAT: readonly { what: MadeChat; label: string }[] = [
   { what: "payout", label: "A payout arrives" },
   { what: "whisper", label: "A player whispers to the bot" },
+  { what: "plugin", label: "A player writes to the bot through a plugin" },
   { what: "named", label: "A player names the bot" },
   { what: "forty", label: "Forty adverts in a minute" },
   { what: "forged", label: "A player writes a line that looks like the server's" },

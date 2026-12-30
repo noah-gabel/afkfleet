@@ -12,6 +12,7 @@ import {
 } from "react";
 import { arrive, leaveBehind } from "../shared/motion/acts";
 import type { MovesId } from "../shared/motion/styles";
+import { cx } from "../shared/ui";
 import { type AlternativeId, AlternativesContext } from "./alternatives";
 import type { WindowSize } from "./choices";
 import type { LookId } from "./looks";
@@ -75,7 +76,13 @@ export function AppWindow({
   }, []);
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
-  const [note, setNote] = useState<{ text: string; id: number } | null>(null);
+  const [note, setNote] = useState<{
+    text: string;
+    id: number;
+    /** What it's to stand over, and where that is; null at the window's bottom. */
+    over: "stream" | undefined;
+    top: number | null;
+  } | null>(null);
   const [held, setHeld] = useState(0);
   const opener = useRef<HTMLElement | null>(null);
 
@@ -148,9 +155,36 @@ export function AppWindow({
     };
   }, []);
 
-  const say = useCallback((text: string) => {
-    setNote((now) => ({ text, id: (now?.id ?? 0) + 1 }));
+  /** D5: in the chat's room the window's bottom is where somebody types. */
+  const topOf = useCallback((over: "stream" | undefined): number | null => {
+    const stream = over === undefined ? null : box.current?.querySelector(`[data-name="${over}"]`);
+    return stream == null || box.current === null
+      ? null
+      : stream.getBoundingClientRect().top - box.current.getBoundingClientRect().top;
   }, []);
+  const say = useCallback(
+    (text: string, over?: "stream") =>
+      setNote((now) => ({ text, id: (now?.id ?? 0) + 1, over, top: topOf(over) })),
+    [topOf],
+  );
+  // Said where the chat wasn't there yet, such as on the screen of its rules: it goes along to the chat.
+  useEffect(() => {
+    if (note?.over === undefined || note.top !== null || box.current === null) {
+      return;
+    }
+    let timer = 0;
+    const watch = new MutationObserver(() => {
+      if (timer === 0 && topOf(note.over) !== null) {
+        // Once the screen stands.
+        timer = window.setTimeout(() => setNote({ ...note, top: topOf(note.over) }), 300);
+      }
+    });
+    watch.observe(box.current, { childList: true, subtree: true });
+    return () => {
+      watch.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [note, topOf]);
   useEffect(() => {
     if (note === null) {
       return;
@@ -185,9 +219,20 @@ export function AppWindow({
             </div>
           </AlternativesContext>
           <div ref={setLayer} className="pointer-events-none absolute inset-0 z-40" />
-          <output className="pointer-events-none absolute inset-x-0 bottom-0 z-50 flex justify-center p-4">
+          <output
+            className={cx(
+              "pointer-events-none absolute inset-x-0 z-50 flex justify-center",
+              note?.top == null ? "bottom-0 p-4" : "p-2",
+            )}
+            style={note?.top == null ? undefined : { top: note.top }}
+          >
             {note === null ? null : (
-              <Note key={note.id} text={note.text} onClose={() => setNote(null)} />
+              <Note
+                key={note.id}
+                text={note.text}
+                from={note.top === null ? 24 : -24}
+                onClose={() => setNote(null)}
+              />
             )}
           </output>
           {tip === null ? null : <TipLabel key={`${tip.label} ${tip.left} ${tip.top}`} tip={tip} />}
@@ -198,16 +243,16 @@ export function AppWindow({
 }
 
 /** What the app says for a moment. */
-function Note({ text, onClose }: { text: string; onClose: () => void }) {
+function Note({ text, from, onClose }: { text: string; from: number; onClose: () => void }) {
   const box = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const element = box.current;
     if (element === null) {
       return;
     }
-    arrive(element, { way: { x: 0, y: 24 } });
-    return () => leaveBehind(element, { way: { x: 0, y: 24 } });
-  }, []);
+    arrive(element, { way: { x: 0, y: from } });
+    return () => leaveBehind(element, { way: { x: 0, y: from } });
+  }, [from]);
   return (
     <span
       ref={box}

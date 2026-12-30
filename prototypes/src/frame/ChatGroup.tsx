@@ -13,15 +13,22 @@ const QUESTIONS: {
     names: { calm: "Calm", busy: "Busy", very: "Very busy" },
   },
   edition: { title: "BerryBot's edition", names: { java: "Java", bedrock: "Bedrock" } },
+  has: {
+    title: "What the app has",
+    names: { pages: "Pages of 50, as today", hour: "The whole hour (pretended)" },
+  },
   palette: {
     title: "Colours a class can have",
     names: { "4": "4", "6": "6", "8": "8" },
   },
   highlight: {
-    title: "A class may colour its whole line",
+    title: "A class of players' lines may colour its whole line",
     names: { on: "Yes", off: "No" },
   },
-  announcements: { title: "Announcements", names: { fold: "Fold", open: "Don't fold" } },
+  announcements: {
+    title: "The same announcement again",
+    names: { fold: "Folds into one that counts", open: "Doesn't fold" },
+  },
   noise: { title: "Noise", names: { fold: "Folds", open: "Doesn't fold" } },
   sales: { title: "The bot's sales", names: { fold: "Fold", open: "Don't fold" } },
   keep: {
@@ -41,6 +48,7 @@ const QUESTIONS: {
 const ORDER: readonly ChatSwitchId[] = [
   "busy",
   "edition",
+  "has",
   "palette",
   "highlight",
   "announcements",
@@ -51,6 +59,12 @@ const ORDER: readonly ChatSwitchId[] = [
 ];
 const sorted = (id: ChatSwitchId): readonly string[] =>
   id === "busy" || id === "palette" ? Object.keys(QUESTIONS[id].names) : CHAT_SWITCHES[id];
+
+const inList = (only: readonly ChatOption[]) =>
+  only
+    .map((one) => one.toUpperCase())
+    .join(", ")
+    .replace(/, (?=[A-Z]$)/, " and ");
 
 export function ChatGroup({
   chat,
@@ -70,9 +84,7 @@ export function ChatGroup({
           <Switch
             key={id}
             title={
-              only === undefined
-                ? QUESTIONS[id].title
-                : `${QUESTIONS[id].title} (${only.map((one) => one.toUpperCase()).join(" and ")})`
+              only === undefined ? QUESTIONS[id].title : `${QUESTIONS[id].title} (${inList(only)})`
             }
             names={QUESTIONS[id].names}
             values={sorted(id)}

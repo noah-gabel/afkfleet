@@ -41,7 +41,7 @@ export type ActivityOption = "a" | "b" | "c";
 /** D4's three, all inside D1's option E and with D3's option A. */
 export type PageOption = "a" | "b" | "c";
 /** D5's three, all in the chat's room of D4's option C. */
-export type ChatOption = "a" | "b" | "c";
+export type ChatOption = "a" | "b" | "c" | "d";
 /** D7's three, all in the live view's room there. */
 export type ViewOption = "a" | "b" | "c";
 /** D6: what a new friend is on the server. Only the Owner's accounts need nobody's approval. */
@@ -137,6 +137,7 @@ export const CHAT_OPTIONS: Values<ChatOption> = [
   { value: "a", label: "A · Marked lines" },
   { value: "b", label: "B · Channels" },
   { value: "c", label: "C · Folded stream" },
+  { value: "d", label: "D · Folded, by pointing" },
 ];
 export const VIEW_OPTIONS: Values<ViewOption> = [
   { value: "a", label: "A · Through its eyes" },

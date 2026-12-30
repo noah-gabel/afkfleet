@@ -20,7 +20,7 @@ export function RulesLink({ server }: { server: ServerId }) {
     >
       <p>
         <span className="font-semibold">Chat:</span> {plural(rules.length, "rule")} for what a line
-        is, and {classes.length} classes.
+        is, and {plural(classes.length, "class", "classes")}.
       </p>
       <Button
         data-name="open-chat-rules"

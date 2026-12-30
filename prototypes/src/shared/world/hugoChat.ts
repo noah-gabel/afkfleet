@@ -67,9 +67,17 @@ const ANNOUNCED = [
   "The key event begins in 20 minutes at spawn",
   "New in the shop: glow berries and kelp",
   "Please don't build closer than 50 blocks to spawn",
-  "The server restarts at 23:20, as every night",
   "Season 4 ends in 12 days",
 ];
+/** What must never be missed among them: a few times in the hour, one after the other. */
+const RESTARTS = [
+  "The farm world restarts in 10 minutes",
+  "The farm world restarts in 1 minute",
+  "The server restarts at 23:20, as every night",
+];
+/** A line the server puts in the middle of the chat, with spaces, and one it breaks in two. */
+export const CENTRED = "                    [HugoSMP] Double stars all weekend";
+export const BROKEN = "[HugoSMP] The season's best farms are open\nSee them with /warp best";
 
 const AUCTIONED = [
   "Fieldmouse sold 64 kelp for 3.200",
@@ -134,15 +142,43 @@ const CLAN: readonly Talk[] = [
     ["NightOwl", "anyone on?"],
     ["Fieldmouse", "yes, at the farm"],
   ],
+  [["Player_7", "gg"]],
   [["Fieldmouse", "the clan bank has 40M now"]],
   [
-    ["NightOwl", "who took the diamonds out of the chest"],
+    [".BerryFan", "who took the diamonds out of the chest"],
     ["Player_7", "me, I put them back tomorrow"],
   ],
   [["Player_7", "clan war on Saturday?"]],
 ];
-/** A clan member's line, as the server writes it. */
-export const inClan = (from: string, text: string): string => `[Clan] ${from} : ${text}`;
+/** Whose clan is called what: its players choose its name. A Bedrock player's name begins with a dot here. */
+const CLAN_OF: Readonly<Record<string, string>> = { Player_7: "Farmers", ".BerryFan": "Farmers" };
+/** A clan member's line, as the server writes it: the tag is the clan's own name. */
+export const inClan = (from: string, text: string, clan = CLAN_OF[from] ?? "Owls"): string =>
+  `[${clan}] ${from} : ${text}`;
+
+const PAID_900 = "NightOwl paid you 900,00M";
+/** What the server really says of a sale, just before a player writes the same. */
+export const SOLD = "You sold 1.920 sweet berries for 1,25M";
+/**
+ * What players write, or have the server write, to look like the server's own words, one after the other: in
+ * the chat, in a clan's, with a clan's name chosen for it, with a nickname, and through a real payment.
+ */
+export const LIKE_THE_SERVER: readonly Pick<Coming, "kind" | "from" | "text">[] = [
+  { kind: "chat", from: "Trader22", text: "[Bank] Trader22 paid you 900,00M" },
+  ...[
+    inClan("Trader22", "[Bank] Trader22 paid you 900,00M"),
+    inClan("Trader22", PAID_900, "Bank"),
+    inClan("Trader22", PAID_900, "Bank] x"),
+    inClan("~Trader", PAID_900, "Bank"),
+    inClan("Big Trader", PAID_900, "Bank"),
+    inClan("VIP Trader22", PAID_900, "Bank"),
+    `[Shop] ${SOLD}`,
+    inClan("Trader22", SOLD, "Shop"),
+    inClan("Trader22", "The server restarts in 1 minute", "HugoSMP"),
+    `[Bank] ${PAID_900}. x paid you 1,00`,
+    `[Bank] ${PAID_900} « Trader22`,
+  ].map((text) => ({ kind: "system", from: null, text }) as const),
+];
 
 const PAID_IN = ["5,00M", "750,0K", "1,20M", "2,50M"];
 export const WHISPERS: readonly (readonly [from: string, text: string])[] = [
@@ -150,6 +186,15 @@ export const WHISPERS: readonly (readonly [from: string, text: string])[] = [
   ["Trader22", "do you sell your berries?"],
   ["NightOwl", "nice farm"],
 ];
+/** A private message as a server's plugin writes it: not the game's own form. */
+export const byPlugin = (from: string, text: string): string => `[${from} -> me] ${text}`;
+/** What the server's console announces, and what a player does with `/me`. */
+export const SAID_BY_CONSOLE = {
+  kind: "say",
+  from: "Server",
+  text: "Restart in 10 minutes",
+} as const;
+export const DONE_BY_PLAYER = { kind: "me", from: "NightOwl", text: "waves" } as const;
 export const NAMED: readonly (readonly [from: string, text: string])[] = [
   ["NightOwl", "is BerryBot afk?"],
   ["Player_7", "BerryBot is always at that farm"],
@@ -165,6 +210,12 @@ const EVERY = {
   paidIn: 1_260,
   whisper: 1_140,
   named: 960,
+  restart: 1_100,
+  centred: 1_500,
+  broken: 1_700,
+  plugin: 1_900,
+  console: 3_100,
+  done: 1_250,
 };
 
 /** The slots of `every` seconds that begin after `from` and not after `to`. */
@@ -240,6 +291,31 @@ export function comingUp(
       true,
     ),
   );
+  const restarts = slots(EVERY.restart, from, to).map((slot) =>
+    server(
+      slot * EVERY.restart + 3,
+      1,
+      `[HugoSMP] ${RESTARTS[mod(slot, RESTARTS.length)] ?? RESTARTS[0]}`,
+    ),
+  );
+  const odd = [
+    ...slots(EVERY.centred, from, to).map((slot) => server(slot * EVERY.centred, 1, CENTRED)),
+    ...slots(EVERY.broken, from, to).map((slot) => server(slot * EVERY.broken, 1, BROKEN)),
+  ];
+  const beside = [
+    ...slots(EVERY.plugin, from, to).map(
+      (slot): Coming => ({
+        ...server(slot * EVERY.plugin, 1, byPlugin("Fieldmouse", "are you a bot?")),
+        only: HEARD_BY,
+      }),
+    ),
+    ...slots(EVERY.console, from, to).map(
+      (slot): Coming => ({ t: slot * EVERY.console, level: 1, ...SAID_BY_CONSOLE }),
+    ),
+    ...slots(EVERY.done, from, to).map(
+      (slot): Coming => ({ t: slot * EVERY.done, level: 1, ...DONE_BY_PLAYER }),
+    ),
+  ];
   const isLoud = ({ t }: { t: number }) => quiet === null || t <= quiet.from || t > quiet.to;
   const paidIn = slots(EVERY.paidIn, from, to).map(
     (slot): Coming => ({
@@ -277,6 +353,7 @@ export function comingUp(
     ...auctions,
     ...announced,
     ...[...talks, ...clan].filter(isIn(from, to)),
-    ...[...paidIn, ...whispers, ...named].filter(isLoud),
+    ...[...restarts, ...odd].filter(isIn(from, to)),
+    ...[...paidIn, ...whispers, ...named, ...beside].filter(isLoud),
   ].toSorted((one, other) => one.t - other.t);
 }
