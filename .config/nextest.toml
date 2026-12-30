@@ -12,9 +12,9 @@
 # `long` profile, and no other profile includes it.
 # Manual tests (`manual_*`) need the user's real credentials, so only the user
 # runs them: fleet-mc's with `just test-real-account` (ADR-0011), fleet-server's
-# Microsoft check with `just test-ms-account` (ADR-0018), fleet-integration's
-# Phase 10 check with `just test-managed-account` (ADR-0019). No other profile
-# includes them.
+# Microsoft check with `just test-ms-account` (ADR-0018) and its Bedrock check with
+# `just test-ms-account-bedrock` (P18.54), fleet-integration's Phase 10 check with
+# `just test-managed-account` (ADR-0019). No other profile includes them.
 
 [profile.default]
 default-filter = "not test(/(^|::)(slow|manual|load|chaos|long)_/)"

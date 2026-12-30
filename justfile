@@ -73,9 +73,19 @@ test-real-account:
 # then pass or FAIL per step, never a token, a name or a UUID. It needs the user's
 # real account, so only the user runs it; the AI never does. `filter` picks one of
 # its three tests (`account_check`, `declined_link` or `link_flow`); without it, all
-# run in turn.
+# run in turn. A Bedrock account's check has a recipe of its own.
 test-ms-account *filter:
-    cargo nextest run -p fleet-server --profile manual --no-capture {{ filter }}
+    cargo nextest run -p fleet-server --profile manual --no-capture -E "not test(manual_bedrock_)" {{ filter }}
+
+# The user's Bedrock account check (P18.54): one sign-in at Microsoft with the user's
+# own account, then Xbox Live, PlayFab and Minecraft's services up to the token a bot
+# would log in to a Bedrock server with. Everything stays in memory, and it joins no
+# server. It prints a link and a code to enter, then fixed texts: pass or FAIL, yes or
+# no, a range or a rounded time, never a token, a key, the name or the Xbox ID. It
+# needs the user's real account, so only the user runs it; the AI never does. It signs
+# in as the game's Android app; `nintendo` in its place signs in as the Switch's.
+test-ms-account-bedrock $AFKFLEET_BEDROCK_CLIENT="android":
+    cargo nextest run -p fleet-server --profile manual --no-capture manual_bedrock_sign_in
 
 # The user's Phase 10 check (ADR-0019, S73): in managed mode, a bot with the user's
 # own Microsoft account goes Online on a local online-mode Minecraft container
