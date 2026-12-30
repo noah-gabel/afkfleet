@@ -669,7 +669,7 @@ const problems = [];
 
 /** The window's height while it's measured; a screen that's longer, such as D9's form, gets what it needs. */
 const WINDOW = 2600;
-/** The bar over the window takes up to 198 px of the page, or the window's end isn't in the picture. */
+/** About what the bar over the window takes of the page; how much it really is, is read before measuring. */
 const BAR = 220;
 const PAGE = WINDOW + BAR;
 
@@ -710,8 +710,10 @@ async function measure(judge, { file, look, theme, size }, [name, choices, steps
       return main === null ? 0 : one.clientHeight - main.clientHeight + main.scrollHeight;
     });
     const tall = Math.max(WINDOW, long);
-    if (tall > WINDOW) {
-      await page.setViewportSize({ width: 1420, height: tall + BAR });
+    // A topic with many switches has a higher bar: without its room the window's end isn't in the picture.
+    const over = Math.ceil((await app(page).boundingBox()).y);
+    if (tall > WINDOW || over > BAR) {
+      await page.setViewportSize({ width: 1420, height: tall + Math.max(BAR, over + 2) });
       await app(page).evaluate((one, px) => one.style.setProperty("--measured", px), `${tall}px`);
     }
     await page.waitForTimeout(500);
@@ -728,6 +730,9 @@ async function measure(judge, { file, look, theme, size }, [name, choices, steps
       width: Math.ceil(box.width),
       height: tall,
     };
+    if (clip.y + clip.height > page.viewportSize().height) {
+      throw new Error("the window's end isn't in the picture, so what's there isn't measured");
+    }
     const shoot = async (as) => {
       await page.evaluate((as) => {
         document.querySelector("#probing").textContent = window.probing[as];
