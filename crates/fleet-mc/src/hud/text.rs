@@ -15,6 +15,11 @@
 //!   fleet-core's to read ([`HudText`]). Behind such a style of its own a
 //!   colour doesn't end what an earlier code began, as it does in the game:
 //!   what a player would read there is an icon here.
+//! - **Two things azalea takes out of a text before this sees it, without a
+//!   trace:** it knows a code by its small letter only and drops a capital one
+//!   with its two characters, so `§K12` reaches fleet-mc as plain digits that
+//!   a player sees as noise; and with `§#` it takes the six characters behind
+//!   it, which the game draws.
 //! - **What isn't text is an icon:** a sprite, a player's head, a key's name,
 //!   and the scores, selectors and NBT a server left unresolved. A number with
 //!   decimals among a translation's arguments is one too: azalea narrows it as

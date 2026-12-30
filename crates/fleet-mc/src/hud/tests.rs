@@ -327,8 +327,10 @@ fn longer(packet: &ClientboundGamePacket) -> Vec<u8> {
 #[case::a_teams_slot(shows(DisplaySlot::TeamRed, "money"), &["Money owner|1"])]
 #[case::a_teams_slot_emptied(shows(DisplaySlot::TeamRed, ""), &[])]
 #[case::a_team_begun(team_added("line", "Stars ", "!", &["5M"]), &["Stars 5M!|1"])]
+#[case::a_team_begun_with_nobody(team_added("line", "Stars ", "!", &[]), &["Stars owner!|1"])]
 #[case::a_teams_look(team_changed("line", "Stars "), &["Stars owner|1"])]
 #[case::a_team_joined(team("line", TeamMethod::Join(members(&["5M"]))), &["Money 5M|1"])]
+#[case::a_team_joined_by_nobody(team("line", TeamMethod::Join(Vec::new())), &["Money owner|1"])]
 #[case::a_team_left(team("line", TeamMethod::Leave(members(&["5M"]))), &["5M|1"])]
 #[case::a_team_removed(team("line", TeamMethod::Remove), &["owner|1"])]
 fn a_packet_is_read_on_a_board_that_knows_what_it_names(

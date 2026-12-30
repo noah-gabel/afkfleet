@@ -10,8 +10,9 @@
 //! and [`read`] puts the lines together when somebody looks. Looks run between
 //! two frames, so a look sees one moment of the game, however many of its
 //! packets a frame brought. A server that redraws a line in three packets is
-//! seen between them only where the network parted the three, which a caller
-//! has to reckon with (`SessionHandle::sidebar`).
+//! seen between them where the network parted the three, or where the server
+//! wrote them in different ticks. A caller that waits for a second look makes
+//! that unlikely and never rules it out (`SessionHandle::sidebar`).
 //!
 //! **The board is one server's.** It begins anew where the server configures
 //! the bot anew, as a proxy has it do that moves the bot, and at a login:
@@ -367,14 +368,17 @@ pub(crate) fn behind(packet: &ClientboundGamePacket) -> Option<Sidebar> {
         }
         ClientboundGamePacket::SetPlayerTeam(told) => {
             team = &told.name;
-            let members = match &told.method {
+            let named = match &told.method {
                 TeamMethod::Add((_, members))
                 | TeamMethod::Join(members)
                 | TeamMethod::Leave(members) => members.first(),
                 TeamMethod::Remove | TeamMethod::Change(_) => None,
             };
-            owner = members.map_or(owner, String::as_str);
-            is_member = !matches!(told.method, TeamMethod::Add(_) | TeamMethod::Join(_));
+            owner = named.map_or(owner, String::as_str);
+            // Whom the packet puts into the team isn't in it yet, so that it
+            // changes something. Where it names nobody, what it says of the
+            // team is drawn around the owner all the same.
+            is_member = named.is_none() || matches!(told.method, TeamMethod::Leave(_));
         }
         _ => return None,
     }

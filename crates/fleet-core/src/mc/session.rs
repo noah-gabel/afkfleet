@@ -198,7 +198,13 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
     /// parted them, a look between the two sees a line that's half the old one
     /// and half the new, a value included that never was one. So **a caller
     /// that sends a value on, stores it or acts on it waits until it stood for
-    /// two looks,** a game tick or more apart: two looks in one frame are one.
+    /// two looks,** some time apart: two looks in one frame are one.
+    ///
+    /// **That makes half a line unlikely, not impossible,** and the longer the
+    /// wait, the less likely. What the network lost comes again after 200 ms
+    /// or more, and a server may write the two halves in different ticks. How
+    /// long to wait is the caller's to choose by what a wrong value costs it:
+    /// for one that's only shown, a second is better than a game tick.
     ///
     /// It's what the server shows, and a player sees the same with one
     /// exception: where a packet nobody could read was one line more, that
