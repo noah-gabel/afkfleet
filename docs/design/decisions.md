@@ -791,10 +791,10 @@ Asked after the user had tried the four options; both second-round reviewers wou
 - **What B costs that the others don't, said to the user with the choice:** the chips take a row, so B shows the fewest lines at 800×600 before D5-9's "more lines" is built; and a chip that looks through earlier pages needs a bounded look-back from the server.
 
 ### D5-11. Everyone who sees a bot reads its payment lines whole (2026-12-30)
-Asked because D3-12 hides a payout's receiver and amount below Manage "in every view", while the server's own line in the chat tells both to everyone with View, and the "Payments" chip leads straight to it.
+Asked because D3-12 shows a payout's receiver and amount to Manage alone, which the design track had read as "in every view" (needs.md), while the server's own line in the chat tells both to everyone with View, and the "Payments" chip leads straight to it.
 - **Chosen:** everyone who sees the bot.
 - **Not chosen:** Manage only, with the name and the amount held back on lines that fit the preset's payment form (the design track's recommendation); Control and up.
-- **What it binds:** the chat stays whole for everyone with View. **It narrows D3-12:** the receiver and the amount are Manage's in the job's settings and in the app's own words about a payout, not in the server's lines in the chat. The share sheet says that whoever sees the bot reads its chat, payments included.
+- **What it binds:** the chat stays whole for everyone with View. **It narrows the design track's reading of D3-12:** the receiver and the amount are Manage's in the job's settings, in "What it sent and read" and in the app's own words about a payout, not in the server's lines in the chat. The share sheet says that whoever sees the bot reads its chat, payments included.
 
 ### D5-12. Everyone who sees a bot reads what's whispered to it (2026-12-30)
 - **Chosen:** everyone who sees the bot, as today.

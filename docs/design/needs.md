@@ -129,7 +129,7 @@ A job, a background task and a quick action are scripts, and each declares what 
 | Presets | The parts that run (commands, menu titles, patterns, scripts) belong to the server's build, not to the app. A version stored with each bot's setup, and an audit entry when it moves. (D9) |
 | "What it sent and read" (D3-12) | Per bot: each command a job, task or action sent, and each server line it reacted to, with its time. **Grouped by the server or the app into "/sell sent 214 times this hour",** openable to the single times. A command is its name only ("/pay") for anyone without the right to edit; someone with Manage also gets a payout's receiver and amount. Never a script's text or its own log lines |
 | A job's error (D3-12) | An **error ID** on every fault of a job, carried by the script's full log too. A normal user gets a sentence from a fixed list ("Selling stopped because of a fault in the job. Tell an admin.") and can copy the time and the ID; an admin finds the log by the ID |
-| Who sees what of a payout | The receiver and the amount: Manage only, in the settings and in every view. Everyone who may view the bot: that a payout exists, and when it's next due |
+| Who sees what of a payout | The receiver and the amount: Manage only, in the settings, in "What it sent and read" and in the app's own words. Everyone who may view the bot: that a payout exists, and when it's next due. **The server's own lines in the chat are read whole by everyone with View (D5-11).** |
 | Not asked yet | "Set up like another bot": one server action with a right on each side, or left out of the first build |
 
 ### Events to the app
