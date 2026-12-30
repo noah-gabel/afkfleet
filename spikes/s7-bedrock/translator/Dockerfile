@@ -12,6 +12,8 @@ ADD --checksum=sha256:d2e5a69bea90e3b5d9e1c8be182070f9af22b008d1ba2ddae998bd3961
 COPY plugin /plugin
 RUN --network=none set -eu; \
     javac --release 17 -encoding UTF-8 -cp /ViaProxy.jar -d /out $(find /plugin/src -name '*.java'); \
+    javac -encoding UTF-8 -cp /ViaProxy.jar:/out -d /tests $(find /plugin/test -name '*.java'); \
+    java -cp /ViaProxy.jar:/out:/tests s7.Tests; \
     cp /plugin/viaproxy.yml /out/; \
     jar --create --file /s7-bedrock.jar -C /out .
 

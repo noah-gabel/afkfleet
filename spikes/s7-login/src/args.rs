@@ -9,6 +9,7 @@ usage, in spikes/s7-login: cargo run --locked -- --server <host[:port]> [more]
     --menu </command>       try this menu too, e.g. /sell; never done without this switch
     --stacks <2 or 3>       how many stacks to move there and back: 2
     --keep                  keep the login for one more run (else it's deleted at the end)
+    --no-device-label       leave our own name for the device out of the login
   or, by itself:
     --forget                delete a login that was kept, and do nothing else
 Read spikes/s7-login/README.md first.";
@@ -27,6 +28,19 @@ pub struct Visit {
     pub stay: Duration,
     pub trial: Option<Trial>,
     pub keep: bool,
+    /// Whether the login's device is named "afkfleet bot", or as `ViaBedrock` names it.
+    pub label: bool,
+}
+
+impl Visit {
+    /// Which device's name the login has, for the user to read before the yes.
+    pub const fn device(&self) -> &'static str {
+        if self.label {
+            "The login names its device \"afkfleet bot\", which the server can read."
+        } else {
+            "The login does NOT name its device \"afkfleet bot\" (--no-device-label): it has ViaBedrock's own name, a Windows PC's."
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,10 +71,15 @@ pub fn read(args: impl Iterator<Item = String>) -> Result<Wish, String> {
             Some(_) => Err("--forget goes by itself".into()),
         };
     }
-    let (mut server, mut stay, mut menu, mut stacks, mut keep) = (None, None, None, None, false);
+    let (mut server, mut stay, mut menu, mut stacks) = (None, None, None, None);
+    let (mut keep, mut label) = (false, true);
     while let Some(arg) = args.next() {
         if arg == "--keep" {
             keep = true;
+            continue;
+        }
+        if arg == "--no-device-label" {
+            label = false;
             continue;
         }
         let slot = match arg.as_str() {
@@ -104,6 +123,7 @@ pub fn read(args: impl Iterator<Item = String>) -> Result<Wish, String> {
         stay: Duration::from_secs(stay),
         trial,
         keep,
+        label,
     }))
 }
 
@@ -184,7 +204,8 @@ mod tests {
                 port: 19132,
                 stay: Duration::from_secs(120),
                 trial: None,
-                keep: false
+                keep: false,
+                label: true
             }
         );
     }
@@ -192,7 +213,9 @@ mod tests {
     #[test]
     fn every_switch_is_read() {
         assert_eq!(
-            visit("--server mc.example.com:19133 --stay 300 --menu /sell --stacks 3 --keep"),
+            visit(
+                "--server mc.example.com:19133 --stay 300 --menu /sell --stacks 3 --keep --no-device-label"
+            ),
             Visit {
                 host: "mc.example.com".into(),
                 port: 19133,
@@ -201,7 +224,8 @@ mod tests {
                     command: "/sell".into(),
                     stacks: 3
                 }),
-                keep: true
+                keep: true,
+                label: false
             }
         );
         assert_eq!(
@@ -212,6 +236,18 @@ mod tests {
             })
         );
         assert_eq!(typed("--forget"), Ok(Wish::Forget));
+    }
+
+    #[test]
+    fn it_says_which_devices_name_the_login_has() {
+        assert_eq!(
+            visit("--server mc.example.com").device(),
+            "The login names its device \"afkfleet bot\", which the server can read."
+        );
+        assert_eq!(
+            visit("--server mc.example.com --no-device-label").device(),
+            "The login does NOT name its device \"afkfleet bot\" (--no-device-label): it has ViaBedrock's own name, a Windows PC's."
+        );
     }
 
     #[test]
@@ -237,6 +273,8 @@ mod tests {
             "--server mc.example.com --server mc.example.com",
             "--server mc.example.com --what",
             "--forget --keep",
+            "--forget --no-device-label",
+            "--server mc.example.com --no-device-label yes",
             "--forget --server mc.example.com",
         ] {
             assert!(typed(line).is_err(), "{line}");

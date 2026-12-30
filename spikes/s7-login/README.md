@@ -2,11 +2,12 @@
 
 A throwaway tool of spike S7 ([`docs/spikes/S7.md`](../../docs/spikes/S7.md), Plan.md P18.43). It joins one server once with a real Bedrock account, through ViaProxy and the spike's plugin, stays two minutes, leaves, and writes down whether the server answers the plugin's question. It's part of no release.
 
-**Only the user runs it.** Everything in it was tried against the rig alone ([`rig/`](rig/), [`spikes/s7-bedrock`](../s7-bedrock/)); it has never talked to Microsoft or to a real server.
+**Only the user runs it.** No session ever starts it against Microsoft or a real server: those try it on the rig alone ([`rig/`](rig/), [`spikes/s7-bedrock`](../s7-bedrock/)). The user made three real logins with it on 2026-12-28. Microsoft's part worked each time, and the server kicked the bot before it was in the world ([`docs/spikes/S7.md`](../../docs/spikes/S7.md)).
 
 ## Before you start
 
-- **You must be allowed to do this on that server.** Many servers forbid bots and changed clients, and some ban for them. Read its rules or ask its team. The tool does nothing to look like a person or to get past a server's checks: the login names its device "afkfleet bot", which the server can read. ViaBedrock fills in the rest, and that calls it a Windows PC with a mouse.
+- **You must be allowed to do this on that server.** Many servers forbid bots and changed clients, and some ban for them. Read its rules or ask its team. By default the tool does nothing to look like a person or to get past a server's checks: the login names its device "afkfleet bot", which the server can read. With `--no-device-label` that isn't so (next point). ViaBedrock fills in the rest, and that calls it a Windows PC with a mouse.
+- **With `--no-device-label` the login doesn't say that a bot joins.** In place of our name stands ViaBedrock's fixed text for a device, the name of a PC's mainboard. It isn't a statement about the real device. Nothing else changes, and the tool says at its start which of the two it sends. The user ordered the switch for one login, on a server whose team had allowed the bot.
 - **Use a spare account you can afford to lose.**
 - Docker Desktop must run, with about 10 GB of memory free.
 - **Don't let the PC sleep or hibernate during a run,** and start no rig run (`rig/run.sh`) beside it: both use the same container's name, and the rig would end the real run.
@@ -20,7 +21,7 @@ In this folder:
 cargo run --locked -- --server mc.example.com
 ```
 
-The port is 19132 unless you add one (`mc.example.com:19133`). What happens:
+The port is 19132 unless you add one (`mc.example.com:19133`). In a fresh worktree cargo compiles the tool first, and only then does it say its first line. What happens:
 
 1. It says what it's about to do and waits for you to type `yes`.
 2. It builds the translator's image (a few minutes the first time) and starts it.
@@ -108,9 +109,20 @@ Whether a proxy such as Velocity stands in front of the server is **a guess**: f
 - **Over plain HTTP the login's Minecraft token crosses the network unencrypted.** Most servers have no certificate, so the first step of the join goes that way; the summary names it. The token holds the account's name and Xbox ID, which whoever listens in on the way can read. It's bound to a key that isn't sent, so it's of no use for a login by itself.
 - Building needs the crates in `Cargo.lock`, ViaProxy 3.5.1 from GitHub and a Java image, both by the checksums the rig uses.
 
+## What the login says
+
+ViaBedrock's login, with these put right by the spike's plugin (`Current.java` in [`s7-bedrock`](../s7-bedrock/)), as ViaBedrock had them outdated or wrong:
+
+- **The server's address** has the scheme and the port twice (`http://mc.example.com:19132:19132`), as the game writes it. The scheme is the one the server really answered on.
+- **`SelfSignedId` is empty,** as the game sends it.
+- **There's no `IsEditorMode` and no made-up `Certificate`:** the game sends neither.
+- **Before the login,** the question for the server's status says which version and protocol ask. It doesn't name a platform.
+
+Everything else stays as ViaBedrock has it: device, skin, settings, the claims' order. `claims/rig/points.json` holds the game's form of each point, and the rig holds our login against it.
+
 ## What can go wrong at a real server
 
-Most likely first. None of it could be tried with a real server or a real account; for 1, 3, 4, 6 and 11 the tool's own behaviour was tried on the rig.
+Most likely first, as it was thought before any real login. The user's three on 2026-12-28 all ended with a kick before the world, which is 8. For 1, 3, 4, 6 and 11 the tool's own behaviour was tried on the rig.
 
 1. The server doesn't take connections this way. ViaProxy speaks only the newest transport: TCP on the Bedrock port to find the server, then WebRTC over UDP. An older Geyser speaks only the old one, and a firewall may leave the TCP port closed. Step 3 finds this before any login.
 2. The server isn't on Bedrock 1.26.70, the one version ViaProxy 3.5.1 speaks. The tool warns and tries.
@@ -122,9 +134,110 @@ Most likely first. None of it could be tried with a real server or a real accoun
 8. The server checks its players in a way the translator fails, and kicks it. The summary has the words.
 9. **Microsoft stops a new spare account** and wants a phone number or another check (concluded, not seen). The tool only says that the login failed. Log in at xbox.com with it first.
 10. Microsoft refuses the login: ViaProxy uses the Android game's own client ID, which is out of our hands.
-11. **A server with a certificate:** the join goes over HTTPS then. That worked in the rig, with Geyser and a certificate only the rig trusts, and has never been tried with a real one.
+11. **A server with a certificate:** the join goes over HTTPS then. That worked in the rig, with Geyser and a certificate only the rig trusts.
 12. The PC's clock is wrong by minutes, and the tokens count as expired.
-13. The join is refused although the server answered a moment before: "the translator couldn't connect to the server (ConnectException)". The rig saw that once in 118 joins, and the cause isn't known. The login is deleted then, so start again; a second time in a row it's the server.
+13. The join is refused although the server answered a moment before: "the translator couldn't connect to the server (ConnectException)". The rig saw that once in 118 joins, and the cause isn't known. The login is deleted then, and the tool never tries again by itself. **Starting it again is another login:** if you were told to make one login, stop here and report. If not, try once more; a second time in a row it's the server.
+
+## The real game's login beside ours
+
+A tool of its own, in [`claims/`](claims/) (Plan.md P18.45). It takes **one** login of Minecraft for Windows on this PC, writes down which claims the login has and whether they're the same as our translator's, and ends. It needs no spare account, joins no server and passes nothing on. **Only the user runs it with the real game.** Every try before that was with made-up logins.
+
+**Where it listens.** The game finds the listener on `127.0.0.1` (TCP). The connection itself (WebRTC, over UDP) can't come from there: a program that has bound another address of the PC's can't send to `127.0.0.1`. So that part listens on the address of Docker's and WSL's own network adapter, which only this PC has. It takes only the two names that WSL gives this adapter, and never the address from which Windows reaches the outside. The tool finds the address by itself, gives it to Docker for that one start, and says it to nobody: not on the screen, not in the report, not in a file. If it doesn't find exactly one, it says so and starts nothing.
+
+### Running it
+
+- **The game must be Minecraft 26.70 or 26.71.** Its title screen shows the version. The listener says that it's a server of 1.26.70. 26.71 worked too, on 2026-12-29: it has the same protocol, 2259.
+- **Docker Desktop must run.** If the PC slept since you started it, restart it first: its clock can be wrong after that, and the listener then turns a good login down.
+
+In PowerShell, in the repository's folder:
+
+```
+node spikes/s7-login/claims/run.mjs
+```
+
+1. Wait until it says **Ready**. The first time it builds its image, which takes some minutes.
+2. In Minecraft: Play, Servers, Add Server. Any name, the address `127.0.0.1`, the port `19132`. Join it.
+3. The game may say that it doesn't know this server or that the connection isn't secure, because the listener has no certificate and makes itself a new key at each start. For `127.0.0.1` you can go on. (From Mojang's guide for servers; not seen.)
+4. The game is disconnected with "Read. You can close this." If it says "That login couldn't be read", the tool says what kind of fault it was.
+5. The tool says where the file is: `target/s7-claims/login-<time>.md`. **Read it yourself first,** strike what you don't want to say, and only then pass it on. Remove the server from Minecraft's list again.
+6. If it names a firewall rule that Windows made, remove it with the line it shows ([below](#if-windows-asks-about-the-firewall)).
+
+Ctrl-C stops it at any time, also while it builds. If the listener ran by then, the tool still takes some seconds to end its container and to look at the firewall. By itself it ends after one login, or after half an hour (the exception: five minutes).
+
+### If the game doesn't get through
+
+The last thing the tool says shows how far the game came:
+
+- **Nothing after "Ready":** the game never asked. A Minecraft that is still an app from the Microsoft Store of the old kind may not reach any address of its own PC, and then no address helps. Don't use the exception for that.
+- **The game looked whether the server is there, and no more, though you joined it:** the game has probably updated itself to a version after 26.71 and calls the server outdated. (From reading; not seen.) Then this listener is too old for it, and no other address changes that.
+- **"The listener turned the game's offer … down":** the game's token is valid for a certain time only, and the listener looks at that by Docker's clock, to the second. Restart Docker Desktop and run it once more. If it says again that the token isn't valid at this time, restart the PC, as restarting Docker Desktop alone may not set its clock right. If it's turned down without a word on the clock, the reason is another one, and the tool doesn't know which. The exception helps with none of this.
+- **The game asked to join and wasn't turned down, but nothing connected:** the connection's own part didn't come through on that address. For this alone there's the exception.
+
+**The exception** opens that part on your home network's address, for one run. The user allowed it under these conditions:
+
+> - I start it myself with a separate option, never as the default.
+> - It takes one login and then ends by itself, after five minutes at the latest.
+> - It only listens on my home network's address, never on all addresses, and opens no port on the router.
+> - If Windows asks about the firewall, tell me beforehand what to click. Any rule it makes is removed afterwards.
+> - The address never goes into the report, git or the PR.
+
+```
+node spikes/s7-login/claims/run.mjs --open-to-my-home-network-once
+```
+
+It says what it opens and for how long, and waits for `yes`. Nothing else turns it on, and the tool never takes it by itself. The home network's address is the one from which Windows reaches the outside, and its adapter has to be one that Windows calls a physical one; over any other it starts nothing.
+
+**Switch every VPN off first.** A VPN whose adapter passes for a real card would be taken for your home network, and the tool can't tell the two apart. It asks you before it opens anything.
+
+After one run it refuses the next, in every worktree of this repository: the note of it lies in the git folder they share.
+
+### If Windows asks about the firewall
+
+Docker's program `com.docker.backend.exe` holds the port, so Windows may ask whether "Docker Desktop Backend" may be reached from public and private networks. If it already has a rule for that program, it doesn't ask.
+
+- **Click Cancel,** in both ways of running it. The game is on this PC, and what a PC sends to one of its own addresses never passes the firewall. Nobody else has to get in.
+- **Cancel leaves rules too:** usually two that block Docker, one for TCP and one for UDP. They'd keep other devices from every port of Docker's later on. The tool compares the rules before and after its run and shows the line that removes exactly the new ones, for a PowerShell opened as administrator. It changes no rule itself.
+- **If you answer Windows only after the run has ended,** the tool can't see it any more. This shows all rules for Docker and changes nothing; remove only what you know is new:
+
+```
+Get-NetFirewallApplicationFilter | Where-Object Program -like '*\com.docker.backend.exe' | Get-NetFirewallRule | Format-List Name, DisplayName, Action, Profile
+```
+
+### What's in the file
+
+- **For each claim of the client data:** its name, its type, its format in words such as "a uuid, version 4" or "a whole number, 0 to 20", lengths as one of four classes, and whether it's missing, extra, the same or different beside ours. **Values for two claims alone: `GameVersion` and `ServerAddress`.**
+- **"Same" says something too:** ours can be looked up, so whoever reads "same" beside a language or a setting knows it.
+- **"Different" can say as much.** Where a claim has only two values, it tells the other one: "different" beside `PremiumSkin` means a bought skin, as ours says no. The report names these claims in part 2 (the yes/no ones, and `ArmSize`). Where a claim has a few values, "different" narrows it down.
+- **Strike a claim in both places:** in the table, and in the lists above it.
+- **A claim's name** isn't shown if it's also a value in the login, or looks like a number or an ID. Another person's player name as a claim's name would be shown. No claim is known to have one.
+- **The names, types and formats in the login's other tokens,** without a value. That part wasn't ordered; strike it if you don't want to pass it on.
+- **The HTTP requests before the login** (part 4): how each request is built, the name of each header, the fields of its body, in their order and beside our translator's, with types and formats. No value at all, not even a version. Strike it if you don't want to pass it on.
+- **The way up to the login** (part 5): the packets by name and order, with the protocol version.
+
+### What happens to the login
+
+- **The listener never writes it down and sends it nowhere.** It's a small program on the libraries of Geyser's own build, and Geyser itself isn't started: no server, no log, no debug mode. It reads the login in memory, writes the report, and its container ends seconds later. The container's network leads nowhere outside this PC. What's left is Docker's own virtual machine: it answers, and refused every port the rig tried. A port that another container opens on `127.0.0.1` can't be reached through it. One that's open on all addresses perhaps can; the rig doesn't open such a port, so that wasn't tried. Nothing in the listener looks for any of these. Its file system is read-only, Docker keeps no log of it, and it makes no dump of its memory and has no swap file.
+- **What keeps values out of the report is how it's written:** only from names, types and formats, and the two values you allowed. Before it writes, the listener also looks through the finished text for the login's values, and writes nothing if it finds one. That's a second net, for whole values: it misses one of under 6 characters, one of 6 to 11 letters and nothing else (many player names are like that), a part of a value, and one in another form, such as base64.
+- All that comes out of the container is a fixed word at a time ("ready", "the login arrived", the kind of a fault). The tool shows no other line.
+- **No address of this PC is in the report.** The listener refuses to write one that has the address it told the game. Docker Desktop's own logs may name the address it opened a port on; this tool doesn't write those.
+- **On the way from the game to the container the first step is plain HTTP,** with the login's Minecraft token in it. It doesn't leave the PC, but another program with administrator's rights could read it there, as it could read the game itself.
+- **Windows may write parts of any program's memory into its page file,** and hibernation writes all of it to the disk. Don't let the PC sleep during a run.
+- A real run and a run of the rig have separate folders. Each says in its file `kind` which it is, and the listener refuses the rig's made-up login in a real run, and any other login in a run of the rig.
+
+### Its tests
+
+```
+node --test spikes/s7-login/claims/adapters.test.mjs spikes/s7-login/claims/run.test.mjs spikes/s7-login/claims/rig/rig.test.mjs
+node spikes/s7-login/claims/rig/run.mjs image all            # made-up logins, with a mark in their values
+node spikes/s7-login/claims/rig/run.mjs ours keep image compared   # our translator's own login, as the baseline
+node spikes/s7-login/claims/rig/run.mjs points label         # the six points in the game's form, and the login without our device's name
+node spikes/s7-login/claims/rig/run.mjs adapter              # the same login by the user's own way
+node spikes/s7-login/claims/rig/run.mjs down
+```
+
+**What has no mark in a made-up login:** the yes/no values, the words `alg`, `typ` and `kid` of the tokens, and `AuthenticationType`. The search can't look for a "true". That's no hole: they go through the same lines of code as the values beside them that have one. What the report does tell of a yes/no value stands above, and the others say how a token is signed and what kind of login it is, not whose. `rig.test.mjs` holds the list.
+
+All but the first start containers and refuse to run while another job has them. **Nobody joins from Minecraft while the rig runs:** the second half of `adapter` is a real run, so the listener would take a real login there, and its report would lie in the rig's folder. The rig stays on `127.0.0.1` and in Docker's own networks, but for `adapter`: there the tool finds the address of Docker's and WSL's own adapter as it does for the user, and our translator's login goes there from a program on Windows, once as a run of the rig and once as a real run, by the user's own start. That one's report goes into a folder of the rig's, never into `target/s7-claims/`; only another program can name a folder, the command line can't. A container can't reach that address, so that program stands in for the game's own network part. Whether the game itself takes that way, only the user's run shows. `claims/baseline.json` is our translator's login from the rig: names, types, formats, and digests of what our translator made up there.
 
 ## The rig
 

@@ -1,0 +1,13 @@
+# Over translator.yaml, for the case "adapter": the translator isn't on the listener's network, and comes to it
+# through a program on this PC (relay.mjs). It still knows no names.
+services:
+  translator:
+    networks: !override [elsewhere]
+    extra_hosts: !override
+      - "update.viaversion.com:127.0.0.1"
+      - "mc.example.com:host-gateway"
+networks:
+  # As in clients.yaml, which says why.
+  elsewhere:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
