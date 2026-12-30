@@ -277,6 +277,24 @@ mod tests {
     }
 
     #[test]
+    fn a_server_that_cant_be_reached_and_a_plugin_that_didnt_load_have_names() {
+        for (line, kind, fault) in [
+            (
+                "ERROR|ViaProxy|java.net.ConnectException|Error while connecting to the backend server",
+                "server that couldn't be reached",
+                Some("ConnectException"),
+            ),
+            (
+                "ERROR|ViaProxy|java.lang.ClassNotFoundException|Unable to load plugin 'Marked.jar'",
+                "plugin that ViaProxy couldn't use",
+                Some("ClassNotFoundException"),
+            ),
+        ] {
+            assert_eq!(read(line), held(Level::Error, kind, fault), "{line}");
+        }
+    }
+
+    #[test]
     fn a_loud_line_of_no_known_kind_says_whose_it_was_and_its_fault() {
         for (line, kind, fault) in [
             (

@@ -644,6 +644,22 @@ const VIAPROXY: &[Kind] = &[
             "ViaProxy has less than 512MB of RAM. *",
         ],
     ),
+    // proxy/client2proxy/Client2ProxyHandler.java:343
+    (
+        "server that couldn't be reached",
+        &["Error while connecting to the backend server"],
+    ),
+    // plugins/PluginManager.java:85, 111, 149, 163, 179, 191
+    (
+        "plugin that ViaProxy couldn't use",
+        &[
+            "Unable to load plugin '*'",
+            "Failed to setup class downgrading",
+            "Plugin '*' depends on '*' which is not loaded",
+            "Failed to enable plugin '*'",
+            "Failed to disable plugin '*'",
+        ],
+    ),
     // protocoltranslator/impl/ViaProxyViaCodec.java:38
     (
         "packet that failed while it was translated",
