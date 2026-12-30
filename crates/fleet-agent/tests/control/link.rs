@@ -140,7 +140,7 @@ async fn a_watch_is_answered_with_the_bots_facts_and_an_unknown_bots_is_ignored(
     let running = Agent::start(&dir, &server.url(), &ca);
     let mut call = server.pending().await.accept();
     one_bot_online(&running, &mut call).await;
-    let position = fleet_core::script::Position::try_new(48_151.5, 64.0, 62_342.5).unwrap();
+    let position = fleet_core::script::Position::try_new(4_815_162.5, 64.0, 2_342_108.5).unwrap();
     let dimension = "minecraft:overworld".parse().unwrap();
     let known = LiveFacts::new()
         .with_vitals(Vitals {
@@ -180,7 +180,12 @@ async fn a_watch_is_answered_with_the_bots_facts_and_an_unknown_bots_is_ignored(
     assert_eq!(facts, expected);
     assert_eq!(ignored.len(), 1, "{text}");
     assert_eq!(ignored[0]["level"], "DEBUG");
-    assert!(!text.contains("48151") && !text.contains("62342"), "{text}");
+    // The place isn't in the log, not as whole blocks either. The log's times
+    // have three, six or nine digits behind the second, a port five at most:
+    // seven of them can only be the place's.
+    let mut numbers = text.split(|c: char| !c.is_ascii_digit());
+    let logged = numbers.find(|number| ["4815162", "2342108"].contains(number));
+    assert_eq!(logged, None, "{text}");
     assert_eq!(outcome.exit, Exit::Stopped);
 }
 
