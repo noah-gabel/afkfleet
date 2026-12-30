@@ -26,6 +26,9 @@ impl From<BotSpec> for wire::BotSpec {
                     BotAccount::Online(account) => {
                         wire::bot_account::Account::OnlineAccountId(id_to_wire(account))
                     }
+                    BotAccount::Bedrock(account) => {
+                        wire::bot_account::Account::BedrockAccountId(id_to_wire(account))
+                    }
                 }),
             }),
             server: spec.server.to_string(),
@@ -60,6 +63,9 @@ impl TryFrom<wire::BotSpec> for BotSpec {
             ),
             wire::bot_account::Account::OnlineAccountId(account) => {
                 BotAccount::Online(id_from_wire("BotAccount.online_account_id", &account)?)
+            }
+            wire::bot_account::Account::BedrockAccountId(account) => {
+                BotAccount::Bedrock(id_from_wire("BotAccount.bedrock_account_id", &account)?)
             }
         };
         let server = server_from_wire(&spec.server)?;

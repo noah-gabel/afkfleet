@@ -292,6 +292,7 @@ async fn welcomed_agent(
         running: Vec::new(),
         script_api: 1,
         facts: 0,
+        translator: false,
     };
     agent
         .send(wire::AgentMessage {
@@ -1210,6 +1211,7 @@ async fn connected_agent(
         running: Vec::new(),
         script_api: 1,
         facts: 0,
+        translator: false,
     };
     agent
         .send(wire::AgentMessage {

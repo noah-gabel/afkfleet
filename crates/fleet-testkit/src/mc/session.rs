@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use fleet_core::chat::ChatMessage;
+use fleet_core::hud::{Board, Sidebar};
 use fleet_core::live::{LiveFacts, LiveParts, LiveSlot};
 use fleet_core::mc::{
     Game, Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionEvent,
@@ -158,6 +159,8 @@ struct State {
     facts_delay: Duration,
     /// The parts each [`SessionHandle::facts`] was asked for.
     looks: Vec<LiveParts>,
+    /// What [`SessionHandle::sidebar`] answers with.
+    sidebar: Sidebar,
 }
 
 /// The server's screen as [`SessionController::open_screen`] keeps it: what
@@ -379,6 +382,16 @@ impl State {
             (Err(SessionError::NotInWorld), _) => Ok(LiveFacts::new()),
             (Err(error), _) | (Ok(()), Some(error)) => Err(error),
             (Ok(()), None) => Ok(self.facts.only(parts)),
+        }
+    }
+
+    /// The sidebar the test showed. A bot that isn't in a world yet knows of
+    /// none, which is an answer (the port's contract).
+    fn sidebar(&self) -> Result<Sidebar, SessionError> {
+        match self.ready() {
+            Err(SessionError::NotInWorld) => Ok(Sidebar::not_known()),
+            Err(error) => Err(error),
+            Ok(()) => Ok(self.sidebar.clone()),
         }
     }
 }
@@ -679,6 +692,11 @@ impl SessionHandle for FakeSession {
         }
     }
 
+    fn sidebar(&self) -> impl Future<Output = Result<Sidebar, SessionError>> + Send {
+        let shared = Arc::clone(&self.shared);
+        async move { shared.lock().sidebar() }
+    }
+
     fn observe(&self) -> impl Future<Output = Result<Observation, SessionError>> + Send {
         let shared = Arc::clone(&self.shared);
         async move {
@@ -864,6 +882,14 @@ impl SessionController {
         let mut state = self.shared.lock();
         state.hand = facts.held().or(state.hand);
         state.facts = facts;
+    }
+
+    /// Shows the session the sidebar that `me` sees of `board`: what
+    /// [`SessionHandle::sidebar`] answers with from now on. Before the first,
+    /// nobody knows of one. A board that a server changes later is shown
+    /// again.
+    pub fn show_board(&self, board: &Board, me: &str) {
+        self.shared.lock().sidebar = board.sidebar(me);
     }
 
     /// The server puts the bot on the hotbar slot `slot` by itself, as a

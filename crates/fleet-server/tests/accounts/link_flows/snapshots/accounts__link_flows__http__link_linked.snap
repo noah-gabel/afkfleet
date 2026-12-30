@@ -5,6 +5,7 @@ expression: redacted(&linked.body)
 {
   "account_id": "[account]",
   "account_status": "pending",
+  "edition": "java",
   "name": "AfkBot1",
   "status": "linked"
 }

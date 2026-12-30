@@ -106,7 +106,7 @@ async fn after_a_promotion_the_grants_a_user_holds_read_dormant_and_after_a_demo
     assert_eq!(
         promoted.body["items"][0],
         json!({
-            "account": { "id": s.alices.to_string(), "name": "AfkBot4" },
+            "account": { "id": s.alices.to_string(), "name": "AfkBot4", "edition": "java" },
             "owner": { "id": s.alice.id.to_string(), "username": "user2" },
             "level": "control",
             "granted_by": { "id": s.alice.id.to_string(), "username": "user2" },

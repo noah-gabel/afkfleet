@@ -1352,6 +1352,7 @@ fn each_event_kind_reads_as_its_console_line() {
                 "id": "0190a5b0-0000-7000-8000-000000000004",
                 "name": "AfkBot1",
                 "kind": "offline",
+                "edition": "java",
                 "status": "active",
                 "level": "view",
                 "leavable": true

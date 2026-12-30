@@ -3,6 +3,7 @@
 use core::str::FromStr;
 
 use super::{BotState, FailReason, PauseReason};
+use crate::account::Edition;
 use crate::chat::{ChatFormats, ChatRate};
 use crate::disconnect::ConflictTexts;
 use crate::id::{AccountId, BotId};
@@ -22,11 +23,26 @@ pub enum BotAccount {
     /// Microsoft token: it asks the server for a short-lived Minecraft session
     /// for each attempt (security rule 6).
     Online(AccountId),
+    /// A Bedrock account linked on the server (ADR-0067). Its bot plays
+    /// through the agent's translator alone, and logs in with a
+    /// [`BedrockLogin`](crate::mc::BedrockLogin), never with a Java session.
+    /// There's no offline kind: a Bedrock bot always has an account.
+    Bedrock(AccountId),
 }
 
 impl BotAccount {
+    /// Which of Minecraft's two games this account plays.
+    #[must_use]
+    pub const fn edition(&self) -> Edition {
+        match self {
+            Self::Offline(_) | Self::Online(_) => Edition::Java,
+            Self::Bedrock(_) => Edition::Bedrock,
+        }
+    }
+
     /// Whether two bots with these accounts can't run side by side: offline
-    /// names compare ignoring ASCII case, online accounts by [`AccountId`].
+    /// names compare ignoring ASCII case, online and Bedrock accounts by
+    /// [`AccountId`]. Accounts of different kinds never clash.
     ///
     /// Minecraft names are unique whatever their case, so `AfkBot1` and
     /// `afkbot1` clash. `PartialEq` stays exact: a bot whose account changes
@@ -37,8 +53,9 @@ impl BotAccount {
             (Self::Offline(name), Self::Offline(other)) => {
                 name.as_str().eq_ignore_ascii_case(other.as_str())
             }
-            (Self::Online(account), Self::Online(other)) => account == other,
-            (Self::Offline(_), Self::Online(_)) | (Self::Online(_), Self::Offline(_)) => false,
+            (Self::Online(account), Self::Online(other))
+            | (Self::Bedrock(account), Self::Bedrock(other)) => account == other,
+            (Self::Offline(_) | Self::Online(_) | Self::Bedrock(_), _) => false,
         }
     }
 }
@@ -154,6 +171,18 @@ mod tests {
         BotAccount::Online(id.parse().unwrap())
     }
 
+    fn bedrock(id: &str) -> BotAccount {
+        BotAccount::Bedrock(id.parse().unwrap())
+    }
+
+    #[rstest]
+    #[case::offline(offline("AfkBot1"), Edition::Java)]
+    #[case::online(online(ACCOUNT), Edition::Java)]
+    #[case::bedrock(bedrock(ACCOUNT), Edition::Bedrock)]
+    fn an_account_names_its_edition(#[case] account: BotAccount, #[case] edition: Edition) {
+        assert_eq!(account.edition(), edition);
+    }
+
     #[rstest]
     #[case::same_offline_name(offline("AfkBot1"), offline("AfkBot1"), true)]
     #[case::offline_name_in_another_case(offline("AfkBot1"), offline("aFKbOT1"), true)]
@@ -161,6 +190,10 @@ mod tests {
     #[case::same_online_account(online(ACCOUNT), online(ACCOUNT), true)]
     #[case::different_online_accounts(online(ACCOUNT), online(OTHER_ACCOUNT), false)]
     #[case::offline_and_online(offline("AfkBot1"), online(ACCOUNT), false)]
+    #[case::same_bedrock_account(bedrock(ACCOUNT), bedrock(ACCOUNT), true)]
+    #[case::different_bedrock_accounts(bedrock(ACCOUNT), bedrock(OTHER_ACCOUNT), false)]
+    #[case::online_and_bedrock(online(ACCOUNT), bedrock(ACCOUNT), false)]
+    #[case::offline_and_bedrock(offline("AfkBot1"), bedrock(ACCOUNT), false)]
     fn accounts_clash_when_they_name_the_same_player(
         #[case] first: BotAccount,
         #[case] second: BotAccount,

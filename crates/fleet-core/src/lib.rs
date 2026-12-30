@@ -29,6 +29,8 @@
 //!   dial.
 //! - [`live`]: a bot's live facts for a page that is open: its health and
 //!   food, its place and its inventory, as values that any hop may merge.
+//! - [`hud`]: a server's sidebar, as a player reads it, and one value of it
+//!   found by its label.
 //! - [`mc`]: the Minecraft ports the runtime drives a session through.
 //! - [`authz`]: who may do what, decided by [`authz::authorize`].
 //! - [`pki`]: the control plane's keys and certificate fingerprints, shared by the
@@ -77,9 +79,11 @@
 //!   validating constructors. Changes to stored JSON are additive only, and a
 //!   new action or schedule type fails to load on an older server instead of
 //!   running in part. Runtime types such as [`bot::BotState`], [`bot::BotSpec`],
-//!   [`disconnect::DisconnectReason`] and [`mc::SessionCredentials`] have no
-//!   serde: their wire formats come with the proto and DTO conversions.
-//! - **Secrets** are `SecretString`s, whose `Debug` output is redacted.
+//!   [`disconnect::DisconnectReason`], [`mc::SessionCredentials`] and
+//!   [`mc::BedrockLogin`] have no serde: their wire formats come with the proto
+//!   and DTO conversions.
+//! - **Secrets** are `SecretString`s or `SecretBox`es, whose `Debug` output is
+//!   redacted.
 
 pub mod account;
 pub mod agent;
@@ -91,6 +95,7 @@ pub mod bot;
 pub mod chat;
 pub mod disconnect;
 pub mod enrollment;
+pub mod hud;
 pub mod id;
 pub mod live;
 pub mod mc;

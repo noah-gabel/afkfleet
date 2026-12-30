@@ -1414,6 +1414,7 @@ pub(crate) fn hello_with(name: &str, protocol_version: u32, capacity: u32) -> wi
             running: Vec::new(),
             script_api: 1,
             facts: 0,
+            translator: false,
         })),
     }
 }
@@ -1435,6 +1436,7 @@ pub(crate) fn hello_at(
         running,
         script_api,
         facts: 0,
+        translator: false,
     }))
     .unwrap()
 }
@@ -1453,6 +1455,7 @@ pub(crate) fn hello_running(
         running,
         script_api: 1,
         facts: 0,
+        translator: false,
     }))
     .unwrap()
 }

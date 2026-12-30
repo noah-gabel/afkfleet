@@ -386,6 +386,12 @@ impl SessionHandle for TimedSession {
         self.session.facts(parts)
     }
 
+    fn sidebar(
+        &self,
+    ) -> impl Future<Output = Result<fleet_core::hud::Sidebar, SessionError>> + Send {
+        self.session.sidebar()
+    }
+
     fn set_guards(&self, guards: Guards) -> impl Future<Output = Result<(), SessionError>> + Send {
         self.session.set_guards(guards)
     }

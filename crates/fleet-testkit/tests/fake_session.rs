@@ -9,6 +9,9 @@ use core::time::Duration;
 
 use fleet_core::chat::{ChatMessage, IncomingChat};
 use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
+use fleet_core::hud::{
+    Board, BoardUpdate, Label, NumberFormat, Sidebar, SidebarSlot, Value, ValueKind, ValueRead,
+};
 use fleet_core::live::{Food, Health, LiveFacts, LivePart, LiveParts, Vitals};
 use fleet_core::mc::{
     ConnectParams, Guards, LetGo, MenuCommand, MenuError, MenuView, MinecraftConnector,
@@ -1376,4 +1379,59 @@ async fn the_other_menu_events_are_delivered_as_emitted() {
     for event in emitted {
         assert_eq!(next(&mut events).await, Some(event));
     }
+}
+
+/// A board that shows everyone one line about money.
+fn board(money: &str) -> Board {
+    let mut board = Board::default();
+    board.apply(BoardUpdate::ObjectiveAdded {
+        objective: "hud",
+        format: NumberFormat::Blank,
+    });
+    board.apply(BoardUpdate::Slot {
+        slot: SidebarSlot::Everyone,
+        objective: Some("hud"),
+    });
+    board.apply(BoardUpdate::Score {
+        objective: "hud",
+        owner: money,
+        score: 1,
+        name: None,
+        format: None,
+    });
+    board
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_sidebar_is_the_one_of_the_board_the_test_showed() {
+    let (session, _events, controller) = start_joined().await;
+    let money = Label::try_new("Money").unwrap();
+    let amount = ValueKind::Amount { mark: None };
+    assert_eq!(session.sidebar().await, Ok(Sidebar::not_known()));
+
+    controller.show_board(&board("Money 5M"), "AfkBot1");
+    let first = session.sidebar().await.unwrap();
+    controller.show_board(&board("Money 7M"), "AfkBot1");
+    let second = session.sidebar().await.unwrap();
+
+    let value = |sidebar: &Sidebar| match sidebar.read(&money, amount) {
+        ValueRead::Read { value, .. } => value,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(value(&first), Value::Amount(5_000_000.0));
+    assert_eq!(value(&second), Value::Amount(7_000_000.0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_out_of_the_world_knows_no_sidebar_and_one_that_ended_answers_nothing() {
+    let (session, _events, controller) = start().await;
+    controller.show_board(&board("Money 5M"), "AfkBot1");
+    assert_eq!(session.sidebar().await, Ok(Sidebar::not_known()));
+
+    assert_eq!(controller.emit(SessionEvent::Joined), EmitOutcome::Queued);
+    assert_ne!(session.sidebar().await, Ok(Sidebar::not_known()));
+    controller.hang();
+    assert_eq!(session.sidebar().await, Err(SessionError::TimedOut));
+    session.disconnect().await;
+    assert_eq!(session.sidebar().await, Err(SessionError::Closed));
 }
