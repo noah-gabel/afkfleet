@@ -107,6 +107,14 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 - **What a bot sees in a container.** `GET /api/v1/bots/{id}/screen` reads an open chest or menu on demand.
 - **The world around the bot.** The live view has a stream of its own (P18.9).
 
+## An account's edition
+*Built: server (P18.53, [ADR-0071](adr/0071-the-wire-for-bedrock-accounts.md)). Every account is a Java account until a Bedrock account can be linked (ADR-0067, part E1).*
+
+- **`edition`** is `"java"` or `"bedrock"` (the type `Edition`; more may come, so the interface has a fallback for a value it doesn't know).
+- **Where:** always on `AccountResponse`, `AccountLabel` (so on every bot's account too) and `CreatedOfflineAccountResponse`; on `LinkFlowResponse` once its state is `linked`.
+- **An answer without it** comes from an older server and is a Java account's.
+- **Not yet:** choosing the edition at linking, a Bedrock account's name (a gamertag, longer than a Java name) and its Xbox ID. They come with part E1.
+
 ## What existed before this file
 Each area's routes, answers, rights and limits are described in [the developers' guide](development.md#running-the-server) under the heading given, and its types are in `packages/ui/src/generated/`. A row moves into a section of its own, in this file's form, when a group changes it or the design track asks about it.
 

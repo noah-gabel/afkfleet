@@ -21,6 +21,12 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 ## A public signature of fleet-core or fleet-mc
 **Whoever changes a public signature in fleet-core or fleet-mc also searches `spikes/` for it** (the user's rule, 2026-12-28), and mends what no longer compiles there. The spikes take both crates by path, in workspaces of their own, and no check builds them but `spikes/toolchain-check` (`just gate`): #202 changed `send_chat` and left them uncompiled on `main`, while CI stayed green.
 
+## A Bedrock account on the wire (ADR-0071)
+- **A Bedrock login is `BedrockLogin`, never a kind of `SessionCredentials`:** what takes `SessionCredentials` is Java's alone, and `GrantedSession` is the either-or.
+- **A match on `BotAccount` or `GrantedSession` names every case,** without a wildcard, so a new kind of account can't be answered for by accident.
+- **A server's port is `port_on(edition)`;** `port()` is Java's.
+- **The wire's form is fixed** once a release carries it: the field numbers, the key as 48 bytes with the highest first, and `Hello.translator` as yes or no.
+
 ## fleet-script and Rhai (ADR-0036, ADR-0040)
 - **Only `fleet-script` names a Rhai type.** Everything else uses its own: `Program`, `Instance`, `Action`, `CompileError`, `ScriptError`. fleet-core's `script` module holds what doesn't depend on the language.
 - **The pin on `rhai` is exact** (`=1.27.0`). Before using any Rhai API, read it for that version on docs.rs or at the tag in Rhai's repository; fleet-script's tests of Rhai's own behaviour (the engine's and the compiler's `rhai_…` tests, the sandbox tests) are what a bump is checked against.
