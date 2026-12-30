@@ -61,27 +61,35 @@ pub fn bedrock_answer(data: &[u8]) {
         ) {
             Ok(None) => {}
             Ok(Some(session)) => {
-                assert!(
-                    session
-                        .header
-                        .expose_secret()
-                        .strip_prefix("MCToken ")
-                        .is_some_and(|token| token.bytes().all(|byte| byte.is_ascii_graphic())),
-                    "a session's header isn't its scheme and one token"
-                );
-                assert!(
-                    session.expires_at >= add(now(), LEAST_LEFT),
-                    "a session with less than a minute left was taken"
-                );
+                holds_a_session(session.header.expose_secret(), session.expires_at);
             }
-            Err(refusal) => assert!(
-                !refusal.is_empty()
-                    && refusal.len() <= LONGEST_REFUSAL
-                    && refusal.bytes().all(|byte| (b' '..=b'~').contains(&byte)),
-                "a refusal's text isn't short and plain"
-            ),
+            Err(refusal) => holds_a_refusal(&refusal),
         }
     }
+}
+
+/// What a session that was taken must be.
+fn holds_a_session(header: &str, expires_at: DateTime<Utc>) {
+    assert!(
+        header.strip_prefix("MCToken ").is_some_and(
+            |token| !token.is_empty() && token.bytes().all(|byte| byte.is_ascii_graphic())
+        ),
+        "a session's header isn't its scheme and one token"
+    );
+    assert!(
+        expires_at >= add(now(), LEAST_LEFT),
+        "a session with less than a minute left was taken"
+    );
+}
+
+/// What a refusal's text must be: it's logged, and the user's check shows it.
+fn holds_a_refusal(text: &str) {
+    assert!(
+        !text.is_empty()
+            && text.len() <= LONGEST_REFUSAL
+            && text.bytes().all(|byte| (b' '..=b'~').contains(&byte)),
+        "a refusal's text isn't short and plain"
+    );
 }
 
 /// Any text as a multiplayer token, and any claims in the middle of one: no
@@ -114,9 +122,20 @@ fn login_from(text: &str) -> bool {
     let Ok(made) = token.into_login(pair, device, now()) else {
         return false;
     };
-    assert_eq!(
-        made.login.token.secret().expose_secret(),
+    holds_a_login(
         text,
+        made.login.token.secret().expose_secret(),
+        made.login.expires_at,
+    );
+    true
+}
+
+/// What a login made from `text` must be: with that `token`, for the key it
+/// was asked for, and with a believable end.
+fn holds_a_login(text: &str, token: &str, expires_at: DateTime<Utc>) {
+    // Not `assert_eq!`, whose message would show both tokens.
+    assert!(
+        token == text,
         "the login's token isn't the one that was read"
     );
     let claims = text
@@ -125,6 +144,7 @@ fn login_from(text: &str) -> bool {
         .and_then(|part| URL_SAFE_NO_PAD.decode(part).ok())
         .and_then(|json| serde_json::from_slice::<serde_json::Value>(&json).ok())
         .unwrap_or_default();
+    // serde reads the claims from a list too, in their order.
     let named = claims.get("cpk").or_else(|| claims.get(0));
     assert!(
         named.and_then(serde_json::Value::as_str) == Some(&STANDARD.encode(PUBLIC_KEY)),
@@ -132,10 +152,9 @@ fn login_from(text: &str) -> bool {
     );
     let left = add(now(), LEAST_LEFT)..=add(now(), Duration::from_hours(4));
     assert!(
-        left.contains(&made.login.expires_at),
+        left.contains(&expires_at),
         "a login's end isn't between a minute and the service's own end"
     );
-    true
 }
 
 /// The seeds of this module's targets; none for another name.
@@ -212,6 +231,59 @@ mod tests {
             })
             .count();
         assert_eq!(sessions, 1);
+    }
+
+    /// The good token of the seeds.
+    fn good_token() -> String {
+        String::from_utf8(seeds("bedrock_token").unwrap().swap_remove(0)).unwrap()
+    }
+
+    fn in_an_hour() -> DateTime<Utc> {
+        add(now(), Duration::from_hours(1))
+    }
+
+    #[test]
+    #[should_panic(expected = "a session's header isn't its scheme and one token")]
+    fn a_header_that_ends_its_line_fails() {
+        holds_a_session("MCToken a\r\nb", in_an_hour());
+    }
+
+    #[test]
+    #[should_panic(expected = "a session with less than a minute left was taken")]
+    fn a_session_that_is_over_soon_fails() {
+        holds_a_session("MCToken a", add(now(), Duration::from_secs(59)));
+    }
+
+    #[test]
+    #[should_panic(expected = "a refusal's text isn't short and plain")]
+    fn a_refusal_with_a_line_break_fails() {
+        holds_a_refusal("playfab login: a\nb");
+    }
+
+    #[test]
+    #[should_panic(expected = "a refusal's text isn't short and plain")]
+    fn a_long_refusal_fails() {
+        holds_a_refusal(&"a".repeat(LONGEST_REFUSAL + 1));
+    }
+
+    #[test]
+    #[should_panic(expected = "the login's token isn't the one that was read")]
+    fn a_login_with_another_token_fails() {
+        holds_a_login(&good_token(), "a.b.c", in_an_hour());
+    }
+
+    #[test]
+    #[should_panic(expected = "a login was made from a token for another key")]
+    fn a_login_for_another_key_fails() {
+        let text = format!("e30.{}.c2ln", URL_SAFE_NO_PAD.encode(r#"{"cpk":"AAAA"}"#));
+        holds_a_login(&text, &text, in_an_hour());
+    }
+
+    #[test]
+    #[should_panic(expected = "a login's end isn't between a minute and the service's own end")]
+    fn a_login_that_ends_behind_the_services_end_fails() {
+        let text = good_token();
+        holds_a_login(&text, &text, add(now(), Duration::from_hours(5)));
     }
 
     #[test]
