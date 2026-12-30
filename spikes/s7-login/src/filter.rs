@@ -6,6 +6,8 @@
 
 use std::fmt;
 
+use crate::kinds;
+
 /// The account's name. It's kept to take it out of a kick's words, and never shown.
 #[derive(Clone, PartialEq, Eq)]
 pub struct AccountName(pub String);
@@ -58,6 +60,11 @@ pub enum Line {
     },
     /// A line of the plugin's form without this run's word.
     Unmarked,
+    /// A warning or an error of a known kind: how loud it was, and our own name for the kind.
+    Warning {
+        level: &'static str,
+        kind: &'static str,
+    },
     /// Anything else: how loud it was, and the kind of fault if it's on the list.
     Held {
         level: &'static str,
@@ -228,7 +235,7 @@ pub fn read(line: &str, word: &str) -> Line {
     if line.trim().is_empty() {
         return Line::Empty;
     }
-    let Some((level, words)) = head(&line) else {
+    let Some((level, logger, words)) = head(&line) else {
         return Line::Held {
             level: "?",
             fault: fault(&line),
@@ -236,6 +243,7 @@ pub fn read(line: &str, word: &str) -> Line {
     };
     console(words)
         .or_else(|| marked(words, word))
+        .or_else(|| warning(level, logger, words))
         .unwrap_or_else(|| Line::Held {
             level,
             fault: fault(words),
@@ -256,16 +264,25 @@ fn plain(line: &str) -> String {
     out
 }
 
-/// `[12:00:01] [thread/LEVEL] (Logger) words`.
-fn head(line: &str) -> Option<(&'static str, &str)> {
+/// `[12:00:01] [thread/LEVEL] (Logger) words`: the level, the logger and the words.
+fn head(line: &str) -> Option<(&'static str, &str, &str)> {
     let (time, rest) = line.strip_prefix('[')?.split_once("] [")?;
     if time.len() != 8 || !time.chars().all(|c| c.is_ascii_digit() || c == ':') {
         return None;
     }
     let (thread, rest) = rest.split_once("] (")?;
     let level = thread.rsplit_once('/')?.1;
-    let (_, words) = rest.split_once(") ")?;
-    Some((LEVELS.iter().find(|known| **known == level)?, words))
+    let (logger, words) = rest.split_once(") ")?;
+    let level = LEVELS.iter().find(|known| **known == level)?;
+    Some((level, logger, words))
+}
+
+/// A warning or an error whose template is known ([`crate::kinds`]): nothing of it but the kind's name.
+fn warning(level: &'static str, logger: &str, words: &str) -> Option<Line> {
+    if !matches!(level, "FATAL" | "ERROR" | "WARN") {
+        return None;
+    }
+    kinds::kind(logger, words).map(|kind| Line::Warning { level, kind })
 }
 
 /// What ViaProxy says itself.
@@ -436,6 +453,7 @@ pub fn fault(words: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kinds::tests as tests_of_kinds;
 
     /// A line as ViaProxy writes it, colours and all.
     fn via(thread: &str, level: &str, logger: &str, words: &str) -> String {
@@ -807,6 +825,59 @@ mod tests {
         assert_eq!(read("   ", WORD), Line::Empty);
     }
 
+    #[test]
+    fn a_warning_of_a_known_kind_goes_on_as_our_name_for_it() {
+        let words = "Unknown ActorEvent: Marked_Player7";
+        for (level, kind) in [
+            ("WARN", Some("unknown event of an entity")),
+            ("ERROR", Some("unknown event of an entity")),
+            // What isn't a warning isn't counted as one.
+            ("INFO", None),
+            ("DEBUG", None),
+        ] {
+            assert_eq!(
+                read(&via("NetherNet/3", level, "ViaBedrock", words), WORD),
+                kind.map_or(Line::Held { level, fault: None }, |kind| Line::Warning {
+                    level,
+                    kind
+                }),
+                "{level}"
+            );
+        }
+    }
+
+    /// Of every template, with each of the made-up values wherever it changes.
+    #[test]
+    fn nothing_that_stands_in_a_warning_ever_passes() {
+        let mut known = 0;
+        for part in tests_of_kinds::CHANGING {
+            for (logger, name, words) in tests_of_kinds::lines(part) {
+                for words in [
+                    words.clone(),
+                    format!("{words}{part}"),
+                    format!("{part}{words}"),
+                ] {
+                    let line = read(&via("NetherNet/3", "WARN", logger, &words), WORD);
+                    match line {
+                        Line::Warning { level, kind } => {
+                            known += 1;
+                            assert_eq!(level, "WARN");
+                            assert!(!part.is_empty() || kind == name, "{words}: {kind}");
+                        }
+                        Line::Held { level, fault } => {
+                            assert_eq!((level, fault), ("WARN", None), "{words}");
+                        }
+                        other => panic!("{words}: {other:?}"),
+                    }
+                    let shown = format!("{line:?}");
+                    assert!(part.is_empty() || !shown.contains(part), "{words}: {shown}");
+                    assert!(!shown.contains("Marked"), "{words}: {shown}");
+                }
+            }
+        }
+        assert!(known > 1000, "{known}");
+    }
+
     /// Whatever a secret looks like and wherever it stands, only a kick's words and the account's
     /// name may hold it, and both are cleaned or kept behind this.
     #[test]
@@ -827,6 +898,9 @@ mod tests {
             "[STDOUT]: S7 0123456789abcdef: status protocol=2193 version=1.26.70 signaling=https",
             "[STDOUT]: S7 0123456789abcdef: status unnamed signaling=https",
             "[STDERR]: java.net.UnknownHostException: x",
+            "Unknown ActorEvent: x",
+            "Unknown wolf variant x, defaulting to PALE.",
+            "Received unknown packet x in state PLAY with content: x",
         ];
         for secret in [
             "S7MARKabcdefgh",
@@ -836,11 +910,13 @@ mod tests {
             for words in heads {
                 for at in (0..=words.len()).filter(|at| words.is_char_boundary(*at)) {
                     let line = format!("{}{secret}{}", &words[..at], &words[at..]);
-                    let shown = format!("{:?}", read(&via("main", "INFO", "X", &line), WORD));
-                    assert!(
-                        !shown.contains(&secret[..6]) && !shown.contains("S7MARK"),
-                        "{line}\n{shown}"
-                    );
+                    for (level, logger) in [("INFO", "X"), ("WARN", "ViaBedrock")] {
+                        let shown = format!("{:?}", read(&via("main", level, logger, &line), WORD));
+                        assert!(
+                            !shown.contains(&secret[..6]) && !shown.contains("S7MARK"),
+                            "{line}\n{shown}"
+                        );
+                    }
                 }
             }
         }

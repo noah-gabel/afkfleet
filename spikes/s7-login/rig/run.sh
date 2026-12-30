@@ -305,6 +305,69 @@ label() {
   has "$here/screen.txt" 'The login does NOT name its device' "it says so at its start"
   has "$here/screen.txt" 'question\?:\*\* \*\*yes\*\*, 4 of 4' "and the visit goes as any other"
 }
+# What the translator warned of in the last visit: each kind with its count before the world and in each five
+# minutes in it. Every name is the tool's own (src/kinds.rs).
+rates() {
+  awk '/The bot is in the world, for/ { joined = $1 }
+    $3 == "held" { kind = $0; sub(/^.*held back: /, "", kind); at = joined ? 1 + int(($1 - joined) / 300) : 0; count[kind, at]++; kinds[kind]; if (at > last) last = at }
+    END { for (kind in kinds) { line = ""; sum = 0; for (at = 0; at <= last; at++) { n = count[kind, at] + 0; sum += n; line = line sprintf("%6d", n) } printf "%6d =%s  %s\n", sum, line, kind } }' "$(raw)" | sort -rn > "$here/rates.txt"
+  sed 's/^/  | /' "$here/rates.txt"
+}
+# The translator's memory in KB, numbers alone: the container's, its processes' own, what lies in its folders in
+# memory (its log among it), and Java's heap after a collection.
+grows() {
+  MSYS_NO_PATHCONV=1 docker exec "$translator" sh -c '
+    for at in /proc/[0-9]*; do read -r name < "$at/comm" 2> /dev/null && [ "$name" = java ] && java=${at#/proc/}; done
+    jcmd "$java" GC.run > /dev/null 2>&1; heap=0
+    for used in $(jcmd "$java" GC.heap_info 2> /dev/null | sed -n "s/.*total.*used \([0-9]*\)K.*/\1/p"); do heap=$((heap + used)); done
+    stat() { sed -n "s/^$1 //p" /sys/fs/cgroup/memory.stat; }
+    echo "container $(($(cat /sys/fs/cgroup/memory.current) / 1024)) processes $(($(stat anon) / 1024)) files $(($(stat shmem) / 1024)) log $(du -sk /viaproxy/logs | cut -f1) heap $heap"'
+}
+# A visit as long as a user's, by itself and with a menu, to see which kinds of warnings come.
+kinds() {
+  mode ok; visit kinds-stay --server "$server" --stay 120; gone; ended; rates
+  start kinds-menu --server "$server" --stay 120 --menu "/menu sell4" --stacks 2; inside; hold cobblestone 2; finish; gone; ended; rates
+  hasnt "$here/screen.txt" 'of another kind' "every one has a name"
+}
+# The same with some of what a lived-in server has round the bot, which the rig's own world hasn't: animals,
+# blocks that hold data, sounds and particles of the server's own, texts, and teams that come and go.
+near() { rc "execute at $player run $1" > /dev/null; }
+teams() { rc "team add rig$1" > /dev/null; rc "team remove rig$1" > /dev/null; }
+sounds() { near "playsound rig:own.sound master @a ~ ~ ~"; near "playsound minecraft:block.bell.use master @a ~ ~ ~"; }
+lively() {
+  local kind at=0; mode ok; start lively --server "$server" --stay 120; inside
+  for kind in chest white_banner oak_sign player_head beacon spawner trial_spawner vault conduit end_gateway decorated_pot lectern campfire shelf copper_golem_statue; do
+    at=$((at + 1)); near "setblock ~$((at % 5 - 2)) ~3 ~$((at / 5 + 2)) minecraft:$kind"
+  done
+  sleep 10
+  for kind in flame dust_plume trial_omen ominous_spawning gust shriek electric_spark glow scrape wax_on; do near "particle minecraft:$kind ~ ~2 ~ 1 1 1 0 5"; done
+  for kind in 1 2 3 4 5; do sounds; teams "$kind"; done
+  near 'summon minecraft:armor_stand ~2 ~ ~ {CustomName:"rig",CustomNameVisible:1b,Invisible:1b}'; near 'summon minecraft:text_display ~2 ~2 ~ {text:"rig"}'
+  rc 'title @a title "rig"' > /dev/null; rc 'title @a actionbar "rig"' > /dev/null; rc 'bossbar add rig:bar "rig"' > /dev/null; rc 'bossbar set rig:bar players @a' > /dev/null
+  rc 'scoreboard objectives add rig dummy' > /dev/null; rc 'scoreboard objectives setdisplay sidebar rig' > /dev/null; rc 'scoreboard objectives setdisplay below_name rig' > /dev/null
+  sleep 10
+  for kind in wolf frog axolotl mooshroom sheep cow pig chicken cat bee panda goat fox parrot allay armadillo villager iron_golem copper_golem happy_ghast item_frame; do near "summon minecraft:$kind ~${RANDOM:0:1} ~1 ~${RANDOM:0:1}"; done
+  finish; rc 'kill @e[type=!player]' > /dev/null; rc 'bossbar remove rig:bar' > /dev/null; rc 'scoreboard objectives remove rig' > /dev/null; gone; ended; rates
+}
+# Half an hour, for what a stay of many hours would pile up. Longer than a real visit may last (src/args.rs).
+# `busy` has a team come and go, a sound of the server's own and a floating text that changes, again and again, so
+# that warnings come about as often as at a real server (258 and 504 in two minutes).
+long() { half_an_hour long; }
+busy() { half_an_hour busy; }
+half_an_hour() {
+  local round=0 last; mode ok; start "$1" --server "$server" --stay 1800; inside; sleep 30; grows | tee "$here/memory.txt" | sed 's/^/  | /'
+  [ "$1" = busy ] && near 'summon minecraft:text_display ~2 ~2 ~ {text:"rig"}'
+  last=$SECONDS
+  while ! grep -qs '^exit' "$here/screen.txt" && [ $((SECONDS - last)) -lt 1720 ]; do
+    if [ "$1" = busy ]; then
+      round=$((round + 1)); teams $((round % 9)); near "playsound rig:own.sound master @a ~ ~ ~"
+      rc "data modify entity @e[type=minecraft:text_display,limit=1] text set value \"rig $round\"" > /dev/null
+    else sleep 10; fi
+    if [ $((SECONDS - last)) -ge $(($(wc -l < "$here/memory.txt") * 285)) ]; then grows | tee -a "$here/memory.txt" | sed 's/^/  | /'; fi
+  done
+  finish; rc 'kill @e[type=!player]' > /dev/null; gone; ended; rates
+  has "$here/screen.txt" 'for 1800 of 1800 s' "it was in the world for all of it"
+}
 # With Geyser serving HTTPS (`rig/run.sh secure` first).
 https() {
   mode ok; visit https --server "$server" --stay 30; gone; ended
@@ -348,7 +411,7 @@ for what in "$@"; do
     # This project's own containers, network and volumes, and nobody else's.
     down) for set in plain proxied; do declare -n files=$set; docker compose "${files[@]}" --profile second down --volumes --remove-orphans; done ;;
     all) login; label; kept; planted; refused; unanswered; short; moved; menu; menus; groups; kick; stopped; crash; nobody; unnamed; nocode ;;
-    login | label | kept | planted | refused | unanswered | short | moved | menu | menus | groups | kick | stopped | crash | dump | nobody | unnamed | nocode | proxy | lobby | neither | https) $what ;;
+    login | label | kept | planted | refused | unanswered | short | moved | menu | menus | groups | kick | stopped | crash | dump | nobody | unnamed | nocode | proxy | lobby | neither | https | kinds | lively | long | busy) $what ;;
     *) echo "no $what"; exit 2 ;;
   esac
 done

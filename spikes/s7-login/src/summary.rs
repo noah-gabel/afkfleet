@@ -1,7 +1,7 @@
 //! What a visit found, and how it's written down. Nothing here has a field for the account, the
 //! server's name or anyone else's: a kick's words come in cleaned.
 
-use std::{collections::BTreeMap, fmt::Write as _, time::Duration};
+use std::{cmp::Reverse, collections::BTreeMap, fmt::Write as _, time::Duration};
 
 use crate::filter::Said;
 
@@ -285,7 +285,7 @@ pub struct Findings {
     /// Why the visit ended before its time, in the tool's own words.
     pub cut_short: Option<String>,
     pub menu: Option<Menu>,
-    /// Lines of the translator that were held back, by the kind of fault in them.
+    /// Lines of the translator that were held back, by their kind: a name of our own (`kinds`) or a fault's.
     pub held: BTreeMap<&'static str, u32>,
 }
 
@@ -381,16 +381,16 @@ impl Findings {
             menu.write(&mut out);
         }
         if !self.held.is_empty() {
-            let held: Vec<String> = self
-                .held
-                .iter()
-                .map(|(kind, count)| format!("{count} × {kind}"))
-                .collect();
             let _ = writeln!(
                 out,
-                "\nWarnings and errors of the translator that weren't shown, by kind: {}.",
-                held.join(", ")
+                "\nWarnings and errors of the translator that weren't shown, {} in all:\n",
+                self.held.values().sum::<u32>()
             );
+            let mut held: Vec<_> = self.held.iter().collect();
+            held.sort_by_key(|(_, count)| Reverse(**count));
+            for (kind, count) in held {
+                let _ = writeln!(out, "- {count} × {kind}");
+            }
         }
         out
     }
@@ -1118,6 +1118,26 @@ mod tests {
             assert!(text.contains(part), "{part} is missing in:\n{text}");
         }
         assert!(!text.contains("Menu"), "{text}");
+    }
+
+    #[test]
+    fn the_kinds_of_warnings_stand_with_their_counts_the_most_frequent_first() {
+        let mut found = whole();
+        assert!(!found.write().contains("Warnings and errors"));
+        found.held = [
+            ("a kind", 3),
+            ("b kind", 40),
+            ("c kind", 3),
+            ("warning of another kind", 100),
+        ]
+        .into();
+        let text = found.write();
+        assert!(
+            text.contains(
+                "\nWarnings and errors of the translator that weren't shown, 146 in all:\n\n- 100 × warning of another kind\n- 40 × b kind\n- 3 × a kind\n- 3 × c kind\n"
+            ),
+            "{text}"
+        );
     }
 
     #[test]

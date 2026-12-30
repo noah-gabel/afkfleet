@@ -9,6 +9,7 @@
 mod account;
 mod args;
 mod filter;
+mod kinds;
 mod log;
 mod menu;
 mod stay;
@@ -54,7 +55,7 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let account = Account::new(&out);
-    let code = match args::read(std::env::args().skip(1)) {
+    let code = match args::read(std::env::args().skip(1), rig) {
         Err(why) => {
             eprintln!("{why}\n\n{}", args::USAGE);
             2
