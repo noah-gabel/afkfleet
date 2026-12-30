@@ -1,6 +1,6 @@
 # D5: chat, its classes and their styles
 
-- **Status:** draft, 2026-12-30. Nothing here is decided. Three options were built and seen by two reviewers. **The architecture review broke the draft's guard against forged lines,** so a second round rebuilt them with another rule and added a fourth option, and two more reviewers saw that. The user tries all four with one task before any question is asked (T-3).
+- **Status:** draft, 2026-12-30. The option isn't decided yet. Three options were built and seen by two reviewers. **The architecture review broke the draft's guard against forged lines,** so a second round rebuilt them with another rule and added a fourth option, and two more reviewers saw that. **The user has said what the chat does in whichever option is chosen (D5-1 to D5-9).** They try all four with one task, are asked which one, and the rest is mended once in that option.
 - **Date:** 2026-12-29
 - **Builds on:** [D1](D1-structure.md) ("Servers" is two screens by role; Admin), [D2](D2-look-and-motion.md) (look 2, motion 2, "Pause updates", the moment "a line is added"), [D3](D3-modes.md) (lines of one kind in a row are grouped; "What it sent and read"), [D9](D9-presets.md) (a preset holds the chat classes; shipped, corrected by an admin, or a person's own), [D4](D4-bot-page.md) (the chat is a room of the bot's page), the build track's spikes [S2](../spikes/S2.md) and [S7](../spikes/S7.md) (what a Bedrock bot's chat looks like).
 - **Prototype:** `prototypes/`, "D5 · Chat", options A, B, C and D inside the decided structure and look.
@@ -332,29 +332,44 @@ Fifteen findings. **"The guard is much better than in the first round. Every lin
 - **D is both second-round reviewers' choice.** The player would add B's "Payments" chip; the architecture review would leave it out, since it gathers forged payments in one place.
 - **What's left is mended once, in the option the user chooses,** not in all four: findings 1, 4, 5, 6, 9, 11 and 14, the player's words and marks, a real restart warning in the made-up hour, and "what to do instead" at a refusal. Findings 2, 3, 7, 12 and 13 are for the build track's list.
 
-## Open questions for the user
-Asked one at a time, after the options were tried.
+## What the user wants in whichever option (D5-1 to D5-9)
+Said on 2026-12-30, before the option is chosen; the words are in [decisions.md](decisions.md). The user tries the four options as they are, says which one, and **what's below is then built once, in that option.**
 
-1. **Which option,** or which parts of each.
-2. **Classes:** a closed set the app knows, free ones an admin names, or free names on a closed set of meanings.
-3. **What folds by itself,** and whether a person can say "never fold this" for themself.
-4. **Who may make a rule:** admins and a preset's maker alone, or anyone by pointing, as a suggestion the admins accept.
-5. **A person's own filters** (the chip they last chose, what they unfolded): kept on this PC, or fresh at every start.
-6. **The palette:** how many colours, and whether a class may highlight a whole line.
+1. **A colour and a chip for every kind of line,** with the preset's defaults: payments, what a player's line is about, TPA requests, private messages, auctions, clan chat, the server's messages, adverts.
+2. **All of it can be changed:** colour, icon, the chip's name, and one of four looks (stands out, normal, quiet, put away), and kinds of one's own. By pressing a line: "show lines like this as …", with a preview on real lines. Colours from a palette that reads in light and dark.
+3. **The look is personal:** a preset's defaults, the fleet's over them (an admin's), a person's own over the fleet's.
+4. **The chips filter,** "Payments" among them.
+5. **A filled chip and an outlined one,** explained in one sentence in the app. A line known to be a player's, a `/say` included, never gets the payment chip.
+6. **A line that only mentions the bot** gets a small extra mark, never a louder look than a real payment.
+7. **Looks are only looks.** No script, job or payout asks for a kind. What counts as a player's line is changed by an admin alone, in the server's settings, after seeing which lines would change.
+8. **Putting away** folds lines with a count, and one press shows them. It never hides a restart or shutdown warning, a private message or a line that names the bot. No start is refused because a player's line began so.
+9. **The balance stays in sight, a payment line leads to the Job room, the chat gets more lines, and a refused rule says what to do instead.**
+
+### One of them can't be kept as said, and is shown and not left out
+**"A filled chip means the server wrote the line for certain."** The app is never certain of that. Everything that isn't a player's chat reaches the bot as the same kind of text, and a plugin can print a player's own words as a line by itself (a paid broadcast, a message of the day). Such a line is letter for letter the server's own.
+
+What the app can know is narrower, and it's what the mended build fills the chip for:
+- **Filled:** the whole line fits a form the preset declares for this server, and no player's line there can look so.
+- **Outlined, in the same colour:** it only begins like one, or a player's line on this server could look the same.
+- **No payment chip at all:** the server names a player for the line (a `/say` too), or it has a player's form.
+
+The sentence in the app can then be true: "Filled: the line fits the server's own form exactly. Outlined: a player could have written it. Only the balance is proof." The build shows the one case that stays filled and forged, by "Make it happen", so that the user sees what the word "certain" would promise.
+
+### What else the reviews leave to mend, in the chosen option
+From the second round's architecture review, beside what D5-6 and D5-8 already settle: the order in which forms are tried and what a name in a form may hold (finding 6), "Reply line" and "Sale line" for the two other kinds read from the text (9), the next longer start when a short one is refused (11), quotes round the server's text in a fold's line (14), and B's button that takes a player's form away with one press, which goes (8; D5-7 puts that into the server's settings). From the player: words for the marks nobody understood, a real restart warning in the made-up hour, and the fifteen sentences of its section 5.
+
+## Open questions for the user
+Asked one at a time, after the options were tried. The numbers are the earlier list's; what D5-1 to D5-9 answered is gone (2 to 4, 6, 8, 15 to 20).
+
+1. **Which option,** or which parts of each. Asked first.
+5. **A person's own filter** (the chip they last chose, what they unfolded): kept on this PC, or fresh at every start.
 7. **Today's chat formats:** they become the rules for "a player's line" by themselves, so no admin has to type them again.
-8. **Where the rules are edited:** in the preset's own screen (D9), in the chat, or both.
 9. **The admin's people screen** (D6-23, "Raise the limit"), which D6 left for this topic: one line in a person's row, as built there, or a sheet.
 10. **On a shared bot, who may read to whom and how much was paid?** D3-12 says Manage, for a job's setting. The server's answer in the chat tells everyone with View today.
 11. **Who may read what's whispered to a bot,** and that somebody whispered: everyone with View, as today, or Control and up.
-12. **May the app ever call a line the server's?** Proposed: no, on neither edition.
-13. **D9-7's condition,** "only a line the server itself wrote": proposed to become "only a whole line that fits a declared reply, inside the window of that payout's own command", as scripts read replies.
-14. **The class names of a private preset** stand on each line: seen by everyone who sees the bot, as D4-12 decided for the values' labels, or hidden below Manage.
-15. **A filter for payments** (B's chip "Payments"): the player's fastest way to "did it go out", and the place where a forged line looks best. Both second-round reviewers chose D; they disagree on this chip.
-16. **A line that only mentions the bot, with nobody named for it:** highlighted as today, or plain and only found under the filter. Proposed: plain.
-17. **Where "did the payout arrive" is answered:** proposed, a payment line leads to the Job room's record with one press.
-18. **A refused rule:** what it offers instead. Proposed: the next longer start that's allowed; and nothing that hides a single line.
-19. **A Member's suggestion** (question 4): if kept, never accepted while it catches no line, with a cap a person.
-20. **The room's height:** the bot's head and bars leave the chat five lines at 800×600. That's D4's page; whether the band may shrink while the Chat room is open is asked there, when the topics are joined.
+12. **What "filled" may say** (D5-5), once the mended build has shown it.
+14. **The names of a private preset's kinds** stand on each line: seen by everyone who sees the bot, as D4-12 decided for the values' labels, or hidden below Manage.
+21. **Where a person's own look is kept** (D5-3): with their account, so it follows them to another PC, or on this PC. Proposed: with the account.
 
 ## What the build track would have to deliver
 The architecture review's list, to be made exact in [needs.md](needs.md) once the questions are answered.

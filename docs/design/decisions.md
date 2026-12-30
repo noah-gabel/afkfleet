@@ -761,3 +761,34 @@ The design track's own decisions on what the draft, the reviews and the two roun
 - **Proposed, not built yet:** after an unclear end the line says where the item is once the slots are known again; the notice about a lost connection stands over every page, the overview too; a job's sheet that is open when the connection drops stays open with its buttons off; the server's long text behind a "?" opens at the value; taking the tool out of a paused job's slot asks first, as a worn slot does.
 - **Left for D3's next look:** whether a bot whose job is AFK has the three quick actions at all.
 - **Left for D7:** what the "Live view" room holds (D4-2), and what it says when a view is refused.
+
+## D5: chat, its classes and their styles
+
+### D5-1 to D5-9. What the chat does in whichever option is chosen (2026-12-30)
+Said after both rounds' reviews and before the options were tried: "What I want in whichever option I choose", with "Drop every question these already answer. If one of them doesn't work well, show me why instead of leaving it out." The option itself is asked once the user has tried the four. The words are the user's.
+
+- **D5-1. A colour and a chip for every kind of line.** "Every kind of line has its own color and chip, so I can tell them apart at a glance: payments, player info, TPA requests, private messages, auctions, clan, server messages, adverts and so on. The server's preset brings good defaults."
+- **D5-2. All of it can be changed, by pressing a line.** "I can customize all of it: color, icon, the chip's name, whether a kind stands out, looks normal, is quiet or is put away, and kinds of my own. The easiest way is to press a line and say \"show lines like this as ...\", with a preview on real lines. Colors come from a palette that stays readable in light and dark."
+- **D5-3. The look is personal.** "An admin sets the fleet's default, and each person can change it for themselves."
+- **D5-4. The chips filter.** "I can filter by kind with the chips, \"Payments\" included."
+- **D5-5. A filled chip and an outlined one.** "A filled chip means the server wrote the line for certain. An outlined chip in the same color means a player could have written it. A line known to be a player's, a /say included, never gets the payment chip. Explain this in one short sentence in the app."
+  - **What doesn't hold as said, and is shown to the user and not left out:** the app is never certain that the server wrote a line. A plugin can print a player's own text as a line by itself (a paid broadcast, a message of the day), and that line is then letter for letter the server's. What the app can know is narrower: the whole line fits a form the preset declares for the server, and no player's line on that server can look so. The mended build fills the chip for exactly that, shows the one case it can't tell, and the sentence in the app says what "filled" means. The user decides on the words when they've seen it.
+- **D5-6. A line that only mentions the bot.** "A line that only mentions the bot gets a small extra mark, never a louder look than a real payment."
+- **D5-7. Looks are only looks.** "Colors and chips are only looks. Changing them never changes what scripts may react to. What counts as a player's line is changed only by an admin in the server's settings, who first sees which lines would change."
+- **D5-8. What putting away never hides.** "Drop the rule that refuses a start \"a player's line has begun with\". Putting away never hides a restart or shutdown warning, a private message or a line that names the bot. It folds lines away with a count, and one press shows them again."
+- **D5-9. The balance, the Job room, more lines, and a way on.** "The balance stays visible at the top, a payment line links to the Job room, the chat gets more lines, and a refused rule says what to do instead."
+
+- **What they bind together:** kinds are free, with four ways to look (stands out, normal, quiet, put away), a preset's as the default, the fleet's over that, a person's own over the fleet's. A kind never acts: no job, script or payout asks for it. So D9-7's condition "a line the server's chat formats class as the server's own" can't stand; what replaces it is the build track's own guard for a reply (a whole declared line inside the payout's own window), which is the design track's reading and not asked.
+- **What they answer of the document's questions:** the kinds (2), what folds (3), who may make a rule (4 and 19: a Member changes their own look and suggests nothing), the palette (6), where rules are made (8), the payments filter (15), a line that mentions the bot (16), where "did it arrive" is answered (17), what a refused rule offers (18) and the room's height (20).
+- **What they touch in an earlier topic:** D4's band stays in sight with the balance in it, and the Chat room gets more lines; how the two fit at 800×600 is shown in the mended build before it counts.
+
+## D8: Bedrock accounts
+
+### D8-1 to D8-5. Said before the options were built (2026-12-30)
+Said after the build track's answers to five questions ([ADR-0067](../adr/0067-bedrock-accounts-through-a-translator.md) and its message of 2026-12-30). The words are the user's.
+
+- **D8-1. One Microsoft account with both editions.** "Say at linking, in one sentence, that on some servers both bots may be the same player, so only one can be online there. If someone starts the second one on the same server, warn first and let them decide." They're two accounts and two bots, each counting towards the limit, as the build track builds it.
+- **D8-2. The edition is chosen at linking.** "Leave option B out if hardly anything is left of it." **Left out:** what was left of B without finding the edition is saying each limit where it bites, which option C does too and adds its list. The prototype has A and C, and "a job it can't do: dimmed with the reason" as a switch in both.
+- **D8-3. A Bedrock bot's picture is the drawn head.** "Drawn head: fine."
+- **D8-4. Whether a menu keeps its items** is shown "(yes, no, not known yet) only at the sell job."
+- **D8-5. The name the server shows for the bot:** "leave it out until Build has measured it." The app shows the account's own name.
