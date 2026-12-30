@@ -7,15 +7,15 @@ import { BotTile } from "../shared/icons";
 import { Button, ScreenTitle } from "../shared/ui";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import { Over } from "./Playing";
-import { CHAT_MEANS, lasted, resultOf, staysWhere, walksBack } from "./words";
+import { didBefore, JoinedAs, Over, Trouble, useResult } from "./Playing";
+import { CHAT_MEANS, lasted, NOTICE_GAMES, staysWhere, walksBack } from "./words";
 
 export function PlayScreen({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
-  const { after } = useViewSwitches();
+  const { after, notice } = useViewSwitches();
   const { view } = world;
   const play = bot.state === "taken" && bot.playedBy === undefined ? (view?.play ?? null) : null;
-  const result = view === null || play !== null ? null : resultOf(bot, view);
+  const result = useResult(bot);
   return (
     <div
       data-name="play-screen"
@@ -24,10 +24,18 @@ export function PlayScreen({ bot }: { bot: Bot }) {
       <div className="flex items-center gap-3">
         <BotTile name={bot.name} colour={bot.tile} size="lg" />
         <ScreenTitle>
-          {play === null ? `You played as ${bot.name}` : `You're playing as ${bot.name}`}
+          {play !== null && !play.isLost
+            ? `You're playing as ${bot.name}`
+            : play !== null
+              ? `You were playing as ${bot.name}`
+              : result?.how === "faster"
+                ? `You couldn't play as ${bot.name}`
+                : `You played as ${bot.name}`}
         </ScreenTitle>
       </div>
-      {play !== null ? (
+      {play?.isLost === true ? (
+        <Trouble bot={bot} play={play} />
+      ) : play !== null ? (
         <>
           <p
             data-name="play-lasts"
@@ -37,29 +45,26 @@ export function PlayScreen({ bot }: { bot: Bot }) {
             {lasted(world.clock - play.since)}
           </p>
           <div className="flex flex-col gap-2">
+            <JoinedAs />
             <p data-name="play-before">
-              {before(play.doing, play.soldAt === null ? null : play.since - play.soldAt)} Its job
-              waits until you give it back.
+              {didBefore(play.doing)}
+              {play.soldAt === null || play.soldAt > play.since
+                ? ""
+                : `; its last sale was ${lasted(play.since - play.soldAt)} before you came`}
+              . Its job waits until you give it back.
             </p>
-            {play.isDead ? (
-              <p data-name="play-dead" role="status" className="font-semibold">
-                {bot.name} is dead. Respawn in your game; if you leave now, it comes back to life by
-                itself, where everybody begins.
+            <Trouble bot={bot} play={play} />
+            {notice === "always" || (view?.joins ?? 0) <= NOTICE_GAMES ? (
+              <p data-name="chat-notice" className="text-muted-foreground">
+                {CHAT_MEANS}
               </p>
             ) : null}
-            {play.stalledAt === null ? null : (
-              <p data-name="play-stalled" role="status" className="font-semibold">
-                Your game's connection has stalled. If it doesn't come back in a few seconds,{" "}
-                {bot.name} is given back by itself.
+            {play.isDead || play.stalledAt !== null ? null : (
+              <p className="text-muted-foreground">
+                {after === "walks" ? walksBack(bot) : staysWhere(bot)} Closing your game gives it
+                back too.
               </p>
             )}
-            <p data-name="chat-notice" className="text-muted-foreground">
-              {CHAT_MEANS}
-            </p>
-            <p className="text-muted-foreground">
-              {after === "walks" ? walksBack(bot) : staysWhere(bot)} Closing your game gives it back
-              too.
-            </p>
           </div>
           <Button
             data-name="give-back"
@@ -76,13 +81,4 @@ export function PlayScreen({ bot }: { bot: Bot }) {
       ) : null}
     </div>
   );
-}
-
-/** What the bot did until the person came. */
-function before(doing: string, ago: number | null): string {
-  const did =
-    doing === "" || doing === "The job" ? "It was at its job" : `It was ${doing.toLowerCase()}`;
-  return ago === null || ago < 0
-    ? `${did}.`
-    : `${did}; its last sale was ${lasted(ago)} before you came.`;
 }

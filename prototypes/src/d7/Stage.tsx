@@ -1,7 +1,7 @@
 // What stands around every option's picture: the box it's drawn in, "Fill the window", what's said over it or
-// in its place, and what it leaves out behind a "?". What comes and goes by itself lies over the picture, so
-// nothing in the page moves for it (D2-8).
-import { CircleHelpIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
+// in its place, what it leaves out behind a "?", and under it who's near and how it's drawn. What comes and goes
+// by itself lies over the picture or has its place kept, so nothing in the page moves for it (D2-8).
+import { ArrowDownIcon, CircleHelpIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type ReactNode,
@@ -12,7 +12,8 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { leaves, useAppWindow } from "../frame/window";
+import { useViewSwitches } from "../frame/view";
+import { leaves, useAppWindow, useIsCompact } from "../frame/window";
 import { stateOf } from "../shared/bot/state";
 import { BotTile } from "../shared/icons";
 import { useShell } from "../shared/shell";
@@ -20,7 +21,8 @@ import { Button, cx, StatusLine } from "../shared/ui";
 import { isLost } from "../shared/world/facts";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import type { Stream } from "./stream";
+import { type Near, whoIsNear } from "./land/beings";
+import type { Again, Stream } from "./stream";
 import { leftOut } from "./words";
 
 /** The room below Manage: no picture, and who can give the right. */
@@ -53,7 +55,9 @@ export function Fills({ bot, children }: { bot: Bot; children: (fill: Fill) => R
     element.className = "absolute inset-0 flex flex-col";
     return element;
   });
-  const [isFilled, setFilled] = useState(false);
+  const isCompact = useIsCompact();
+  const { opens } = useViewSwitches();
+  const [isFilled, setFilled] = useState(opens === "filled" && isCompact);
   const isMine = bot.state === "taken" && bot.playedBy === undefined;
   // The person's own game has begun: there's nothing here to look at any more.
   if (isMine && isFilled) {
@@ -166,6 +170,7 @@ export function OnView({ className, ...props }: Omit<ComponentProps<"button">, "
   return (
     <button
       type="button"
+      data-covers
       className={cx(
         "pointer-events-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-stage-panel px-2.5 text-note font-semibold whitespace-nowrap motion-fade control-size hover:bg-stage-head aria-disabled:cursor-default aria-disabled:text-game-fg/60 aria-disabled:hover:bg-stage-panel [&_svg]:size-4",
         className,
@@ -175,8 +180,28 @@ export function OnView({ className, ...props }: Omit<ComponentProps<"button">, "
   );
 }
 
-/** The two that every picture has at its upper right: what it leaves out, and the whole window for it. */
-export function Tools({ bot, fill, kind }: { bot: Bot; fill: Fill; kind: "picture" | "map" }) {
+/**
+ * What every picture has at its upper right: what it leaves out, the whole window for it, and what's an option's
+ * own.
+ */
+export function Tools({
+  bot,
+  fill,
+  kind,
+  showsHidden,
+  legend,
+  children,
+}: {
+  bot: Bot;
+  fill: Fill;
+  kind: "picture" | "map";
+  showsHidden: boolean;
+  /** What the signs on it mean, over what it leaves out. */
+  legend?: ReactNode;
+  children?: ReactNode;
+}) {
+  const about =
+    kind === "map" ? "What this map shows, and what it leaves out" : "What this view leaves out";
   const [isOpen, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -211,10 +236,11 @@ export function Tools({ bot, fill, kind }: { bot: Bot; fill: Fill; kind: "pictur
       className="pointer-events-none absolute inset-x-2 top-2 bottom-2 z-20 flex flex-col items-end gap-1.5"
     >
       <OnIt className="flex gap-1.5">
+        {children}
         <OnView
           ref={opener}
           data-name="view-about"
-          aria-label="What this view leaves out"
+          aria-label={about}
           aria-expanded={isOpen}
           className="px-2!"
           onClick={() => setOpen(!isOpen)}
@@ -234,14 +260,15 @@ export function Tools({ bot, fill, kind }: { bot: Bot; fill: Fill; kind: "pictur
       {isOpen ? (
         <section
           data-name="view-leaves-out"
-          aria-label="What this view leaves out"
-          className="pointer-events-auto flex min-h-0 w-96 max-w-full items-start gap-1 overflow-y-auto surface-float py-2.5 pr-1.5 pl-3 text-note"
+          aria-label={about}
+          className="pointer-events-auto flex min-h-0 w-104 max-w-full items-start gap-1 surface-float py-2 pr-1.5 pl-3 text-note"
         >
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            {leftOut(bot, kind).map((line) => (
+          <Reads>
+            {legend}
+            {leftOut(bot, kind, showsHidden).map((line) => (
               <p key={line}>{line}</p>
             ))}
-          </div>
+          </Reads>
           <Button
             data-name="close-about"
             variant="ghost"
@@ -260,16 +287,83 @@ export function Tools({ bot, fill, kind }: { bot: Bot; fill: Fill; kind: "pictur
   );
 }
 
-/** How the picture is doing, at its upper left: a quiet mark while all is well, and in words what isn't. */
-export function Lines({ stream, children }: { stream: Stream; children?: ReactNode }) {
+/** A text that may be longer than its place: then it scrolls, and a sign says that there's more. */
+function Reads({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [is, setIs] = useState({ long: false, more: false });
+  const look = useCallback(() => {
+    const { current } = box;
+    if (current !== null) {
+      const { scrollHeight, clientHeight, scrollTop } = current;
+      const long = scrollHeight > clientHeight + 1;
+      const more = long && scrollTop + clientHeight < scrollHeight - 4;
+      setIs((now) => (now.long === long && now.more === more ? now : { long, more }));
+    }
+  }, []);
+  useLayoutEffect(() => {
+    const { current } = box;
+    if (current === null) {
+      return;
+    }
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(current);
+    return () => watch.disconnect();
+  }, [look]);
+  return (
+    <div className="relative flex max-h-full min-h-0 min-w-0 flex-1 flex-col self-stretch">
+      <div
+        ref={box}
+        onScroll={look}
+        tabIndex={is.long ? 0 : undefined}
+        data-name="view-about-text"
+        className={cx("flex min-h-0 flex-col gap-1.5 overflow-y-auto", is.long && "pb-5")}
+      >
+        {children}
+      </div>
+      {is.more ? (
+        <p
+          data-name="more-below"
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-popover pt-0.5 font-semibold"
+        >
+          <ArrowDownIcon className="size-3.5" />
+          There's more below
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * How the picture is doing, at its upper left: a quiet mark while all is well, and in words what isn't.
+ * `beside`: how much of its upper edge the buttons take.
+ */
+export function Lines({
+  stream,
+  beside = "max-w-[calc(100%-12.5rem)]",
+}: {
+  stream: Stream;
+  beside?: string;
+}) {
   const isOn = stream.refusal === null && stream.starting === null;
   return (
     <div
       data-name="view-lines"
-      // Nothing is live where this PC can't draw it: then that sentence stands alone in the same box.
-      className="pointer-events-none absolute top-2 left-2 z-10 flex max-w-[calc(100%-12.5rem)] flex-col items-start gap-1 text-note leading-5 in-[:has(>[data-name=view-cannot])]:hidden"
+      data-covers
+      // Nothing is live where this PC can't draw it, or draws it once more: then that sentence stands alone in
+      // the same box.
+      className={cx(
+        "pointer-events-none absolute top-2 left-2 z-10 flex flex-col items-start gap-1 text-note leading-5 in-[:has(>:is([data-name=view-cannot],[data-name=view-starting]))]:hidden",
+        beside,
+      )}
     >
-      {!isOn ? null : stream.isBehind ? (
+      {!isOn ? null : stream.silentFor !== null ? (
+        <p role="status" data-name="view-silent" className={cx(LINE, "font-semibold")}>
+          <span aria-hidden className="size-2 shrink-0 rounded-full border-2 border-current" />
+          Nothing came for {stream.silentFor} seconds
+        </p>
+      ) : stream.isBehind ? (
         <p role="status" data-name="view-behind" className={cx(LINE, "font-semibold")}>
           <span aria-hidden className="size-2 shrink-0 rounded-full border-2 border-current" />
           The view is a few seconds behind.
@@ -280,41 +374,108 @@ export function Lines({ stream, children }: { stream: Stream; children?: ReactNo
           Live
         </p>
       )}
-      {children}
     </div>
   );
 }
-const LINE = "inline-flex items-center gap-1.5 rounded-md bg-stage-panel px-2 py-0.5";
+const LINE = "inline-flex items-center gap-1 rounded-md bg-stage-panel px-2 py-0.5";
+
+/** Nobody has touched the view for a while. It's asked over the picture, and goes on until it's answered. */
+export function Asks({ stream }: { stream: Stream }) {
+  return stream.asks === null ? null : (
+    <div className="pointer-events-none absolute inset-x-2 bottom-12 z-20 flex justify-center">
+      <div
+        data-name="still-watching"
+        data-covers
+        role="status"
+        className="pointer-events-auto flex items-center gap-3 surface-float px-3 py-2"
+      >
+        <p className="font-semibold">Are you still watching?</p>
+        <Button data-name="still-watching-yes" size="sm" onClick={stream.asks}>
+          Yes
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Somebody near the bot. What the server calls them looks unlike every other word. */
+function Somebody({ one: { name, what, where } }: { one: Near }) {
+  return (
+    <span data-name="near-one" className="inline-flex min-w-0 items-baseline">
+      {what === "" ? null : <span className="shrink-0 first-letter:uppercase">{what}</span>}
+      {name === null ? null : (
+        <>
+          {what === "" ? null : <span>&nbsp;</span>}
+          <span className="min-w-0 truncate server-name px-1 leading-4">{name}</span>
+        </>
+      )}
+      <span className="shrink-0">, {where}</span>
+    </span>
+  );
+}
+
+/**
+ * Under every picture, in two lines whose place is kept: who's near the bot, in words, and how the picture is
+ * drawn. It's there as well where nothing can be drawn.
+ */
+export function Under({ bot, stream }: { bot: Bot; stream: Stream }) {
+  const isCompact = useIsCompact();
+  const scene = stream.refusal === null && stream.starting === null ? stream.scene() : null;
+  const reach = stream.asked * 16;
+  const seen = scene === null ? null : whoIsNear(scene, reach, isCompact ? 2 : 4);
+  return (
+    <div
+      data-name="under-view"
+      className="flex shrink-0 flex-col text-note leading-5 whitespace-nowrap"
+    >
+      <p data-name="who-is-near" className="flex min-h-5 min-w-0 items-baseline gap-x-4">
+        {seen === null ? null : (
+          <>
+            {seen.isEmpty ? (
+              <span>
+                {bot.name} sees nobody within {reach} blocks.
+              </span>
+            ) : null}
+            {seen.near.map((one) => (
+              <Somebody key={one.id} one={one} />
+            ))}
+            {seen.more === 0 ? null : <span className="shrink-0">and {seen.more} more</span>}
+          </>
+        )}
+      </p>
+      <p data-name="how-drawn" className="flex min-h-5 min-w-0 gap-x-4 text-muted-foreground">
+        <HowDrawn stream={stream} />
+      </p>
+    </div>
+  );
+}
 
 /** What a drawn picture says about how it's drawn: less of it on a slow PC, and plain colours. */
-export function HowDrawn({ stream, inside = false }: { stream: Stream; inside?: boolean }) {
+function HowDrawn({ stream }: { stream: Stream }) {
   const { openPlace } = useShell();
   if (stream.refusal !== null || stream.starting !== null || stream.isUndrawable) {
     return null;
   }
-  // What the picture leaves out opens over these lines, and half a line can't be read.
-  const line = inside
-    ? "rounded-md bg-stage-panel px-2 py-0.5 in-[:has([data-name=view-leaves-out])]:invisible"
-    : "text-muted-foreground";
+  const both = stream.isSlow && !stream.hasTextures;
   return (
     <>
       {stream.isSlow ? (
-        <p data-name="view-slow" className={line}>
-          This PC draws slowly, so the view shows less: 16 blocks around, a few pictures a second.
-        </p>
+        <span data-name="view-slow">
+          This PC draws slowly, so the view shows less{both ? "." : ": only 16 blocks around."}
+        </span>
       ) : null}
       {stream.hasTextures ? null : (
-        <p data-name="view-plain" className={line}>
-          In plain colours, without your Minecraft's textures.{" "}
+        <span data-name="view-plain">
+          In plain colours{both ? "." : ", without your Minecraft's textures."}{" "}
           <button
             type="button"
             data-name="to-this-pc"
             onClick={() => openPlace("profile")}
-            className="pointer-events-auto font-semibold underline underline-offset-2"
+            className="font-semibold text-foreground underline underline-offset-2"
           >
-            Set them up in This PC
+            Set {both ? "your textures" : "them"} up in This PC
           </button>
-        </p>
+        </span>
       )}
     </>
   );
@@ -330,21 +491,21 @@ export function Says({
   name: string;
   says: string;
   helps?: string | undefined;
-  again?: (() => void) | null;
+  again?: Again | null;
 }) {
   return (
     <div
       data-name={name}
       role="status"
-      className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-view-off px-3 py-11 text-center"
+      className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-view-off px-3 pt-11 pb-2 text-center"
     >
       <div className="max-w-md rounded-md bg-stage-panel px-3 py-1.5 text-balance">
         <p className="font-semibold">{says}</p>
         {helps === undefined ? null : <p>{helps}</p>}
       </div>
       {again == null ? null : (
-        <OnView data-name="view-again" onClick={again}>
-          Try again
+        <OnView data-name="view-again" onClick={again.press}>
+          {again.says}
         </OnView>
       )}
     </div>

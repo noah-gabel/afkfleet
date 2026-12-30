@@ -1,7 +1,8 @@
 // The words for what a bot is doing, the same in all three options: who has the bot, what's paused
 // meanwhile, and when each thing comes next. No word of a script's own is ever among them.
-import { whenHandedBack } from "../../shared/bot/state";
+import { machineOf, whenHandedBack } from "../../shared/bot/state";
 import { amount, count, countdown, money, span } from "../../shared/format";
+import { isOnSpot } from "../../shared/world/post";
 import { awayWords, cityOf, momentAt, momentWords } from "../../shared/world/schedule";
 import { mainProblem, rests } from "../../shared/world/turns";
 import type { BotTurns, Main, Tally, Task, TaskKind, Turn } from "../../shared/world/turnTypes";
@@ -68,6 +69,16 @@ export function everyMs(ms: number): string {
 
 /** Why nothing goes on, while the bot isn't online; null while it is. */
 export function notOnline(bot: Bot): string | null {
+  const isAway = bot.state !== "online" && bot.state !== "taken";
+  // D7: whoever played left it somewhere else, or took its tool: being back online isn't enough then.
+  if (isAway && bot.gives === true && bot.endedBy === undefined && bot.turns?.plan.post) {
+    if (bot.turns.offAt !== null && bot.turns.goesOnAt === null && !isOnSpot(bot.turns)) {
+      return "Its job waits until somebody brings it back";
+    }
+    if (bot.turns.lacks !== undefined) {
+      return `Its job waits for ${bot.turns.lacks.toLowerCase()} in its first slot`;
+    }
+  }
   switch (bot.state) {
     case "online":
       return null;
@@ -76,12 +87,14 @@ export function notOnline(bot: Bot): string | null {
     case "waiting":
       return bot.noRoom === true
         ? "Begins when the fleet has a free place"
-        : `Goes on when ${bot.agent} is back`;
+        : `Goes on when ${machineOf(bot)} is back`;
     case "starting":
       return "Begins when the bot is online";
     case "stopping":
     case "stopped":
-      return "Begins when you start the bot";
+      return bot.endedBy === undefined
+        ? "Begins when you start the bot"
+        : "Goes on when somebody starts it again";
     case "approval":
       return "An admin approves its account first";
     case "refused":

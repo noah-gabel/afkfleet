@@ -7,12 +7,21 @@ import { freshView } from "../shared/world/viewing";
 
 /** The Admin of the other topics' data whose Member's bot isn't needed here. */
 const NOT_HERE = "KelpBot";
+/** What's wrong with a bot whose machine is off, without the machine's name: it means nothing to a Member. */
+const MACHINE_GONE =
+  "The computer in the fleet that keeps it online went offline at 09:41. The bot goes on by itself when that's back.";
 
 export function startView(): World {
   const page = startPage("admin", "member");
   return {
     ...page,
-    bots: page.bots.filter(({ name }) => name !== NOT_HERE).map((bot) => ({ ...bot, gives: true })),
+    bots: page.bots
+      .filter(({ name }) => name !== NOT_HERE)
+      .map((bot) => ({
+        ...bot,
+        gives: true,
+        ...(bot.agent === "agent-2" && bot.problem !== null ? { problem: MACHINE_GONE } : {}),
+      })),
     people: page.people.map((one) =>
       one.name === "alex"
         ? { ...one, role: "Owner" }

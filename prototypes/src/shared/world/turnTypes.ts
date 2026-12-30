@@ -246,6 +246,10 @@ export interface BotTurns {
   exchanges: readonly Exchange[];
   /** D7: what its job can't go on without in its first slot, and isn't there since a person played. */
   lacks?: string;
+  /** D7: its spot is a new one, which it was given where it stood. */
+  isNewSpot?: boolean;
+  /** D7: a payout that's due is made in any world, not only in the one its job belongs to. */
+  paysAnywhere?: boolean;
   /** Since when each task could have had its turn: the bot was on, and its job had it. */
   ready: Readonly<Record<string, number>>;
 }

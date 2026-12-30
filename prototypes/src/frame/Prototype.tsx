@@ -26,7 +26,15 @@ import { type Visit, VisitContext } from "./alternatives";
 import { Bar } from "./Bar";
 import { Become, BecomeWith } from "./Become";
 import { ChatSwitchesContext } from "./chat";
-import { activityOption, chatOption, pageOption, SPEEDS, useChoices, viewOption } from "./choices";
+import {
+  activityOption,
+  chatOption,
+  pageOption,
+  SPEEDS,
+  useChoices,
+  viewerOf,
+  viewOption,
+} from "./choices";
 import { GamePanel } from "./GamePanel";
 import { LookQuestion } from "./LookQuestion";
 import { BLUR, designedOf, type LookId } from "./looks";
@@ -137,7 +145,7 @@ export function Prototype() {
             speed={inD1 ? SPEEDS.real : SPEEDS[time]}
           >
             {topic === "d5" ? <Become who={who} /> : null}
-            {topic === "d7" ? <BecomeWith right={choices.right} /> : null}
+            {topic === "d7" ? <BecomeWith viewer={viewerOf(choices)} /> : null}
             <div className="flex h-dvh flex-col bg-desk">
               <Bar
                 choices={choices}

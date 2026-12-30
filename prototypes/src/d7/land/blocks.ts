@@ -145,7 +145,7 @@ export const BUSHES: Readonly<
 };
 
 /** Players and animals are plain boxes with a name, in colours of our own. */
-export type Being = "player" | "bot" | "cow" | "zombie";
+export type Being = "player" | "hidden" | "bot" | "cow" | "zombie" | "stand";
 export interface Part {
   box: Box;
   colour: Rgb;
@@ -155,6 +155,13 @@ export const BODIES: Readonly<Record<Being, readonly Part[]>> = {
   player: person(rgb(0xd9a77c), rgb(0x3f6fb0), rgb(0x3a4157)),
   bot: person(rgb(0xe2b48a), rgb(0xb8433f), rgb(0x4a3a35)),
   zombie: person(rgb(0x5f8f4a), rgb(0x3f8f8c), rgb(0x46427a)),
+  /** A player nobody sees in the game: pale, where the tuning panel shows them at all. */
+  hidden: person(rgb(0xe9eef0), rgb(0xd3dcdf), rgb(0xc0cacd)),
+  stand: [
+    { box: [-6, 0, -6, 6, 1, 6], colour: rgb(0x9a9a96) },
+    { box: [-1, 1, -1, 1, 26, 1], colour: rgb(0x9b7b4a) },
+    { box: [-6, 20, -1, 6, 22, 1], colour: rgb(0x8d6f42) },
+  ],
   cow: [
     { box: [-6, 11, -10, 6, 21, 8], colour: rgb(0x5a4334) },
     { box: [-4, 13, -16, 4, 21, -10], colour: rgb(0x6b5140) },

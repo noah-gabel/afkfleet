@@ -32,6 +32,7 @@ import { jobCounters, jobStatus, needsPreset, restLine, settingsLine, wholeSetup
 import { QuickActions } from "./QuickActions";
 import { SetUpJob } from "./SetUpJob";
 import { NO_WAY_BACK, placeWords } from "./SpotField";
+import { SpotHere, useHasSpotHere } from "./SpotHere";
 import { useSpotHere } from "./useSpotHere";
 
 function Cards({ bot }: { bot: Bot }) {
@@ -182,6 +183,15 @@ function SpotLine({ bot }: { bot: Bot }) {
   if (turns === null || post === undefined) {
     return null;
   }
+  if (world.view !== null && bot.state === "taken" && !manages) {
+    // D7: whoever plays goes wherever they want, and that's theirs.
+    return (
+      <p data-name="spot-line" className="flex items-start gap-1.5 text-note text-muted-foreground">
+        <MapPinIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+        Where it is isn't said while somebody plays
+      </p>
+    );
+  }
   // Somebody without Manage is told whether, never where.
   const where = manages && isShown ? placeWords(post) : null;
   const isOn = isOnSpot(turns);
@@ -224,17 +234,43 @@ function SpotLine({ bot }: { bot: Bot }) {
 
 /** What to do about a bot that isn't where its job belongs. */
 function OffItsSpot({ bot }: { bot: Bot }) {
+  const { view } = useWorld().world;
   const controls = useControls()(bot);
+  const hasHere = useHasSpotHere(bot);
   const setSpot = useSpotHere(bot);
   const { turns } = bot;
   const post = turns?.plan.post;
   if (turns === null || post === undefined || setSpot === null || bot.state !== "online") {
     return null;
   }
+  const inWorld = turns.world === post.world;
+  if (view !== null) {
+    // D7: who has just played left it there, and nobody but them knows whether it comes back. The place that
+    // became its spot can still be taken back, though the bot is on its spot by then.
+    const isOn = isOnSpot(turns);
+    const comes = view.walk?.isHome === true || turns.away?.backAt != null;
+    return isOn && !hasHere ? null : (
+      <div data-name="off-its-spot" role="status" className="flex flex-col gap-2 surface-alert">
+        <p>
+          {isOn
+            ? `This is ${bot.name}'s spot now.`
+            : `${bot.name} isn't ${inWorld ? "on its spot" : "in the world its job belongs to"}, so its job waits. ${
+                comes
+                  ? "It comes back by itself."
+                  : `Somebody has to bring it back: whoever has Manage can play as it.`
+              }`}
+        </p>
+        {hasHere ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <SpotHere bot={bot} />
+          </div>
+        ) : null}
+      </div>
+    );
+  }
   if (isOnSpot(turns)) {
     return null;
   }
-  const inWorld = turns.world === post.world;
   return (
     <div data-name="off-its-spot" role="status" className="flex flex-col gap-2 surface-alert">
       <p>

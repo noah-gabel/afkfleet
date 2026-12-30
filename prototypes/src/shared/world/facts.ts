@@ -167,6 +167,8 @@ export function jobsSlot({ state, turns, held }: Bot): number | null {
     turns.fault === null &&
     turns.held === null &&
     turns.offAt === null &&
+    // Where its tool is missing from that slot, it waits until something is in it.
+    turns.lacks === undefined &&
     isOnSpot(turns);
   return runs && turns.plan.main.kind !== "stand" ? held : null;
 }

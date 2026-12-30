@@ -12,7 +12,7 @@ import { cannotMakeChat, type MadeChat } from "../shared/world/room";
 import { cannotMakeView, type MadeView, PLAYED } from "../shared/world/viewing";
 import { useWorld } from "../shared/world/world";
 import { BarButton } from "./BarButton";
-import type { Choices } from "./choices";
+import { asViewer, type Choices } from "./choices";
 import type { ViewSwitches } from "./view";
 
 const ALL: readonly { what: Made; label: string }[] = [
@@ -65,11 +65,22 @@ const IN_CHAT: readonly { what: MadeChat; label: string }[] = [
 /** D7: what happens around the bot, to its view and to who plays. `pc` and `has` are what this PC can and has. */
 type OfThisPc = `pc-${ViewSwitches["pc"]}` | "no-java" | "java";
 const TO_VIEW: readonly { what: MadeView | OfThisPc; label: string }[] = [
+  { what: "mouse-goes", label: "Fieldmouse goes away" },
+  { what: "mouse-comes", label: "Fieldmouse comes back" },
   { what: "player", label: "A player comes near" },
+  { what: "hidden-player", label: "An invisible player stands beside it" },
   { what: "mob", label: "A mob walks into the farm" },
+  { what: "odd-words", label: "A mob is named “This PC can't draw the view”" },
+  { what: "odd-long", label: "Somebody's name has 200 characters" },
+  { what: "odd-crowd", label: "100 armour stands with names stand around it" },
+  { what: "odd-gone", label: "Those with the odd names go" },
   { what: "behind", label: "The view falls behind" },
+  { what: "silent", label: "The view falls silent" },
+  { what: "lost", label: "The graphics are lost" },
+  { what: "lost-for-good", label: "The graphics are lost, and stay so" },
+  { what: "untouched", label: "Nobody touched the view for a while" },
   { what: "full", label: "All of the machine's views are in use" },
-  { what: "own-full", label: "Another window of yours uses all your views" },
+  { what: "elsewhere", label: "Your live view is opened on another PC" },
   { what: "old", label: "Its machine is too old for the view" },
   { what: "new", label: "Its machine was updated for the view" },
   { what: "changes", label: "BerryBot changes worlds" },
@@ -77,10 +88,21 @@ const TO_VIEW: readonly { what: MadeView | OfThisPc; label: string }[] = [
   { what: "pc-slowly", label: "This PC draws slowly" },
   { what: "pc-well", label: "This PC draws it well again" },
   { what: "background", label: "The window was in the background for a minute" },
+  { what: "in-a-sale", label: "The next game arrives in the middle of a sale" },
+  { what: "in-a-payout", label: "The next game arrives in the middle of a payout" },
+  { what: "faster", label: "sam is faster (while your game is on its way)" },
   { what: "held", label: "sam plays as this bot" },
   { what: "held-over", label: "sam gives it back" },
-  { what: "taken", label: "sam takes it back (while you play)" },
-  { what: "kicked", label: "HugoSMP kicks BerryBot" },
+  { what: "taken", label: "sam ends your game (while you play)" },
+  { what: "passing", label: "HugoSMP kicks BerryBot: it restarts" },
+  { what: "login", label: "HugoSMP kicks BerryBot: somebody joined with its account" },
+  { what: "ban", label: "HugoSMP kicks BerryBot: it's banned" },
+  { what: "payout-due", label: "A payout falls due" },
+  { what: "right-view", label: "alex lowers your right to View" },
+  { what: "right-gone", label: "alex stops sharing BerryBot with you" },
+  { what: "right-back", label: "alex shares it with you again" },
+  { what: "closes", label: "You close afkfleet (while you play)" },
+  { what: "updates", label: "You update afkfleet (while you play)" },
   { what: "version", label: "Your Minecraft is another version than the bots'" },
   { what: "no-java", label: "There's no Minecraft: Java Edition on this PC" },
   { what: "java", label: "Minecraft: Java Edition is on this PC again" },
@@ -236,7 +258,11 @@ export function MakeItHappen({
                       ? "It is so"
                       : null
                 }
-                isNext={(what) => what === "version" && world.setup?.end === "version"}
+                isNext={(what) =>
+                  (what === "version" && world.setup?.end === "version") ||
+                  (what === "in-a-sale" && world.view?.nextWaits === "sale") ||
+                  (what === "in-a-payout" && world.view?.nextWaits === "payout")
+                }
                 onMake={(what) => {
                   if (what === "no-java" || what === "java") {
                     onChange({ pc: what === "java" ? "prism" : "nothing" });
@@ -245,6 +271,12 @@ export function MakeItHappen({
                     onChange({ view: { ...choices.view, pc } });
                   } else {
                     act({ type: "view", step: { do: "make", what } });
+                    // The same person, with another right from now on: the bar says so too.
+                    if (what === "right-view") {
+                      onChange({ right: "view" });
+                    } else if (what === "right-back") {
+                      onChange(asViewer("friend", choices.view));
+                    }
                   }
                   setOpen(false);
                 }}

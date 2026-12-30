@@ -6,9 +6,11 @@ import { axis } from "../d3/a/SpotField";
 import { copyText } from "../frame/copy";
 import { PlaceContext } from "../frame/page";
 import { useManages } from "../frame/rights";
+import { useViewSwitches } from "../frame/view";
 import { Button, cx } from "../shared/ui";
 import type { Spot } from "../shared/world/turnTypes";
 import type { Bot } from "../shared/world/types";
+import { useWorld } from "../shared/world/world";
 import { type BotTold, FADED, useSwitches } from "./told";
 
 /** Its farm lies to the north of every spot here: the block a bot looks at is two in front of it. */
@@ -28,6 +30,16 @@ export function Place({
   const { place } = useSwitches();
   const shown = useContext(PlaceContext);
   const { turns } = bot;
+  const { world: now } = useWorld();
+  const { place: whilePlayed } = useViewSwitches();
+  if (now.view !== null && manages && whilePlayed === "goes" && bot.playedBy !== undefined) {
+    // D7's switch: somebody's own way through the world is nobody else's.
+    return (
+      <p data-name="place-not-now" className="text-note leading-7 text-muted-foreground">
+        Where it stands isn't shown while {bot.playedBy} plays
+      </p>
+    );
+  }
   if (!manages || turns === null || shown === null || isHidden || quiet === "too-old") {
     return null;
   }

@@ -178,7 +178,7 @@ export function restLine({ turns }: Bot, clock: number, speed: number): string |
   }
   return turns.goesOnAt === null
     ? "Paused, not on its spot"
-    : `Back on its spot, goes on in ${Math.max(1, Math.ceil((turns.goesOnAt - clock) / speed))} s`;
+    : `${turns.isNewSpot ? "On its new spot" : "Back on its spot"}, goes on in ${Math.max(1, Math.ceil((turns.goesOnAt - clock) / speed))} s`;
 }
 
 /** How the job of `bot` is going, in one line. */

@@ -54,7 +54,7 @@ import {
 import { askedNow, withPlan } from "./turns";
 import type { Plan } from "./turnTypes";
 import type { ActionId, Bot, Edition, JobId, ServerId, World } from "./types";
-import { stoppedGame, type ViewAction, viewDone } from "./viewing";
+import { fleetTurned, stoppedGame, type ViewAction, viewDone } from "./viewing";
 
 /** Everything the screens can make happen. */
 export type Action =
@@ -72,6 +72,8 @@ export type Action =
   | { type: "again"; bot: string }
   | { type: "start"; bot: string }
   | { type: "stop"; bot: string }
+  /** D7: it leaves its server and joins again at once. */
+  | { type: "restart"; bot: string }
   /** D9: the prototype's bar makes something happen to a server or to a preset. */
   | { type: "make-server"; what: MadeToServer }
   /** D9: an admin corrects what bots read in a shipped preset, or takes that back. */
@@ -175,14 +177,22 @@ function reduce(world: World, action: Action): World {
               bot: action.bot,
             },
           )
-        : happened(
-            withBot(next, action.bot, (bot) => ({
-              ...bot,
-              state: "starting",
-              settlesAt: world.clock + SETTLES * world.speed,
-            })),
-            { kind: "bot", phrase: `started ${action.bot}`, bot: action.bot },
-          );
+        : happened(withBot(next, action.bot, startsAgain(world)), {
+            kind: "bot",
+            phrase: `started ${action.bot}`,
+            bot: action.bot,
+          });
+    }
+    case "restart": {
+      const { world: over, whose } = gameOver(world, action.bot);
+      return happened(
+        withBot(stoppedGame(over, action.bot, "restarted"), action.bot, startsAgain(world)),
+        {
+          kind: "bot",
+          phrase: `restarted ${action.bot}${whose === null ? "" : `, which ended ${whose} game`}`,
+          bot: action.bot,
+        },
+      );
     }
     case "stop": {
       // D6: with somebody playing as it, that ends their game, and the audit log says whose.
@@ -408,8 +418,12 @@ function reduce(world: World, action: Action): World {
       }));
     case "move-item":
       return sendMove(world, action.bot, action);
-    case "make-fact":
-      return madeFact(world, action.what, action.bot);
+    case "make-fact": {
+      const next = madeFact(world, action.what, action.bot);
+      const isLost = next.facts?.lostSince != null;
+      // D7: whoever plays then loses the bot, and is told once the fleet's server is there again.
+      return isLost === (world.facts?.lostSince != null) ? next : fleetTurned(next, isLost);
+    }
     case "setup":
       return setUp(world, action.step);
     case "chat":
@@ -424,6 +438,15 @@ function reduce(world: World, action: Action): World {
       return shown(world, action.what, action.bot);
   }
 }
+
+/** A bot that somebody starts, from `world`'s clock on, whatever it had stopped for. */
+const startsAgain =
+  ({ clock, speed }: World) =>
+  ({ endedBy: _why, ...bot }: Bot): Bot => ({
+    ...bot,
+    state: "starting",
+    settlesAt: clock + SETTLES * speed,
+  });
 
 /** Where a quick action's progress is kept: by what it was started for, a bot or all of them. */
 export function runningKey(target: string, action: ActionId): string {
@@ -484,6 +507,7 @@ const OF_A_BOT: ReadonlySet<Action["type"]> = new Set([
   "again",
   "start",
   "stop",
+  "restart",
   "take-command",
   "leave-command",
   "pick-preset",
