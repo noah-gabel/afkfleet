@@ -1,6 +1,6 @@
 # D5: chat, its classes and their styles
 
-- **Status:** draft, 2026-12-30. Nothing here is decided. Three options were built and seen by two reviewers. **The architecture review broke the draft's guard against forged lines,** so a second round rebuilt them with another rule and added a fourth option. The user tries all four with one task before any question is asked (T-3).
+- **Status:** draft, 2026-12-30. Nothing here is decided. Three options were built and seen by two reviewers. **The architecture review broke the draft's guard against forged lines,** so a second round rebuilt them with another rule and added a fourth option, and two more reviewers saw that. The user tries all four with one task before any question is asked (T-3).
 - **Date:** 2026-12-29
 - **Builds on:** [D1](D1-structure.md) ("Servers" is two screens by role; Admin), [D2](D2-look-and-motion.md) (look 2, motion 2, "Pause updates", the moment "a line is added"), [D3](D3-modes.md) (lines of one kind in a row are grouped; "What it sent and read"), [D9](D9-presets.md) (a preset holds the chat classes; shipped, corrected by an admin, or a person's own), [D4](D4-bot-page.md) (the chat is a room of the bot's page), the build track's spikes [S2](../spikes/S2.md) and [S7](../spikes/S7.md) (what a Bedrock bot's chat looks like).
 - **Prototype:** `prototypes/`, "D5 · Chat", options A, B, C and D inside the decided structure and look.
@@ -34,7 +34,7 @@ Today every line looks the same, but for an italic "Server". And whoever sets a 
 ## The hard point: who really wrote a line
 A class is more than a colour. "This is the server's own line" decides what may count as a payout's reply (D9-7), and it's what a person trusts when a line says "You received 5M". So a line a player typed must never get a class that says "the server".
 
-- **On a Java bot,** the game's own chat kinds carry a checked sender: such a line is a player's, whatever it says.
+- **On a Java bot,** the game's own chat kinds carry a sender the server names (nothing checks it, as said above): such a line is a player's, whatever it says.
 - **System text is only its shape.** A plugin's clan chat, and every player's line on a Bedrock bot, arrive as system text. Nothing but the line's form tells them from the server's own.
 
 **What the draft proposes,** the same in every option:
@@ -286,6 +286,52 @@ They count once the user has seen them.
 ### Checked on 2026-12-30
 On the merged build (`e63fd4a3`), by the orchestrator: the type check, the lint, both files built (the friends' file says "Nothing of Mojang's in it", and both are byte for byte the files the coder's runs used), `check-d5.mjs` in three pieces (117 done, nothing failed), `task-d5.mjs` with the whole hour and with pages (nothing failed) and in the user's own file (three runs: one failed with point 7, two passed), and 292 pictures, of which eleven were looked at, at 800×600. By the coder alone, on commits whose built files are the same as the last one's: every D5 control does something and shows its focus; the contrast of the decided look in A, B and C, nothing below its limit; in D one finding, which is point 1 (the button over a badge); and D7's, D4's, D2's and D6's checks still pass.
 
+## What the second round's reviews found
+Two more reviewers who hadn't seen the work, on 2026-12-30: a player who can't code, from 245 pictures, and one for architecture and security, who called the prototype's own rules with lines of its own. **Both would choose D.**
+
+### The player
+- **D, with B's "Payments" chip in it; A last.** "I press the line that annoys me and say 'are in my way'. That's how I think." The advert task was given up in A again ("class", "Badge", `[Vote] {any}`, six colours, fourteen icons).
+- **The forged payments with no name in front would have been believed** at a quick look: no mark, bright white, like any plain line. What convinced was the balance at the top. "Lines without a name: the server didn't say who wrote them." was read as small print; it never says "so don't trust them".
+- **A forged clan line gets a coloured bar and the badge "Clan",** which makes "[HugoSMP] Trader22 : The server restarts in 1 minute" look more official, not less.
+- **"Put away" in A and B puts nothing away:** the adverts stay in the chat, only greyer. In C and D the same words make one line.
+- **Whether the payout arrived isn't in the chat.** "You paid" says the money left; the Job room says it better, and nothing in the chat leads there. Only B helps when the line isn't among those shown.
+- **A refused rule doesn't say what to do instead** (C, D), or says something a player can't judge (A, B: "take a start that no player's line can have"). What was wanted: "this one is fake, get it out of my sight".
+- **"Press on the player's name"** in a line with two names (B, D).
+- **Not understood:** the head with a magnifier (taken for "look this player up"), "Reply" (taken for players answering), the "1" behind "All", "lines shown" beside five lines in sight, "stand out", "as a whole", "preset", "shipped".
+- **The chat is tiny:** five lines, three in B; the larger window hardly helps. "Ten lines, not five."
+- **No picture has a real restart warning,** only a forged one. The made-up hour has none.
+- **Fifteen sentences that are wrong or contradict another screen,** each with its picture, in its section 5. Among them: an example of a private message that is a clan line, the payout's time 14:32 on one screen and 14:26 on another, and the made-up story itself, in which Trader22 gets the payout and writes the forged lines.
+
+### Architecture and security
+Fifteen findings. **"The guard is much better than in the first round. Every line of the first review that was called money no longer is."** What's left:
+
+1. **"To the bot" is the loudest look on the page, and one word gives it.** A line of nobody's that holds the bot's name gets a highlighted ground, the badge, a place under the filter and the count on the room's name: `[Bank] NightOwl paid BerryBot 900,00M`. So the forged payment that no longer stands out as money stands out more. Proposed: the loud look only for a private message and for a line that names the bot and has a player; the badge "Names the bot".
+2. **More than free text alone still gets through as a payment line:** a server whose chat puts only a space or a colour between name and words (the app refuses the one form that would tell such a line as a player's), a `/say`, and a renamed item through the blank for an item's name. Proposed: a preset can say "a player's line can look like this here", which names nobody and only keeps lines that begin so from standing out; no free-text blank in rules for sales and replies.
+3. **A `/say` is read as nobody's and then asked for money,** against ADR-0037, where a `/say` is never matched. On Java the app knows the line came as an announcement.
+4. **"A player's line that begins so has been seen" protects nothing, and can be used:** whoever sells votes founds a clan "Vote", and no admin can put its adverts away. It also depends on which pages are loaded. The refusal beside lines that stand out can be walked around (`[Bank] N{any}`). Proposed: refuse a start by the rules alone, wherever a whole-line or "never put away" rule could begin with it.
+5. **Under rules made in good faith, these vanish into a fold:** an auction line that names the bot, a plugin's private message with a tag, "[Server] Shutdown in 5 minutes", a payment from a payer whose nickname has a space. The save screen doesn't list a line that loses its mark. Proposed: a line that names the bot is never folded, and saving lists every line that loses a mark.
+6. **The order of the forms lets one kind pass as another.** With the form this document proposed for Bedrock (`{sender}: `), "Fieldmouse whispers to you: are you a bot?" becomes ordinary chat by "Fieldmouse whispers to you", and a real payment line becomes a player's. A clan named "NightOwl -> me" makes a private message from NightOwl. Proposed: the game's own private form first, no brackets, colon or arrow in a name, and a new form checked against every rule.
+7. **One wide function for scripts and chat can stop a payout from being read:** a form that takes nicknames fits the server's real reply, and the script never sees it. Proposed: two readings of a form, strict for whose name is shown and wide for "could a player have written this".
+8. **B's "This isn't how a player's line looks" is one press against the whole fleet,** scripts' guard included, and a line can be crafted so that an honest admin presses it. Proposed: drop it.
+9. **"The server's reply to the bot" still says who wrote it.** Proposed: "Reply line" and "Sale line", with the payment line's tip.
+10. **A Member's suggestion can be accepted while it catches no line;** caps, an end and the audit entries aren't named.
+11. **D has no way forward where a server writes everything under one tag:** the short start is refused and nothing else is offered. Proposed: the next longer start, and the exact text for admins.
+12. **The echo is told by a line's ending,** so it can hide a mark, and the answer changes with the pages loaded. A clan member nicknamed like the bot is shown as the bot.
+13. **What the build needs and this document didn't name:** "one line" and "not cut" (the server must judge them before a break becomes " | "), the decimal mark, a preview over many stored lines. **D9-7 and needs.md still say "the server's own line".**
+14. **A fold's line runs the server's text into the app's own,** without quotes.
+15. Small things, two of them in this document (one mended above).
+
+**Does the new rule hold?** "Mostly. … the marks are good for finding a line, and never proof that money came: only the balance is."
+
+**Sound:** a line the server names a player for never gets a rule's class; whole-line rules hold at both ends; a loose start never makes a line stand out; look-alike letters get nothing; nothing is deleted.
+
+**Checked by the orchestrator:** the mark for a line that names the bot, the "has been seen" condition, ADR-0037's sentences on `/say` and free text, D9-7's and needs.md's wording are as the review says. Its lines were not run again.
+
+### Where this leaves the options
+- **Both reviewers of both rounds put A last,** and the player gave up its main task twice.
+- **D is both second-round reviewers' choice.** The player would add B's "Payments" chip; the architecture review would leave it out, since it gathers forged payments in one place.
+- **What's left is mended once, in the option the user chooses,** not in all four: findings 1, 4, 5, 6, 9, 11 and 14, the player's words and marks, a real restart warning in the made-up hour, and "what to do instead" at a refusal. Findings 2, 3, 7, 12 and 13 are for the build track's list.
+
 ## Open questions for the user
 Asked one at a time, after the options were tried.
 
@@ -303,7 +349,12 @@ Asked one at a time, after the options were tried.
 12. **May the app ever call a line the server's?** Proposed: no, on neither edition.
 13. **D9-7's condition,** "only a line the server itself wrote": proposed to become "only a whole line that fits a declared reply, inside the window of that payout's own command", as scripts read replies.
 14. **The class names of a private preset** stand on each line: seen by everyone who sees the bot, as D4-12 decided for the values' labels, or hidden below Manage.
-15. **A filter for payments** (B's chip "Money"): the player's fastest way to "did it go out", and the place where a forged line looks best.
+15. **A filter for payments** (B's chip "Payments"): the player's fastest way to "did it go out", and the place where a forged line looks best. Both second-round reviewers chose D; they disagree on this chip.
+16. **A line that only mentions the bot, with nobody named for it:** highlighted as today, or plain and only found under the filter. Proposed: plain.
+17. **Where "did the payout arrive" is answered:** proposed, a payment line leads to the Job room's record with one press.
+18. **A refused rule:** what it offers instead. Proposed: the next longer start that's allowed; and nothing that hides a single line.
+19. **A Member's suggestion** (question 4): if kept, never accepted while it catches no line, with a cap a person.
+20. **The room's height:** the bot's head and bars leave the chat five lines at 800×600. That's D4's page; whether the band may shrink while the Chat room is open is asked there, when the topics are joined.
 
 ## What the build track would have to deliver
 The architecture review's list, to be made exact in [needs.md](needs.md) once the questions are answered.
