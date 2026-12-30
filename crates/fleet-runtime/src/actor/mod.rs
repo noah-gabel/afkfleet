@@ -187,9 +187,7 @@ enum Input {
     RetryDue,
     Respawn(RespawnOutcome),
     /// Time for the watchdog to check the session, or later than that.
-    WatchdogCheck {
-        due: Instant,
-    },
+    WatchdogCheck,
     Session(Option<SessionEvent>),
 }
 
@@ -244,8 +242,8 @@ pub struct BotActor<C: MinecraftConnector, P> {
     /// A death the actor is respawning, from `Effect::Respawn` until the
     /// server confirms it with `Respawned` (ADR-0020, S23).
     death_open: bool,
-    /// The watchdog's next check and when it's due, while the bot has a session.
-    watchdog: Slot<Instant>,
+    /// The watchdog's next check, while the bot has a session.
+    watchdog: Slot<()>,
     session: Option<Session<C::Session>>,
     session_events: Option<C::Events>,
     /// How many sessions have connected.
@@ -427,9 +425,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             outcome = wait(&mut self.respawn), if self.respawn.is_some() => {
                 Input::Respawn(outcome)
             }
-            due = wait(&mut self.watchdog), if self.watchdog.is_some() => {
-                Input::WatchdogCheck { due }
-            }
+            () = wait(&mut self.watchdog), if self.watchdog.is_some() => Input::WatchdogCheck,
             event = next_event(&mut self.session_events), if self.session_events.is_some() => {
                 Input::Session(event)
             }
@@ -461,9 +457,9 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
                     self.respawn_failed().await;
                 }
             }
-            Input::WatchdogCheck { due } => {
+            Input::WatchdogCheck => {
                 self.watchdog = None;
-                self.check_liveness(due).await;
+                self.check_liveness().await;
             }
             Input::Session(event) => self.session_event(event).await,
         }
@@ -647,32 +643,22 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         }
     }
 
-    /// The watchdog's check that was `due` then (P4.6): a tick stall ends the
-    /// session with `WatchdogTimeout`, a stall of the server's with
-    /// `LivenessTimeout`, after the ready session events; otherwise the next
-    /// check is armed.
-    ///
-    /// Before the bot has joined only [`join_by`](Session::join_by) counts: a
-    /// session that is past it hung, since one that didn't would have ended
-    /// itself. After a standstill of the machine both are over at once, and
-    /// the look that was due before leaves the session one more period to say
-    /// so.
-    async fn check_liveness(&mut self, due: Instant) {
-        let Some(session) = &self.session else {
+    /// The watchdog's check (P4.6): a tick stall, or a session that didn't
+    /// join in its time, ends it with `WatchdogTimeout`, a stall of the
+    /// server's with `LivenessTimeout`, after the ready session events;
+    /// otherwise the next check is armed.
+    async fn check_liveness(&mut self) {
+        let Some(session) = &mut self.session else {
             return;
         };
         let generation = session.generation;
         let looked_at = discriminant(&self.state);
+        let liveness = session.handle.liveness();
+        session.watch.look(Instant::now().into_std(), liveness);
         let found = if matches!(self.state, BotState::Online { .. }) {
-            watchdog::stall(
-                session.handle.liveness(),
-                due.into_std(),
-                self.config.watchdog_timeout,
-                self.config.packet_liveness_timeout,
-            )
+            session.watch.online()
         } else {
-            let hung = session.join_by.is_some_and(|join_by| due >= join_by);
-            hung.then_some(Stall::Tick)
+            session.watch.connecting()
         };
         let Some(found) = found else {
             self.arm_watchdog();
@@ -705,12 +691,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
     /// counts as 1 ms, so the loop can't spin.
     fn arm_watchdog(&mut self) {
         let period = self.config.watchdog_period.max(Duration::from_millis(1));
-        let sleep = tokio::time::sleep(period);
-        self.watchdog = Some(Box::pin(async move {
-            let due = sleep.deadline();
-            sleep.await;
-            due
-        }));
+        self.watchdog = Some(Box::pin(tokio::time::sleep(period)));
     }
 
     /// Whether the session with `generation` is still the bot's.
@@ -1238,10 +1219,11 @@ mod tests {
         assert!(debug.ends_with(", .. }"), "{debug}");
     }
 
-    /// The watchdog looks, and in time.
-    fn look_now() -> Input {
-        Input::WatchdogCheck {
-            due: Instant::now(),
+    /// The watchdog's looks over `seconds`, one a second.
+    async fn looks(actor: &mut BotActor<FakeConnector, FakeCredentials>, seconds: u64) {
+        for _ in 0..seconds {
+            tokio::time::advance(Duration::from_secs(1)).await;
+            let _ = actor.handle(Input::WatchdogCheck).await;
         }
     }
 
@@ -1249,10 +1231,11 @@ mod tests {
     async fn a_queued_duplicate_login_goes_before_a_watchdog_trip() {
         let (mut actor, snapshots, controller) = online().await;
         controller.freeze_ticks();
-        tokio::time::advance(Duration::from_secs(30)).await;
+        looks(&mut actor, 29).await;
+        tokio::time::advance(Duration::from_secs(1)).await;
         assert_eq!(controller.emit(duplicate_login()), EmitOutcome::Queued);
 
-        let _ = actor.handle(look_now()).await;
+        let _ = actor.handle(Input::WatchdogCheck).await;
 
         assert_eq!(snapshots.borrow().state, PAUSED);
         assert!(matches!(
@@ -1265,10 +1248,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_queued_join_goes_before_the_connect_deadline() {
         let (mut actor, snapshots, controller) = connecting().await;
-        tokio::time::advance(Duration::from_secs(60)).await;
+        looks(&mut actor, 59).await;
+        tokio::time::advance(Duration::from_secs(1)).await;
         assert_eq!(controller.emit(SessionEvent::Joined), EmitOutcome::Queued);
 
-        let _ = actor.handle(look_now()).await;
+        let _ = actor.handle(Input::WatchdogCheck).await;
 
         assert!(matches!(
             snapshots.borrow().state,
@@ -1290,10 +1274,11 @@ mod tests {
         let _metrics = recorder.install();
         let (mut actor, snapshots, controller) = online().await;
         controller.freeze_ticks();
-        tokio::time::advance(Duration::from_secs(30)).await;
+        looks(&mut actor, 29).await;
+        tokio::time::advance(Duration::from_secs(1)).await;
         assert_eq!(controller.emit(duplicate_login()), EmitOutcome::Queued);
 
-        let _ = actor.handle(look_now()).await;
+        let _ = actor.handle(Input::WatchdogCheck).await;
 
         assert_eq!(snapshots.borrow().state, PAUSED);
         assert_eq!(recorder.counter(WATCHDOG_TRIPS, &[("kind", "tick")]), None);
@@ -1305,9 +1290,10 @@ mod tests {
         let _metrics = recorder.install();
         let (mut actor, _snapshots, controller) = online().await;
         controller.freeze_ticks();
-        tokio::time::advance(Duration::from_secs(30)).await;
+        looks(&mut actor, 29).await;
+        tokio::time::advance(Duration::from_secs(1)).await;
 
-        let _ = actor.handle(look_now()).await;
+        let _ = actor.handle(Input::WatchdogCheck).await;
 
         assert_eq!(
             recorder.counter(WATCHDOG_TRIPS, &[("kind", "tick")]),
@@ -1319,9 +1305,10 @@ mod tests {
     async fn without_a_queued_event_a_stalled_session_trips_the_watchdog() {
         let (mut actor, snapshots, controller) = online().await;
         controller.freeze_ticks();
-        tokio::time::advance(Duration::from_secs(30)).await;
+        looks(&mut actor, 29).await;
+        tokio::time::advance(Duration::from_secs(1)).await;
 
-        let _ = actor.handle(look_now()).await;
+        let _ = actor.handle(Input::WatchdogCheck).await;
 
         assert!(matches!(snapshots.borrow().state, BotState::Backoff { .. }));
         assert_eq!(
@@ -1336,7 +1323,7 @@ mod tests {
         let (mut actor, snapshots, _controller) = online().await;
         actor.watchdog = None;
 
-        let _ = actor.handle(look_now()).await;
+        let _ = actor.handle(Input::WatchdogCheck).await;
 
         assert!(matches!(snapshots.borrow().state, BotState::Online { .. }));
         assert!(actor.watchdog.is_some());

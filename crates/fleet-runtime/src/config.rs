@@ -64,9 +64,9 @@ pub struct RuntimeConfig {
     pub packet_liveness_timeout: Duration,
     /// How often the watchdog checks while the bot has a session, so one is
     /// given up at most one period after its timeout. A check that comes late,
-    /// because the machine stood still, judges the session as of when it was
-    /// due and leaves the rest to the next one. A zero period counts as 1 ms,
-    /// so the actor's loop can't spin.
+    /// because the machine stood still, adds 5 s at most to how long the
+    /// session has stalled. A zero period counts as 1 ms, so the actor's loop
+    /// can't spin.
     pub watchdog_period: Duration,
     /// How many bots the fleet holds at most, in any state, until each one's
     /// `Removed`. A new bot beyond that is refused with `AtCapacity`

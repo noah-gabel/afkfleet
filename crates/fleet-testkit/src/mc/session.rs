@@ -731,7 +731,7 @@ impl SessionHandle for FakeSession {
     fn liveness(&self) -> Liveness {
         let state = self.shared.lock();
         let now = now();
-        let last_tick = state.frozen_tick.unwrap_or(now);
+        let last_tick = state.frozen_tick.map_or(now, |stops| stops.min(now));
         Liveness {
             last_tick,
             // Only a tick can find the bot in a world.
@@ -980,6 +980,15 @@ impl SessionController {
         state.frozen_tick = Some(state.frozen_tick.unwrap_or_else(now));
     }
 
+    /// Makes a session whose ticks are frozen tick once more, now: its thread
+    /// got on for one moment.
+    pub fn tick_once(&self) {
+        let mut state = self.shared.lock();
+        if !state.hung {
+            state.frozen_tick = Some(now());
+        }
+    }
+
     /// Stops the packet stamp where it is now, as if the server went silent.
     /// A stamp that's already frozen stays where it was.
     pub fn freeze_packets(&self) {
@@ -1018,15 +1027,16 @@ impl SessionController {
         state.frozen_packet = Some(state.frozen_packet.unwrap_or_else(now));
     }
 
-    /// Makes the session [`hang`](Self::hang) for good, `quiet` after the
-    /// server's last packet: a server doesn't send all the time, so a session
-    /// that hangs last ticked later than it last heard from the server.
+    /// Makes the session [`hang`](Self::hang) for good, but tick on for
+    /// `quiet` before it stops, without another packet: a server doesn't send
+    /// all the time, so a session that hangs last ticked later than it last
+    /// heard from the server.
     pub fn hang_after(&self, quiet: Duration) {
         self.hang();
         let mut state = self.shared.lock();
-        state.frozen_packet = state
-            .frozen_packet
-            .map(|hung| hung.checked_sub(quiet).unwrap_or(hung));
+        state.frozen_tick = state
+            .frozen_tick
+            .map(|now| now.checked_add(quiet).unwrap_or(now));
     }
 
     /// Makes [`SessionHandle::perform`], [`SessionHandle::set_guards`],

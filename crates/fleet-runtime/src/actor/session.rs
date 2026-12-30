@@ -6,11 +6,11 @@ use fleet_core::disconnect::DisconnectReason;
 use std::sync::Arc;
 
 use fleet_core::mc::{MinecraftConnector, SessionCredentialProvider, SessionEvent, SessionEvents};
-use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
 use super::BotActor;
+use super::watchdog::Watch;
 use crate::event::FleetEventKind;
 use crate::script::{Life, ScriptFeed};
 
@@ -23,10 +23,8 @@ pub(super) struct Session<S> {
     /// `SessionClosed` only while no newer session has connected
     /// (ADR-0010).
     pub(super) generation: u64,
-    /// When a session that hasn't joined yet has hung. Its connect timeout
-    /// runs on its own host thread, so a thread that hangs never gets there:
-    /// this is the watchdog's timeout later (P18.49).
-    pub(super) join_by: Option<Instant>,
+    /// What the watchdog has seen of it.
+    pub(super) watch: Watch,
     /// The parent of the mode runner's and the chat delivery's tokens.
     pub(super) token: CancellationToken,
     /// The mode runner, while the mode runs.

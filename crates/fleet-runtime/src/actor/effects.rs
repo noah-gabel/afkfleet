@@ -28,6 +28,7 @@ use tracing::{Instrument as _, debug, error, info, warn};
 use super::BotActor;
 use super::respawn::respawn;
 use super::session::{Runner, Session};
+use super::watchdog::Watch;
 use crate::event::{FleetEvent, FleetEventKind};
 use crate::metrics;
 use crate::mode::ModeRunner;
@@ -136,8 +137,6 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             self.retry = None;
         }
         if matches!(self.state, BotState::Online { .. }) {
-            // From here on it's the stamps that count (P4.6), no longer the
-            // deadline of the join.
             self.arm_watchdog();
         } else {
             self.respawn = None;
@@ -242,11 +241,8 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             Ok(Ok((handle, events))) => {
                 self.generation = self.generation.saturating_add(1);
                 let token = self.run_token.child_token();
-                // The session's own timeout runs from before now, so it ends
-                // long before this one unless its thread hangs.
-                let join_by = Instant::now()
-                    .checked_add(self.config.connect_timeout)
-                    .and_then(|timeout| timeout.checked_add(self.config.watchdog_timeout));
+                let now = Instant::now().into_std();
+                let watch = Watch::new(now, handle.liveness(), &self.config);
                 // Reads nothing while nobody watches the bot's facts, and ends
                 // with the session (ADR-0063).
                 self.readers.spawn(
@@ -258,7 +254,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
                 self.session = Some(Session {
                     handle,
                     generation: self.generation,
-                    join_by,
+                    watch,
                     token,
                     runner: None,
                     held: Arc::new(AtomicBool::new(false)),

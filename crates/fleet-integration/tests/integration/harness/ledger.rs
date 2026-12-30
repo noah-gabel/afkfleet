@@ -20,9 +20,9 @@ use fleet_core::mc::{
 };
 use fleet_testkit::mc::{EmitOutcome, FakeConnector, FakeEvents, FakeSession, SessionController};
 
-/// How long a session that hangs hadn't heard from its server: a server
-/// doesn't send all the time. It's longer than the watchdog's period, so there
-/// is always a look at which the packets have been silent for the whole
+/// How long a session that hangs ticks on after its server's last packet: a
+/// server doesn't send all the time. It's longer than the watchdog's period, so
+/// there is always a look at which the packets have been silent for the whole
 /// timeout and the ticks haven't.
 const QUIET: Duration = Duration::from_millis(1_500);
 
