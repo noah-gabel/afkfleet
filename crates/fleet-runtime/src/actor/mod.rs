@@ -654,11 +654,11 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         let generation = session.generation;
         let looked_at = discriminant(&self.state);
         let liveness = session.handle.liveness();
-        session.watch.look(Instant::now().into_std(), liveness);
+        let now = Instant::now().into_std();
         let found = if matches!(self.state, BotState::Online { .. }) {
-            session.watch.online()
+            session.watch.online(now, liveness)
         } else {
-            session.watch.connecting()
+            session.watch.connecting(now, liveness)
         };
         let Some(found) = found else {
             self.arm_watchdog();

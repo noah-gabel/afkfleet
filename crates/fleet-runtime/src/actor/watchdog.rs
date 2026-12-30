@@ -39,7 +39,8 @@ pub(crate) enum Stall {
 ///   ([`Stall::Tick`]). This one goes before the others, because a hung host
 ///   thread stops every stamp (ADR-0010).
 /// - **how long it ticked on without a packet,** and **how long outside any
-///   world** ([`Stall::Packet`], [`Stall::World`]).
+///   world** ([`Stall::Packet`], [`Stall::World`]). Both begin with the join: a
+///   session that logs in is in no world yet, however long it takes.
 /// - **how long the bot has it,** which says when one that hasn't joined hung.
 ///
 /// **Only the time a session ticked counts against its server.** The last
@@ -99,8 +100,8 @@ impl Watch {
         }
     }
 
-    /// Looks at the session's stamps at `now`.
-    pub(super) fn look(&mut self, now: Instant, liveness: Liveness) {
+    /// Adds up what happened since the last look.
+    fn look(&mut self, now: Instant, liveness: Liveness) {
         let Self {
             most,
             looked_at,
@@ -134,9 +135,11 @@ impl Watch {
         self.seen = liveness;
     }
 
-    /// How the session has stalled, if the bot is online with it.
+    /// Looks at the stamps of a session the bot is online with, at `now`: has
+    /// it stalled?
     #[must_use]
-    pub(super) fn online(&self) -> Option<Stall> {
+    pub(super) fn online(&mut self, now: Instant, liveness: Liveness) -> Option<Stall> {
+        self.look(now, liveness);
         if self.still >= self.tick_timeout {
             Some(Stall::Tick)
         } else if self.silent >= self.packet_timeout {
@@ -148,11 +151,15 @@ impl Watch {
         }
     }
 
-    /// How the session has stalled, if it hasn't joined yet: it hung once the
-    /// bot's own deadline is over, since one that didn't would have ended
-    /// itself. Nothing about its stamps counts before.
+    /// Looks at the stamps of a session that hasn't joined yet: it hung once
+    /// the bot's own deadline is over, since one that didn't would have ended
+    /// itself. How long it hasn't ticked is counted already, so one that hung
+    /// before the join gets no more time after it.
     #[must_use]
-    pub(super) fn connecting(&self) -> Option<Stall> {
+    pub(super) fn connecting(&mut self, now: Instant, liveness: Liveness) -> Option<Stall> {
+        self.look(now, liveness);
+        self.silent = Duration::ZERO;
+        self.worldless = Duration::ZERO;
         (self.watched >= self.join_timeout).then_some(Stall::Tick)
     }
 }
@@ -185,12 +192,13 @@ mod tests {
             }
         }
 
-        /// The first of the `looks` at which `judge` finds a stall.
+        /// The first of the `looks` that finds a stall, once the bot joined
+        /// at second `joins`.
         fn found(
             self,
             timeouts: [u64; 2],
+            joins: u64,
             looks: impl IntoIterator<Item = u64>,
-            judge: fn(&Watch) -> Option<Stall>,
         ) -> Option<(u64, Stall)> {
             let [tick, packet] = timeouts.map(Duration::from_secs);
             let config = RuntimeConfig {
@@ -201,10 +209,14 @@ mod tests {
             let start = tokio::time::Instant::now().into_std();
             let mut watch = Watch::new(start, self.stamps(start, 0), &config);
             looks.into_iter().find_map(|second| {
-                let now = second * 1_000;
-                let liveness = self.stamps(start, now);
-                watch.look(start + Duration::from_millis(now), liveness);
-                judge(&watch).map(|stall| (second, stall))
+                let liveness = self.stamps(start, second * 1_000);
+                let now = start + Duration::from_secs(second);
+                let found = if second > joins {
+                    watch.online(now, liveness)
+                } else {
+                    watch.connecting(now, liveness)
+                };
+                found.map(|stall| (second, stall))
             })
         }
     }
@@ -257,10 +269,7 @@ mod tests {
         #[case] scene: Scene,
         #[case] expected: Option<(u64, Stall)>,
     ) {
-        assert_eq!(
-            scene.found([30, 30], every_second(), Watch::online),
-            expected
-        );
+        assert_eq!(scene.found([30, 30], 0, every_second()), expected);
     }
 
     #[rstest]
@@ -275,10 +284,7 @@ mod tests {
         #[case] scene: Scene,
         #[case] expected: (u64, Stall),
     ) {
-        assert_eq!(
-            scene.found(timeouts, every_second(), Watch::online),
-            Some(expected)
-        );
+        assert_eq!(scene.found(timeouts, 0, every_second()), Some(expected));
     }
 
     /// It costs a stall 5 s of its 30, however long it takes, and half of a
@@ -296,7 +302,7 @@ mod tests {
         #[case] scene: Scene,
         #[case] seconds_later: Option<(u64, Stall)>,
     ) {
-        let found = scene.found([timeout; 2], standstill(duration), Watch::online);
+        let found = scene.found([timeout; 2], 0, standstill(duration));
 
         let expected = seconds_later.map(|(later, stall)| (10 + duration + later, stall));
         assert_eq!(found, expected);
@@ -314,7 +320,7 @@ mod tests {
     ) {
         let looks = (1..=300).map(|look| look * late);
 
-        let found = scene.found([30, 30], looks, Watch::online);
+        let found = scene.found([30, 30], 0, looks);
 
         assert_eq!(found, Some((6 * late, expected)));
     }
@@ -329,7 +335,7 @@ mod tests {
         };
         let looks = (1..=300).map(|look| look * 45);
 
-        let found = scene.found([30, 30], looks, Watch::online);
+        let found = scene.found([30, 30], 0, looks);
 
         assert_eq!(found, Some((7 * 45, Stall::Tick)));
     }
@@ -344,29 +350,53 @@ mod tests {
         #[case] expected: u64,
         #[values(HEALTHY, Scene { ticks: 0, world: 0, packets: 0 })] scene: Scene,
     ) {
-        let found = scene.found([30, 30], looks, Watch::connecting);
+        let found = scene.found([30, 30], NEVER, looks);
 
         assert_eq!(found, Some((expected, Stall::Tick)));
     }
 
-    /// The session ticks after the watchdog read its clock, and before it
-    /// reads the stamps.
+    /// A session logs in for 40 s: it ticks, but it's in no world and hears
+    /// nothing yet. Only what comes after the join counts against its server.
+    /// How long it hasn't ticked counts from before.
+    #[rstest]
+    #[case::and_all_is_well(HEALTHY, None)]
+    #[case::and_hangs_as_it_joins(
+        Scene { ticks: 40_030, world: 0, packets: 0 },
+        Some((71, Stall::Tick))
+    )]
+    #[case::and_hung_before(
+        Scene { ticks: 20_000, world: 0, packets: 0 },
+        Some((50, Stall::Tick))
+    )]
+    #[case::and_the_server_stays_silent(
+        Scene { packets: 0, ..HEALTHY },
+        Some((70, Stall::Packet))
+    )]
+    #[case::and_the_server_gives_it_no_world(
+        Scene { world: 0, ..HEALTHY },
+        Some((70, Stall::World))
+    )]
+    fn a_sessions_server_has_its_whole_time_from_the_join_on(
+        #[case] scene: Scene,
+        #[case] expected: Option<(u64, Stall)>,
+    ) {
+        assert_eq!(scene.found([30, 30], 40, every_second()), expected);
+    }
+
+    /// A stamp may be later than the look's own time: the two aren't read at
+    /// the same moment.
     #[test]
     fn stamps_later_than_the_look_are_fresh() {
         let start = tokio::time::Instant::now().into_std();
         let later = start + Duration::from_secs(100);
         let mut watch = Watch::new(start, HEALTHY.stamps(start, 0), &RuntimeConfig::default());
 
-        watch.look(
-            start + Duration::from_secs(1),
-            HEALTHY.stamps(start, 100_000),
-        );
-        watch.look(
-            start + Duration::from_secs(2),
-            HEALTHY.stamps(start, 100_000),
-        );
+        let found = [1, 2].map(|second| {
+            let now = start + Duration::from_secs(second);
+            watch.online(now, HEALTHY.stamps(start, 100_000))
+        });
 
-        assert!(later > watch.looked_at);
-        assert_eq!(watch.online(), None);
+        assert_eq!(watch.seen.last_tick, later);
+        assert_eq!(found, [None; 2]);
     }
 }
