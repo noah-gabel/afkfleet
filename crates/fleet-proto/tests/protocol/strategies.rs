@@ -419,6 +419,7 @@ pub(crate) fn fail_reason() -> impl Strategy<Value = FailReason> {
         Just(FailReason::SessionDenied),
         Just(FailReason::CrashLoop),
         Just(FailReason::KickUnread),
+        Just(FailReason::ConnectionHung),
     ]
 }
 

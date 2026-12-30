@@ -56,7 +56,7 @@ pub enum LastState {
 
 impl LastState {
     /// Every value, for the tests that check them all.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Stopped,
         Self::AwaitingSession,
         Self::Connecting,
@@ -84,6 +84,7 @@ impl LastState {
         Self::Failed(FailReason::SessionDenied),
         Self::Failed(FailReason::CrashLoop),
         Self::Failed(FailReason::KickUnread),
+        Self::Failed(FailReason::ConnectionHung),
         Self::Stopping,
     ];
 
@@ -205,7 +206,7 @@ const PAUSE_REASONS: [PauseReason; 1] = [PauseReason::Conflict {
 }];
 
 /// Every fail reason, for reading one back by its name.
-const FAIL_REASONS: [FailReason; 9] = [
+const FAIL_REASONS: [FailReason; 10] = [
     FailReason::Permanent {
         kind: PermanentKind::Banned,
     },
@@ -225,6 +226,7 @@ const FAIL_REASONS: [FailReason; 9] = [
     FailReason::SessionDenied,
     FailReason::CrashLoop,
     FailReason::KickUnread,
+    FailReason::ConnectionHung,
 ];
 
 /// A pause reason's stored name.
@@ -251,6 +253,7 @@ const fn fail_name(reason: FailReason) -> &'static str {
         FailReason::SessionDenied => "session_denied",
         FailReason::CrashLoop => "crash_loop",
         FailReason::KickUnread => "kick_unread",
+        FailReason::ConnectionHung => "connection_hung",
     }
 }
 
@@ -321,6 +324,16 @@ mod tests {
         Some("session_denied")
     )]
     #[case::crash_loop(LastState::Failed(FailReason::CrashLoop), "failed", Some("crash_loop"))]
+    #[case::kick_unread(
+        LastState::Failed(FailReason::KickUnread),
+        "failed",
+        Some("kick_unread")
+    )]
+    #[case::connection_hung(
+        LastState::Failed(FailReason::ConnectionHung),
+        "failed",
+        Some("connection_hung")
+    )]
     #[case::stopping(LastState::Stopping, "stopping", None)]
     fn every_state_has_its_stored_names(
         #[case] state: LastState,
@@ -443,6 +456,8 @@ mod tests {
             FailReason::Auth,
             FailReason::SessionDenied,
             FailReason::CrashLoop,
+            FailReason::KickUnread,
+            FailReason::ConnectionHung,
         ])
     }
 

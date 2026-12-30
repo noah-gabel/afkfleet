@@ -86,6 +86,10 @@ message BotState {
   // kicking it and no reason could be read. A peer from before this field
   // reads the crash loop, and keeps the bot stopped (ADR-0062).
   bool kick_unread = 9;
+  // Only with FAIL_REASON_CRASH_LOOP: the bot failed because its sessions kept
+  // hanging. A peer from before this field reads the crash loop, and keeps the
+  // bot stopped.
+  bool connection_hung = 10;
 
   // Waiting for session credentials.
   message AwaitingSession {
@@ -169,6 +173,8 @@ message StickyState {
   }
   // As BotState.kick_unread.
   bool kick_unread = 3;
+  // As BotState.connection_hung.
+  bool connection_hung = 4;
 }
 
 // An alert for a human: the bot paused or failed.
@@ -182,6 +188,8 @@ message BotNotification {
   }
   // As BotState.kick_unread.
   bool kick_unread = 3;
+  // As BotState.connection_hung.
+  bool connection_hung = 4;
 }
 
 // Why a Minecraft session ended.

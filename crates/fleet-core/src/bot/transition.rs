@@ -1571,6 +1571,7 @@ mod tests {
             Just(FailReason::SessionDenied),
             Just(FailReason::CrashLoop),
             Just(FailReason::KickUnread),
+            Just(FailReason::ConnectionHung),
         ]
     }
 

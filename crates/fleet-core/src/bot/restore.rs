@@ -267,6 +267,7 @@ mod tests {
                 FailReason::SessionDenied,
                 FailReason::CrashLoop,
                 FailReason::KickUnread,
+                FailReason::ConnectionHung,
             ])
             .prop_map(|reason| BotState::Failed { reason }),
         ]

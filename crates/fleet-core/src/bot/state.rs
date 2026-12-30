@@ -95,6 +95,9 @@ pub enum FailReason {
     /// The server kicked the bot [`UnreadKicks::MOST`] times in a row, and
     /// none of the reasons could be read (ADR-0062).
     KickUnread,
+    /// The bot's sessions kept hanging: the watchdog gave up several of them
+    /// within an hour.
+    ConnectionHung,
 }
 
 /// Why a bot is [`BotState::Paused`].
