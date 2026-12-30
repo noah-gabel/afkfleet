@@ -1,6 +1,6 @@
 //! P13.5's chaos tests on the real images (Plan.md P13.5; ADR-0033): the
 //! production compose project with a Minecraft server and real bots
-//! ([`world`]), and Docker's own faults. `just chaos` builds both images and
+//! ([`world`]), and Docker's own faults. `just chaos` builds the images and
 //! runs them, one stack at a time; the Stack workflow runs it nightly.
 //!
 //! - **Kills and stops:** the server's, the agent's and the Minecraft
