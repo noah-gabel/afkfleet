@@ -1,20 +1,24 @@
 //! A managed agent's run (Plan.md P10.7; ADR-0019, S62–S68, R47–R57): the
 //! server's control stream drives the fleet.
 //!
-//! 1. The fleet starts with [`ManagedCredentials`] over the [`Outbox`]'s
+//! 1. The run reads what its last one noted of the bots' hangs, and keeps it
+//!    in its file from then on ([`HangFile`]; P18.49).
+//! 2. The fleet starts with [`ManagedCredentials`] over the [`Outbox`]'s
 //!    lane, and the run subscribes to its events before its supervisor
 //!    runs, so the conductor misses none.
-//! 2. The conductor and the link run in tasks the run owns, beside the
+//! 3. The conductor and the link run in tasks the run owns, beside the
 //!    supervisor, the chat logger and the heartbeat, which starts at once:
 //!    a managed agent runs no bot until the server gives it one.
-//! 3. The watch ends on a signal, the abandoned-thread limit, the
+//! 4. The watch ends on a signal, the abandoned-thread limit, the
 //!    supervisor's end, the server's refusal (exit 5, every bot stopped
 //!    first), or the conductor's or the link's unasked end (exit 4).
-//! 4. The link and the conductor stop first, so no instruction reaches the
+//! 5. The link and the conductor stop first, so no instruction reaches the
 //!    fleet while it shuts down, and the outbox closes the stream the link
 //!    may have left open, so the server sees it end; then the fleet's
 //!    shutdown, as standalone.
 
+use core::time::Duration;
+use std::path::Path;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -37,6 +41,7 @@ use crate::enroll::client::server_name;
 use crate::heartbeat::Heartbeat;
 use crate::managed::conductor::{self, Conductor, ConductorParts, Inbox};
 use crate::managed::credentials::ManagedCredentials;
+use crate::managed::hangs::HangFile;
 use crate::managed::link::backoff::{self, Backoff};
 use crate::managed::link::{self, HelloParts, Link, LinkParts};
 use crate::managed::outbound::Outbox;
@@ -66,6 +71,8 @@ where
         managed,
         metrics,
     } = parts;
+    // Before the run has a bot: what its last run noted of their hangs.
+    let hangs = KeptHangs::start(&plane.cert_file).await;
     let Built {
         fleet,
         supervisor,
@@ -74,7 +81,7 @@ where
         inbox,
         outbox,
         credentials,
-    } = match build(&config, plane, connector, anchor, seed, managed) {
+    } = match build(&config, plane, connector, anchor, seed, managed, &hangs) {
         Ok(built) => built,
         Err(error) => {
             error!(%error, "the agent can't start");
@@ -147,9 +154,42 @@ where
     )
     .await;
     cancel.cancel();
+    hangs.end().await;
     logger.shutdown().await;
     endpoint.shutdown().await;
     outcome
+}
+
+/// What's noted of the bots' hangs, kept in the agent's file in a task the run
+/// owns.
+struct KeptHangs {
+    notes: HangNotes,
+    task: JoinSet<()>,
+    stop: CancellationToken,
+}
+
+impl KeptHangs {
+    /// How long the run's end waits for the last write: a disk that hangs
+    /// holds nothing up.
+    const END: Duration = Duration::from_secs(2);
+
+    /// Reads what the agent's last run noted beside `cert_file`, and keeps it
+    /// there from now on.
+    async fn start(cert_file: &Path) -> Self {
+        let file = HangFile::beside(cert_file);
+        let notes = HangNotes::new(file.load().await);
+        let stop = CancellationToken::new();
+        let mut task = JoinSet::new();
+        task.spawn(file.keep(notes.keeper(), stop.clone()).in_current_span());
+        Self { notes, task, stop }
+    }
+
+    /// Once no bot is left: writes what the last removals changed.
+    async fn end(mut self) {
+        self.stop.cancel();
+        let _ = tokio::time::timeout(Self::END, self.task.join_next()).await;
+        self.task.shutdown().await;
+    }
 }
 
 /// A managed agent's parts, not running yet.
@@ -180,6 +220,7 @@ fn build<C: MinecraftConnector>(
     anchor: DateTime<Utc>,
     seed: u64,
     managed: Option<Managed>,
+    hangs: &KeptHangs,
 ) -> Result<Built<C>, StartupError> {
     let managed = managed.ok_or(StartupError::NoIdentity)?;
     let runtime = config.runtime;
@@ -201,7 +242,7 @@ fn build<C: MinecraftConnector>(
         anchor,
         seed,
         stopwatch: Arc::new(crate::stopwatch::OsStopwatch::start()),
-        hangs: HangNotes::default(),
+        hangs: hangs.notes.clone(),
     })
     .map_err(StartupError::Setup)?;
     diagnostics::register();
@@ -213,6 +254,7 @@ fn build<C: MinecraftConnector>(
         events,
         outbox: outbox.clone(),
         credentials: Arc::clone(&credentials),
+        hangs: hangs.notes.clone(),
         inbound: instructions,
         clock,
         max_bots: runtime.max_bots.get(),
