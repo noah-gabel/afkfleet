@@ -1,5 +1,5 @@
-# The stack (Plan.md P12.1, P12.2, P12.7, P13.5; ADR-0022, S13, S15, S19, U16; ADR-0033): both
-# images built natively on GitHub's linux/arm64 runner, production's architecture, and on
+# The stack (Plan.md P12.1, P12.2, P12.7, P13.5; ADR-0022, S13, S15, S19, U16; ADR-0033;
+# ADR-0067): the three images built natively on GitHub's linux/arm64 runner, production's architecture, and on
 # linux/amd64, then the smoke tests of every proxy path and the SFTP account's test
 # (`just test-stack`), and in a job of their own the chaos tests (`just chaos`): kills, a
 # partition and a full disk on the same images, with a Minecraft server. Here, on a
@@ -21,6 +21,7 @@ on:
   pull_request:
     paths:
       - "deploy/**"
+      - "translator/**"
       - ".dockerignore"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -47,7 +48,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
-    # Both images build cold (no Docker cache crosses runs), then the tests' own build.
+    # The images build cold (no Docker cache crosses runs), then the tests' own build.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
