@@ -155,7 +155,8 @@ pub enum DisconnectReason {
     /// No game tick for the watchdog timeout: the session hung.
     WatchdogTimeout,
     /// No packet from the server for the liveness timeout: the server froze or
-    /// the link died.
+    /// the link died. Also a server that kept the bot in no world for the
+    /// watchdog timeout, whatever else it sent.
     LivenessTimeout,
     /// The bot died and couldn't be respawned: the runtime's respawn calls
     /// kept failing, so the session ends and the bot respawns when it joins

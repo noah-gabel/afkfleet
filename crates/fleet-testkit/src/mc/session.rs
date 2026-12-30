@@ -113,6 +113,8 @@ struct State {
     /// it's sent.
     chat_delay: Duration,
     frozen_tick: Option<Instant>,
+    /// When the bot was last in a world, while it's in none.
+    frozen_world: Option<Instant>,
     frozen_packet: Option<Instant>,
     dropped_chat: u64,
     log: Vec<Performed>,
@@ -729,8 +731,11 @@ impl SessionHandle for FakeSession {
     fn liveness(&self) -> Liveness {
         let state = self.shared.lock();
         let now = now();
+        let last_tick = state.frozen_tick.unwrap_or(now);
         Liveness {
-            last_tick: state.frozen_tick.unwrap_or(now),
+            last_tick,
+            // Only a tick can find the bot in a world.
+            last_in_world: state.frozen_world.unwrap_or(last_tick),
             last_packet: state.frozen_packet.unwrap_or(now),
         }
     }
@@ -982,11 +987,21 @@ impl SessionController {
         state.frozen_packet = Some(state.frozen_packet.unwrap_or_else(now));
     }
 
-    /// Lets both stamps follow the clock again. A hung session stays frozen.
+    /// Takes the bot out of its world from now on, as a server that
+    /// configures it anew and gives it no next world: the session goes on
+    /// ticking.
+    pub fn leave_world(&self) {
+        let mut state = self.shared.lock();
+        let left = state.frozen_tick.unwrap_or_else(now);
+        state.frozen_world = Some(state.frozen_world.unwrap_or(left));
+    }
+
+    /// Lets every stamp follow the clock again. A hung session stays frozen.
     pub fn unfreeze(&self) {
         let mut state = self.shared.lock();
         if !state.hung {
             state.frozen_tick = None;
+            state.frozen_world = None;
             state.frozen_packet = None;
         }
     }
@@ -994,12 +1009,24 @@ impl SessionController {
     /// Makes the session hang for good: both stamps freeze, and every
     /// [`SessionHandle`] call fails with [`SessionError::TimedOut`].
     /// [`SessionHandle::disconnect`] still finishes, as fleet-mc abandons a
-    /// hung host thread.
+    /// hung host thread. Packets that were silent before stay as old as they
+    /// were.
     pub fn hang(&self) {
         let mut state = self.shared.lock();
         state.hung = true;
         state.frozen_tick = Some(state.frozen_tick.unwrap_or_else(now));
         state.frozen_packet = Some(state.frozen_packet.unwrap_or_else(now));
+    }
+
+    /// Makes the session [`hang`](Self::hang) for good, `quiet` after the
+    /// server's last packet: a server doesn't send all the time, so a session
+    /// that hangs last ticked later than it last heard from the server.
+    pub fn hang_after(&self, quiet: Duration) {
+        self.hang();
+        let mut state = self.shared.lock();
+        state.frozen_packet = state
+            .frozen_packet
+            .map(|hung| hung.checked_sub(quiet).unwrap_or(hung));
     }
 
     /// Makes [`SessionHandle::perform`], [`SessionHandle::set_guards`],

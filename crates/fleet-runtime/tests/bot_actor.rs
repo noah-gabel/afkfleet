@@ -687,6 +687,7 @@ const KEPT_HANGING: BotState = BotState::Failed {
 #[rstest]
 #[case::the_game_stands_still(SessionController::freeze_ticks)]
 #[case::everything_stands_still(SessionController::hang)]
+#[case::behind_a_quiet_server(|controller: &SessionController| controller.hang_after(secs(2)))]
 #[tokio::test(start_paused = true)]
 async fn the_third_hang_within_an_hour_stops_the_bot_until_its_reset(
     #[case] hang: fn(&SessionController),
@@ -744,6 +745,98 @@ async fn a_server_that_goes_silent_again_and_again_stops_nothing() {
         advance(secs(300)).await;
         controller = back_online(&mut bot, ended).await;
     }
+}
+
+/// A server doesn't send all the time, so the last packet of a session that
+/// hangs is mostly older than its last tick. However the two timeouts lie, a
+/// session that stopped ticking is no silent server.
+#[rstest]
+#[tokio::test(start_paused = true)]
+async fn a_session_that_hangs_behind_a_quiet_server_is_a_hang(
+    #[values(1, 2, 7, 29)] quiet: u64,
+    #[values(30, 60)] packet_timeout: u64,
+) {
+    let mut setup = Setup::new(running());
+    setup.config.packet_liveness_timeout = secs(packet_timeout);
+    let (bot, controller) = Bot::online(setup).await;
+    controller.freeze_packets();
+    tick_seconds(quiet).await;
+
+    controller.hang();
+    tick_seconds(29).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    tick_seconds(1).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
+    assert_eq!(
+        bot.last_disconnect(),
+        Some(DisconnectReason::WatchdogTimeout)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_shorter_packet_timeout_hides_no_hang() {
+    let mut setup = Setup::new(running());
+    setup.config.packet_liveness_timeout = secs(10);
+    let (bot, controller) = Bot::online(setup).await;
+    controller.freeze_packets();
+    tick_seconds(9).await;
+
+    controller.hang();
+    tick_seconds(29).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    tick_seconds(1).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
+}
+
+/// A server that took the bot out of its world and gives it no other, though
+/// it goes on sending: the bot comes back by itself, and nothing hung.
+#[tokio::test(start_paused = true)]
+async fn a_bot_kept_in_no_world_is_brought_back_and_counts_no_hang() {
+    let (mut bot, controller) = Bot::online(Setup::new(running())).await;
+    controller.leave_world();
+
+    tick_seconds(29).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    tick_seconds(1).await;
+
+    assert!(matches!(bot.state(), BotState::Backoff { .. }));
+    assert_eq!(hangs(bot.state()).len(), 0);
+    assert_eq!(
+        bot.last_disconnect(),
+        Some(DisconnectReason::LivenessTimeout)
+    );
+    back_online(&mut bot, 1).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_bot_between_two_worlds_for_a_while_stays() {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+
+    for _ in 0..4 {
+        controller.leave_world();
+        tick_seconds(20).await;
+        controller.unfreeze();
+        tick_seconds(1).await;
+    }
+
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    assert_eq!(bot.connects(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_that_hangs_in_no_world_is_a_hang() {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+    controller.leave_world();
+    tick_seconds(2).await;
+
+    controller.hang();
+    tick_seconds(29).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    tick_seconds(1).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
 }
 
 /// The supervisor restarts a crashed actor with `restore()` of its last
@@ -2339,7 +2432,6 @@ async fn a_shorter_packet_timeout_trips_first_when_only_packets_are_stale() {
     let mut setup = Setup::new(running());
     setup.config.packet_liveness_timeout = secs(10);
     let (bot, controller) = Bot::online(setup).await;
-    controller.freeze_ticks();
     controller.freeze_packets();
 
     tick_seconds(10).await;

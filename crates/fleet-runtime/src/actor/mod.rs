@@ -647,8 +647,9 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
     }
 
     /// The watchdog's check that was `due` then (P4.6): a tick stall ends the
-    /// session with `WatchdogTimeout`, a packet stall with `LivenessTimeout`,
-    /// after the ready session events; otherwise the next check is armed.
+    /// session with `WatchdogTimeout`, a stall of the server's with
+    /// `LivenessTimeout`, after the ready session events; otherwise the next
+    /// check is armed.
     async fn check_liveness(&mut self, due: Instant) {
         let Some(session) = &self.session else {
             return;
@@ -676,7 +677,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
                 self.ended(DisconnectReason::WatchdogTimeout, BotEvent::WatchdogTimeout)
                     .await;
             }
-            Stall::Packet => {
+            Stall::Packet | Stall::World => {
                 self.ended(
                     DisconnectReason::LivenessTimeout,
                     BotEvent::Disconnected(DisconnectReason::LivenessTimeout),

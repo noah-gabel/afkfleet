@@ -29,8 +29,9 @@
 //! Liveness stamps follow tokio's clock (`tokio::time::Instant::now().into_std()`),
 //! so with `#[tokio::test(start_paused = true)]` a test moves them with
 //! `tokio::time::advance` and stops them with
-//! [`freeze_ticks`](SessionController::freeze_ticks) or
-//! [`freeze_packets`](SessionController::freeze_packets).
+//! [`freeze_ticks`](SessionController::freeze_ticks),
+//! [`freeze_packets`](SessionController::freeze_packets) or
+//! [`leave_world`](SessionController::leave_world).
 //!
 //! ```
 //! use fleet_core::mc::{MinecraftConnector, SessionEvent, SessionEvents, SessionHandle};

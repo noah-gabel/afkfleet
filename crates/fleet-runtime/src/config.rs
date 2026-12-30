@@ -51,12 +51,15 @@ pub struct RuntimeConfig {
     pub session_drain: NonZeroUsize,
     /// While the bot is Online, a session that hasn't ticked for this long
     /// has hung: `WatchdogTimeout` (Appendix A's
-    /// `watchdog_timeout_secs`; ADR-0008 §5).
+    /// `watchdog_timeout_secs`; ADR-0008 §5). One that ticked on for this long
+    /// with the bot in no world is given up too, as
+    /// `Disconnected(LivenessTimeout)`.
     pub watchdog_timeout: Duration,
-    /// While the bot is Online, a session that hasn't heard from the server
-    /// for this long has a frozen server or a dead link:
+    /// While the bot is Online, a session that ticked on for this long without
+    /// hearing from the server has a frozen server or a dead link:
     /// `Disconnected(LivenessTimeout)` (Appendix A's
-    /// `packet_liveness_timeout_secs`; ADR-0008 §5).
+    /// `packet_liveness_timeout_secs`; ADR-0008 §5). Shorter or longer than
+    /// `watchdog_timeout`, it never hides a session that hung.
     pub packet_liveness_timeout: Duration,
     /// How often the watchdog checks while the bot is Online, so a session is
     /// given up at most one period after its timeout. A check that comes late,

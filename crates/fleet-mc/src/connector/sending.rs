@@ -39,10 +39,10 @@ use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::config::{ClientboundConfigPacket, ClientboundFinishConfiguration};
 use azalea::protocol::packets::game::s_client_command::Action as ClientCommand;
 use azalea::protocol::packets::game::{
-    ClientboundAwardStats, ClientboundContainerSetContent, ClientboundGamePacket, ClientboundLogin,
-    ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundSetEntityData,
-    ClientboundSetHealth, ClientboundSetHeldSlot, ClientboundStartConfiguration,
-    ServerboundGamePacket, ServerboundPlayerLoaded,
+    ClientboundAwardStats, ClientboundContainerSetContent, ClientboundGamePacket,
+    ClientboundKeepAlive, ClientboundLogin, ClientboundOpenScreen, ClientboundOpenSignEditor,
+    ClientboundSetEntityData, ClientboundSetHealth, ClientboundSetHeldSlot,
+    ClientboundStartConfiguration, ServerboundGamePacket, ServerboundPlayerLoaded,
 };
 use azalea::registry::builtin::{EntityKind, ItemKind, MenuKind};
 use azalea::registry::holder::default::VANILLA_REGISTRIES;
@@ -751,7 +751,6 @@ fn outside_the_game_state_no_other_reason_is_asked_for() {
     assert!(matches!(sent, Err(SessionError::NotInWorld)), "{sent:?}");
 }
 
-/// Back in the game, the bot sends again.
 /// A server that moves the bot and then falls silent leaves it out of any
 /// world, where azalea reports no tick of it. The session goes on ticking, so
 /// it isn't one that hung (P18.49): what's missing is the server's packets.
@@ -765,9 +764,39 @@ async fn a_bot_that_waits_between_two_worlds_still_ticks() {
 
     let after = scene.session.liveness();
     assert!(after.last_tick > before.last_tick);
+    assert_eq!(after.last_in_world, before.last_in_world);
     assert_eq!(after.last_packet, before.last_packet);
 }
 
+/// The configuration is over, the server goes on sending and gives the bot no
+/// next world: the session ticks and hears from the server, and only that it's
+/// in no world tells it from a healthy one.
+#[tokio::test]
+async fn a_bot_given_no_next_world_is_known_to_be_in_none() {
+    let mut scene = Scene::in_the_game();
+    let in_the_world = scene.session.liveness();
+    scene.frames(1);
+    let left = scene.session.liveness();
+    scene.is_configured_anew();
+    scene.waits_for_the_next_login();
+
+    scene.receives(&ClientboundGamePacket::KeepAlive(ClientboundKeepAlive {
+        id: 1,
+    }));
+    scene.frames(1);
+    let waiting = scene.session.liveness();
+    scene.receives(&login(BOT));
+    scene.frames(1);
+    let placed = scene.session.liveness();
+
+    assert!(left.last_in_world > in_the_world.last_in_world);
+    assert!(waiting.last_tick > left.last_tick);
+    assert!(waiting.last_packet > left.last_packet);
+    assert_eq!(waiting.last_in_world, left.last_in_world);
+    assert!(placed.last_in_world > waiting.last_in_world);
+}
+
+/// Back in the game, the bot sends again.
 #[tokio::test]
 async fn a_line_goes_out_again_once_the_configuration_is_over() {
     let mut scene = Scene::in_the_game();

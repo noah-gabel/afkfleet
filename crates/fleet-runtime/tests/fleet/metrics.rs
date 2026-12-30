@@ -57,6 +57,7 @@ async fn a_new_fleet_describes_its_metrics_and_starts_every_series_at_zero() {
     expected.insert(series(RECONNECTS, core::iter::empty()));
     expected.insert(series(WATCHDOG_TRIPS, [("kind", "tick")].into_iter()));
     expected.insert(series(WATCHDOG_TRIPS, [("kind", "packet")].into_iter()));
+    expected.insert(series(WATCHDOG_TRIPS, [("kind", "world")].into_iter()));
     expected.insert(series(ACTOR_RESTARTS, core::iter::empty()));
     // The scripts' series (Plan.md P15.18): every hook, every reason a
     // script reads, every way a script stops.
@@ -327,28 +328,29 @@ async fn act(fleet: &Harness, controller: &SessionController, deliberate: Delibe
 // --- Watchdog trips ---
 
 #[rstest]
-#[case::tick("tick", "packet")]
-#[case::packet("packet", "tick")]
+#[case::tick("tick", SessionController::freeze_ticks)]
+#[case::packet("packet", SessionController::freeze_packets)]
+#[case::world("world", SessionController::leave_world)]
 #[tokio::test(start_paused = true)]
-async fn a_watchdog_trip_counts_under_its_kind(#[case] kind: &str, #[case] other: &str) {
+async fn a_watchdog_trip_counts_under_its_kind(
+    #[case] kind: &str,
+    #[case] stall: fn(&SessionController),
+) {
     let recorder = Recorder::default();
     let _metrics = recorder.install();
     let fleet = Setup::new().start().await;
     let controller = fleet.online(BOT, "AfkBot1", 0).await;
 
-    if kind == "tick" {
-        controller.freeze_ticks();
-    } else {
-        controller.freeze_packets();
-    }
+    stall(&controller);
     step_seconds(31).await;
 
     assert!(matches!(
         fleet.state(BOT).await,
         BotState::Backoff { attempt, fresh: false, .. } if attempt == n(1)
     ));
-    assert_eq!(recorder.trips(kind), 1);
-    assert_eq!(recorder.trips(other), 0);
+    for other in ["tick", "packet", "world"] {
+        assert_eq!(recorder.trips(other), u64::from(other == kind), "{other}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

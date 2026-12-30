@@ -11,7 +11,8 @@
 //!   Reset, Resume, Restart or a server change). The fresh-token retry after
 //!   an auth rejection counts too.
 //! - `afkfleet_watchdog_trips_total{kind}`: sessions the watchdog ended,
-//!   `kind="tick"` for a hung session and `kind="packet"` for a dead link.
+//!   `kind="tick"` for a hung session, `kind="packet"` for a dead link and
+//!   `kind="world"` for a bot that a server kept in no world.
 //! - `afkfleet_actor_restarts_total`: every actor the supervisor starts after
 //!   a crash, the crash-loop start included.
 //!
@@ -94,7 +95,7 @@ pub(crate) fn register() {
     );
     describe_counter!(
         WATCHDOG_TRIPS,
-        "Sessions the watchdog ended: kind=\"tick\" for a hung session, kind=\"packet\" for a dead link."
+        "Sessions the watchdog ended: kind=\"tick\" for a hung session, kind=\"packet\" for a dead link, kind=\"world\" for a bot a server kept in no world."
     );
     describe_counter!(
         ACTOR_RESTARTS,
@@ -104,7 +105,7 @@ pub(crate) fn register() {
         gauge!(BOTS, "state" => state).increment(0.0);
     }
     counter!(RECONNECTS).increment(0);
-    for stall in [Stall::Tick, Stall::Packet] {
+    for stall in [Stall::Tick, Stall::Packet, Stall::World] {
         counter!(WATCHDOG_TRIPS, "kind" => trip_label(stall)).increment(0);
     }
     counter!(ACTOR_RESTARTS).increment(0);
@@ -230,6 +231,7 @@ const fn trip_label(stall: Stall) -> &'static str {
     match stall {
         Stall::Tick => "tick",
         Stall::Packet => "packet",
+        Stall::World => "world",
     }
 }
 
@@ -387,5 +389,6 @@ mod tests {
     fn the_trip_kinds_are_tick_and_packet() {
         assert_eq!(trip_label(Stall::Tick), "tick");
         assert_eq!(trip_label(Stall::Packet), "packet");
+        assert_eq!(trip_label(Stall::World), "world");
     }
 }

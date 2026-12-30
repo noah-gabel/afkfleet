@@ -1,6 +1,6 @@
-//! [`LivenessStamps`]: when a session last ticked and last heard from the
-//! server, and [`LivenessPlugin`], which stamps every game tick and every
-//! received packet.
+//! [`LivenessStamps`]: when a session last ticked, was last in a world and
+//! last heard from the server, and [`LivenessPlugin`], which stamps every game
+//! tick and every received packet.
 
 use core::time::Duration;
 use std::sync::Arc;
@@ -10,13 +10,17 @@ use std::time::Instant;
 use azalea::app::{App, Plugin, Update};
 use azalea::core::tick::GameTick;
 use azalea::ecs::message::MessageReader;
+use azalea::ecs::query::With;
+use azalea::ecs::system::Query;
+use azalea::entity::LocalEntity;
 use azalea::packet::game::ReceiveGamePacketEvent;
+use azalea::world::WorldName;
 use fleet_core::mc::Liveness;
 
 /// A session's liveness stamps (ADR-0008 §4–5, ADR-0010), updated in place
 /// instead of queueing an event per tick or packet.
 ///
-/// Both start at creation, so they're never empty, and they never move
+/// They all start at creation, so they're never empty, and they never move
 /// backwards. They're stored as offsets from that start, so the host thread
 /// writes them without a lock.
 #[derive(Debug)]
@@ -25,16 +29,19 @@ pub(crate) struct LivenessStamps {
     epoch: Instant,
     /// Nanoseconds from `epoch` to the last tick.
     last_tick: AtomicU64,
+    /// Nanoseconds from `epoch` to the last tick with the bot in a world.
+    last_in_world: AtomicU64,
     /// Nanoseconds from `epoch` to the last packet.
     last_packet: AtomicU64,
 }
 
 impl LivenessStamps {
-    /// Creates the stamps, both set to `now`.
+    /// Creates the stamps, all set to `now`.
     pub(crate) const fn new(now: Instant) -> Self {
         Self {
             epoch: now,
             last_tick: AtomicU64::new(0),
+            last_in_world: AtomicU64::new(0),
             last_packet: AtomicU64::new(0),
         }
     }
@@ -48,16 +55,24 @@ impl LivenessStamps {
             .fetch_max(self.offset(now), Ordering::Relaxed);
     }
 
+    /// Records a game tick at `now` with the bot in a world.
+    pub(crate) fn stamp_tick_in_world(&self, now: Instant) {
+        self.stamp_tick(now);
+        self.last_in_world
+            .fetch_max(self.offset(now), Ordering::Relaxed);
+    }
+
     /// Records a packet from the server at `now`.
     pub(crate) fn stamp_packet(&self, now: Instant) {
         self.last_packet
             .fetch_max(self.offset(now), Ordering::Relaxed);
     }
 
-    /// Reads both stamps.
+    /// Reads the stamps.
     pub(crate) fn read(&self) -> Liveness {
         Liveness {
             last_tick: self.instant(self.last_tick.load(Ordering::Relaxed)),
+            last_in_world: self.instant(self.last_in_world.load(Ordering::Relaxed)),
             last_packet: self.instant(self.last_packet.load(Ordering::Relaxed)),
         }
     }
@@ -81,19 +96,30 @@ impl LivenessStamps {
 ///
 /// - **Every packet it receives,** through azalea's `ReceiveGamePacketEvent`,
 ///   so azalea's `packet-event` feature stays off (ADR-0011).
-/// - **Every game tick the App runs.** azalea's own `Event::Tick` stamps it
-///   too, but comes only while the bot is in a world: it stops when a server
-///   configures the bot anew. A server that falls silent there would look like
-///   a session that hung, which counts against the bot
-///   ([`Hangs`](fleet_core::bot::Hangs); P18.49).
+/// - **Every game tick the App runs,** and whether the bot is in a world then:
+///   azalea's own condition for its `Event::Tick`, which stops when a server
+///   configures the bot anew. A bot that waits there for its next world hasn't
+///   hung, which would count against it
+///   ([`Hangs`](fleet_core::bot::Hangs)), but it mustn't wait for good
+///   either (P18.49).
 pub(crate) struct LivenessPlugin(pub(crate) Arc<LivenessStamps>);
 
 impl Plugin for LivenessPlugin {
     fn build(&self, app: &mut App) {
         let ticks = Arc::clone(&self.0);
         // It writes nothing any other system reads, so its place in the tick
-        // doesn't matter.
-        app.add_systems(GameTick, move || ticks.stamp_tick(Instant::now()));
+        // doesn't matter. Every entity of a world names it, so only the bot's
+        // own says where the bot is.
+        app.add_systems(
+            GameTick,
+            move |in_a_world: Query<(), (With<LocalEntity>, With<WorldName>)>| {
+                if in_a_world.is_empty() {
+                    ticks.stamp_tick(Instant::now());
+                } else {
+                    ticks.stamp_tick_in_world(Instant::now());
+                }
+            },
+        );
         let stamps = Arc::clone(&self.0);
         // azalea registers the message too; registering it again is a no-op,
         // and it lets the plugin work on its own. The system runs in
@@ -129,12 +155,13 @@ mod tests {
     }
 
     #[test]
-    fn both_stamps_start_at_creation() {
+    fn every_stamp_starts_at_creation() {
         let start = past();
 
         let liveness = LivenessStamps::new(start).read();
 
         assert_eq!(liveness.last_tick, start);
+        assert_eq!(liveness.last_in_world, start);
         assert_eq!(liveness.last_packet, start);
     }
 
@@ -146,6 +173,20 @@ mod tests {
         stamps.stamp_tick(at(start, 5));
 
         assert_eq!(stamps.read().last_tick, at(start, 5));
+        assert_eq!(stamps.read().last_in_world, start);
+        assert_eq!(stamps.read().last_packet, start);
+    }
+
+    #[test]
+    fn a_tick_in_a_world_is_a_tick_too() {
+        let start = past();
+        let stamps = LivenessStamps::new(start);
+
+        stamps.stamp_tick_in_world(at(start, 5));
+        stamps.stamp_tick(at(start, 6));
+
+        assert_eq!(stamps.read().last_tick, at(start, 6));
+        assert_eq!(stamps.read().last_in_world, at(start, 5));
         assert_eq!(stamps.read().last_packet, start);
     }
 
@@ -165,11 +206,12 @@ mod tests {
         let start = past();
         let stamps = LivenessStamps::new(at(start, 10));
 
-        stamps.stamp_tick(at(start, 15));
-        stamps.stamp_tick(at(start, 12));
+        stamps.stamp_tick_in_world(at(start, 15));
+        stamps.stamp_tick_in_world(at(start, 12));
         stamps.stamp_packet(start);
 
         assert_eq!(stamps.read().last_tick, at(start, 15));
+        assert_eq!(stamps.read().last_in_world, at(start, 15));
         assert_eq!(stamps.read().last_packet, at(start, 10));
     }
 
@@ -206,6 +248,7 @@ mod tests {
         let _ = app.world_mut().try_run_schedule(GameTick);
 
         assert!(stamps.read().last_tick > start);
+        assert_eq!(stamps.read().last_in_world, start);
         assert_eq!(stamps.read().last_packet, start);
     }
 
