@@ -280,8 +280,8 @@ Proposals for a mending round, before the user is asked anything. The round foll
 - The bot walking back by itself. D3-10 already says it doesn't.
 - "2 others are watching", worlds called "lobby" and "farm world", and the game's version before the game connects.
 - The view on a moving bot, which S3 never ran.
-- On a Bedrock bot: names in the view, and putting things right by playing.
-- **Three records disagree on who may play and watch:** Plan.md's P18.8 and ADR-0060 say Control for playing, S3 and P18.9 say View for the view, and the decisions say Manage for both (D6-3, D4-10).
+- **On a Bedrock bot, the whole topic, in the first version** (T-9, 2026-12-30): "No takeover and no live view for Bedrock bots in the first version." There the room and "Play as this bot" say that they aren't there yet. What the prototype shows for a Bedrock bot (a view without names, putting the first slot right) is for a later version; the mending round gets a switch for it, with "not in this version" as the default.
+- **Three records disagree on who may play and watch:** Plan.md's P18.8 and ADR-0060 say Control for playing, S3 says View for the view, and the decisions say Manage for both (D6-3, D4-10). `needs.md` on `main` already carries both decisions, and says that D6-3 changes P18.8.
 
 ## Open questions for the user
 Asked one at a time, after the options were tried. D4-2 is asked again here.

@@ -40,7 +40,16 @@ Said while D4's question about the edition's mark was asked.
 Said after the build track's real login.
 - **Chosen, in the user's words:** "Bedrock works on the real server and is back for the big release. D8 comes after D7. The first version has no anvils, no signs and no windows with buttons."
 - **What it binds:** D8 no longer waits for the build track. Its screens say what a Bedrock bot can't do in its first version: nothing that needs an anvil, a sign or a window with buttons. T-7's reading that D8 follows D7 is now the user's own.
-- **The design track's reading, not asked:** "windows with buttons" are the forms a server can show Bedrock players in place of a chest menu ([S7](../spikes/S7.md), "What stays impossible or dishonest", point 4).
+- **What "windows with buttons" means, in the user's words (2026-12-30):** "windows whose buttons aren't items: Bedrock's popup forms, the stonecutter, the loom, the enchanting table. Chest menus with items you click, like the green \"Verkaufen\" in /sell, do work." This replaces the design track's own reading of 2026-12-29, which named the forms alone.
+
+### T-9. What the build track's plan for Bedrock binds here (2026-12-30)
+The user pointed the design track at [ADR-0067](../adr/0067-bedrock-accounts-through-a-translator.md) on `main` before D8: "It has the early version just for me, what comes later for friends, and what Bedrock bots can't do." These are the user's decisions as that ADR records them; none was asked here.
+- **"No takeover and no live view for Bedrock bots in the first version."** (2026-12-30) So "Play as this bot" and the "Live view" room say on a Bedrock bot that they aren't there yet. What D7 built for a Bedrock bot is for a later version.
+- **"The app says at a Bedrock account that it's only for servers that allow bots."** (2026-12-29) This is the sentence about the risk. Nothing in the app says that the bot is hidden or that it isn't.
+- **An early version, for the host's owner alone:** off by default, an admin alone links a Bedrock account, and only for servers the host's owner entered. "No friend gets Bedrock before C and F are done." D8 designs what friends get; the early version's screens are the edition's label, the choice at linking and that one sentence.
+- **The edition is chosen at linking,** and an account carries it.
+- **What a Bedrock bot does and doesn't** is the ADR's table ("What the first version is"): chest menus on a server built on Paper; no anvils, signs, forms or any window that isn't a chest; no true shift-click, right-click on one item or dragging; no servers on the translator's own list of servers that ban; no worlds through Xbox friends or Realms. Whether dropping items and minecarts work isn't known yet.
+- **The design track's readings, not asked:** T-7's "both editions must be shown" stays true of every screen a Bedrock bot has; for the view and for playing it now means showing that they're missing. An unknown kick stops a Bedrock bot and asks, and "already logged in" pauses it (the ADR's part F): D8 takes both as fixed.
 
 ## D1: structure and navigation
 
