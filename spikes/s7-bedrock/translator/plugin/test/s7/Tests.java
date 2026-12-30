@@ -30,11 +30,13 @@ import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.AuthenticationType;
+import net.raphimc.viabedrock.protocol.data.enums.java.generated.PlayerActionAction;
+import net.raphimc.viabedrock.protocol.model.BedrockItem;
 import net.raphimc.viabedrock.protocol.storage.HandshakeStorage;
 import org.cloudburstmc.netty.channel.nethernet.signaling.HttpSignalingSettings;
 import org.cloudburstmc.netty.channel.nethernet.signaling.NetherNetHTTPClientSignaling;
 
-/** The tests of Current, Login's label and Sounds, run while the image is built (../../Dockerfile). They need no container and no network but the PC's own. */
+/** The tests of Current, Login's label, Sounds and Drops, run while the image is built (../../Dockerfile). They need no container and no network but the PC's own. */
 public final class Tests {
     private interface Test {
         void run() throws Exception;
@@ -50,6 +52,7 @@ public final class Tests {
         label();
         requests();
         sounds();
+        drops();
         int failed = 0;
         for (final Map.Entry<String, Test> test : ALL.entrySet()) {
             try {
@@ -177,6 +180,71 @@ public final class Tests {
         });
     }
 
+    private static void drops() {
+        ALL.put("the drop key lets go of one item, with Ctrl of the whole stack", () -> {
+            same(1, Drops.count(PlayerActionAction.DROP_ITEM, 64));
+            same(64, Drops.count(PlayerActionAction.DROP_ALL_ITEMS, 64));
+            same(1, Drops.count(PlayerActionAction.DROP_ALL_ITEMS, 1));
+            same(0, Drops.count(PlayerActionAction.DROP_ITEM, 0));
+            same(0, Drops.count(PlayerActionAction.DROP_ALL_ITEMS, 0));
+        });
+        ALL.put("the hand's slot comes first and the ground second, and every item is in one of them", () -> {
+            same(List.of("Container_Inventory 3: 64 -> 63", "World_Interaction 0: 0 -> 1"), halves(3, 64, 1));
+            same(List.of("Container_Inventory 0: 64 -> 0", "World_Interaction 0: 0 -> 64"), halves(0, 64, 64));
+            same(List.of("Container_Inventory 8: 1 -> 0", "World_Interaction 0: 0 -> 1"), halves(8, 1, 1));
+        });
+        ALL.put("a left-click beside the menu lets go of the cursor's stack, a right-click of one", () -> {
+            same(64, Drops.beside(-999, 0, 0, 64));
+            same(1, Drops.beside(-999, 0, 1, 64));
+            same(1, Drops.beside(-999, 0, 1, 1));
+            same(0, Drops.beside(-999, 0, 0, 0));
+            same(0, Drops.beside(-999, 0, 1, 0));
+        });
+        ALL.put("no other click lets go of the cursor's stack", () -> {
+            for (final int slot : new int[] {-1, 0, 35, 71}) {
+                same(0, Drops.beside(slot, 0, 0, 64));
+            }
+            same(0, Drops.beside(-999, 0, 2, 64)); // another mouse button
+            for (int mode = 1; mode <= 6; mode++) {
+                same(0, Drops.beside(-999, mode, 0, 64)); // dragging starts and ends there too
+            }
+        });
+        ALL.put("every other act of the bot's goes on as it came", () -> {
+            for (final PlayerActionAction action : PlayerActionAction.values()) {
+                if (action != PlayerActionAction.DROP_ITEM && action != PlayerActionAction.DROP_ALL_ITEMS) {
+                    same(-1, Drops.count(action, 64));
+                    final List<String> calls = new ArrayList<>();
+                    Drops.action(wrapper -> calls.add("the old handler")).handle(wrapper(calls, action.ordinal()));
+                    same(List.of("passthrough", "resetReader", "the old handler"), calls);
+                }
+            }
+        });
+    }
+
+    /** Both halves of a drop, as a line each. */
+    private static List<String> halves(final int slot, final int held, final int count) {
+        final BedrockItem stack = new BedrockItem(7, (short) 0, (byte) held, null, new String[0], new String[0], 0, 0, 5);
+        return Drops.hand(slot, stack, count).stream().map(half -> {
+            for (final BedrockItem item : List.of(half.fromItem(), half.toItem())) {
+                same(true, item.isEmpty() || item.identifier() == 7 && item.netId() == 5);
+            }
+            return half.source().type() + " " + half.slot() + ": " + amount(half.fromItem()) + " -> " + amount(half.toItem());
+        }).toList();
+    }
+
+    private static int amount(final BedrockItem item) {
+        return item.isEmpty() ? 0 : item.amount();
+    }
+
+    /** A packet that writes down what's done with it, and says `read` to whoever reads it. */
+    private static PacketWrapper wrapper(final List<String> calls, final Object read) {
+        return (PacketWrapper) Proxy.newProxyInstance(Tests.class.getClassLoader(), new Class<?>[] {PacketWrapper.class},
+            (self, method, arguments) -> {
+                calls.add(method.getName());
+                return method.getReturnType() == void.class ? null : read;
+            });
+    }
+
     /** A table with one handler for all of `packets`, as ViaVersion keeps one for a protocol. */
     private static PacketMappings table(final List<ClientboundBedrockPackets> packets, final PacketHandler handler) {
         final PacketMappings table = PacketMappings.arrayMappings();
@@ -189,11 +257,7 @@ public final class Tests {
     /** What is done with such a packet, by the methods' names. */
     private static List<String> calls(final PacketMappings table, final ClientboundBedrockPackets packet) throws Exception {
         final List<String> calls = new ArrayList<>();
-        final PacketWrapper wrapper = (PacketWrapper) Proxy.newProxyInstance(Tests.class.getClassLoader(), new Class<?>[] {PacketWrapper.class},
-            (self, method, arguments) -> {
-                calls.add(method.getName());
-                return null;
-            });
+        final PacketWrapper wrapper = wrapper(calls, null);
         final PacketMapping mapping = table.mappedPacket(State.PLAY, packet.getId());
         if (mapping != null) {
             mapping.handler().handle(wrapper);

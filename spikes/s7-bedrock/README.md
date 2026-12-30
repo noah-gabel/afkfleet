@@ -121,7 +121,8 @@ The variants:
   bash stay.sh start stay:10/2 2         # ten minutes, a menu and a measurement every two
   bash stay.sh start stay:240/10 10      # four hours
   bash stay.sh look                      # how it's going: safe at any time
-  bash stay.sh start "drops cart press:gate press:open press:flow press:back" 5
+  bash stay.sh start "drops press:gate press:open press:flow press:back cart" 5   # cart last: it ends its session
+  S7_WAY="direct paper:25565 AfkBot1" bash stay.sh start "drops cart" 5           # the same without the translator
   bash stay.sh down
   ```
   - **`stay`:** the bot stands in a pen among a farm's animals, with teams that come and go, sounds and
@@ -130,6 +131,8 @@ The variants:
     each kind of warning, `answers.txt` how long each of the plugin's questions waited, `events.txt`
     what the bot got.
   - **`drops`, `cart`, `press`** (`src/farm.rs`): items on the ground, a minecart, and the sell button.
+    `drops.txt`, `cart.txt` and `press.txt` have the server's word and the bot's for each case. Over the
+    translator the bot thinks it sits 0.35 blocks higher in a cart than it does, so those lines say FAIL.
 - **arm64 under emulation:** `S7_ARCH=arm64`.
 - `S7_SHIFT=group|single|naive`: how a batch goes on in a menu that cancels its clicks: in the bot's
   own groups, one click after the other's answer, or without looking at what the menu does.

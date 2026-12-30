@@ -151,7 +151,8 @@ impl Bot {
         tokio::time::sleep(Duration::from_secs(1)).await;
         let (to, _, bot, _) = self.place().await;
         let (went, off) = (apart(from, to), apart(to, bot));
-        note("cart.txt", &format!("{} {what}: a second's walk took it {went:.2} blocks on the server, and the bot is {off:.2} off", if went > 1. && off < 0.5 { "ok  " } else { "FAIL" }));
+        let looks = rcon(&format!("data get entity {} Rotation", self.name)).await;
+        note("cart.txt", &format!("{} {what}: a second's walk took it {went:.2} blocks on the server, and the bot is {off:.2} off; from {} to {}, {}", if went > 1. && off < 0.5 { "ok  " } else { "FAIL" }, show(from), show(to), looks.rsplit(": ").next().unwrap_or_default().trim()));
     }
 
     async fn rides(&self, what: &str, push: &str, end: &str) {
@@ -173,7 +174,8 @@ impl Bot {
         self.seated(what, true, 0.1).await;
     }
 
-    /// A minecart: in, a ride with a bend in it, out, a kick on the way, and the cart's end.
+    /// A minecart: in, a ride with a bend in it, out, a kick on the way, and the cart's end. It's the last
+    /// step of a run: the kick ends the session that the others have.
     pub async fn cart(&self, connector: &AzaleaConnector, address: &str) {
         self.clean().await;
         for command in [
@@ -203,7 +205,7 @@ impl Bot {
         self.seated("in it again", true, 0.1).await;
         rcon("data merge entity @e[type=minecraft:minecart,limit=1] {Motion:[0.0d,0.0d,-0.4d]}").await;
         tokio::time::sleep(Duration::from_secs(2)).await;
-        self.seated("on its way back", true, 6.).await;
+        self.seated("on its way back", true, 1.5).await;
         let mark = self.mark();
         note("cart.txt", &format!("     {}", rcon(&format!("kick {} rig", self.name)).await));
         let gone = self.event(mark, |event| matches!(event, SessionEvent::Disconnected(_))).await;
@@ -214,8 +216,8 @@ impl Bot {
         };
         let bot = Bot { label: self.label.clone(), name: self.name.clone(), session, events, logged: Default::default(), raw: self.raw.clone(), wire: self.wire.clone(), flow: self.flow.clone() };
         tokio::time::sleep(Duration::from_secs(4)).await;
-        // The server keeps the seat of a player who leaves, and the cart with it.
-        bot.seated("joined again after the kick: in the cart it left in", true, 0.1).await;
+        // The server keeps the seat of a player who leaves, and the cart with it, which still rolls.
+        bot.seated("joined again after the kick: in the cart it left in", true, 1.5).await;
         bot.rides("the rest of the way", "[-0.4d,0.0d,-0.4d]", "0.5 -60 4.5").await;
         bot.act(GameAction::Dismount).await;
         tokio::time::sleep(Duration::from_secs(2)).await;

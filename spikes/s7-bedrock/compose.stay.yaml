@@ -33,12 +33,14 @@ services:
     # The JDK's image, by the rig's own pin: `measure` needs its jcmd. The program is stay.sh's build.
     image: &jdk eclipse-temurin@sha256:80f67fb3d6f76e2d817d98a4cc2a9cf05f054d4e6adc5e2144bde671d722e63f
     user: "1000:1000"
-    command: ["sh", "-c", "cp /app/s7-bedrock /tmp/ && exec /tmp/s7-bedrock chain translator:25568 .AfkBot1 $$S7_STEPS"]
+    command: ["sh", "-c", "cp /app/s7-bedrock /tmp/ && exec /tmp/s7-bedrock $$S7_WAY $$S7_STEPS"]
     environment:
       S7_OUT: /out
       S7_RCON: "paper:25575"
       S7_RCON_PASSWORD: /console/password
       S7_STEPS: "${S7_STEPS:-stay:10/2}"
+      # Or "direct paper:25565 AfkBot1": the same steps without the translator, to compare with.
+      S7_WAY: "${S7_WAY:-chain translator:25568 .AfkBot1}"
     networks: [rig]
     dns: ["127.0.0.1"]
     volumes: ["console:/console:ro", "${S7_RUN}:/out", "${S7_APP}:/app:ro"]
