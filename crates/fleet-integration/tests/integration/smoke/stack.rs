@@ -32,6 +32,7 @@ use super::holders;
 /// The images `just test-stack` builds before the tests run.
 pub(crate) const SERVER_IMAGE: &str = "afkfleet-server:dev";
 pub(crate) const AGENT_IMAGE: &str = "afkfleet-agent:dev";
+pub(crate) const TRANSLATOR_IMAGE: &str = "afkfleet-translator:dev";
 /// The config paths inside the containers.
 pub(crate) const SERVER_CONFIG: &str = "/etc/afkfleet/server.toml";
 pub(crate) const AGENT_CONFIG: &str = "/etc/afkfleet/agent.toml";
@@ -41,17 +42,20 @@ pub(crate) const QUICK: Duration = Duration::from_secs(60);
 pub(crate) const SLOW: Duration = Duration::from_secs(240);
 
 /// The release's files the copy holds, from `deploy/`.
-const DEPLOY_FILES: [&str; 10] = [
+const DEPLOY_FILES: [&str; 13] = [
     "compose.yaml",
     "compose.edge.yaml",
     "compose.caddy.yaml",
     "compose.loopback.yaml",
     "compose.grpc.yaml",
+    "compose.agent.yaml",
+    "compose.bedrock.yaml",
     "Caddyfile",
     "setup.sh",
     "files.sh",
     "prod/server.toml",
     "prod/agent.toml",
+    "prod/agent.remote.toml",
 ];
 
 /// Which proxy path a stack takes (U5, S16).
@@ -108,6 +112,8 @@ pub(crate) struct Spec {
     /// Remote agents: the name the server certificate gives them and the
     /// host port their gRPC port is published on.
     pub(crate) grpc: Option<(&'static str, u16)>,
+    /// The translator beside the agent (`compose.bedrock.yaml`; ADR-0067).
+    pub(crate) translator: bool,
     /// One more compose file of the test's own, [`EXTRA_FILE`], made by
     /// this for the stack's addresses and read last (the chaos tests'
     /// Minecraft server, second agent and capped volumes; ADR-0033). A
@@ -221,6 +227,7 @@ impl Stack {
             make_backups: true,
             ops: false,
             grpc: None,
+            translator: false,
             extra: None,
         })
     }
@@ -231,7 +238,7 @@ impl Stack {
         assert_eq!(
             std::env::var("AFKFLEET_SMOKE_IMAGES_BUILT").as_deref(),
             Ok("1"),
-            "run the smoke tests with `just test-stack`, which builds both images first"
+            "run the smoke tests with `just test-stack`, which builds the images first"
         );
         let Spec { path, project, .. } = spec;
         let setup = if spec.extra.is_some() {
@@ -592,6 +599,11 @@ fn env_file(spec: Spec, net: Net, backups: Option<&Path>) -> String {
     } else {
         ""
     };
+    let translator = if spec.translator {
+        ":compose.bedrock.yaml"
+    } else {
+        ""
+    };
     // Last, so it has the last word over the override too.
     let extra = if spec.extra.is_some() {
         format!(":{EXTRA_FILE}")
@@ -601,7 +613,7 @@ fn env_file(spec: Spec, net: Net, backups: Option<&Path>) -> String {
     let mut env = format!(
         "COMPOSE_PROJECT_NAME={project}\n\
          COMPOSE_PATH_SEPARATOR=:\n\
-         COMPOSE_FILE={files}{grpc}:compose.override.yaml{extra}\n\
+         COMPOSE_FILE={files}{grpc}{translator}:compose.override.yaml{extra}\n\
          AFKFLEET_SERVER_IMAGE={SERVER_IMAGE}\n\
          AFKFLEET_AGENT_IMAGE={AGENT_IMAGE}\n\
          AFKFLEET_DOMAIN=localhost\n\
@@ -627,6 +639,9 @@ fn env_file(spec: Spec, net: Net, backups: Option<&Path>) -> String {
     );
     if let Some(backups) = backups {
         let _ = writeln!(env, "AFKFLEET_BACKUPS_DIR={}", backups.display());
+    }
+    if spec.translator {
+        let _ = writeln!(env, "AFKFLEET_TRANSLATOR_IMAGE={TRANSLATOR_IMAGE}");
     }
     if let Some((name, port)) = spec.grpc {
         let _ = writeln!(
@@ -720,6 +735,7 @@ mod tests {
             make_backups: true,
             ops: true,
             grpc: Some(("ops-grpc.test", 17443)),
+            translator: false,
             extra: None,
         };
         let grpc = fs::read_to_string(repo().join("deploy/compose.grpc.yaml")).unwrap();

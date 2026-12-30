@@ -63,6 +63,7 @@ async fn slow_ops_restore_after_a_crash() {
         make_backups: false,
         ops: true,
         grpc: None,
+        translator: false,
         extra: None,
     });
     stack.set_up_as(Root::Sudo);
@@ -250,6 +251,7 @@ async fn slow_ops_new_host_from_the_keys_copy() {
         make_backups: true,
         ops: true,
         grpc,
+        translator: false,
         extra: None,
     });
     old.set_up_with(Root::No, names);
@@ -286,6 +288,7 @@ async fn slow_ops_new_host_from_the_keys_copy() {
         make_backups: false,
         ops: true,
         grpc,
+        translator: false,
         extra: None,
     });
     forbid_the_keys(&mut new, &copy);

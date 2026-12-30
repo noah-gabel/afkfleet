@@ -6,7 +6,9 @@
 #   AFKFLEET_AGENT__CONTROL_PLANE__URL        https://<a name the server's certificate names>:7443
 #   AFKFLEET_CA_CERT_FILE                     the server's CA certificate (ca.crt), copied here
 # and, as env.example explains them, AFKFLEET_AGENT_MEMORY, AFKFLEET_AGENT_CPUS,
-# AFKFLEET_AGENT_PIDS and AFKFLEET_AGENT__CONTROL_PLANE__PUBLIC_TARGETS.
+# AFKFLEET_AGENT_PIDS and AFKFLEET_AGENT__CONTROL_PLANE__PUBLIC_TARGETS. With
+# :compose.bedrock.yaml behind it in COMPOSE_FILE the translator runs beside
+# the agent, and AFKFLEET_TRANSLATOR_MEMORY, _CPUS and _PIDS are its limits.
 # AFKFLEET_AGENT_IMAGE stays unset: a release's files pin the agent's image by
 # its digest in the line below, and a line in .env would replace that pin.
 # The CA certificate is a compose secret from a file on this host, which
@@ -44,6 +46,8 @@ services:
         target: fleet_ca_cert
     tmpfs:
       - /tmp:size=1m,noexec,nosuid,nodev
+    # Named, so that compose.bedrock.yaml adds its network to this one.
+    networks: [default]
     stop_grace_period: 20s
     mem_limit: ${AFKFLEET_AGENT_MEMORY:-512m}
     memswap_limit: ${AFKFLEET_AGENT_MEMORY:-512m}

@@ -469,6 +469,7 @@ impl Chaos {
             make_backups: true,
             ops: true,
             grpc: None,
+            translator: false,
             extra: Some(extra),
         });
         if capped {
