@@ -27,6 +27,7 @@
 //! reqwest's error text. A successful call logs nothing.
 
 mod answers;
+mod bedrock;
 mod client;
 mod wire;
 
@@ -45,6 +46,7 @@ use tracing::debug;
 use zeroize::Zeroizing;
 
 use self::answers::Answer;
+pub use self::bedrock::BedrockKeySource;
 pub use self::client::BuildError;
 use self::client::{HttpClient, Timeouts};
 use self::wire::{
