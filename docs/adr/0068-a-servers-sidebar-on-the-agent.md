@@ -24,7 +24,7 @@ A sidebar isn't one packet. It's an objective in a slot, an entry a line, and of
 `SessionHandle::sidebar()` answers a `Sidebar`: the lines, and `read(&Label, ValueKind)` for any label. So several values are of one moment, one job on the host thread is enough, and no label reaches fleet-mc.
 
 - **It's a required method** (decided after the review). As a provided one it answered "not known" for every type that wraps a session and forgets to hand it on, without an error. Now such a type doesn't compile.
-- **A look can fall between two packets that belong together** (a team's new prefix and its entry's new score). So whoever sends a value on, stores it or acts on it waits until it stood for two looks, a game tick or more apart. That belongs to the next part, and the port's doc says it.
+- **A look can fall between two packets that belong together** (a team's new prefix and its entry's new score). So whoever sends a value on, stores it or acts on it waits until it stood for two looks some time apart. That makes half a line unlikely and never impossible: a lost network segment comes again after 200 ms or more, and a plugin may send the two halves in different ticks. How long is the caller's to choose, and for a value that's only shown a second is better than a tick. That belongs to the next part, and the port's doc says it.
 - A bot that isn't in the world knows no sidebar, and that is an answer, not an error.
 
 ### H3. A value is found by its label, at the start of exactly one line
@@ -39,7 +39,7 @@ Never by the line's place or an icon (the user's rule).
 `ValueRead` is `Read` (the value and the server's own text of it), `OwnText` (the line is there, its value can't be read for certain), `Missing` (no such line, or no sidebar) or `NotKnown` (nobody can say).
 
 - **Amounts go through `script::amount::parse_amount`:** there is no second parser. Without a known decimal mark both are tried, and only an amount with one reading is read: `270,30M` is, `1.234` is the server's text. `ValueKind::Amount { mark }` lets a preset say which.
-- **A dash right behind the label's last letter or digit is no minus sign** (the review's finding): `Money-270,30M` and `Lobby 1-5` answer with the server's own text, `Money -5` is −5. The reader and the coordinates rule share one function for it (`is_a_sign_behind`), held equal to the script engine's `find_amount` over every printable ASCII character by a test. `find_amount` itself isn't shared: it leaves out letters beyond ASCII on purpose, and sharing it would change what stored scripts read.
+- **A dash right behind the label is a minus sign only where the label ends in `:` or `=`** (both reviews' findings, `Label::is_parted_by_a_dash`): `Money-270,30M`, `Lobby 1-5` and `Guthaben €-270,30M` answer with the server's own text, `Money -5` and `Money:-5` are −5. Anywhere else on a line the coordinates rule asks `is_a_sign_behind`, which a test holds equal to the script engine's `find_amount` over every printable ASCII character. `find_amount` itself isn't shared: it leaves out letters beyond ASCII on purpose, and sharing it would change what stored scripts read.
 - An icon behind the label, a cut text or a value over 64 characters is the server's text: `1<icon>5` isn't 15.
 - **A score alone is never a value,** since many servers number their lines with it. A fixed number text is one; behind another value the two are one text and no number.
 - A formatting code counts inside one piece of text alone, as a client reads it. Otherwise `1§` and `50M` would read as 10 million.
@@ -50,7 +50,9 @@ A number is given only from text a player reads as it's written. These are `Piec
 - **a font of the server's own** (any but none, `default` and `uniform`);
 - **obfuscated text** (the review's finding: a player sees noise, and the bot read the digits under it);
 - **struck-through text** (my decision: a crossed-out amount is an old price, not the balance);
-- **characters drawn as a gap:** the Hangul fillers, a tab, a line break, every other control character, a soft hyphen and the like.
+- **characters drawn as a gap:** the Hangul fillers, a tab, a line break, every other control character, a soft hyphen and the like;
+- **a character that turns the text round** (the twelve bidirectional controls; the second review's finding): a player may read the digits behind it in another order;
+- **every character of a masked text,** the ones without a width too: in a font of the server's own the pack decides what they look like.
 
 A style reaches a text by itself, from its parent, as a translation's argument or as a raw code (`§k`, `§m`, in either case of the letter) in a text azalea doesn't split; each way is masked, and `false` or `§r` takes it back. A key's name, an unresolved score, selector or NBT value, a sprite, a head and a decimal number among a translation's arguments are icons too.
 
@@ -67,7 +69,7 @@ The board notes when it was told each thing. A line is known once everything it'
 | one without a name | anything | everything, the bot's own team or every team's slot included |
 
 - A label is `Missing` only while every line is known and the objective was added after the last lost packet that may have added an entry to it.
-- **A member the board had no room for** makes only the owners without a record unknown (`lacks_members`), not every line.
+- **A member the board had no room for** makes only the owners without a record unknown (`lacks_members`), not every line. That doubt stays until the board begins anew, also once every team is gone: it errs on the safe side, and few servers have more than 4,096 members. A kept owner whose team is removed meanwhile becomes unknown too.
 - The last value is never kept over a lost packet: it would show an old value as current.
 
 ### H7. The board begins anew at a configuration's start and at every login, never at a respawn
@@ -76,10 +78,10 @@ A line of the last server is never read as the next one's. A world change keeps 
 ### H8. A line that reads as coordinates is never given out, not as text either
 It tells where a base is, and a line given out can't be taken back. Such a line is `SidebarLine::Coordinates` without its text, a read of it is `NotKnown`, and `Debug` of a `Sidebar` or a `Board` doesn't print it.
 
-**The rule is wide on purpose** (`hud/coordinates.rs`, whose header is the full list). A line reads as coordinates with an axis and its number (`X: 100`, `y 64`), two directions with a number each, a word for coordinates and a number, a word for a place and two, or numbers in a row with nothing but spaces and marks between them. Two numbers are let through only where one mark says what else they are: a count of a whole or a range where the first isn't above the second (`12/40`, `1-5`), a product, a clock's time, a full date, a version.
+**The rule is wide on purpose** (`hud/coordinates.rs`, whose header is the full list). A line reads as coordinates with an axis and its number (`X: 100`, `y 64`), two directions with a number each, a word for coordinates and a number, a word for a place and two, or numbers in a row with nothing but spaces and marks between them. Two numbers are let through only where one mark says what else they are: a count of a whole or a range where the first isn't above the second (`12/40`, `1-5`), a product, a clock's time, a full date, a version. With one comma or dot between them, digits are one number while some server would write an amount so: `270,30` and `1,234` are, `1234,5678` and `1234,567` aren't (the second review's finding: `Base 1234,5678` was read as the amount 1234.5678). A first number glued to a word counts in the row (`Base100/64/200`).
 
-- **What that costs:** an amount with spaces between its groups can't be read from 1,000 up (`1 234 567`); a label that ends in a number (`Top 1 500`); kills and deaths where the first is higher (`12/5`); a value and its change; three measurements in a row.
-- **What it can't tell:** a place written as something servers show far more often is let through: `1234/5678`, `1234-5678`, `100x200`, `10:20:30`, `10.64.20`, `100,120,200`, `X100`, one direction alone.
+- **What that costs:** an amount with spaces between its groups can't be read from 1,000 up (`1 234 567`); nor can one printed ungrouped with three decimals from 1,000 up (`1234.567`), or with four decimals or more behind three digits; a label that ends in a number (`Top 1 500`); kills and deaths where the first is higher (`12/5`); a value and its change; three measurements in a row; a duration of weeks and seconds alone (`2w 10s`, written as west and south are).
+- **What it can't tell:** a place written as something servers show far more often is let through: `100,200` (as `270,30` is written), `1234/5678`, `1234-5678`, `100x200`, `10:20:30`, `10.64.20`, `100,120,200`, `X100`, one direction alone, a height with both directions as units (`64Y 100W 200S`), and axes in letters the rule's folding doesn't know.
 
 ### H9. Every bound is a constant, and what goes beyond is dropped and counted
 A server chooses how much it tells.
@@ -134,4 +136,4 @@ The agent's side that asks for a preset's labels, waits for two looks and sends 
 ## What was run
 On vanilla 26.4.1, the slow scenario `slow_sidebar_on_vanilla` reads a line built in every way S5 names: the owner's name, a display name in two colours, a fixed number, a team's prefix and suffix, an icon in front of the label, a translation with its fallback, a formatting code, the objective's own format, and the first preset's server's form (everything in the prefix, a blank number, a dark shadow). It holds a hidden and a crossed-out amount back, sees a changed value about 29 ms after its command, keeps every line over a world change, holds a line with coordinates back, and after an icon azalea can't read knows exactly the lines the server said again.
 
-The board's property test compares what's known behind a loss with a board that heard everything. Mutations by hand on the coordinates rule (30), the board (21), the text (6) and the reader (2) each fail a test. The fuzz target ran ten minutes on all packets and ten on the five scoreboard packets alone, and found nothing.
+The board's property test compares what's known behind a loss with a board that heard everything, and asks that one case in forty reads a value behind a loss and one in forty finds one missing. Mutations by hand in three rounds, 92 in all, most of them on the coordinates rule and the board, each fail a test. The fuzz target ran ten minutes on all packets and ten on the five scoreboard packets alone, and found nothing.

@@ -114,10 +114,10 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **What a line looks like, and when it's known, is fleet-core's `Board` to say** (`hud/board.rs`), never fleet-mc's. fleet-mc's `hud` tells it the packets in their order, the unread ones in their places. A packet that tells of the scoreboard joins `hud`'s `TELLS`, with what a lost one may have changed.
 - **A server's text of which a value is read goes through `hud/text.rs`,** never through `render_within`: the chat's renderer drops fonts and icons without a trace, and `1<icon>5` would read as 15.
 - **What a player can't read as it's written is `Piece::Masked`, never text.** A new style or code that hides or voids text joins `Look` in fleet-mc's `hud/text.rs`, and `push` in fleet-core's for raw codes.
-- **Whether a `-` is a sign is `hud/reader.rs`'s `is_a_sign_behind`,** held equal to `find_amount` over ASCII by a test. Never a third rule.
+- **Whether a `-` is a sign has two rules in `hud/reader.rs`, and never a third:** right behind a label `Label::is_parted_by_a_dash` (a sign only behind `:` and `=`), anywhere else on a line `is_a_sign_behind`, held equal to `find_amount` over ASCII by a test.
 - **A line form the coordinates rule gets wrong is a case in one of its three tables first,** and a cost or a gap in the module's header (`hud/coordinates.rs`). `Debug` of anything that holds a sidebar's lines never prints one that reads as coordinates.
 - **Work that looks at everything the board keeps is done once for a packet, never for each name in it:** a server chooses how many there are.
-- **A value read from a look is sent on, stored or acted on only once it stood for two looks,** a game tick or more apart: a look can fall between two packets that belong together.
+- **A value read from a look is sent on, stored or acted on only once it stood for two looks some time apart** (a second, not a tick, for a value that's only shown): a look can fall between two packets that belong together, and a lost segment comes again only after 200 ms or more.
 
 ## Crate-local `clippy.toml` files
 **Crate-local `clippy.toml` files** (`fleet-core`, `fleet-mc`, …) must repeat every setting of the root `clippy.toml`: the test allowances and the `disallowed-methods` bans. Clippy reads only the nearest file and doesn't merge them. `just scripts-test` fails when one is missing (`scripts/clippy-config.mjs`, ADR-0011).
