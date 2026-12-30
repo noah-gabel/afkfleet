@@ -5,9 +5,10 @@
 //!
 //! What stands in for what: a hung session is the fake's, whose ticks stop;
 //! a thread the agent can't stop is one of those sessions, counted as
-//! fleet-mc's pool counts it ([`Ledger::abandoned`]); the watchdog waits a
-//! second instead of thirty; and the agent's next process is its next run
-//! from the same files. The server, the stream, the runtime, the agent's run
+//! fleet-mc's pool counts it ([`Ledger::abandoned`]); the watchdog waits two
+//! seconds instead of thirty, for ticks and for packets alike, as it waits
+//! equally long for both by default; and the agent's next process is its next
+//! run from the same files. The server, the stream, the runtime, the agent's run
 //! with its exit, and the file with the notes are the real ones.
 
 use core::time::Duration;
@@ -27,12 +28,12 @@ const KEPT_HANGING: BotState = BotState::Failed {
     reason: FailReason::ConnectionHung,
 };
 
-/// Room for the case's bots, a session that hangs is given up after a second,
-/// and a bot's second attempt comes only after a case has long ended: what
+/// Room for the case's bots, a session that hangs is given up after two
+/// seconds, and a bot's second attempt comes only after a case has long ended: what
 /// connects a bot again is its agent's next run.
 fn options() -> RunOptions {
     RunOptions {
-        watchdog: Duration::from_secs(1),
+        watchdog: Duration::from_secs(2),
         retry: RetryPolicy::try_new(
             Duration::from_mins(5),
             Duration::from_mins(15),

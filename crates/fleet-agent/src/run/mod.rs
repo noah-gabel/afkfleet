@@ -63,9 +63,14 @@ use crate::signals::ShutdownSignals;
 /// exit code is decided, so nothing stuck can keep the process alive.
 ///
 /// It's the last part of the agent's worst-case shutdown, after the shutdown
-/// timeout and the reply timeout, so Docker's `stop_grace_period` must be
-/// longer than all three (ADR-0014).
+/// timeout, the reply timeout and, in a managed agent, [`LAST_NOTES`], so
+/// Docker's `stop_grace_period` must be longer than all of them (ADR-0014).
 pub const RUNTIME_SHUTDOWN: Duration = Duration::from_secs(1);
+
+/// How long a managed agent's end waits, once no bot is left, until what's
+/// noted of its bots' hangs is written (P18.49): a disk that doesn't answer
+/// holds it up no longer.
+pub const LAST_NOTES: Duration = Duration::from_secs(2);
 
 /// Everything a run is built from.
 pub struct RunParts<C, D, S, H> {

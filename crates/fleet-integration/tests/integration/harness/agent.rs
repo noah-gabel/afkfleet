@@ -62,8 +62,8 @@ pub(crate) struct RunOptions {
     /// Whether the metrics endpoint listens, on a loopback port of its own:
     /// off, as without `[metrics]`, but where a case scrapes it (P13.4).
     pub(crate) metrics: bool,
-    /// `[runtime] watchdog_timeout`: the default, but where a case's sessions
-    /// hang.
+    /// `[runtime] watchdog_timeout` and `packet_liveness_timeout`, which are
+    /// the same by default too: the default, but where a case's sessions hang.
     pub(crate) watchdog: Duration,
 }
 
@@ -314,6 +314,7 @@ where
         runtime: RuntimeConfig {
             max_bots: NonZeroUsize::new(options.capacity).unwrap(),
             watchdog_timeout: options.watchdog,
+            packet_liveness_timeout: options.watchdog,
             ..RuntimeConfig::default()
         },
         mc: McConfig::default(),

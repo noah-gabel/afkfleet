@@ -17,7 +17,6 @@
 //!    may have left open, so the server sees it end; then the fleet's
 //!    shutdown, as standalone.
 
-use core::time::Duration;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -34,7 +33,7 @@ use super::finish::{Timeouts, finish};
 use super::heartbeat::beat;
 use super::specs::StartupError;
 use super::watch::{ManagedTasks, watch};
-use super::{Managed, Outcome, RunParts, events};
+use super::{LAST_NOTES, Managed, Outcome, RunParts, events};
 use crate::config::{AgentConfig, ControlPlaneConfig};
 use crate::diagnostics::{self, HostDiagnostics};
 use crate::enroll::client::server_name;
@@ -169,10 +168,6 @@ struct KeptHangs {
 }
 
 impl KeptHangs {
-    /// How long the run's end waits for the last write: a disk that hangs
-    /// holds nothing up.
-    const END: Duration = Duration::from_secs(2);
-
     /// Reads what the agent's last run noted beside `cert_file`, as of this
     /// run's `anchor`, and keeps it there from now on.
     async fn start(cert_file: &Path, anchor: DateTime<Utc>) -> Self {
@@ -184,10 +179,11 @@ impl KeptHangs {
         Self { notes, task, stop }
     }
 
-    /// Once no bot is left: writes what the last removals changed.
+    /// Once no bot is left: writes what the last removals changed, within
+    /// [`LAST_NOTES`].
     async fn end(mut self) {
         self.stop.cancel();
-        let _ = tokio::time::timeout(Self::END, self.task.join_next()).await;
+        let _ = tokio::time::timeout(LAST_NOTES, self.task.join_next()).await;
         self.task.shutdown().await;
     }
 }
