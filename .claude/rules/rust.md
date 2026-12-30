@@ -110,6 +110,12 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
   - An action that predicts slots names them to `OwnSlots::predicted`, and its fate goes to `OwnSlots::ended`. Whatever ends a container on the bot alone, without a close to the server, leaves `hidden` set: no click is believed until the server opens or closes one, or the bot sends a close.
   - What a look reads of an item has a bound a server can't raise: texts through `render_within`, enchantments through `MOST_LISTED`, and a name's length is looked at before its text is made.
 
+## The watchdog and a bot's hangs (ADR-0069)
+- **A session is judged in `stall`** (fleet-runtime's `actor/watchdog.rs`), as of the moment the watchdog's look was due, never of now. Only the time the session ticked counts against its server: a new stamp is compared with the last tick, never with the look. A test that leaps over time is a machine that stood still; one that means a running machine steps a second at a time.
+- **The tick and the world stamps come from the App's `GameTick` alone** (`LivenessPlugin`), never from azalea's `Event::Tick`, which comes only while the bot is in a world.
+- **Only a hung session counts as a hang** (`WatchdogTimeout`); a silent server, a dead link and a bot kept in no world are `LivenessTimeout` and never do (the user's rule, 2026-12-30). Only a deliberate start begins a bot's hangs anew, never anything a server can cause.
+- **What of a bot's hangs outlives its agent is `HangNote`'s to say** (fleet-core): when they were, and never what became of the bot. An actor notes it before it reports or does anything about a new state (`HangNotes`), and whether it stops a bot is worked out where the bot starts. A new way for a bot's run to begin or end asks `HangNote` too.
+
 ## Crate-local `clippy.toml` files
 **Crate-local `clippy.toml` files** (`fleet-core`, `fleet-mc`, …) must repeat every setting of the root `clippy.toml`: the test allowances and the `disallowed-methods` bans. Clippy reads only the nearest file and doesn't merge them. `just scripts-test` fails when one is missing (`scripts/clippy-config.mjs`, ADR-0011).
 
