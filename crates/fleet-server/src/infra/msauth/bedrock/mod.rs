@@ -159,7 +159,7 @@ impl Endpoints {
     }
 }
 
-/// The Bedrock adapter; see the [module docs](self).
+/// The Bedrock adapter; its module says which requests it sends, and where.
 pub struct ReqwestBedrockAuth {
     client: HttpClient,
     app: BedrockClient,
