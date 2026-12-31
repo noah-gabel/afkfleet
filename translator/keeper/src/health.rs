@@ -25,15 +25,25 @@ fn knock_within(address: SocketAddr, patience: Duration) -> io::Result<()> {
     let mut knock = TcpStream::connect_timeout(&address, patience)?;
     knock.shutdown(Shutdown::Write)?;
     let mut answer = [0_u8; 512];
+    closes_by(end, |left| {
+        knock.set_read_timeout(Some(left))?;
+        knock.read(&mut answer)
+    })
+}
+
+/// Waits until `read`, which is told how much time is left, says that the other side closed.
+fn closes_by(end: Instant, mut read: impl FnMut(Duration) -> io::Result<usize>) -> io::Result<()> {
     loop {
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        knock.set_read_timeout(Some(left))?;
-        match knock.read(&mut answer) {
+        match read(left) {
             Ok(0) => return Ok(()),
             Ok(_) => {}
+            // A signal cut the wait short, which says nothing about the translator: the wait goes on
+            // for the time that's left.
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             // It closed without a goodbye: its loop did that too.
             Err(error) if error.kind() == io::ErrorKind::ConnectionReset => return Ok(()),
             Err(error) => return Err(error),
@@ -118,6 +128,34 @@ mod tests {
             "{error:?}"
         );
         talks.join().unwrap();
+    }
+
+    /// CI met it once: a read that a signal interrupted was taken for a translator that isn't well.
+    #[test]
+    fn a_wait_that_a_signal_cut_short_goes_on() {
+        let mut answers = vec![
+            Ok(0),
+            Err(io::ErrorKind::Interrupted.into()),
+            Err(io::ErrorKind::Interrupted.into()),
+        ];
+
+        closes_by(Instant::now() + LONG, |_| answers.pop().unwrap()).unwrap();
+
+        assert!(answers.is_empty(), "it stopped before the close");
+    }
+
+    #[test]
+    fn a_wait_that_signals_keep_cutting_short_still_ends_in_time() {
+        let started = Instant::now();
+
+        let error = closes_by(started + SHORT, |left| {
+            thread::sleep(left.min(Duration::from_millis(10)));
+            Err(io::ErrorKind::Interrupted.into())
+        })
+        .unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(started.elapsed() >= SHORT, "it gave up early");
     }
 
     #[test]
