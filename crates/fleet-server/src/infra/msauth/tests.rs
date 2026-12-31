@@ -28,6 +28,7 @@ use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, 
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use secrecy::SecretString;
 
+use super::oauth::SCOPE;
 use super::*;
 use crate::ports::msauth::{MAX_ANSWER_BYTES, XboxRefusal};
 
@@ -45,7 +46,7 @@ const PROFILE_PATH: &str = "/minecraft/profile";
 /// Bounds for calls that should succeed or fail on their own. The connect
 /// bound is the production one: Windows takes about 2 s to report a refused
 /// connection.
-fn quick() -> Timeouts {
+pub(super) fn quick() -> Timeouts {
     Timeouts {
         connect: Duration::from_secs(5),
         request: Duration::from_secs(8),
@@ -54,33 +55,33 @@ fn quick() -> Timeouts {
     }
 }
 
-fn start() -> DateTime<Utc> {
+pub(super) fn start() -> DateTime<Utc> {
     DateTime::from_timestamp(1_700_000_000, 0).unwrap()
 }
 
-fn after(secs: u64) -> DateTime<Utc> {
+pub(super) fn after(secs: u64) -> DateTime<Utc> {
     add(start(), Duration::from_secs(secs))
 }
 
 // --- Answers ---------------------------------------------------------------
 
-fn device_answer(device_code: &str, user_code: &str) -> String {
+pub(super) fn device_answer(device_code: &str, user_code: &str) -> String {
     format!(
         r#"{{"user_code":"{user_code}","device_code":"{device_code}","verification_uri":"https://www.microsoft.com/link","expires_in":900,"interval":5,"message":"text"}}"#
     )
 }
 
-fn token_answer(access: &str, refresh: &str) -> String {
+pub(super) fn token_answer(access: &str, refresh: &str) -> String {
     format!(
         r#"{{"token_type":"bearer","expires_in":3600,"scope":"service::user.auth.xboxlive.com::MBI_SSL","access_token":"{access}","refresh_token":"{refresh}","user_id":"x"}}"#
     )
 }
 
-fn oauth_error(code: &str) -> String {
+pub(super) fn oauth_error(code: &str) -> String {
     format!(r#"{{"error":"{code}","error_description":"text"}}"#)
 }
 
-fn xbox_answer(token: &str, user_hash: &str) -> String {
+pub(super) fn xbox_answer(token: &str, user_hash: &str) -> String {
     format!(
         r#"{{"IssueInstant":"2026-10-14T00:00:00Z","NotAfter":"2026-10-28T00:00:00Z","Token":"{token}","DisplayClaims":{{"xui":[{{"uhs":"{user_hash}"}}]}}}}"#
     )
@@ -98,7 +99,7 @@ fn profile_answer(id: &str, name: &str) -> String {
     format!(r#"{{"id":"{id}","name":"{name}","skins":[],"capes":[]}}"#)
 }
 
-fn secret(text: &str) -> SecretString {
+pub(super) fn secret(text: &str) -> SecretString {
     SecretString::from(text.to_owned())
 }
 
@@ -106,28 +107,30 @@ fn secret(text: &str) -> SecretString {
 
 /// What the fake answers a request with.
 #[derive(Debug, Clone)]
-enum Reply {
+pub(super) enum Reply {
     /// This status and body.
     Answer(u16, String),
     /// Nothing, ever.
     Hang,
     /// A 302 to this path.
     RedirectTo(&'static str),
+    /// This status, Xbox Live's code in its header, and this body.
+    Refuse(u16, &'static str, String),
 }
 
 /// A request the fake received.
 #[derive(Debug, Clone)]
-struct Seen {
-    method: String,
-    path: String,
-    query: Option<String>,
-    headers: HeaderMap,
-    body: Vec<u8>,
+pub(super) struct Seen {
+    pub(super) method: String,
+    pub(super) path: String,
+    pub(super) query: Option<String>,
+    pub(super) headers: HeaderMap,
+    pub(super) body: Vec<u8>,
 }
 
 impl Seen {
     /// The body as a form, decoded.
-    fn form(&self) -> HashMap<String, String> {
+    pub(super) fn form(&self) -> HashMap<String, String> {
         let text = String::from_utf8(self.body.clone()).unwrap();
         reqwest::Url::parse(&format!("http://fake.example.com/?{text}"))
             .unwrap()
@@ -137,11 +140,11 @@ impl Seen {
     }
 
     /// The body as JSON.
-    fn json(&self) -> serde_json::Value {
+    pub(super) fn json(&self) -> serde_json::Value {
         serde_json::from_slice(&self.body).unwrap()
     }
 
-    fn header(&self, name: &str) -> &str {
+    pub(super) fn header(&self, name: &str) -> &str {
         self.headers[name].to_str().unwrap()
     }
 }
@@ -156,7 +159,7 @@ struct Script {
 }
 
 /// The fake on `127.0.0.1:0`; dropping it stops the server.
-struct Fake {
+pub(super) struct Fake {
     address: SocketAddr,
     script: Arc<Mutex<Script>>,
     server: tokio::task::JoinHandle<()>,
@@ -169,7 +172,7 @@ impl Drop for Fake {
 }
 
 impl Fake {
-    async fn start() -> Self {
+    pub(super) async fn start() -> Self {
         let script = Arc::new(Mutex::new(Script::default()));
         let router = Router::new()
             .fallback(handle)
@@ -186,7 +189,7 @@ impl Fake {
         }
     }
 
-    fn reply(&self, path: &str, reply: Reply) {
+    pub(super) fn reply(&self, path: &str, reply: Reply) {
         self.script
             .lock()
             .unwrap()
@@ -196,7 +199,7 @@ impl Fake {
             .push_back(reply);
     }
 
-    fn answer(&self, path: &str, status: u16, body: &str) {
+    pub(super) fn answer(&self, path: &str, status: u16, body: &str) {
         self.reply(path, Reply::Answer(status, body.to_owned()));
     }
 
@@ -204,15 +207,15 @@ impl Fake {
         self.script.lock().unwrap().advance = Some((clock.clone(), by));
     }
 
-    fn seen(&self) -> Vec<Seen> {
+    pub(super) fn seen(&self) -> Vec<Seen> {
         self.script.lock().unwrap().seen.clone()
     }
 
-    fn paths(&self) -> Vec<String> {
+    pub(super) fn paths(&self) -> Vec<String> {
         self.seen().into_iter().map(|seen| seen.path).collect()
     }
 
-    fn base(&self) -> String {
+    pub(super) fn base(&self) -> String {
         format!("http://{}", self.address)
     }
 
@@ -270,6 +273,12 @@ async fn handle(State(script): State<Arc<Mutex<Script>>>, request: Request) -> R
         Some(Reply::Answer(status, body)) => {
             (StatusCode::from_u16(status).unwrap(), body).into_response()
         }
+        Some(Reply::Refuse(status, xerr, body)) => (
+            StatusCode::from_u16(status).unwrap(),
+            [("X-Err", xerr)],
+            body,
+        )
+            .into_response(),
         Some(Reply::Hang) => std::future::pending().await,
         Some(Reply::RedirectTo(path)) => {
             (StatusCode::FOUND, [(header::LOCATION, path)], "").into_response()
@@ -393,7 +402,7 @@ fn untrusted_tls() -> SocketAddr {
 
 /// `call`, which must end on its own within 5 s: a test of a bound fails
 /// instead of hanging when the bound is broken.
-async fn within<T>(call: impl core::future::Future<Output = T>) -> T {
+pub(super) async fn within<T>(call: impl core::future::Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(5), call)
         .await
         .expect("the call ended within 5 s")
@@ -918,11 +927,10 @@ async fn the_production_client_refuses_plain_http() {
         .post(format!("{}{DEVICE_PATH}", fake.base()))
         .form(&[("client_id", CLIENT_ID)]);
 
-    let result = adapter
-        .exchange(Endpoint::DeviceCode, request, |answer| {
-            answers::device_flow(answer, start())
-        })
-        .await;
+    let result = exchange(Endpoint::DeviceCode, request, |answer| {
+        answers::device_flow(answer, start())
+    })
+    .await;
 
     assert!(result.is_err(), "{result:?}");
     assert!(fake.seen().is_empty());
