@@ -667,6 +667,15 @@ test-ci:
     cargo nextest run --workspace {{ linux_exclude }} --profile ci
     cargo test --workspace --exclude {{ desktop }} --doc
 
+# CI runs the Windows tests in three parts, side by side (ci.yml's test-windows job). nextest's
+# `slice:` takes every third test of the whole list, after the profile's filter, so parts 1, 2
+# and 3 together run each test of test-ci's first line exactly once. The doctests aren't
+# nextest's: the first part runs `doctest` beside its own. scripts/ci-windows-parts.test.mjs
+# holds this line, the parts and the required check together.
+# One of the three parts of test-ci's tests: `just test-ci-part 2`.
+test-ci-part part:
+    cargo nextest run --workspace {{ linux_exclude }} --profile ci --partition slice:{{ part }}/3
+
 # `spikes/toolchain-check` is no member of the workspace, so nothing else builds it. A
 # pin that fails here isn't merged (ADR-0055, Z3). The second line runs the unit tests of
 # the crate's fetch-token, the real-account check's token step: they reach no network.
