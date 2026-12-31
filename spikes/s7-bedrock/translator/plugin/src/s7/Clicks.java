@@ -34,7 +34,7 @@ final class Clicks {
     private static final int DROP = 3;
 
     /** Java's kinds of click: a mouse button, shift, a number key, Q. */
-    private static final int PICKUP = 0;
+    static final int PICKUP = 0;
     private static final int QUICK_MOVE = 1;
     private static final int NUMBER_KEY = 2;
     private static final int THROW = 4;
@@ -77,7 +77,10 @@ final class Clicks {
                 session.expected.putAll(expected);
                 session.expected.put(Screens.CURSOR, carried);
                 Plugin.log("click slot=" + slot + " mode=" + mode + " button=" + button);
-                final boolean sent = slot >= 0 && slot < menu.slots() + Screens.OWN && plain(session, menu, slot, mode, button, carried);
+                final Place cursor = Screens.cursor(menu);
+                final int beside = Drops.beside(slot, mode, button, cursor.item().isEmpty() ? 0 : cursor.item().amount());
+                final boolean sent = beside > 0 ? drop(session, beside, cursor)
+                        : slot >= 0 && slot < menu.slots() + Screens.OWN && plain(session, menu, slot, mode, button, carried);
                 session.refused |= !sent;
                 done.run();
             });
@@ -196,7 +199,7 @@ final class Clicks {
         out.write(Types.BYTE, (byte) count);
         slot(out, from);
         out.write(Types.BOOLEAN, false); // randomly
-        send(session, out, 1, true);
+        send(session, out, 1, from.name() != ContainerEnumName.CursorContainer);
         from.container().setItem(from.slot(), with(from.item(), from.item().amount() - count, session.request));
         return true;
     }
@@ -263,7 +266,7 @@ final class Clicks {
         }
     }
 
-    private static BedrockItem with(final BedrockItem item, final int amount, final int netId) {
+    static BedrockItem with(final BedrockItem item, final int amount, final Integer netId) {
         return item.isEmpty() || amount <= 0 ? BedrockItem.empty() : new BedrockItem(item.identifier(), item.data(), (byte) amount,
                 item.tag(), item.canPlace(), item.canBreak(), item.blockingTicks(), item.blockRuntimeId(), netId);
     }
