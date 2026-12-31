@@ -45,3 +45,40 @@ Moved from `CLAUDE.md` word for word; it points here. CLAUDE.md keeps the testin
 ## Screenshot baselines
 - **Reading them before an update** (the user's choice, ADR-0020, U125): a PR that adds, changes or deletes baselines lists every one in its body by row and theme. Before `just shots-update`'s result is committed, the AI reads every new or changed PNG with its diff when there are at most 20. When more change at once, it reads both themes of one row per screen plus every new or deleted one, and lists the rest in the PR as changed but not read. It reads them itself, with no subagents, and screenshots are never uploaded as a CI artifact (`actions/upload-artifact` is approved for the release workflow alone; ADR-0022, U31).
 - The tolerance is none: `threshold: 0`, no `maxDiffPixels` (S131). A row that differs between this PC and CI stops the work and goes to the user.
+
+## Testing conventions
+Moved from `CLAUDE.md` word for word (2026-12-31).
+
+**Where tests go**
+- Unit tests: `#[cfg(test)] mod tests` at the bottom of the file.
+- Component and integration tests: `crates/<crate>/tests/*.rs`.
+- Slow tests (containers, real Minecraft) have names starting with `slow_`.
+- Manual tests need the user's real credentials and have names starting with `manual_`. **Only the user runs them**, with `just test-real-account` (fleet-mc), `just test-ms-account` (fleet-server's Microsoft check) or `just test-managed-account` (fleet-integration's Phase 10 check). The AI never runs those recipes or the `manual` nextest profile, and no other profile includes them.
+
+**How to write them**
+- Names describe behavior, e.g. `login_with_wrong_password_returns_401_and_counts_attempt`.
+- Arrange / Act / Assert, one behavior per test. Use `rstest` `#[case]` for tables.
+- **Time:** `#[tokio::test(start_paused = true)]` plus `tokio::time::advance`. Never a real `sleep`.
+  - **Never paused time with sqlx.** It runs each SQLite connection on a worker thread, so the runtime looks idle while it waits, and paused time would jump ahead and fire its timeouts early. A test that waits for a pool timeout lowers it (`DatabaseOptions`) instead (ADR-0015).
+  - `governor` (rate limits) and `moka` (caches with expiry) keep their own clocks, which paused tokio time doesn't control. Inject a clock for them (governor supports custom clocks), or say under **Decided myself** how else they're tested.
+  - The approved real-time exceptions (the `manual_` tests that wait on Microsoft, fleet-integration's one wait helper, tests over real sockets, the desktop keychain's tests) are in `.claude/rules/testing.md`.
+- **Randomness:** seeded `StdRng`.
+- **The server's time and randomness** come through fleet-core's `Clock` and `SecureRandom` ports. Tests use fleet-testkit's `ManualClock` and `SeededRandom` (`fail_next` for a failing source) and never hard-code `SeededRandom`'s bytes or the IDs made from them; snapshots redact them (ADR-0015).
+- **Property tests:** proptest's default is 256 cases. CI sets `PROPTEST_CASES=1000`.
+
+**Doubles and fixtures**
+- Fakes come from `fleet-testkit`. Use `mockall` only to assert interactions.
+- DB tests use `#[sqlx::test]`, which gives each test a fresh SQLite with migrations applied.
+- Config tests, log tests and HTTP tests have helpers of their own: see `.claude/rules/testing.md`.
+
+**Assertions**
+- Snapshots use `insta` with redactions for IDs and timestamps. **Never accept them blindly.** You can't use the interactive `cargo insta review`, so:
+  1. Run the tests and read every `.snap.new` file.
+  2. Accept with `cargo insta accept` only when the content is right.
+  3. List every new or changed snapshot in the PR description. The user reviews them in the PR diff.
+- Every error path of a public function has a test. Every bug fix starts with a failing regression test.
+
+**Hard rules**
+- `unwrap` and `expect` are allowed in tests, via `clippy.toml`.
+- **Never delete, `#[ignore]`, or weaken a failing test to get to green.** Fix the code; a test that is itself wrong is fixed with its reason under **Decided myself**.
+- Coverage gates: `fleet-core` ≥ 90 %, `fleet-runtime` ≥ 85 %, auth and vault modules ≥ 90 %, the Microsoft accounts' modules ≥ 90 % (`msauth`), the control plane ≥ 90 % (`control-plane`: fleet-server's `infra/pki/`, `app/enrollment.rs`, `app/agents/` and `grpc/`; ADR-0019), the agent's control plane ≥ 90 % (`agent-control-plane`: fleet-agent's `managed/`, `enroll/`, `gate/` and `http_head.rs`; ADR-0019, U20; ADR-0073), `fleet-script` ≥ 90 % (ADR-0036), `fleet-client` ≥ 90 %, the desktop crate ≥ 90 % (Windows, `just cov-desktop`), workspace ≥ 80 %.

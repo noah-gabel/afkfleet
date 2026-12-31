@@ -90,3 +90,16 @@ Every debug build of the app the AI launches is built with `just app-build-check
 - Tauri needs MSVC Build Tools ("Desktop development with C++") and WebView2 (built into Windows 11). Both are installed.
 - aws-lc-rs needs NASM, which is installed and on `PATH`. CMake isn't needed (it's only for FIPS builds).
 - Installed: Git, GitHub CLI, PowerShell 7, `just`, rustup, Node 24 + pnpm, Docker Desktop. Cargo tools (nextest, llvm-cov, deny, insta) are installed at the versions `docs/development.md` lists. sqlx-cli 0.9.0 is installed SQLite-only: `cargo install sqlx-cli --version 0.9.0 --locked --no-default-features --features sqlite`.
+
+## Environment
+Moved from `CLAUDE.md` word for word (2026-12-31).
+
+- **Dev machine:** Windows 11, already set up by the user.
+  - **Your shell tool is Git Bash.** Write POSIX shell commands. Claude Code's PowerShell tool may be there too; don't use it for work. The settings' deny rules cover it as well.
+  - The `justfile` runs recipes with **PowerShell 7** (`pwsh`) on Windows and `sh` on Linux.
+  - Docker Desktop (WSL 2 backend) runs the Minecraft test server and the compose stack. It must be running for `just mc-up`, `just test-slow` and `just shots`; if Docker isn't reachable, start it yourself with `docker desktop start` (the user's word, 2026-11-13), and only if that fails say so and let CI's runners run the container tests.
+- **Toolchain:** `rust-toolchain.toml` pins a **dated nightly**, and rustup installs it automatically.
+  - Change it only in a deliberate Minecraft-version bump.
+  - That bump changes nightly, azalea and the test server's `VERSION` together, as in `docs/releasing.md`.
+- **Production:** Linux + Docker Compose (`deploy/`).
+- Files use LF line endings (`.gitattributes`; the user's git has `core.autocrlf = false`).

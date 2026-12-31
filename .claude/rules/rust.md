@@ -153,3 +153,88 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - the bot actor's teardown task: its `JoinSet` owns it, it runs to the end because the port guarantees `disconnect()` finishes, and an aborted actor aborts it too (ADR-0013).
 - fleet-client's refresh and code-step tasks: once their request may reach the server, the request, the save and the adoption run in a task of their own, so a dropped caller can't lose a rotated refresh token or orphan a session. The caller awaits its handle; it runs to the end, bounded by its request's and its store calls' timeouts (ADR-0017).
 - the desktop keychain's blocking calls: a call that outlives fleet-client's 5 s store timeout runs on in its `spawn_blocking` thread until the OS returns. It holds its entry's turn (a tokio mutex per origin, shared by every store of that entry, taken before the thread starts), so the next call on that entry starts only after it ends, and a call that timed out while waiting never runs (ADR-0017).
+
+## Architecture rules
+Moved from `CLAUDE.md` word for word (2026-12-31).
+
+**Crates and dependencies** (full table in Plan.md §4):
+- `fleet-core` is pure: no IO, no tokio, no azalea. It contains domain types, the bot state machine, policies, `authorize()` and the Minecraft port traits.
+- **Only `fleet-mc` may depend on `azalea`. No member depends on `azalea-auth` directly**: it enters only through azalea's own crates, and a `deny.toml` wrapper entry enforces it (ADR-0018).
+- azalea code runs only on the MC host threads in `fleet-mc` (current-thread runtime + `LocalSet`). Never call azalea from a normal tokio task.
+- **Only `fleet-script` may depend on `rhai`** (a `deny.toml` wrapper entry enforces it; ADR-0036). It's pure and synchronous like `fleet-core`: no IO, no tokio, no clock. Its rules are in `.claude/rules/rust.md`.
+
+**Bot lifecycle:**
+- Every lifecycle change goes through `fleet_core::bot::transition()`. Actors execute the effects it returns and never decide state themselves.
+- Disconnect handling follows the core classifier. Never reconnect against a duplicate login: that means a human is playing.
+- A scripted mode runs in its session's mode runner task, and its hooks take turns (ADR-0043). What outlives the session is in the bot's `ScriptSlot`, and every way out releases what the script held; the rules are in `.claude/rules/rust.md`.
+
+**Ports:**
+- In the runtime, ports are generic traits with `fn …(&self) -> impl Future<Output = T> + Send`.
+- Server ports used as `Arc<dyn Trait>` take `#[async_trait]`. When mocking them, put `#[automock]` **above** `#[async_trait]`.
+
+**Server layering:** `http/handlers` → `app` services → `ports` → `infra`.
+- Handlers only parse input, authorize, call a service and map the result. No business logic, no SQL.
+- Services own use cases, transactions and audit entries.
+- Writes go through `Store::write()`, a `WriteTx` on the one write connection, whose `commit(entry)` takes the audit entry. Its few named exemptions, each with an ADR note, and the rule for a new one, are in `.claude/rules/server.md`.
+
+**Shared types:**
+- Every API DTO lives in `fleet-api-types` (serde + garde + ts-rs + utoipa). A test keeps its `OpenAPI` schemas equal to the TypeScript export.
+- Never hand-write a TypeScript type that mirrors a Rust DTO.
+
+**Config:**
+- figment, with secrets only through `*_file` paths.
+- Binaries stay thin: `main.rs` wires things up; logic lives in the library part.
+
+## Rust rules
+Moved from `CLAUDE.md` word for word (2026-12-31).
+
+**Idioms**
+- Edition 2024. Use iterators and `?`.
+- Use newtypes for IDs and validated values ("parse, don't validate").
+- Constructors are `new`, `try_new` or `TryFrom`; use a builder for more than 3 optional parameters.
+- Mark pure functions that return values `#[must_use]`.
+- Take `&str` / `&[T]` parameters. No `clone()` just to satisfy the borrow checker without thinking it through.
+
+**Banned in non-test code** (the lints enforce this):
+- `unwrap`, `expect`
+- `panic!`, `todo!`, `unimplemented!`
+- direct indexing or slicing; use `.get()`
+- `as` casts that can truncate; use `TryFrom`
+
+Don't silence lints with `#[allow]`. If an exception is truly needed, use `#[expect(lint, reason = "…")]`, listed under **Weakened** in the PR.
+
+**The one pre-approved exception: generated code.** The prost/tonic output in `fleet-proto` is included in a dedicated module, e.g. `pub mod generated`, with a comment saying it's generated. That module may carry `#[allow(missing_docs, unreachable_pub, clippy::pedantic, …)]`. Use `#[allow]` there, not `#[expect]`, because generated code may or may not trigger each lint. Never put hand-written code in that module.
+
+**Never:** `unsafe`, or `#![feature(...)]`. The nightly toolchain exists only because of azalea.
+
+**Errors**
+- One `thiserror` enum per module or boundary.
+- Variants carry context (IDs, kinds), not free-form `String`s.
+- Convert at boundaries with `From` or `map_err`.
+- Internal errors never reach API clients: they get a generic message plus a `request_id`.
+- `anyhow` is allowed only in `main.rs`.
+
+**Logging (`tracing`)**
+- Use structured fields (`bot_id = %id`) and a span per request or bot.
+- Levels:
+  - `error`: a human must act
+  - `warn`: a fault was recovered
+  - `info`: lifecycle events
+  - `debug`: details
+- Chat content is logged only at `debug`.
+- The agent's JSON lines put an event's fields next to the line's own keys, and a duplicate key in one line is ambiguous (most tools keep only one value). So no field may be named `timestamp`, `level`, `target`, `message` (other than tracing's own), `span`, `spans` or `fields`, and no span field `name` (ADR-0014).
+
+**Documentation:** every public item has a `///` doc (including `# Errors`), and every module has a `//!` header explaining its role. This is enforced:
+- `missing_docs` is a workspace lint, and CI denies warnings, so an undocumented public item fails the build.
+- `just check` runs `cargo doc` with warnings denied, so broken doc links fail too.
+
+## Async & concurrency rules
+Moved from `CLAUDE.md` word for word (2026-12-31).
+
+- **Never block the runtime.** CPU-heavy work (argon2, crypto on large data) goes to `spawn_blocking`. No `std::thread::sleep`, and no blocking file IO in async code.
+- **Every network or IO await has a timeout** (`tokio::time::timeout`), or a comment explaining why it doesn't need one.
+- **Channels are always bounded.** No `unbounded_channel`: clippy's `disallowed-methods` bans it. The only exceptions are the two channels azalea's API forces on `fleet-mc`, each marked with an approved `#[expect]` (ADR-0011).
+- **Never hold a `std::sync::Mutex` guard across `.await`.** Prefer message passing to shared locks.
+- **Every spawned task has an owner** (`JoinSet` / `TaskTracker`) and a child `CancellationToken`. No fire-and-forget `tokio::spawn`. There are five approved exceptions, each owned and ended in its own way: fleet-mc's host threads, fleet-mc's one load of azalea's item table, the bot actor's teardown task, fleet-client's refresh and code-step tasks, and the desktop keychain's blocking calls (ADR-0011, ADR-0013, ADR-0017, ADR-0055; the details are in `.claude/rules/rust.md`).
+- **`tokio::select!` branches must be cancel-safe**, or have a comment explaining why it's fine.
+- **Overload is an explicit error.** When a queue is full or a rate limit is hit, return `QueueFull`, `RateLimited` or `429`. Never wait forever.
