@@ -47,7 +47,7 @@ Moved from `CLAUDE.md` word for word; it points here. CLAUDE.md keeps the testin
 - The tolerance is none: `threshold: 0`, no `maxDiffPixels` (S131). A row that differs between this PC and CI stops the work and goes to the user.
 
 ## Testing conventions
-Moved from `CLAUDE.md` word for word (2026-12-31).
+Moved from `CLAUDE.md` (2026-12-31).
 
 **Where tests go**
 - Unit tests: `#[cfg(test)] mod tests` at the bottom of the file.
@@ -60,7 +60,7 @@ Moved from `CLAUDE.md` word for word (2026-12-31).
 - Arrange / Act / Assert, one behavior per test. Use `rstest` `#[case]` for tables.
 - **Time:** `#[tokio::test(start_paused = true)]` plus `tokio::time::advance`. Never a real `sleep`.
   - **Never paused time with sqlx.** It runs each SQLite connection on a worker thread, so the runtime looks idle while it waits, and paused time would jump ahead and fire its timeouts early. A test that waits for a pool timeout lowers it (`DatabaseOptions`) instead (ADR-0015).
-  - `governor` (rate limits) and `moka` (caches with expiry) keep their own clocks, which paused tokio time doesn't control. Inject a clock for them (governor supports custom clocks), or say under **Decided myself** how else they're tested.
+  - `governor` (rate limits) and `moka` (caches with expiry) keep their own clocks, which paused tokio time doesn't control. Inject a clock for them (governor supports custom clocks), or say in the pull request how else they're tested.
   - The approved real-time exceptions (the `manual_` tests that wait on Microsoft, fleet-integration's one wait helper, tests over real sockets, the desktop keychain's tests) are in `.claude/rules/testing.md`.
 - **Randomness:** seeded `StdRng`.
 - **The server's time and randomness** come through fleet-core's `Clock` and `SecureRandom` ports. Tests use fleet-testkit's `ManualClock` and `SeededRandom` (`fail_next` for a failing source) and never hard-code `SeededRandom`'s bytes or the IDs made from them; snapshots redact them (ADR-0015).
@@ -80,5 +80,5 @@ Moved from `CLAUDE.md` word for word (2026-12-31).
 
 **Hard rules**
 - `unwrap` and `expect` are allowed in tests, via `clippy.toml`.
-- **Never delete, `#[ignore]`, or weaken a failing test to get to green.** Fix the code; a test that is itself wrong is fixed with its reason under **Decided myself**.
+- **Never delete, `#[ignore]`, or weaken a failing test to get to green.** Fix the code; a test that is itself wrong is fixed, with its reason in the pull request.
 - Coverage gates: `fleet-core` ≥ 90 %, `fleet-runtime` ≥ 85 %, auth and vault modules ≥ 90 %, the Microsoft accounts' modules ≥ 90 % (`msauth`), the control plane ≥ 90 % (`control-plane`: fleet-server's `infra/pki/`, `app/enrollment.rs`, `app/agents/` and `grpc/`; ADR-0019), the agent's control plane ≥ 90 % (`agent-control-plane`: fleet-agent's `managed/`, `enroll/`, `gate/` and `http_head.rs`; ADR-0019, U20; ADR-0073), `fleet-script` ≥ 90 % (ADR-0036), `fleet-client` ≥ 90 %, the desktop crate ≥ 90 % (Windows, `just cov-desktop`), workspace ≥ 80 %.

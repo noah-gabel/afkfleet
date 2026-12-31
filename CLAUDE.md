@@ -13,13 +13,14 @@ The repository is public (GPL-3.0-or-later). `main` takes squash merges of pull 
 - **The user gives goals. You're the first mate:** you decide how to split and build them.
 - **Write the code yourself, or give whole features to helpers:** Claude Code's own subagents,
   each in its own worktree from the newest `main`. A helper owns its feature alone, tests
-  included. Never two in the same crate or the same screens.
+  included. Avoid two in the same files.
 - **There's no fixed number of helpers.** You decide how many, and they may start their own.
   Searching, reading and reviewing have no limit. Another helper that builds Rust starts only
   with 8 GB of memory and 60 GB of disk free. One container run at a time.
 - **Changes to fleet-proto, fleet-core's shared types and database migrations go first and alone.**
 - **You push, open the pull requests and fix red CI. The user merges.** Remove a helper's
   worktree when its work is merged.
+- **Ask the user before any action that can't be undone.**
 - **Everything runs on the user's PC:** no cloud sessions, nothing that costs extra. Start a
   build from 4 GB of free memory, a full check or a container from 6 GB, and stop running work
   only under 2 GB.
@@ -40,6 +41,7 @@ The repository is public (GPL-3.0-or-later). `main` takes squash merges of pull 
 
 ## Hard limits
 `.claude/settings.json` denies what Claude Code can enforce; the rest is yours to keep.
+**The hard limits hold for every helper.**
 - **Secrets:** never read, print, copy or list `secrets/`, any `.env*`, `*.key`, `*.pem`,
   vault key files (`target/dev-server/vault-key-*`), anything in `target/dod-run/`, the login
   folder of the spike's tool (`target/s7-login/account/`, in every checkout), the desktop app's
