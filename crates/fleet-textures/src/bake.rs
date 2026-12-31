@@ -45,7 +45,7 @@ pub(crate) fn bake(
     limits: &Limits,
     mut picture: impl FnMut(&str) -> Result<(u16, Blend), Fault>,
 ) -> Result<Vec<Face>, Fault> {
-    let mut faces = Vec::new();
+    let mut faces = Vec::with_capacity(chain.faces());
     for element in chain.elements() {
         let reach = element.from.iter().chain(&element.to);
         if !reach.into_iter().all(|at| BOX.contains(at)) {
@@ -304,7 +304,7 @@ mod tests {
     /// The faces of a model of these boxes, with every texture opaque.
     fn faces(elements: &str, turn: (i32, i32, i32), lock: bool) -> Result<Vec<Face>, Fault> {
         let json = format!(r#"{{"textures": {{"a": "block/a"}}, "elements": [{elements}]}}"#);
-        let model = Model::read(json.as_bytes(), &Limits::SHIPPED)?;
+        let model = Model::read(json.as_bytes(), &Limits::SHIPPED, &mut { usize::MAX })?;
         let turn = Turn::of_degrees(turn.0, turn.1, turn.2).unwrap();
         bake(
             &Chain(vec![Rc::new(model)]),

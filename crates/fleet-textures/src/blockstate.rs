@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+use crate::kept::Size;
 use crate::limits::Limits;
 use crate::name::StateName;
 use crate::side::Turn;
@@ -19,7 +20,7 @@ use crate::zip::Fault;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Part {
     /// Its name, without `minecraft:`.
-    pub(crate) model: String,
+    pub(crate) model: Box<str>,
     pub(crate) turn: Turn,
     /// Whether its textures stay as the world lies instead of turning too.
     pub(crate) lock: bool,
@@ -28,8 +29,20 @@ pub(crate) struct Part {
 /// What a block's file says, checked.
 #[derive(Debug)]
 pub(crate) enum Blockstate {
-    Variants(Vec<(Vec<(String, String)>, Part)>),
-    Cases(Vec<(Option<When>, Part)>),
+    Variants(Box<[(Properties, Part)]>),
+    Cases(Box<[(Option<When>, Part)]>),
+}
+
+/// Names of properties, each with its value.
+type Properties = Box<[(Box<str>, Box<str>)]>;
+
+/// What must hold for a case.
+#[derive(Debug)]
+pub(crate) enum When {
+    Any(Box<[Self]>),
+    All(Box<[Self]>),
+    /// Every property named has one of its values, parted by `|`.
+    Is(Properties),
 }
 
 /// The file as it's written.
@@ -42,32 +55,22 @@ struct Written {
 
 #[derive(Deserialize)]
 struct Case {
-    when: Option<When>,
+    when: Option<Condition>,
     apply: Models,
 }
 
-/// What must hold for a case.
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-pub(crate) enum When {
-    Any(Any),
-    All(All),
-    /// Every property named has one of its values, parted by `|`.
-    Is(BTreeMap<String, String>),
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Any {
+/// A [`When`] as it's written: one of the two lists, or properties.
+///
+/// Not an untagged enum of the three: to try one after the other, serde
+/// copies all that's inside, again at every level of a list in a list.
+#[derive(Deserialize)]
+struct Condition {
     #[serde(rename = "OR")]
-    list: Vec<When>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct All {
+    any: Option<Vec<Self>>,
     #[serde(rename = "AND")]
-    list: Vec<When>,
+    all: Option<Vec<Self>>,
+    #[serde(flatten)]
+    properties: BTreeMap<Box<str>, Box<str>>,
 }
 
 /// One model, or several to pick from.
@@ -102,24 +105,32 @@ impl Models {
         Some(Part {
             turn: Turn::of_degrees(first.x, first.y, first.z)?,
             lock: first.uvlock,
-            model: plain(first.name),
+            model: plain(&first.name).into(),
         })
     }
 }
 
 /// A name in the jar without `minecraft:`.
-pub(crate) fn plain(name: String) -> String {
-    match name.strip_prefix("minecraft:") {
-        Some(plain) => plain.to_owned(),
-        None => name,
-    }
+pub(crate) fn plain(name: &str) -> &str {
+    name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
 impl When {
+    /// `None` if it's more than one of the three at once.
+    fn of(written: Condition) -> Option<Self> {
+        let list = |list: Vec<Condition>| list.into_iter().map(Self::of).collect::<Option<_>>();
+        match (written.any, written.all, written.properties) {
+            (Some(any), None, properties) if properties.is_empty() => list(any).map(Self::Any),
+            (None, Some(all), properties) if properties.is_empty() => list(all).map(Self::All),
+            (None, None, properties) => Some(Self::Is(properties.into_iter().collect())),
+            _ => None,
+        }
+    }
+
     fn holds(&self, state: &StateName<'_>) -> bool {
         match self {
-            Self::Any(any) => any.list.iter().any(|when| when.holds(state)),
-            Self::All(all) => all.list.iter().all(|when| when.holds(state)),
+            Self::Any(list) => list.iter().any(|when| when.holds(state)),
+            Self::All(list) => list.iter().all(|when| when.holds(state)),
             Self::Is(properties) => properties.iter().all(|(name, values)| {
                 state
                     .property(name)
@@ -127,10 +138,34 @@ impl When {
             }),
         }
     }
+
+    fn measure(&self, size: &mut Size) {
+        size.conditions += 1;
+        match self {
+            Self::Any(list) | Self::All(list) => {
+                size.list(list);
+                for when in list {
+                    when.measure(size);
+                }
+            }
+            Self::Is(properties) => measure(properties, size),
+        }
+    }
+}
+
+fn measure(properties: &Properties, size: &mut Size) {
+    size.list(properties);
+    for (name, values) in properties {
+        size.text(name);
+        size.text(values);
+        size.conditions += values.split('|').count();
+    }
 }
 
 impl Blockstate {
-    pub(crate) fn read(json: &[u8], limits: &Limits) -> Result<Self, Fault> {
+    /// Reads a block's file. `room` is how much memory what's parsed for a
+    /// pack may still take; what this file takes is taken from it.
+    pub(crate) fn read(json: &[u8], limits: &Limits, room: &mut usize) -> Result<Self, Fault> {
         let written: Written = serde_json::from_slice(json).map_err(|_| Fault::Unreadable)?;
         let choices = written.variants.as_ref().map_or(0, BTreeMap::len)
             + written.multipart.as_ref().map_or(0, Vec::len);
@@ -151,12 +186,43 @@ impl Blockstate {
                 multipart: Some(cases),
             } => cases
                 .into_iter()
-                .map(|case| Some((case.when, case.apply.part()?)))
+                .map(|case| {
+                    let when = match case.when {
+                        Some(when) => Some(When::of(when)?),
+                        None => None,
+                    };
+                    Some((when, case.apply.part()?))
+                })
                 .collect::<Option<_>>()
                 .map(Self::Cases),
             _ => None,
         };
-        read.ok_or(Fault::Unreadable)
+        let read = read.ok_or(Fault::Unreadable)?;
+        read.size().fit(limits, room)?;
+        Ok(read)
+    }
+
+    fn size(&self) -> Size {
+        let mut size = Size::of::<Self>();
+        match self {
+            Self::Variants(variants) => {
+                size.list(variants);
+                for (properties, part) in variants {
+                    measure(properties, &mut size);
+                    size.text(&part.model);
+                }
+            }
+            Self::Cases(cases) => {
+                size.list(cases);
+                for (when, part) in cases {
+                    if let Some(when) = when {
+                        when.measure(&mut size);
+                    }
+                    size.text(&part.model);
+                }
+            }
+        }
+        size
     }
 
     /// The models `state` is put together from: `None` if the block has no
@@ -168,7 +234,7 @@ impl Blockstate {
                 .find(|(properties, _)| {
                     properties
                         .iter()
-                        .all(|(name, value)| state.property(name) == Some(value))
+                        .all(|(name, value)| state.property(name) == Some(&**value))
                 })
                 .map(|(_, part)| vec![part]),
             Self::Cases(cases) => Some(
@@ -183,12 +249,12 @@ impl Blockstate {
 }
 
 /// A variant's name, `facing=east,half=bottom` or nothing, as its properties.
-fn properties(key: &str) -> Option<Vec<(String, String)>> {
+fn properties(key: &str) -> Option<Properties> {
     key.split(',')
         .filter(|pair| !pair.is_empty())
         .map(|pair| {
             let (name, value) = pair.split_once('=')?;
-            Some((name.to_owned(), value.to_owned()))
+            Some((name.into(), value.into()))
         })
         .collect()
 }
@@ -199,10 +265,14 @@ mod tests {
 
     use super::*;
 
+    fn read(json: &str) -> Result<Blockstate, Fault> {
+        Blockstate::read(json.as_bytes(), &Limits::SHIPPED, &mut { usize::MAX })
+    }
+
     fn models(json: &str, state: &str) -> Option<Vec<String>> {
-        let read = Blockstate::read(json.as_bytes(), &Limits::SHIPPED).unwrap();
-        let parts = read.parts(&StateName::parse(state, 128).unwrap())?;
-        Some(parts.iter().map(|part| part.model.clone()).collect())
+        let read = read(json).unwrap();
+        let parts = read.parts(&StateName::parse(state, &Limits::SHIPPED).unwrap())?;
+        Some(parts.iter().map(|part| part.model.to_string()).collect())
     }
 
     #[test]
@@ -215,8 +285,8 @@ mod tests {
         assert_eq!(models(json, "slab[half=top]").unwrap(), ["block/top"]);
         assert_eq!(models(json, "slab[half=bottom]").unwrap(), ["block/bottom"]);
         assert_eq!(models(json, "slab[half=middle]"), None);
-        let read = Blockstate::read(json.as_bytes(), &Limits::SHIPPED).unwrap();
-        let state = StateName::parse("slab[half=bottom]", 64).unwrap();
+        let read = read(json).unwrap();
+        let state = StateName::parse("slab[half=bottom]", &Limits::SHIPPED).unwrap();
         let part = read.parts(&state).unwrap()[0].clone();
         assert!(part.lock);
         assert_eq!(part.turn, Turn::of_degrees(180, 0, 0).unwrap());
@@ -256,8 +326,50 @@ mod tests {
 
         assert_eq!(models(&nested(20), "wall[up=true]").unwrap(), ["a"]);
         assert_eq!(models(&nested(20), "wall[up=false]").unwrap(), [""; 0]);
-        let read = Blockstate::read(nested(5_000).as_bytes(), &Limits::SHIPPED);
-        assert_eq!(read.unwrap_err(), Fault::Unreadable);
+        assert_eq!(read(&nested(5_000)).unwrap_err(), Fault::Unreadable);
+    }
+
+    /// The memory a block's file takes up once it's parsed.
+    fn kept(json: &str) -> usize {
+        let mut room = usize::MAX;
+        Blockstate::read(json.as_bytes(), &Limits::SHIPPED, &mut room).unwrap();
+        usize::MAX - room
+    }
+
+    #[test]
+    fn everything_a_blocks_file_leaves_in_memory_is_counted() {
+        const BLOCK: usize = 32;
+        let texts = |lengths: &[usize]| lengths.iter().map(|length| length + BLOCK).sum::<usize>();
+        let shared = size_of::<Blockstate>() + 2 * size_of::<usize>() + BLOCK;
+        let property = size_of::<(Box<str>, Box<str>)>();
+
+        assert_eq!(kept(r#"{"multipart": []}"#), shared);
+        assert_eq!(
+            kept(
+                r#"{"variants": {
+                    "a=bc,def=g": {"model": "minecraft:block/a"},
+                    "": [{"model": "b"}, {"model": "not kept"}]
+                }}"#
+            ),
+            shared
+                + (2 * size_of::<(Properties, Part)>() + BLOCK)
+                + (2 * property + BLOCK)
+                + texts(&[1, 2, 3, 1, 7, 1])
+        );
+        assert_eq!(
+            kept(
+                r#"{"multipart": [
+                    {"when": {"OR": [{"a": "b|c"}, {"AND": [{}, {}, {}]}]}, "apply": {"model": "ab"}},
+                    {"apply": {"model": "c"}}
+                ]}"#
+            ),
+            shared
+                + (2 * size_of::<(Option<When>, Part)>() + BLOCK)
+                + (2 * size_of::<When>() + BLOCK)
+                + (3 * size_of::<When>() + BLOCK)
+                + (property + BLOCK)
+                + texts(&[1, 3, 2, 1])
+        );
     }
 
     #[rstest]
@@ -271,9 +383,16 @@ mod tests {
     #[case::or_beside_a_property(
         r#"{"multipart": [{"when": {"OR": [], "up": "true"}, "apply": {"model": "a"}}]}"#
     )]
+    #[case::or_beside_and(
+        r#"{"multipart": [{"when": {"OR": [], "AND": []}, "apply": {"model": "a"}}]}"#
+    )]
+    #[case::an_odd_condition_in_a_list(
+        r#"{"multipart": [{"when": {"OR": [{"AND": [], "up": "true"}]}, "apply": {"model": "a"}}]}"#
+    )]
+    #[case::a_condition_of_numbers(
+        r#"{"multipart": [{"when": {"up": 1}, "apply": {"model": "a"}}]}"#
+    )]
     fn anything_else_is_unreadable(#[case] json: &str) {
-        let read = Blockstate::read(json.as_bytes(), &Limits::SHIPPED);
-
-        assert_eq!(read.unwrap_err(), Fault::Unreadable);
+        assert_eq!(read(json).unwrap_err(), Fault::Unreadable);
     }
 }

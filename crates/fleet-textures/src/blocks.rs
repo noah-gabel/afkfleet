@@ -114,6 +114,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::limits::Limits;
 
     #[rstest]
     #[case::a_source("water[level=0]", Some((Fluid::Water, 8)))]
@@ -127,7 +128,10 @@ mod tests {
     #[case::always_in_water("kelp[age=3]", Some((Fluid::Water, 8)))]
     #[case::dry("stone", None)]
     fn a_state_holds_its_fluid(#[case] name: &str, #[case] expected: Option<(Fluid, u8)>) {
-        assert_eq!(fluid(&StateName::parse(name, 64).unwrap()), expected);
+        assert_eq!(
+            fluid(&StateName::parse(name, &Limits::SHIPPED).unwrap()),
+            expected
+        );
     }
 
     #[test]

@@ -37,7 +37,10 @@ impl Picture {
     /// A taller one is an animation, its frames below one another: the
     /// first square is taken, and it stands still. A larger one is thinned
     /// out, a smaller one's pixels are repeated.
-    pub(crate) fn decode(file: &[u8], limits: &Limits) -> Result<Self, Fault> {
+    ///
+    /// `left` is how much may still be inflated for a pack; the whole
+    /// picture is taken from it before it's decoded.
+    pub(crate) fn decode(file: &[u8], limits: &Limits, left: &mut usize) -> Result<Self, Fault> {
         let (width, height) = (pixels(limits.width)?, pixels(limits.height)?);
         let most = width.saturating_mul(height).saturating_mul(4);
         let mut decoder = Decoder::new_with_limits(Cursor::new(file), png::Limits { bytes: most });
@@ -51,6 +54,7 @@ impl Picture {
         }
         let mut reader = decoder.read_info().map_err(|_| Fault::Unreadable)?;
         let length = reader.output_buffer_size().ok_or(Fault::Unreadable)?;
+        *left = left.checked_sub(length).ok_or(Fault::OverABound)?;
         let mut samples = vec![0; length];
         let frame = reader
             .next_frame(&mut samples)
@@ -107,7 +111,7 @@ mod tests {
     }
 
     fn decode(file: &[u8]) -> Picture {
-        Picture::decode(file, &Limits::SHIPPED).unwrap()
+        Picture::decode(file, &Limits::SHIPPED, &mut { usize::MAX }).unwrap()
     }
 
     #[test]
@@ -222,7 +226,7 @@ mod tests {
         let whole = png(16, 16, |x, y| [byte(x), byte(y), 7, 255]);
 
         for cut in [0, 8, 20, 40, whole.len() / 2] {
-            let read = Picture::decode(&whole[..cut], &Limits::SHIPPED);
+            let read = Picture::decode(&whole[..cut], &Limits::SHIPPED, &mut { usize::MAX });
             assert_eq!(read.unwrap_err(), Fault::Unreadable, "cut at {cut}");
         }
     }
@@ -235,7 +239,8 @@ mod tests {
             ..Limits::SHIPPED
         };
         let read = |width, height| {
-            Picture::decode(&png(width, height, |_, _| [0, 0, 0, 255]), &limits).map(|_| ())
+            let file = png(width, height, |_, _| [0, 0, 0, 255]);
+            Picture::decode(&file, &limits, &mut { usize::MAX }).map(|_| ())
         };
 
         assert_eq!(read(16, 32), Ok(()));

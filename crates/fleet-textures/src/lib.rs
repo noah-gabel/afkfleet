@@ -30,7 +30,8 @@
 //!
 //! **Everything it reads has a bound** (`limits.rs`), though a jar that
 //! passed its check is known to the last byte: a mistake here, or a cache
-//! someone wrote, still costs little memory and no crash.
+//! someone wrote, costs a pack about 170 MB of memory at the very worst,
+//! seconds instead of a tenth of one, and no crash.
 
 mod assets;
 mod bake;
@@ -40,6 +41,7 @@ mod cache;
 mod colour;
 mod fields;
 mod jar;
+mod kept;
 mod limits;
 mod looks;
 mod model;

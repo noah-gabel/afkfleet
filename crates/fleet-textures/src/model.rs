@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use crate::blockstate::plain;
+use crate::kept::Size;
 use crate::limits::Limits;
 use crate::side::Side;
 use crate::zip::Fault;
@@ -17,10 +18,18 @@ use crate::zip::Fault;
 /// what a tool wrote for itself) or for light, which the live view has none of.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Model {
-    pub(crate) parent: Option<String>,
-    #[serde(default)]
-    textures: BTreeMap<String, Texture>,
-    elements: Option<Vec<Element>>,
+    pub(crate) parent: Option<Box<str>>,
+    /// Sorted by their names, each there once.
+    #[serde(default, deserialize_with = "sorted")]
+    textures: Textures,
+    elements: Option<Box<[Element]>>,
+}
+
+/// Names of textures, each with what it stands for.
+type Textures = Box<[(Box<str>, Texture)]>;
+
+fn sorted<'de, D: Deserializer<'de>>(from: D) -> Result<Textures, D::Error> {
+    Ok(BTreeMap::deserialize(from)?.into_iter().collect())
 }
 
 /// What a texture's name stands for.
@@ -28,9 +37,9 @@ pub(crate) struct Model {
 #[serde(untagged)]
 enum Texture {
     /// A picture, or behind a `#` another name.
-    Name(String),
+    Name(Box<str>),
     Sprite {
-        sprite: String,
+        sprite: Box<str>,
         #[serde(default)]
         force_translucent: bool,
     },
@@ -125,7 +134,7 @@ impl Faces {
 pub(crate) struct Face {
     /// Its part of the texture: left, top, right and bottom, in sixteenths.
     pub(crate) uv: Option<[f64; 4]>,
-    pub(crate) texture: String,
+    pub(crate) texture: Box<str>,
     /// The neighbour that hides it.
     pub(crate) cullface: Option<Side>,
     /// How far its texture is turned, in degrees.
@@ -147,13 +156,46 @@ impl Face {
 }
 
 impl Model {
-    pub(crate) fn read(json: &[u8], limits: &Limits) -> Result<Self, Fault> {
+    /// Reads a model's file. `room` is how much memory what's parsed for a
+    /// pack may still take; what this file takes is taken from it.
+    pub(crate) fn read(json: &[u8], limits: &Limits, room: &mut usize) -> Result<Self, Fault> {
         let mut model: Self = serde_json::from_slice(json).map_err(|_| Fault::Unreadable)?;
-        if model.elements.as_ref().map_or(0, Vec::len) > limits.elements {
+        if model.elements.as_deref().map_or(0, <[_]>::len) > limits.elements {
             return Err(Fault::OverABound);
         }
-        model.parent = model.parent.map(plain);
+        model.parent = model.parent.map(|name| plain(&name).into());
+        model.size().fit(limits, room)?;
         Ok(model)
+    }
+
+    fn size(&self) -> Size {
+        let mut size = Size::of::<Self>();
+        if let Some(parent) = &self.parent {
+            size.text(parent);
+        }
+        size.list(&self.textures);
+        for (name, texture) in &self.textures {
+            let (Texture::Name(picture)
+            | Texture::Sprite {
+                sprite: picture, ..
+            }) = texture;
+            size.text(name);
+            size.text(picture);
+        }
+        let elements = self.elements.as_deref().unwrap_or_default();
+        size.list(elements);
+        for (_, face) in elements.iter().flat_map(|element| element.faces.iter()) {
+            size.text(&face.texture);
+        }
+        size
+    }
+
+    /// The texture a name stands for in this model alone.
+    fn texture(&self, name: &str) -> Option<&Texture> {
+        let place = self
+            .textures
+            .binary_search_by(|(known, _)| (**known).cmp(name));
+        self.textures.get(place.ok()?).map(|(_, texture)| texture)
     }
 }
 
@@ -171,27 +213,32 @@ impl Chain {
             .unwrap_or_default()
     }
 
+    /// How many faces the boxes have, drawn or not.
+    pub(crate) fn faces(&self) -> usize {
+        let faces = |element: &Element| element.faces.iter().count();
+        self.elements().iter().map(faces).sum()
+    }
+
     /// The picture a face's texture, always a name, stands for, without `minecraft:`, and
     /// whether it's drawn as something one sees through.
     pub(crate) fn picture(&self, texture: &str, limits: &Limits) -> Result<(&str, bool), Fault> {
         let mut name = texture.strip_prefix('#').unwrap_or(texture);
         for _ in 0..limits.references {
-            let texture = self.0.iter().find_map(|model| model.textures.get(name));
+            let texture = self.0.iter().find_map(|model| model.texture(name));
             let (picture, translucent) = match texture.ok_or(Fault::Unreadable)? {
                 Texture::Name(text) => match text.strip_prefix('#') {
                     Some(next) => {
                         name = next;
                         continue;
                     }
-                    None => (text, false),
+                    None => (&**text, false),
                 },
                 Texture::Sprite {
                     sprite,
                     force_translucent,
-                } => (sprite, *force_translucent),
+                } => (&**sprite, *force_translucent),
             };
-            let picture = picture.strip_prefix("minecraft:").unwrap_or(picture);
-            return Ok((picture, translucent));
+            return Ok((plain(picture), translucent));
         }
         Err(Fault::OverABound)
     }
@@ -203,8 +250,12 @@ mod tests {
 
     use super::*;
 
+    fn read(json: &str) -> Result<Model, Fault> {
+        Model::read(json.as_bytes(), &Limits::SHIPPED, &mut { usize::MAX })
+    }
+
     fn chain(models: &[&str]) -> Chain {
-        let read = |json: &&str| Rc::new(Model::read(json.as_bytes(), &Limits::SHIPPED).unwrap());
+        let read = |json: &&str| Rc::new(read(json).unwrap());
         Chain(models.iter().map(read).collect())
     }
 
@@ -258,6 +309,54 @@ mod tests {
         assert_eq!(chain.elements().len(), 1);
     }
 
+    #[test]
+    fn everything_a_models_file_leaves_in_memory_is_counted() {
+        const BLOCK: usize = 32;
+        let kept = |json: &str| {
+            let mut room = usize::MAX;
+            Model::read(json.as_bytes(), &Limits::SHIPPED, &mut room).unwrap();
+            usize::MAX - room
+        };
+        let texts = |lengths: &[usize]| lengths.iter().map(|length| length + BLOCK).sum::<usize>();
+        let shared = size_of::<Model>() + 2 * size_of::<usize>() + BLOCK;
+
+        assert_eq!(
+            kept(r#"{"elements": [], "display": {"not": ["kept"]}}"#),
+            shared
+        );
+        assert_eq!(
+            kept(r#"{"parent": "minecraft:block/a"}"#),
+            shared + texts(&[7])
+        );
+        assert_eq!(
+            kept(r#"{"textures": {"a": "bc", "def": {"sprite": "ghij"}}}"#),
+            shared + (2 * size_of::<(Box<str>, Texture)>() + BLOCK) + texts(&[1, 2, 3, 4])
+        );
+        assert_eq!(
+            kept(
+                r##"{"elements": [
+                    {"from": [0, 0, 0], "to": [1, 1, 1],
+                     "faces": {"up": {"texture": "#a"}, "down": {"texture": "#bc"}}},
+                    {"from": [0, 0, 0], "to": [1, 1, 1], "faces": {"west": {"texture": "d"}}},
+                    {"from": [0, 0, 0], "to": [1, 1, 1]}
+                ]}"##
+            ),
+            shared + (3 * size_of::<Element>() + BLOCK) + texts(&[2, 3, 1])
+        );
+    }
+
+    #[test]
+    fn a_model_has_the_faces_of_its_boxes_and_of_its_parents_without_any() {
+        let boxes = r##"{"elements": [
+            {"from": [0, 0, 0], "to": [1, 1, 1],
+             "faces": {"up": {"texture": "#a"}, "down": {"texture": "#a"}}},
+            {"from": [0, 0, 0], "to": [0, 0, 0], "faces": {"west": {"texture": "#a"}}}
+        ]}"##;
+
+        assert_eq!(chain(&["{}", boxes]).faces(), 3);
+        assert_eq!(chain(&["{}"]).faces(), 0);
+    }
+
     #[rstest]
     #[case::no_json("")]
     #[case::two_numbers(r#"{"elements": [{"from": [0, 0], "to": [16, 16, 16]}]}"#)]
@@ -267,8 +366,6 @@ mod tests {
     )]
     #[case::a_texture_of_numbers(r#"{"textures": {"a": 1}}"#)]
     fn anything_else_is_unreadable(#[case] json: &str) {
-        let read = Model::read(json.as_bytes(), &Limits::SHIPPED);
-
-        assert_eq!(read.unwrap_err(), Fault::Unreadable);
+        assert_eq!(read(json).unwrap_err(), Fault::Unreadable);
     }
 }
