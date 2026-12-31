@@ -17,6 +17,8 @@
 //!   responder of the agent's own (P12.4).
 //! - [`enroll`]: the `enroll` command: the agent's key, its certificate from
 //!   the server's enrollment, and both stored owner-only.
+//! - [`gate`]: what a Bedrock bot's way to its server reads and decides
+//!   (P18.55); no bot uses it yet.
 //! - [`signals`]: the signals that stop the agent.
 //! - [`heartbeat`]: the file the agent touches while its fleet answers.
 //! - [`healthcheck`]: the `healthcheck` command's check of that file.
@@ -36,6 +38,7 @@ pub mod cli;
 pub mod config;
 pub mod diagnostics;
 pub mod enroll;
+pub mod gate;
 pub mod healthcheck;
 pub mod heartbeat;
 mod http_head;
