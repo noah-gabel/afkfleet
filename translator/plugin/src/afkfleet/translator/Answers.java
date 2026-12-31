@@ -1,4 +1,4 @@
-package s7;
+package afkfleet.translator;
 
 import java.util.ArrayDeque;
 import java.util.Deque;

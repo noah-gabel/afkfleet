@@ -1,4 +1,4 @@
-package s7;
+package afkfleet.translator;
 
 import java.util.List;
 import java.util.Map;
@@ -19,7 +19,7 @@ import net.raphimc.viabedrock.protocol.model.BedrockItem;
 import net.raphimc.viabedrock.protocol.model.FullContainerName;
 import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
-import s7.Screens.Place;
+import afkfleet.translator.Screens.Place;
 
 /**
  * The bot's clicks as the requests a Bedrock player's own client would send for them. Geyser makes

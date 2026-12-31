@@ -27,7 +27,7 @@ public final class Planted {
 
     public static void main(final String[] args) throws IOException {
         Logger.setup();
-        Logger.LOGGER.info("Enabled plugin 's7-bedrock'");
+        Logger.LOGGER.info("Enabled plugin 'afkfleet'");
         Logger.LOGGER.info("Binding proxy server to {}", SECRETS[1]);
         for (final String secret : SECRETS) {
             logged(secret);
@@ -55,8 +55,8 @@ public final class Planted {
     }
 
     private static void printed(final String secret) {
-        System.out.println("S7: put off with \"" + secret + "\"");
-        System.out.println("S7: " + secret);
+        System.out.println("afkfleet: put off with \"" + secret + "\"");
+        System.out.println("afkfleet: " + secret);
         System.out.println(secret);
         System.err.println(secret);
         new IllegalStateException(secret, new ConnectException(secret)).printStackTrace();

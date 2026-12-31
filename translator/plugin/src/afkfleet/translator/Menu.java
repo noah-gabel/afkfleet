@@ -1,4 +1,4 @@
-package s7;
+package afkfleet.translator;
 
 import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.minecraft.BlockPosition;

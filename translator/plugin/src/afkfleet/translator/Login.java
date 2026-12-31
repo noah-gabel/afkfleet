@@ -1,4 +1,4 @@
-package s7;
+package afkfleet.translator;
 
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -35,7 +35,7 @@ import org.cloudburstmc.netty.util.nethernet.OperatorIdentity;
  * product the same two places would take the token and the key fleet-server handed over.
  */
 public final class Login {
-    private static final AttributeKey<KeyPair> KEY = AttributeKey.valueOf("s7-session-key");
+    private static final AttributeKey<KeyPair> KEY = AttributeKey.valueOf("afkfleet-session-key");
     /**
      * The server's own name, when the translator dials the gate in its place: ViaBedrock's list of
      * servers that ban such players goes by the name, so it must stay the real one. `listed` takes
@@ -54,7 +54,7 @@ public final class Login {
         final KeyPair key = generator.generateKeyPair();
         event.getChannel().attr(KEY).set(key);
         event.getChannel().config().setOption(NetherChannelOption.NETHER_CLIENT_IDENTITY,
-                OperatorIdentity.fromToken(key, token(key, "player"), "afkfleet-s7"));
+                OperatorIdentity.fromToken(key, token(key, "player"), "afkfleet"));
     }
 
     /**
@@ -81,7 +81,7 @@ public final class Login {
         final KeyPair key = connection.getChannel().attr(KEY).get();
         final String name = connection.getGameProfile().name();
         connection.getUserConnection().put(new AuthData(token(key, name), key,
-                UUID.nameUUIDFromBytes(("s7-device:" + name).getBytes(StandardCharsets.UTF_8))));
+                UUID.nameUUIDFromBytes(("afkfleet-device:" + name).getBytes(StandardCharsets.UTF_8))));
     }
 
     private static String serverName() throws ReflectiveOperationException {

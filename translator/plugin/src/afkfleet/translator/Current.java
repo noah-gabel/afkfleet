@@ -1,4 +1,4 @@
-package s7;
+package afkfleet.translator;
 
 import java.io.IOException;
 import java.lang.reflect.Field;

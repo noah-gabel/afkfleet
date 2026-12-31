@@ -38,7 +38,7 @@ COPY plugin /plugin
 RUN --network=none set -eu; \
     javac --release 17 -encoding UTF-8 -cp /opt/translator/ViaProxy.jar -d /out $(find /plugin/src -name '*.java' | sort); \
     javac -encoding UTF-8 -cp /opt/translator/ViaProxy.jar:/out -d /tests $(find /plugin/test -name '*.java' | sort); \
-    java -cp /opt/translator/ViaProxy.jar:/out:/tests s7.Tests; \
+    java -cp /opt/translator/ViaProxy.jar:/out:/tests afkfleet.translator.Tests; \
     cp /plugin/viaproxy.yml /out/; \
     mkdir /opt/translator/plugins; \
     jar --create --file /opt/translator/plugins/afkfleet.jar --date=2026-12-30T00:00:00Z -C /out .

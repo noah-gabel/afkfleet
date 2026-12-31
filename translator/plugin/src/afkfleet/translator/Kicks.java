@@ -1,4 +1,4 @@
-package s7;
+package afkfleet.translator;
 
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -42,7 +42,7 @@ final class Kicks {
         return wrapper -> {
             wrapper.passthrough(BedrockTypes.VAR_INT); // Bedrock's number for the reason
             final String words = wrapper.passthrough(BedrockTypes.UNSIGNED_VAR_INT) == 0 ? wrapper.passthrough(BedrockTypes.STRING) : "";
-            System.out.println("S7: put off with \"" + words.replace("\n", "\\n") + "\"");
+            System.out.println("afkfleet: put off with \"" + words.replace("\n", "\\n") + "\"");
             wrapper.resetReader();
             before.handle(wrapper); // it finds the packet of the connection's state, and writes its own words
             if (words.isEmpty() || BEDROCK.matcher(words).matches()) {

@@ -1,4 +1,4 @@
-package s7;
+package afkfleet.translator;
 
 import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
@@ -319,16 +319,16 @@ public final class Tests {
 
         static synchronized SSLContext trusted() throws Exception {
             if (context == null) {
-                final Path file = Files.createTempDirectory("s7").resolve("own.p12");
+                final Path file = Files.createTempDirectory("afkfleet").resolve("own.p12");
                 final Process made = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(), "-genkeypair",
-                    "-keystore", file.toString(), "-storetype", "PKCS12", "-storepass", "s7-rig", "-keyalg", "EC", "-dname", "CN=localhost",
+                    "-keystore", file.toString(), "-storetype", "PKCS12", "-storepass", "made-up", "-keyalg", "EC", "-dname", "CN=localhost",
                     "-ext", "san=dns:localhost").redirectErrorStream(true).start();
                 final String said = new String(made.getInputStream().readAllBytes());
                 same("0 " + said, made.waitFor() + " " + said);
-                final KeyStore store = KeyStore.getInstance(file.toFile(), "s7-rig".toCharArray());
+                final KeyStore store = KeyStore.getInstance(file.toFile(), "made-up".toCharArray());
                 Files.delete(file);
                 final KeyManagerFactory keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-                keys.init(store, "s7-rig".toCharArray());
+                keys.init(store, "made-up".toCharArray());
                 final KeyStore trust = KeyStore.getInstance("PKCS12");
                 trust.load(null, null);
                 trust.setCertificateEntry("own", store.getCertificate(store.aliases().nextElement()));

@@ -1,4 +1,4 @@
-package s7;
+package afkfleet.translator;
 
 import java.lang.reflect.Field;
 import java.util.Map;
@@ -25,7 +25,7 @@ import net.raphimc.viaproxy.plugins.events.types.ITyped;
 import org.cloudburstmc.netty.channel.nethernet.signaling.HttpSignalingSettings;
 
 /**
- * Spike S7: what ViaProxy's Bedrock side lacks for a bot, put in from a plugin, with ViaProxy's own
+ * What ViaProxy's Bedrock side lacks for a bot, put in from a plugin, with ViaProxy's own
  * release and no change to ViaBedrock. It takes ViaBedrock's handlers for a few packets and puts
  * its own in their place, or in front of them.
  */
@@ -39,7 +39,7 @@ public final class Plugin extends ViaProxyPlugin {
     static void log(final String line) {
         if (LOGS) {
             // The same clock as the server's log: all of the rig runs on one kernel.
-            System.out.println("S7: " + line + " nanos=" + System.nanoTime());
+            System.out.println("afkfleet: " + line + " nanos=" + System.nanoTime());
         }
     }
 
@@ -89,7 +89,7 @@ public final class Plugin extends ViaProxyPlugin {
                 return Login.device(Current.claims(super.getClientPlayerSkin(user), user), LABEL);
             }
         });
-        System.out.println("S7: the plugin is on");
+        System.out.println("afkfleet: the plugin is on");
     }
 
     /** ViaVersion lets a handler be replaced, but hands out none: the old one is read from its table. */

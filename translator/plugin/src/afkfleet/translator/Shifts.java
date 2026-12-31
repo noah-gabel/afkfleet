@@ -1,4 +1,4 @@
-package s7;
+package afkfleet.translator;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -10,8 +10,8 @@ import java.util.TreeMap;
 import java.util.function.Consumer;
 
 import com.viaversion.viaversion.api.minecraft.item.HashedItem;
-import s7.Clicks.Move;
-import s7.Screens.Place;
+import afkfleet.translator.Clicks.Move;
+import afkfleet.translator.Screens.Place;
 
 /**
  * The bot's shift-clicks, one or a batch of them (ADR-0058). Bedrock has none for a menu: its client

@@ -56,7 +56,7 @@ pub(crate) enum Line {
 }
 
 /// What `ViaProxy` says once it has switched our plugin on, by its name in `plugin/viaproxy.yml`.
-const PLUGIN_ON: &str = "Enabled plugin 's7-bedrock'";
+const PLUGIN_ON: &str = "Enabled plugin 'afkfleet'";
 
 /// The faults that are named. A name is a class of Java's or of the libraries', never a message.
 const FAULTS: &[&str] = &[
@@ -173,7 +173,7 @@ fn printed(words: &str) -> Line {
     if let Some(words) = words.strip_prefix("[STDERR]: ") {
         return error_output(words);
     }
-    match words.strip_prefix("[STDOUT]: S7: ") {
+    match words.strip_prefix("[STDOUT]: afkfleet: ") {
         Some(said) if said.starts_with("put off with ") => {
             held(Level::Warn, "a server put a bot off", None)
         }
@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn the_steps_of_the_start_are_told_by_viaproxys_own_lines() {
         for (line, read_as) in [
-            ("INFO|ViaProxy||Enabled plugin 's7-bedrock'", Line::PluginOn),
+            ("INFO|ViaProxy||Enabled plugin 'afkfleet'", Line::PluginOn),
             (
                 "INFO|ViaProxy||Binding proxy server to 0.0.0.0:25568",
                 Line::Listens,
@@ -249,9 +249,9 @@ mod tests {
     #[test]
     fn another_loggers_line_or_another_plugin_is_no_step_of_the_start() {
         for line in [
-            "INFO|ViaBedrock||Enabled plugin 's7-bedrock'",
+            "INFO|ViaBedrock||Enabled plugin 'afkfleet'",
             "INFO|ViaProxy||Enabled plugin 'Marked'",
-            "INFO|ViaProxy||Enabled plugin 's7-bedrock' ",
+            "INFO|ViaProxy||Enabled plugin 'afkfleet' ",
             "INFO|LoggerPrintStream||[STDOUT]: Binding proxy server to 0.0.0.0:25568",
             "INFO|ViaProxy||[CONNECT] (/192.0.2.77 | Marked) Binding proxy server to it",
         ] {
@@ -348,11 +348,13 @@ mod tests {
     #[test]
     fn the_plugins_lines_are_counted_and_a_kick_is_told_apart() {
         assert_eq!(
-            read("INFO|LoggerPrintStream||[STDOUT]: S7: put off with \"Marked_Player7, bye\""),
+            read(
+                "INFO|LoggerPrintStream||[STDOUT]: afkfleet: put off with \"Marked_Player7, bye\""
+            ),
             held(Level::Warn, "a server put a bot off", None)
         );
         assert_eq!(
-            read("INFO|LoggerPrintStream||[STDOUT]: S7: the plugin is on"),
+            read("INFO|LoggerPrintStream||[STDOUT]: afkfleet: the plugin is on"),
             held(Level::Info, "note of the plugin's", None)
         );
     }
