@@ -144,6 +144,13 @@ export const TESTED = [
     test: CRASH,
     file: STEPS,
     literal: 'self.ok(&["up", "--detach", "--wait", "--wait-timeout", "180"], SLOW)',
+    also: [
+      {
+        test: TRANSLATOR_TEST,
+        file: TRANSLATOR,
+        literal: 'stack.typed(&["up", "--detach", "--wait"], SLOW)',
+      },
+    ],
   },
   {
     line: "sh setup.sh fetch X.Y.Z",

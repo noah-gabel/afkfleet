@@ -49,7 +49,10 @@ services:
 networks:
   bedrock:
     driver: bridge
-    # No way out, and the host has no address on it either.
+    # No way out, and no IPv4 address of the host's on it. The host does have the
+    # kernel's own IPv6 one there (fe80::…). What keeps the translator from it is
+    # that Docker switches IPv6 off on a container's interface here, and nothing
+    # in the container can switch it on.
     internal: true
     enable_ipv6: false
     driver_opts:

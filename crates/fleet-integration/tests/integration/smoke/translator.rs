@@ -3,10 +3,14 @@
 //! `deploy/compose.bedrock.yaml` puts the translator beside the agent, on a
 //! network that leads nowhere else. The whole stack runs here with it on, Caddy
 //! included, and the cage is tried from both sides:
-//! - **From the inside,** in the translator's own network: one route, no name
-//!   but the agent's, and no connection to the server, Caddy, the host or an
-//!   address outside. Each of those takes a connection from where it may, in
-//!   the same run, so that a target nobody listens on can't pass for a wall.
+//! - **From the inside,** in the translator's own network: one route, no IPv6,
+//!   no name but the agent's, and no connection to the server, Caddy, the
+//!   agent's other address or the host, not even at an address of the host's
+//!   that only a way out leads to, and no datagram to the host. Each of those
+//!   takes one from where it may, in the same run, so that a target nobody
+//!   listens on can't pass for a wall.
+//! - **All it does reach** is the agent, at the ports the agent opens to
+//!   everybody: its metrics, and a new one would be told here.
 //! - **From the outside:** the agent reaches the translator's port. The server,
 //!   Caddy, the host and a container of nobody's don't.
 //! - **What it runs with:** no root, no capability, a read-only root, its limits,
@@ -14,11 +18,16 @@
 //! - **What it writes:** players log in with a made-up name through a made-up
 //!   address, the translator fails to reach a server for each, and neither is
 //!   in its log or in a file. (The image's build tries every way out Java has.)
+//! - **What it could write, taken over:** its user is the keeper's, so code in
+//!   it can write into the log past the keeper. Docker keeps no more of that
+//!   than of anything else.
 //! - **What it changes:** a stack's rendered configuration with it on is the one
-//!   without it and these additions alone, for a remote agent's folder too.
-//! - **Turned off again** as the runbook says, it's gone with its network, and
-//!   the agent is healthy on its own alone. Then the runbook's uninstall leaves
-//!   nothing behind.
+//!   without it and these additions alone, on every proxy path, beside
+//!   `compose.grpc.yaml`, and for a remote agent's folder.
+//! - **Turned off** as the runbook says, it's gone with its network, and the
+//!   agent is healthy on its own alone. **Turned on** again, for a stack that
+//!   runs, it's there as before. Then the runbook's uninstall leaves nothing
+//!   behind.
 //!
 //! The image has no shell and no tools, so what looks from the inside is a
 //! container of the test's own that joins the translator's network or its
@@ -28,6 +37,7 @@
 use std::fmt::Write as _;
 use std::fs;
 
+use fleet_testkit::docker::docker;
 use serde_json::Value;
 
 use super::RemovedOnDrop;
@@ -36,7 +46,7 @@ use super::stack::{ProxyPath, QUICK, SLOW, Spec, Stack};
 const PROJECT: &str = "afkfleet-smoke-bedrock";
 /// The one container the test starts on the host's own network, by name.
 const HOST: &str = "afkfleet-smoke-bedrock-host";
-/// Where it listens, on the fleet network's gateway address alone.
+/// Where it listens, on the host's addresses on the stack's two networks alone.
 const HOST_PORT: u16 = 28_080;
 /// The translator's port.
 const PORT: u16 = 25_568;
@@ -48,6 +58,10 @@ const ADDRESS: &str = "planted.example.com";
 const LOGINS: usize = 50;
 /// The most the translator's folder may hold: its settings and the plugin.
 const FOLDER_KIB: u64 = 256;
+/// What the test writes past the keeper, as code in the translator could.
+const PAST: &str = "planted past the keeper";
+/// The most Docker keeps of the translator's log: five files of 10 MiB.
+const LOG: usize = 50 << 20;
 
 /// What is wrong with the cage.
 #[derive(Debug, Default)]
@@ -103,6 +117,7 @@ fn slow_smoke_the_translator_in_its_cage() {
     check_the_way_out(&mut stack, &ids, &mut holes);
     check_the_way_in(&mut stack, &ids, &mut holes);
     check_what_it_writes(&mut stack, &ids, &mut holes);
+    check_what_it_reaches(&mut stack, &ids, &mut holes);
     check_what_it_changes(&mut stack, &mut holes);
 
     assert!(
@@ -112,7 +127,9 @@ fn slow_smoke_the_translator_in_its_cage() {
         holes.0.join("\n- ")
     );
     stack.collect_logs();
+    check_what_a_taken_over_one_writes(&mut stack, &ids);
     check_it_goes_off(&mut stack, &ids);
+    check_it_goes_on(&mut stack, &ids);
     stack.collect_logs();
     stack.transcript.assert_clean();
     check_uninstalling_leaves_nothing(&mut stack);
@@ -180,6 +197,17 @@ fn open(stack: &mut Stack, ids: &Containers, joins: Joins<'_>, targets: &[String
 fn inspect(stack: &mut Stack, id: &str) -> Value {
     let finished = stack.docker(&["inspect", "--format", "{{json .}}", id]);
     serde_json::from_str(&finished.stdout).unwrap()
+}
+
+/// The address of a container on the stack's network `name`.
+fn address_on(inspected: &Value, name: &str) -> String {
+    inspected
+        .pointer(&format!(
+            "/NetworkSettings/Networks/{PROJECT}_{name}/IPAddress"
+        ))
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| panic!("it isn't on {name}"))
+        .to_owned()
 }
 
 /// The addresses of a container, one for each of its networks.
@@ -290,17 +318,25 @@ fn check_the_way_out(stack: &mut Stack, ids: &Containers, holes: &mut Holes) {
     let inside = Joins::Network(&ids.translator);
     let routes = shell(stack, ids, inside, "ip -4 route; ip -6 route");
     let own = addresses(&inspect(stack, &ids.translator));
-    let leads_out = |line: &&str| {
-        let mine = own.iter().any(|address| {
-            line.ends_with(&format!("src {address} "))
-                || line.trim_end().ends_with(&format!("src {address}"))
-        });
-        !mine && !line.starts_with("fe80::/64")
-    };
-    let leading_out: Vec<&str> = routes.lines().filter(leads_out).collect();
+    let leading_out: Vec<&str> = routes
+        .lines()
+        .filter(|line| {
+            !own.iter()
+                .any(|address| line.trim_end().ends_with(&format!("src {address}")))
+        })
+        .collect();
     holes.unless(leading_out.is_empty(), || {
         format!("routes beyond its own network: {leading_out:?}")
     });
+    // The host has the kernel's own IPv6 address on the network. What keeps the
+    // translator from it is that its own interface has IPv6 switched off.
+    let six = shell(stack, ids, inside, "ip -6 addr");
+    let six: Vec<&str> = six
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("inet6 ") && !line.starts_with("inet6 ::1/128 "))
+        .collect();
+    holes.unless(six.is_empty(), || format!("it has IPv6: {six:?}"));
 
     let names = shell(
         stack,
@@ -314,68 +350,123 @@ fn check_the_way_out(stack: &mut Stack, ids: &Containers, holes: &mut Holes) {
         format!("it finds the names {names:?}")
     });
 
-    let gateway = stack.net.fleet_gateway();
-    let host = format!("{gateway}:{HOST_PORT}");
-    let _ = stack.docker(&["rm", "--force", HOST]);
-    let _removed = RemovedOnDrop(HOST);
-    let port = HOST_PORT.to_string();
-    let mut listens = vec!["run", "--detach", "--name", HOST, "--network", "host"];
-    listens.extend(CONFINED);
-    listens.extend([
-        "--entrypoint",
-        "nc",
-        &ids.tools,
-        "-lk",
-        "-s",
-        &gateway,
-        "-p",
-        &port,
-        "-e",
-        "true",
-    ]);
-    let started = stack.docker(&listens);
-    assert!(started.success, "{}", started.stderr);
-
-    let server = addresses(&inspect(stack, &ids.server));
-    let caddy = addresses(&inspect(stack, &ids.caddy));
-    let agent: Vec<String> = addresses(&inspect(stack, &ids.agent));
-    let with = |addresses: &[String], port: u16| -> Vec<String> {
-        addresses
+    let _host = host_listens(stack, ids);
+    let [server, caddy, agent] = [&ids.server, &ids.caddy, &ids.agent].map(|id| inspect(stack, id));
+    let with = |address: &str, ports: &[u16]| -> Vec<String> {
+        ports
             .iter()
-            .map(|address| format!("{address}:{port}"))
+            .map(|port| format!("{address}:{port}"))
             .collect()
     };
-    let fleet_server = format!("{}:7443", stack.net.server_address());
-    let caddys = with(&caddy, 443);
-
-    // Each of them is there, and answers whom it may.
-    let from_agent = open(
-        stack,
-        ids,
-        Joins::Network(&ids.agent),
-        &[fleet_server.clone(), host.clone()],
-    );
-    assert_eq!(from_agent, [fleet_server, host.clone()], "the agent's way");
-    let from_server = open(stack, ids, Joins::Network(&ids.server), &caddys);
-    assert_eq!(from_server, caddys, "the server's way to Caddy");
-
-    // The agent's other address too: its network with the server isn't the translator's.
-    let fleet_agent: Vec<String> = agent
-        .iter()
-        .filter(|address| address.starts_with(gateway.trim_end_matches(".1")))
-        .cloned()
-        .collect();
-    let targets: Vec<String> = [
-        with(&server, 7443),
-        with(&server, 8080),
-        with(&server, 9480),
-        caddys,
-        with(&fleet_agent, 9481),
-        vec![host, "192.0.2.10:443".to_owned()],
-    ]
-    .concat();
+    let gateway = stack.net.fleet_gateway();
+    let mut targets = Vec::new();
+    // Each of them is there, and answers whom it may. The agent isn't on the
+    // network of the host's second address: only its way out leads there.
+    for (who, joins, theirs) in [
+        (
+            "the agent",
+            Joins::Network(&ids.agent),
+            [
+                with(&address_on(&server, "fleet"), &[7443, 8080, 9480]),
+                with(&gateway, &[HOST_PORT]),
+                with(&stack.net.edge_gateway(), &[HOST_PORT]),
+            ]
+            .concat(),
+        ),
+        (
+            "Caddy",
+            Joins::Network(&ids.caddy),
+            with(&address_on(&server, "edge"), &[7443, 8080]),
+        ),
+        (
+            "the server",
+            Joins::Network(&ids.server),
+            [
+                with(&address_on(&caddy, "edge"), &[80, 443]),
+                with(&address_on(&agent, "fleet"), &[9481]),
+            ]
+            .concat(),
+        ),
+    ] {
+        assert_eq!(open(stack, ids, joins, &theirs), theirs, "{who}'s way");
+        targets.extend(theirs);
+    }
     let reached = open(stack, ids, inside, &targets);
     holes.unless(reached.is_empty(), || format!("it reaches {reached:?}"));
+
+    // A datagram, which needs nobody's answer: the host hears the first that
+    // comes, so the translator's is sent before the agent's.
+    for (who, joins) in [
+        ("translator", inside),
+        ("agent", Joins::Network(&ids.agent)),
+    ] {
+        let send = format!("echo {who} | nc -u -w 2 {gateway} {HOST_PORT} 2>/dev/null; true");
+        shell(stack, ids, joins, &send);
+    }
+    let heard = stack.docker(&["logs", HOST]).stdout;
+    assert!(!heard.is_empty(), "the host heard nobody");
+    holes.unless(heard == "agent\n", || {
+        format!("the host heard a datagram of {heard:?}")
+    });
+}
+
+/// The host as a target, until what's answered is dropped: connections on its
+/// addresses on the stack's two networks, and datagrams on the fleet's, of which
+/// it prints what the first sender says.
+fn host_listens(stack: &mut Stack, ids: &Containers) -> RemovedOnDrop {
+    let _ = stack.docker(&["rm", "--force", HOST]);
+    let removed = RemovedOnDrop(HOST);
+    let (fleet, edge) = (stack.net.fleet_gateway(), stack.net.edge_gateway());
+    let script = format!(
+        "nc -lk -s {fleet} -p {HOST_PORT} -e true & nc -lk -s {edge} -p {HOST_PORT} -e true & \
+         nc -u -l -s {fleet} -p {HOST_PORT} & wait"
+    );
+    let mut listens = vec!["run", "--detach", "--name", HOST, "--network", "host"];
+    listens.extend(CONFINED);
+    listens.extend(["--entrypoint", "sh", &ids.tools, "-c", &script]);
+    let started = stack.docker(&listens);
+    assert!(started.success, "{}", started.stderr);
+    removed
+}
+
+/// All the translator does reach: the agent, the only other one on its network,
+/// at every port the agent opens to more than itself. Today that's its metrics.
+fn check_what_it_reaches(stack: &mut Stack, ids: &Containers, holes: &mut Holes) {
+    let network = format!("{PROJECT}_bedrock");
+    let members = stack.docker(&[
+        "network",
+        "inspect",
+        "--format",
+        "{{range .Containers}}{{.Name}}\n{{end}}",
+        &network,
+    ]);
+    let mut members: Vec<&str> = members.stdout.split_whitespace().collect();
+    members.sort_unstable();
+    let expected = ["agent", "translator"].map(|service| format!("{PROJECT}-{service}-1"));
+    holes.unless(members == expected, || {
+        format!("on its network are {members:?}")
+    });
+
+    let sockets = shell(stack, ids, Joins::Network(&ids.agent), "netstat -lntu");
+    let opened: Vec<(&str, &str)> = sockets
+        .lines()
+        .filter(|line| line.starts_with("tcp") || line.starts_with("udp"))
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            Some((words.next()?, words.nth(2)?))
+        })
+        .filter(|(_, address)| !address.starts_with("127.") && !address.starts_with("::1:"))
+        .collect();
+    holes.unless(opened == [("tcp", "0.0.0.0:9481")], || {
+        format!("the agent opens to its networks: {opened:?}")
+    });
+    let agent = inspect(stack, &ids.agent);
+    let metrics = [format!("{}:9481", address_on(&agent, "bedrock"))];
+    assert_eq!(
+        open(stack, ids, Joins::Network(&ids.translator), &metrics),
+        metrics,
+        "the translator's way to the agent"
+    );
 }
 
 /// From the outside: the agent and nobody else.
@@ -498,6 +589,41 @@ fn check_what_it_writes(stack: &mut Stack, ids: &Containers, holes: &mut Holes) 
     );
 }
 
+/// What code in a translator that was taken over could write (ADR-0070): it runs
+/// as the keeper's user and among its processes, so it can open the keeper's own
+/// output and write there. Its text is then in the log, whatever the keeper
+/// holds back. The log stays within its bound all the same, however much comes.
+fn check_what_a_taken_over_one_writes(stack: &mut Stack, ids: &Containers) {
+    let inside = Joins::Processes(&ids.translator);
+    shell(stack, ids, inside, &format!("echo '{PAST}' >/proc/1/fd/1"));
+    // Not kept with the rest: the second look is tens of megabytes.
+    let folder = stack.dir().to_owned();
+    let logs = || {
+        docker(&folder, &["logs", &ids.translator], QUICK)
+            .unwrap()
+            .stdout
+    };
+    assert!(
+        logs().lines().any(|line| line == PAST),
+        "it no longer gets past the keeper: ADR-0070, the threat model and the runbook say it does"
+    );
+
+    let flood = LOG + (10 << 20);
+    shell(
+        stack,
+        ids,
+        inside,
+        &format!(
+            "yes \"$(head -c 1000 /dev/zero | tr '\\0' x)\" 2>/dev/null | head -c {flood} >/proc/1/fd/1"
+        ),
+    );
+    let kept = logs().len();
+    assert!(
+        (LOG / 2..=LOG).contains(&kept),
+        "of {flood} bytes Docker keeps {kept}, not {LOG} at most"
+    );
+}
+
 /// The rendered configuration of `files`, or what compose has against them.
 fn rendered(stack: &mut Stack, files: &[&str]) -> Result<Value, String> {
     let mut args = vec!["compose"];
@@ -520,7 +646,17 @@ fn check_what_it_changes(stack: &mut Stack, holes: &mut Holes) {
             &["compose.yaml", "compose.edge.yaml", "compose.caddy.yaml"][..],
             "fleet",
         ),
+        (&["compose.yaml", "compose.edge.yaml"], "fleet"),
         (&["compose.yaml", "compose.loopback.yaml"], "fleet"),
+        (
+            &[
+                "compose.yaml",
+                "compose.edge.yaml",
+                "compose.caddy.yaml",
+                "compose.grpc.yaml",
+            ],
+            "fleet",
+        ),
         (&["compose.agent.yaml"], "default"),
     ] {
         let without = rendered(stack, files).unwrap();
@@ -603,8 +739,40 @@ fn check_it_goes_off(stack: &mut Stack, ids: &Containers) {
     assert_eq!(stack.container("caddy"), ids.caddy, "Caddy went on");
 }
 
-/// The runbook's uninstall, as an operator types it, with the translator turned
-/// off before: nothing of it is left on the host.
+/// Its file back in `COMPOSE_FILE`, before the operator's own, and the runbook's
+/// line, on the stack that runs: the translator is there, and the agent on its
+/// network again beside its own. Caddy goes on once more.
+fn check_it_goes_on(stack: &mut Stack, before: &Containers) {
+    let settings = stack.dir().join(".env");
+    let off = fs::read_to_string(&settings).unwrap();
+    let on = off.replace(
+        ":compose.override.yaml",
+        ":compose.bedrock.yaml:compose.override.yaml",
+    );
+    assert_ne!(on, off, "it was off");
+    fs::write(&settings, on).unwrap();
+
+    stack.typed(&["up", "--detach", "--wait"], SLOW);
+
+    let ids = containers(stack);
+    for id in [&ids.translator, &ids.agent, &ids.server] {
+        assert_eq!(
+            inspect(stack, id).pointer("/State/Health/Status"),
+            Some(&serde_json::json!("healthy"))
+        );
+    }
+    assert_eq!(addresses(&inspect(stack, &ids.agent)).len(), 2);
+    let translator = [format!("translator:{PORT}")];
+    assert_eq!(
+        open(stack, &ids, Joins::Network(&ids.agent), &translator),
+        translator,
+        "the agent's way to the translator"
+    );
+    assert_eq!(ids.caddy, before.caddy, "Caddy went on");
+}
+
+/// The runbook's uninstall, as an operator types it, with the translator on:
+/// nothing of it is left on the host.
 fn check_uninstalling_leaves_nothing(stack: &mut Stack) {
     stack.typed(&["down", "--volumes", "--remove-orphans"], SLOW);
     assert_eq!(project_networks(stack), "");
