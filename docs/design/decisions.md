@@ -843,6 +843,17 @@ Said with T-10, among the user's decisions for D5. It replaces D5-5's first sent
 ### D5: settled by the design track's own recommendation (2026-12-31)
 "For D5's other questions, take your own recommendation and list them for me, so I can object." The list is given to the user with the mended build; an objection changes the line here.
 - **A row of many chips at 800×600:** one row. The chips that don't fit are under "More", which says how many kinds it holds and shows a dot when one of them has new lines. The order is the preset's and never changes by itself (D2-8). Not chosen: a row that scrolls sideways, which a mouse wheel doesn't do on Windows; two rows, which cost the chat a line.
+- **The band in the chat's room** is one row with the balance and the stars; "Health, hotbar and job" shows it whole. This is how D5-9's "more lines" and "the balance stays visible" fit at 800×600: ten lines, where three were.
+- **"Exactly like the server's own message"** means that the whole line fits a form the server's preset declares. A line that's only told by how it begins is outlined, a server's message too.
+- **How the preset's kinds look at first:** payments, private messages and warnings stand out; sales, the server's answers, TPA requests, players' and clan chat are normal; lines about players and the server's messages are quiet; auctions and adverts are put away.
+- **What a person sorts themself:** lines no player wrote and the preset has no exact form for, by how they begin. A player's line stays a player's, a payment that fits exactly stays one, a warning stays one; the look of their kind can still be changed.
+- **A warning can't be made quiet or put away, and a private message can't be put away** (from D5-8).
+- **A person's own look of a kind covers the fleet's whole:** an admin's later change doesn't show for them until "Back to the fleet's look".
+- **The sentence about filled chips** stands above the chat until it's closed once; after that it's each chip's tip, and it stands in "Kinds of line".
+- **"To the bot"** is a chip of its own, for private messages and mentions together, and the only chip whose count stands out.
+- **A line that fits no kind** has no chip and is only under "All".
+- **Twelve colours and sixteen icons** to choose from; a chip's name has at most 16 characters.
+- **Decided, and not built in the prototype:** Servers → "How a player's line looks" for admins (D5-7); the share sheet's sentence (D5-11, D5-12); a private preset's kinds for somebody with View (D5-15).
 
 ## D8: Bedrock accounts
 

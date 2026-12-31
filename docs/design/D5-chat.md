@@ -1,9 +1,9 @@
 # D5: chat, its classes and their styles
 
-- **Status:** decided in its main lines, 2026-12-30. Three options were built and seen by two reviewers. **The architecture review broke the draft's guard against forged lines,** so a second round rebuilt them with another rule and added a fourth option, and two more reviewers saw that. **The user chose option B (D5-10) and said what the chat does in it (D5-1 to D5-16).** A third round builds that once; two questions wait for it.
+- **Status:** decided, 2026-12-31; the user can still object to what the design track settled itself (the list near the end). Earlier: decided in its main lines, 2026-12-30. Three options were built and seen by two reviewers. **The architecture review broke the draft's guard against forged lines,** so a second round rebuilt them with another rule and added a fourth option, and two more reviewers saw that. **The user chose option B (D5-10) and said what the chat does in it (D5-1 to D5-17).** The third round built that once, by the design track itself (T-10).
 - **Date:** 2026-12-29
 - **Builds on:** [D1](D1-structure.md) ("Servers" is two screens by role; Admin), [D2](D2-look-and-motion.md) (look 2, motion 2, "Pause updates", the moment "a line is added"), [D3](D3-modes.md) (lines of one kind in a row are grouped; "What it sent and read"), [D9](D9-presets.md) (a preset holds the chat classes; shipped, corrected by an admin, or a person's own), [D4](D4-bot-page.md) (the chat is a room of the bot's page), the build track's spikes [S2](../spikes/S2.md) and [S7](../spikes/S7.md) (what a Bedrock bot's chat looks like).
-- **Prototype:** `prototypes/`, "D5 · Chat", options A, B, C and D inside the decided structure and look.
+- **Prototype:** `prototypes/`, "D5 · Chat": the one decided chat. The build with options A, B, C and D is kept as a file of its own, outside git.
 
 ## The problem
 On a busy server most of a bot's chat isn't for the bot: adverts, votes, other people's sales, auctions, players talking to each other. Between them are the few lines a person opens the chat for:
@@ -371,11 +371,44 @@ Asked one at a time after the choice, and answered (D5-11 to D5-16):
 
 **Taken without asking, as the design track's reading:** today's chat formats become the rules for "a player's line" by themselves.
 
-## Open questions for the user
-Both wait for the third round's build, which shows them.
+## The chat, as built
+Built on 2026-12-31 by the design track itself, without a coder or reviewers (T-10). Options A, C and D are removed from the prototype with their screens and scripts.
 
-1. **How a row of many chips fits at 800×600:** one row with the rest under "More", one row that scrolls sideways, or two rows. Together with how small the band is in the Chat room (D5-9).
-2. **What "filled" may say** (D5-5).
+- **Kinds.** HugoSMP's preset brings twelve, each with a colour, an icon and a chip: payments, the bot's sales, the server's answers to the bot, private messages, TPA requests, players' chat, clan chat, lines about players (joins, leaves, deaths), auctions, the server's messages, adverts and warnings. Private messages and players' chat are known on every server, with or without a preset.
+- **The chips over the lines** are the same kinds, each a filter, with "All" and "To the bot" (private messages and mentions) first. One row; what doesn't fit is under "More", in an order that never changes by itself. A chip that finds nothing among the lines the app has offers "Look further back".
+- **Filled or outlined (D5-17).** Filled: the whole line fits a form the preset declares for the server. Outlined: it's sorted by how it begins, or a player wrote it. So payments, sales, answers, TPA requests and lines about players can be filled; the server's messages, adverts and auctions are outlined, since they're told by their start. A player's line gets the chip of what it is (players, clan, private) and never the payments'.
+- **A mention** has a small @ behind the line, and nothing else.
+- **Four looks** for a kind: stands out (a tinted ground), normal, quiet (dimmer), put away. What's put away folds into one line where its newest line stands: "24 put away: Vote adverts. The last: “…”". A press opens it in place, the newest first.
+- **Never folded, and never quiet:** a warning. Never folded: a private message, and a line that names the bot.
+- **"Show lines like this as …"** opens on a press on a line: which lines are meant ("Lines that begin with [Vote]"), their kind (one there is, or a new one), the chip's name, colour (twelve), icon (sixteen) and look, and up to four real lines as they'd look, with how many of the lines shown it changes. "For me" is the default; an admin also has "For the fleet". It says once that a look changes nothing a job or a script reacts to.
+- **"Kinds of line"** at the chat's foot lists every kind with its look and whose it is (the server's preset, the fleet's, yours), "changed by you", and the lines somebody sorted, each with "Delete". "Back to the fleet's look" is in a changed kind's sheet.
+- **The band is one row in the chat's room,** with the balance and the stars, and "Health, hotbar and job" brings it back whole. At 800×600 the chat then shows ten lines (eight while the sentence about filled chips is still there), where option B showed three.
+- **A payment line** has "In the Job room" behind it.
+- **The chosen chip and the open folds** are kept while the app is open (D5-14).
+
+### Checked
+`pnpm typecheck`, `npx biome ci prototypes`, `pnpm mine` and `pnpm single` ("Nothing of Mojang's in it"), each exit 0. `node scripts/look-d5.mjs` in the user's own file at 800×600 in dark, and in the friends' file at 1100×720 in light: 18 steps, "Nothing failed.", among them that none of nine forged payment lines has a filled chip of payments or stands out. `node scripts/look-all.mjs mine`: every topic opens in both windows. No contrast run, no run by the keys alone and no reviewer (T-10).
+
+### Settled by the design track's own recommendation
+"For D5's other questions, take your own recommendation and list them for me, so I can object." Each line is the design track's, not the user's, until they've seen it.
+
+1. **Many chips at 800×600:** one row, the rest under "More".
+2. **The band in the chat's room:** one row with the balance and the stars; the rest one press away.
+3. **What counts as "exactly like the server's own message":** the whole line fits a form the preset declares. A line that's only told by how it begins is outlined, a server's message too.
+4. **How the preset's kinds look at first:** payments, private messages and warnings stand out; sales, answers, TPA requests, players' and clan chat are normal; lines about players and the server's messages are quiet; auctions and adverts are put away.
+5. **What a person can sort themself:** lines no player wrote and the preset has no exact form for, by how they begin. A player's line stays a player's, a payment that fits exactly stays a payment, a warning stays a warning; their kind's look can still be changed.
+6. **A person's own look of a kind covers the fleet's whole:** a later change by an admin doesn't show for them until "Back to the fleet's look".
+7. **The sentence about filled chips** stands above the chat until it's closed once; after that it's a chip's tip, and it stands in "Kinds of line".
+8. **"To the bot"** is a chip of its own, for private messages and mentions together, and the only one with a count that stands out.
+9. **A line that fits no kind** has no chip and is only under "All".
+10. **Twelve colours and sixteen icons** to choose from, and a chip's name of at most 16 characters.
+11. **Today's chat formats become the rules for a player's line** by themselves (said on 2026-12-30).
+
+### Not built in the prototype
+- **Servers → "How a player's line looks"** for admins, with the lines that would change shown first (D5-7). It's decided; the prototype only says where it would be.
+- **Somebody with View on a shared bot,** the share sheet's sentence about who reads the chat (D5-11, D5-12), and a private preset's kinds (D5-15).
+- **A server whose players' lines can look like anything,** where every payment's chip would be outlined.
+- **A paid broadcast that prints a player's text alone:** it would be filled, and D5-17's sentence is true of it, since it does look exactly like the server's message.
 
 ## What the build track would have to deliver
 The architecture review's list, to be made exact in [needs.md](needs.md) once the questions are answered.
@@ -405,6 +438,20 @@ The architecture review's list, to be made exact in [needs.md](needs.md) once th
 - One line's number per bot for "new since you looked", kept on the PC.
 
 ## How this will be tested
-After the decision: acceptance criteria, and one task a friend must manage without help.
+**Acceptance criteria**
+1. Every line of a kind carries that kind's chip, in its colour, with its name; the same kinds stand as chips over the lines, with "All" first.
+2. A chip over the lines shows only its kind's lines, "Payments" among them; where it finds none it says so and offers to look further back, and says how far it looked.
+3. A chip on a line is filled only where the whole line fits a form the server's preset declares, and outlined otherwise. No line a player wrote, a `/say` included, has the chip of payments, sales or the server's answers.
+4. One sentence in the app says what filled and outlined mean, in the user's words (D5-17), and nothing in the app says that the server wrote a line.
+5. A line that only mentions the bot has a small mark and no ground, weight or edge that a payment line lacks.
+6. A person can change a kind's chip name, colour, icon and look, and make a kind of their own, by pressing a line; they see real lines as they'd look, and how many, before saving. The colours read in light and in dark.
+7. What a person changes is theirs alone and follows their account to another PC. An admin can save the same for the fleet; it shows for everyone who hasn't changed that kind themself.
+8. Changing a look changes nothing in the Job room, in "What it sent and read", or in what a script is given.
+9. What's put away is one line with its count where its newest line stands; one press shows exactly that many lines in place, another folds them.
+10. A restart or shutdown warning, a private message and a line that names the bot are never in a fold, whatever anybody set.
+11. The balance is in sight in the chat's room, and a payment line leads to the Job room.
+12. At 800×600 the chat shows at least ten lines.
+13. The chosen chip and the open folds are the same after a visit to another room or bot, and gone after the app was closed.
+14. While the pointer or the keys are on a line, no line moves.
 
-**The task the user tries every option with:** "BerryBot's chat on HugoSMP is full of the server's adverts. Did its last payout arrive? Did a player say something to it? Then make the vote adverts look like what they are, so they stop getting in the way."
+**The task a friend must manage without help:** "BerryBot's chat is full of adverts. Find out whether its last payout arrived, and whether a player wrote to it. Then put the vote adverts away, and give TPA requests a colour of your own."
