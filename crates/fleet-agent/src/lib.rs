@@ -38,6 +38,7 @@ pub mod diagnostics;
 pub mod enroll;
 pub mod healthcheck;
 pub mod heartbeat;
+mod http_head;
 pub mod managed;
 pub mod metrics_endpoint;
 pub mod run;
