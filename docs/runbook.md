@@ -282,7 +282,7 @@ docker compose up --detach --wait
 
 A service beside the agent, for bots on servers of Minecraft's Bedrock Edition ([ADR-0070](adr/0070-the-translator-as-a-third-image.md)). It's off by default, and **no bot uses it yet**: a host needs it for nothing today. It shares a network with the agent alone, which leads nowhere else, and takes up to 1 GiB of memory.
 
-**To turn it on,** add `:compose.bedrock.yaml` to `COMPOSE_FILE` in `.env`: behind the proxy path's files and `compose.grpc.yaml` (or behind `compose.agent.yaml`, on [an agent's own host](#agents-on-other-hosts)), and before a `compose.override.yaml` of yours. Then check the line and apply it. The server and the agent start anew, as after every change of `.env`, so this agent's bots leave and come back. Success: `check`'s line about `.env` names "and the translator", and compose says `Healthy` for it.
+**To turn it on,** add `:compose.bedrock.yaml` to `COMPOSE_FILE` in `.env`: behind the proxy path's files and `compose.grpc.yaml` (or behind `compose.agent.yaml`, on [an agent's own host](#agents-on-other-hosts)), and before a `compose.override.yaml` of yours. **On an agent's own host, also add the line `AFKFLEET_AGENT_NETWORK=default`** to that folder's `.env`: the translator's file names the network the agent is on, and there that's compose's default one. `sh setup.sh check` asks for the line. Then check the line and apply it. The server and the agent start anew, as after every change of `.env`, so this agent's bots leave and come back. Success: `check`'s line about `.env` names "and the translator", and compose says `Healthy` for it.
 
 ```sh
 sh setup.sh check
