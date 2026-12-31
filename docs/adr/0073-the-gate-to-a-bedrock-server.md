@@ -25,7 +25,7 @@ A Bedrock bot's translator is locked in a network that leads to the agent alone 
   - **The agent's own address and the translator's are refused,** even when they're listed. Loopback is never one of them: on one machine both would be it, and then `private_targets` alone decides, as for Java.
 
   For Java bots nothing changes.
-- **K3. The bounds:** an answer of 16 KiB with 32 addresses, where one more refuses all of it; at most 8 are dialled, the server's favourites first, each once. An offer of 32 KiB, a request's head of 8 KiB, 16 addresses of a server's name, 5 s for its lookup. All of them are in one type, `Limits`, and a test holds its defaults.
+- **K3. The bounds:** an answer of 16 KiB with 32 addresses, where one more refuses all of it; at most 8 are dialled, the server's favourites first, each once. An offer of 32 KiB, a request's head of 8 KiB, 16 addresses of a server's name, 5 s for its lookup. These are in one type, `Limits`, and a test holds its defaults. How long a single value may be (a version, a connection's number, an ICE password) belongs to its form and stands beside its reader.
 - **K4. One function looks the server's name up and hands out only addresses it has judged.** Whoever dials takes them from there, at every dial. So a name that leads elsewhere between the check and the dial changes nothing.
 - **K5. No gate without a check.** An agent whose policy checks nothing gets no gate, so a standalone agent whose configuration has `[translator]` doesn't start.
 

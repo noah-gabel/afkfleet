@@ -31,7 +31,7 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **What a gate reads and decides is `fleet_agent::gate`,** over fleet-core alone: nothing of azalea, fleet-mc or fleet-runtime.
 - **An address is judged in `gate/address.rs` and nowhere else.** Whoever dials takes a `Target`, or what `AddressRules::resolve` returns, looked up anew at each dial; never an address it read or kept itself.
 - **A server's answer reaches the translator only as `Answer::written`.** A new line it needs becomes a typed part in `gate/answer.rs`, with its form and its bound, never a line that's passed through. The offer's lines that go on are `PASSED_ON` in `gate/offer.rs`: a translator release that needs one more adds it there.
-- **Every bound is in `Limits`,** and its test holds the defaults.
+- **How much is read, kept and dialled is in `Limits`,** and its test holds the defaults. How long a single value may be belongs to its form and stands beside its reader.
 - **The four HTTP texts are fixed with the plugin** (K14): the tests in `gate/request.rs` hold them word for word. Whoever changes one changes both sides and the protocol's version.
 - **No `Debug`, error or log line has a part of an offer, an answer or a query.** An error names the rule that broke and a count. A new type that carries one joins its module's `no_debug_…` test.
 - **What must hold for any bytes is in `tests/gate/bodies.rs`:** a new rule is added there too.

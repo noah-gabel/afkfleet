@@ -1,5 +1,9 @@
-//! What reading for a gate may cost: every number in one place, with why
-//! it's that one (ADR-0067, C1).
+//! What reading for a gate may cost: how much is read, kept and dialled, each
+//! number in one place with why it's that one (ADR-0067, C1).
+//!
+//! How long a single value may be (a version, a connection's number, an ICE
+//! password) isn't here: it belongs to the value's form and stands beside its
+//! reader, in [`request`](super::request) and [`answer`](super::answer).
 
 use core::time::Duration;
 
