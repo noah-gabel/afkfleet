@@ -331,6 +331,7 @@ where
         log: LogConfig::default(),
         mode: AgentMode::ControlPlane(plane),
         metrics: None,
+        translator: None,
     };
     let endpoint = options.metrics.then(|| {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
