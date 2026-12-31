@@ -41,7 +41,14 @@
 //! For v0.5.0's alone:
 //! - its live facts are a question it reads: a watch of its bot is answered
 //!   `watching`, and the facts come whole, the place too for whoever manages
-//!   the bot (Plan.md P18.7; ADR-0063).
+//!   the bot (Plan.md P18.7; ADR-0063);
+//! - a Bedrock bot is one it can't read (Plan.md P18.56; ADR-0071, ADR-0074):
+//!   nothing makes one yet, so its account is written into the database
+//!   while the server is stopped. The server that comes back shows that the
+//!   bot waits for an agent with a translator, and the old agent, on one
+//!   stream from then on, runs its Java bots and hears of no other. It's the
+//!   real agent's side of what fleet-server's `grpc_control::bedrock` holds
+//!   with a reader of the last release's rules.
 //!
 //! And for v0.3.0's alone:
 //! - its live facts are a question it can't read, so it's never asked: a
@@ -51,7 +58,8 @@
 //!   nothing changed), and a new bot on it waits for a newer agent and is
 //!   never placed on the old one; what that bot sees is `offline`.
 //!
-//! The old agent's stream never ends meanwhile, and its log holds no
+//! The old agent's stream never ends meanwhile, but for that one stop of the
+//! server, and its log holds no
 //! warning and no error: it refused nothing it was sent, because it was
 //! sent nothing it can't read.
 //!
@@ -60,7 +68,7 @@
 
 use std::time::Duration;
 
-use fleet_api_types::accounts::CreateOfflineAccountRequest;
+use fleet_api_types::accounts::{CreateOfflineAccountRequest, Edition};
 use fleet_api_types::agents::{AgentResponse, AgentStatus};
 use fleet_api_types::bots::{BotModeRequest, BotPatchRequest, BotStatusKind, UnplacedReason};
 use fleet_api_types::error::ErrorCode;
@@ -69,8 +77,20 @@ use fleet_api_types::modes::{CreateModeRequest, ModeSteps, ModeVisibility};
 use fleet_api_types::screen::BotScreenKind;
 use fleet_api_types::{BoundedText, Open, PageQuery, SecretText};
 use fleet_client::ClientError;
-use fleet_core::id::{BotId, ModeId};
+use fleet_core::account::AccountStatus;
+use fleet_core::audit::{AuditAction, AuditOutcome};
+use fleet_core::id::{AccountId, BotId, ModeId};
+use fleet_core::mode::ModePreset;
+use fleet_core::system::Clock as _;
+use fleet_core::value::{Gamertag, Xuid};
 use fleet_script::EXAMPLES;
+use fleet_server::config::DatabaseConfig;
+use fleet_server::infra::sqlite::{self, DatabaseOptions};
+use fleet_server::infra::system::SystemClock;
+use fleet_server::ports::accounts::{AccountCredential, McAccount};
+use fleet_server::ports::audit::NewAuditEntry;
+use fleet_server::ports::bots::NewBot;
+use fleet_server::ports::store::Store as _;
 
 use super::super::stack::QUICK;
 use super::world::{
@@ -106,7 +126,7 @@ const SLOTS: usize = 41;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn slow_smoke_an_agent_of_the_last_release_sends_its_live_facts_and_refuses_nothing() {
-    let (chaos, old) = beside(&LAST_RELEASE, PROJECT, NET).await;
+    let (mut chaos, old) = beside(&LAST_RELEASE, PROJECT, NET).await;
     let level_3 = a_script(&chaos, "A batch", BATCH, 3).await;
     let level_2 = a_script(&chaos, "Screens", SCREENS, 2).await;
     let level_1 = a_scripted_mode(&chaos, "afk_farm", 1).await;
@@ -138,6 +158,22 @@ async fn slow_smoke_an_agent_of_the_last_release_sends_its_live_facts_and_refuse
     // And still, now that its bots run scripts.
     sends_its_live_facts(&chaos, first).await;
 
+    refused_nothing(&chaos, &old).await;
+
+    // A Bedrock bot in the fleet: the old agent never hears of it.
+    let bedrock = a_bedrock_bot_is_stored(&mut chaos).await;
+    let old = every_bot_back_on_the_old_agent(&chaos).await;
+    waits_for_a_translator(&chaos, bedrock).await;
+    // The server goes on writing to the old agent about its own bots.
+    for (bot, mode) in [
+        (first, level_2),
+        (chaos.bots[1], level_1),
+        (chaos.bots[2], level_3),
+    ] {
+        runs_on_the_old_agent(&chaos, bot, mode, "a Java bot on another mode").await;
+    }
+    sends_its_live_facts(&chaos, first).await;
+    waits_for_a_translator(&chaos, bedrock).await;
     refused_nothing(&chaos, &old).await;
 }
 
@@ -237,6 +273,97 @@ async fn beside(released: &Released, project: &'static str, net: u8) -> (Chaos, 
     );
     onto_the_old_agent(&mut chaos).await;
     (chaos, old)
+}
+
+/// Stops the server, writes a Bedrock account of the Owner's and its bot
+/// into the database, starts the server on it, and sends and starts the bot
+/// as any other. The sign-in is no envelope any key opens: nothing may ask
+/// for it.
+async fn a_bedrock_bot_is_stored(chaos: &mut Chaos) -> BotId {
+    let owner = chaos.owner.client.me().await.unwrap().id;
+    let now = SystemClock.now();
+    let account = McAccount {
+        id: AccountId::new_v7(now, [4; 10]).unwrap(),
+        owner,
+        name: Gamertag::try_from("Afk Bot#4").unwrap().into(),
+        created_at: now,
+        credential: AccountCredential::Bedrock {
+            xuid: Xuid::try_from(2_535_285_000_000_004).unwrap(),
+            sign_in_envelope: vec![4; 64],
+            status: AccountStatus::Active,
+        },
+    };
+    let bot = NewBot {
+        id: BotId::new_v7(now, [4; 10]).unwrap(),
+        account: account.id,
+        mode: ModePreset::Afk.id(),
+    };
+    assert_eq!(chaos.stop("server"), 0, "the server stopped cleanly");
+    chaos
+        .stack
+        .edit_database(async |file| {
+            let config = DatabaseConfig {
+                path: file.to_owned(),
+                backups: None,
+            };
+            let database = sqlite::open_migrated(&config, DatabaseOptions::default())
+                .await
+                .unwrap();
+            let mut tx = database.write().await.unwrap();
+            tx.accounts().insert(&account).await.unwrap();
+            tx.bots().insert(&bot).await.unwrap();
+            let entry = NewAuditEntry::new(
+                now,
+                AuditAction::try_from("test.account_setup").unwrap(),
+                AuditOutcome::Success,
+            );
+            tx.commit(entry).await.unwrap();
+            database.close().await;
+        })
+        .await;
+    chaos.bring_up("server");
+
+    let client = &chaos.owner.client;
+    let shown = client.bot(bot.id).await.unwrap();
+    assert_eq!(shown.account.edition.known(), Some(Edition::Bedrock));
+    client
+        .patch_bot(
+            bot.id,
+            &BotPatchRequest {
+                server_address: MINECRAFT.to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+    client.start_bot(bot.id).await.unwrap();
+    bot.id
+}
+
+/// Waits until the server that came back shows every Java bot online on the
+/// old agent, as that agent reports it; the agent then, on its new stream.
+async fn every_bot_back_on_the_old_agent(chaos: &Chaos) -> AgentResponse {
+    let old = chaos.agent(SECOND, AgentStatus::Online).await;
+    chaos.settled().await;
+    old
+}
+
+/// Waits until the server says that `bot` waits for an agent with a
+/// translator, on no agent.
+async fn waits_for_a_translator(chaos: &Chaos, bot: BotId) {
+    until(
+        &chaos.stack.compose,
+        "server",
+        "the Bedrock bot waiting for a translator",
+        async || {
+            let shown = chaos.shown(bot).await?;
+            (shown.status.kind.known() == Some(BotStatusKind::Unplaced)
+                && shown.status.why.as_ref().and_then(Open::known)
+                    == Some(UnplacedReason::NoTranslator)
+                && shown.agent.is_none())
+            .then_some(())
+        },
+    )
+    .await;
 }
 
 /// Sets `mode` on `bot`, and waits until it's online on the old agent with
