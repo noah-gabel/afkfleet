@@ -9,8 +9,9 @@
 //! - the token is for this connection's key, so the key signs for it
 //! - it has not ended, and ends at a believable time
 //! - it names an Xbox ID, which the caller compares with the account's
-//! - its claims can be read whole, also the ones nothing here needs: whoever
-//!   reads the token next reads the same as we did, or it makes no login
+//! - its claims can be read whole, also the ones nothing here needs. Each one
+//!   the login needs is there once, so whoever reads the token next reads the
+//!   same there. Another claim may be there twice: nothing here goes by it
 //!
 //! **The token's signature isn't checked.** It came over TLS from the service
 //! that signed it, and the Bedrock server it goes to checks it. Nothing here
@@ -28,7 +29,7 @@ use fleet_core::value::{Gamertag, Xuid};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
 use serde_json::Value;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize as _, Zeroizing};
 
 use super::LoginPair;
 
@@ -182,8 +183,9 @@ impl Claims {
         if [header, claims, signature].contains(&"") {
             return Err(LoginTokenError::Parts);
         }
-        // It says whose token it is, so the buffer is wiped, and it never
-        // grows, which would leave a copy behind.
+        // It says whose token it is, so the buffer is wiped, as is what's
+        // read whole from it, and it never grows, which would leave a copy
+        // behind.
         let mut json = Zeroizing::new(vec![0; claims.len()]);
         let length = URL_SAFE_NO_PAD
             .decode_slice(claims, json.as_mut_slice())
@@ -192,11 +194,36 @@ impl Claims {
         // Read whole first. serde skips a claim it has no field for without
         // reading it, so a byte that is no text, half a character or a number
         // nobody can hold would pass unseen there; and it takes a list for an
-        // object. The second reading refuses a claim that's there twice.
-        if !serde_json::from_slice::<Value>(json).is_ok_and(|whole| whole.is_object()) {
+        // object. The second reading refuses a claim the login needs that's
+        // there twice; the first takes the last of any other.
+        let mut whole: Value = serde_json::from_slice(json).map_err(|_| LoginTokenError::Claims)?;
+        let is_object = whole.is_object();
+        wipe(&mut whole);
+        if !is_object {
             return Err(LoginTokenError::Claims);
         }
         serde_json::from_slice(json).map_err(|_| LoginTokenError::Claims)
+    }
+}
+
+/// Overwrites every text in `json`, the names of its fields too. What
+/// `serde_json` holds while it reads can't be reached: a text with an escape
+/// in it goes through a buffer of its own, and what it had read of claims it
+/// then refuses is let go as it is.
+fn wipe(json: &mut Value) {
+    match json {
+        Value::String(text) => text.zeroize(),
+        Value::Array(items) => {
+            items.iter_mut().for_each(wipe);
+            items.clear();
+        }
+        Value::Object(fields) => {
+            for (mut name, mut value) in core::mem::take(fields) {
+                name.zeroize();
+                wipe(&mut value);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
 }
 
@@ -490,6 +517,25 @@ mod tests {
 
         assert!(nested(100).is_ok());
         assert_eq!(nested(1_000).err(), Some(LoginTokenError::Claims));
+    }
+
+    /// What was read whole names the account too, so it's wiped like the
+    /// buffer it came from.
+    #[test]
+    fn no_text_of_what_was_read_is_left() {
+        let mut whole = json!({
+            "xname": "AfkBot1",
+            "aud": ["one", { "two": ["three", null] }],
+            "exp": 7200,
+        });
+        let mut list = json!(["AfkBot1", 1, true]);
+        let mut text = json!("AfkBot1");
+
+        for json in [&mut whole, &mut list, &mut text] {
+            wipe(json);
+        }
+
+        assert_eq!([whole, list, text], [json!({}), json!([]), json!("")]);
     }
 
     #[test]
