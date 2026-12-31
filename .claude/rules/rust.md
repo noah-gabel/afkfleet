@@ -47,15 +47,6 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **A relay's peer gets nothing but STUN until it has sent STUN itself** (K19), and one address `Limits::unanswered` of it at most, over all of the gate's relays to it: a server's answer may name a stranger. What a relay decides about a datagram is in `Flow`, apart from its sockets.
 - **What must hold for any bytes is in `tests/gate/bodies.rs`:** a new rule is added there too. A test of whole gates is in `gate/over_loopback.rs`, against the servers of `gate/servers.rs`, and reaches nothing beyond loopback. It takes the limits of `servers::patient`, and sets only the one it's about, so that a machine that stands still for a while gives the same end.
 
-## fleet-textures (ADR-0077)
-- **It opens nothing:** no file, no connection, no tokio, no log line. Its callers hand it a reader, store what it returns, and call it off the async runtime.
-- **Nothing of Mojang's in the repository:** no jar, picture, model or golden file made from one. Tests make their jars up in `src/tests/made_up.rs`; a real jar is only for `examples/measure.rs`, by hand, from `target/`.
-- **Only `MINECRAFT` is a jar the app reads.** `JarIdentity::made_up` is for tests and the feature `fuzzing`, which no production crate enables.
-- **A new loop or buffer over what a file says takes a bound in `limits.rs`** and a case in `src/tests/bounds.rs` that breaks it by one. What grows with a file is bounded over the whole pack, never for each file alone, and the sum at the top of `limits.rs` is worked out again.
-- **What's parsed and kept is counted in memory** (`kept.rs`): a new list or text in `Model` or `Blockstate` joins its `size`, and the test `everything_…_is_counted` beside it.
-- **No untagged serde enum that can hold itself:** serde copies all that's inside at every level.
-- **The pack's layout is the text at the top of `src/pack.rs`.** A change to it raises `VERSION`, changes the page and both golden files; `src/tests/read.rs` reads a pack from that text alone, never with the writer's constants.
-
 ## fleet-script and Rhai (ADR-0036, ADR-0040)
 - **Only `fleet-script` names a Rhai type.** Everything else uses its own: `Program`, `Instance`, `Action`, `CompileError`, `ScriptError`. fleet-core's `script` module holds what doesn't depend on the language.
 - **The pin on `rhai` is exact** (`=1.27.0`). Before using any Rhai API, read it for that version on docs.rs or at the tag in Rhai's repository; fleet-script's tests of Rhai's own behaviour (the engine's and the compiler's `rhai_…` tests, the sandbox tests) are what a bump is checked against.
@@ -159,6 +150,15 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **The tick stamp comes from azalea's tick broadcast, the world stamp from its `Event::Tick`,** which comes only while the bot is in a world. Both are taken in the session's loop, and each moves once a game tick: the slow tests count ticks by the tick stamp (`ticks_pass`). Nothing of ours is added to the App's `GameTick`.
 - **Only a hung session counts as a hang** (`WatchdogTimeout`); a silent server, a dead link and a bot kept in no world are `LivenessTimeout` and never do (the user's rule, 2026-12-30). Only a deliberate start begins a bot's hangs anew, never anything a server can cause.
 - **What of a bot's hangs outlives its agent is `HangNote`'s to say** (fleet-core): when they were, and never what became of the bot. An actor notes it before it reports or does anything about a new state (`HangNotes`), and whether it stops a bot is worked out where the bot starts. A new way for a bot's run to begin or end asks `HangNote` too.
+
+## fleet-textures (ADR-0077)
+- **It opens nothing:** no file, no connection, no tokio, no log line. Its callers hand it a reader, store what it returns, and call it off the async runtime.
+- **Nothing of Mojang's in the repository:** no jar, picture, model or golden file made from one. Tests make their jars up in `src/tests/made_up.rs`; a real jar is only for `examples/measure.rs`, by hand, from `target/`.
+- **Only `MINECRAFT` is a jar the app reads.** `JarIdentity::made_up` is for tests and the feature `fuzzing`, which no production crate enables.
+- **A new loop or buffer over what a file says takes a bound in `limits.rs`** and a case in `src/tests/bounds.rs` that breaks it by one. What grows with a file is bounded over the whole pack, never for each file alone, and the sum at the top of `limits.rs` is worked out again.
+- **What's parsed and kept is counted in memory** (`kept.rs`): a new list or text in `Model` or `Blockstate` joins its `size`, and the test `everything_…_is_counted` beside it.
+- **No untagged serde enum that can hold itself:** serde copies all that's inside at every level.
+- **The pack's layout is the text at the top of `src/pack.rs`.** A change to it raises `VERSION`, changes the page and both golden files; `src/tests/read.rs` reads a pack from that text alone, never with the writer's constants.
 
 ## Crate-local `clippy.toml` files
 **Crate-local `clippy.toml` files** (`fleet-core`, `fleet-mc`, …) must repeat every setting of the root `clippy.toml`: the test allowances and the `disallowed-methods` bans. Clippy reads only the nearest file and doesn't merge them. `just scripts-test` fails when one is missing (`scripts/clippy-config.mjs`, ADR-0011).
