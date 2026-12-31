@@ -101,6 +101,61 @@ fn messages_are_told_again_in_whatever_order_their_loss_is_heard() {
     assert_eq!(rig.sees(HERE), state(7));
 }
 
+/// A place in the picture is used again behind a loss. What's said late about a message that is
+/// void isn't said about the one that took its place.
+#[rstest]
+#[case::that_it_was_lost(false)]
+#[case::that_it_went_out(true)]
+fn a_late_word_about_a_void_message_changes_nothing(#[case] went_out: bool) {
+    let mut rig = Rig::told(World::of_air(1), Radius::One);
+    rig.change(HERE, state(7));
+    rig.make_until(|message| matches!(message, Message::Changes(_)));
+    let (names, changes) = (rig.made[0].ticket(), rig.made[1].ticket());
+    rig.made.clear();
+    rig.encoder.lost(names);
+    rig.pass(250);
+    rig.make_until(|message| matches!(message, Message::Changes(_)));
+
+    if went_out {
+        rig.encoder.sent(changes);
+        // The new one is lost: if it counted as gone out, its block would never be told.
+        while rig.made.len() > 1 {
+            rig.send();
+        }
+        rig.lose();
+    } else {
+        rig.encoder.lost(changes);
+        // The new one goes out: if it counted as lost, its place would be used twice.
+        while !rig.made.is_empty() {
+            rig.send();
+        }
+        rig.change(HERE, state(8));
+        rig.world.set(HERE, state(7));
+    }
+    rig.tell_all();
+
+    assert_eq!(rig.viewer.standing(), Standing::Following);
+    assert_eq!(rig.sees(HERE), state(7));
+}
+
+/// An encoder is made anew when somebody watches again. A word about the last one's messages may
+/// still come.
+#[test]
+fn a_word_about_another_encoders_message_changes_nothing() {
+    let mut old = Rig::new(World::of_air(1), Radius::One);
+    old.make().unwrap();
+    let mut rig = Rig::new(World::of_air(1), Radius::One);
+    rig.encoder = Encoder::new(Radius::One, &mut StdRng::seed_from_u64(8));
+    rig.encoder.enter(rig.world.dimension.clone());
+    rig.encoder.settle();
+    rig.make().unwrap();
+
+    rig.encoder.sent(old.made[0].ticket());
+    rig.encoder.lost(old.made[0].ticket());
+
+    assert_eq!(rig.encoder.in_flight(), 1);
+}
+
 // S3, point 2.
 #[test]
 fn a_chunk_that_isnt_there_and_a_block_nobody_can_name_are_missing_and_not_air() {
@@ -552,6 +607,29 @@ fn lost_messages_of_entities_and_chunks_are_told_again() {
     );
 }
 
+/// The world stays as the lost messages told it: nothing marks a chunk, an entity or a chest a
+/// second time.
+#[test]
+fn what_came_and_what_left_is_told_again_after_a_loss() {
+    let mut rig = Rig::told(World::of_air(1), Radius::One);
+    rig.world.chunks.remove(&chunk(1, 1));
+    rig.world.entities.insert(7, cow(7, 6.0));
+    rig.world.block_entities.insert((1, 64, 1), sign(HERE));
+    let made: Vec<_> = std::iter::from_fn(|| rig.make().map(|packet| packet.message)).collect();
+    let is_there = |kind: fn(&Message) -> bool| made.iter().any(kind);
+    assert!(is_there(
+        |one| matches!(one, Message::Moves(moves) if moves.seen.len() == 1)
+    ));
+    assert!(is_there(|one| matches!(one, Message::ChunksGone(_))));
+    assert!(is_there(|one| matches!(one, Message::BlockEntities(_))));
+
+    rig.lose();
+    rig.tell_all();
+
+    assert_eq!(rig.sees(block(17, 64, 17)), Block::Missing);
+    assert_true(&rig.viewer, &rig.world, [HERE, block(17, 64, 17)]);
+}
+
 #[test]
 fn only_so_many_messages_are_on_their_way() {
     let mut rig = Rig::new(World::of_air(2), Radius::Two);
@@ -667,6 +745,147 @@ fn an_entity_that_only_moves_is_told_by_its_place() {
     assert_eq!(moves(&told)[0].seen.len(), 1);
     let shown = rig.viewer.entities().next().unwrap();
     assert_eq!((shown.name(), shown.spot()), (Some("Clara"), moved.spot));
+}
+
+fn standing_at(id: i32, y: f64) -> Entity {
+    Entity::new(id, kind("cow"), [0.9, 1.4], spot(0.5, y, 0.5))
+}
+
+fn shown_ids(viewer: &Viewer) -> Vec<i32> {
+    viewer.entities().map(Entity::id).collect()
+}
+
+/// Above the highest block there's room, and below the lowest one falls: whoever is there is
+/// shown, though no section is.
+#[test]
+fn a_bot_on_the_worlds_roof_is_told_with_its_neighbours() {
+    let mut world = World::of_air(1);
+    world.walk_to(0.5, 320.0, 0.5);
+    for (id, y) in [(1, 320.0), (5, 320.0), (6, 9_000.0), (7, -70.0)] {
+        world.entities.insert(id, standing_at(id, y));
+    }
+    world.entities.insert(8, cow(8, 100.0));
+
+    let rig = Rig::told(world, Radius::One);
+
+    assert_eq!(shown_ids(&rig.viewer), [1, 5, 6, 7]);
+    assert_eq!(rig.viewer.left_out(), (0, 0));
+}
+
+/// In a world higher than a picture, somebody at a height that isn't shown is counted, and so is
+/// a chest there.
+#[test]
+fn whoever_is_at_a_height_that_isnt_shown_is_counted() {
+    let mut world = World::of_air(1);
+    world.dimension = Dimension::new(kind("test:high"), 0, 64).unwrap();
+    for (id, y) in [(5, 64.0), (6, 700.0), (7, -3.0), (8, 2_000.0)] {
+        world.entities.insert(id, standing_at(id, y));
+    }
+    world.entities.insert(9, cow(9, 100.0));
+    for y in [64, 700] {
+        world.block_entities.insert((1, y, 1), sign(block(1, y, 1)));
+    }
+
+    let rig = Rig::told(world, Radius::One);
+
+    assert_eq!(shown_ids(&rig.viewer), [5, 7]);
+    assert_eq!(rig.viewer.left_out(), (2, 1));
+}
+
+/// The bot says by its number which of the entities it is, so that one is always there: in a
+/// crowd on one spot, and where the world has it somewhere else than the bot.
+#[rstest]
+#[case::in_a_crowd(64.0)]
+#[case::at_a_height_that_isnt_shown(900.0)]
+fn the_bot_is_always_among_the_entities(#[case] y: f64) {
+    let mut world = World::of_air(1);
+    world.dimension = Dimension::new(kind("test:high"), 0, 64).unwrap();
+    for id in -600..0 {
+        world.entities.insert(id, standing_at(id, 64.0));
+    }
+    world.entities.insert(1, standing_at(1, y));
+
+    let rig = Rig::told(world, Radius::One);
+
+    assert_eq!(rig.world.bot.unwrap().id(), 1);
+    assert!(shown_ids(&rig.viewer).contains(&1));
+    assert_eq!(rig.viewer.left_out(), (601 - 512, 0));
+}
+
+/// A slow line and somebody who asks all the time: the others' picture is still whole before it
+/// begins anew.
+#[test]
+fn a_picture_thats_asked_for_waits_until_the_last_one_was_whole() {
+    let mut rig = Rig::new(World::of_air(2), Radius::Two);
+    let mut whole_after = Vec::new();
+    for _ in 0..200 {
+        rig.pass(400);
+        rig.encoder.begin_anew();
+        if rig.make().is_some_and(|packet| begins(&packet.message)) {
+            whole_after.push(rig.viewer.is_whole());
+        }
+        rig.send();
+    }
+
+    // The first one had none before it.
+    assert!(!whole_after[0]);
+    assert!(whole_after.len() > 2, "{whole_after:?}");
+    assert!(
+        whole_after[1..].iter().all(|whole| *whole),
+        "{whole_after:?}"
+    );
+}
+
+/// A picture was whole once the viewers were told so: not by a message that's lost, and no less
+/// for one that's lost later.
+#[test]
+fn whether_a_picture_was_whole_is_what_the_viewers_heard() {
+    let says_whole =
+        |message: &Message| matches!(message, Message::Moves(Moves { whole: true, .. }));
+    let mut rig = Rig::new(World::of_air(1), Radius::One);
+    while !says_whole(&rig.make().unwrap().message) {
+        rig.send();
+        rig.pass(200);
+    }
+    rig.lose();
+    rig.encoder.begin_anew();
+    rig.pass(5000);
+    assert!(says_whole(&rig.make().unwrap().message));
+    rig.send();
+    assert!(begins(&rig.make().unwrap().message));
+
+    let mut rig = Rig::told(World::of_air(1), Radius::One);
+    rig.world.walk_to(1.5, 64.0, 0.5);
+    assert!(says_whole(&rig.make().unwrap().message));
+    rig.lose();
+    rig.encoder.begin_anew();
+    assert!(begins(&rig.make().unwrap().message));
+}
+
+/// Where a picture never gets whole, whoever joined waits for a bounded time.
+#[test]
+fn a_picture_thats_never_whole_is_waited_for_for_30_seconds() {
+    let mut rig = Rig::new(World::of_air(2), Radius::Two);
+    rig.make().unwrap();
+    rig.send();
+    rig.encoder.begin_anew();
+
+    let mut waited = 0;
+    loop {
+        rig.pass(1500);
+        waited += 1500;
+        let packet = rig.make().unwrap();
+        if begins(&packet.message) {
+            break;
+        }
+        rig.send();
+    }
+    assert_eq!(waited, 30_000);
+    assert!(!rig.viewer.is_whole());
+
+    // One that's needed waits for nothing.
+    rig.lose();
+    assert!(begins(&rig.make().unwrap().message));
 }
 
 /// Two bots' clocks, or a clock that's put right: the view goes on, and doesn't race.

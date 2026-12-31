@@ -51,7 +51,8 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **What the agent tells and the app draws is `fleet_core::live_view`,** pure. Its bytes are `message.rs`'s table and the files in `live_view/golden/`; both readers, Rust's `Viewer` and the app's own, are tested with those files. A form an older app would draw wrong raises the version byte.
 - **Nobody between the agent and the app reads a message.** The server carries the deflated bytes and knows a picture's number and a message's place alone: place 0 begins a picture. It checks the size, and who may watch.
 - **A value is read from the world when its message is made,** never kept from a packet. Whoever reads the world marks what changed, azalea's own guesses while mining too, and calls `settle` only once all of it is written there.
-- **Every draft's fate is told in order, with `sent` or `lost`.** After a `lost`, the later drafts of that picture are dropped, never sent.
+- **Every draft's fate is told with its ticket, `sent` or `lost`,** however late. A place is used again behind a loss, a ticket never. Whoever sends keeps the drafts' order, and behind a lost one drops every draft until one has the lost one's place again or begins a picture.
+- **A reader refuses what breaks a bound or the form, never a text for its characters** (F9): it cleans an entity's name itself and takes what's left, and reads a state, a kind or a dimension it has no rule for as unknown. A new text in the form gets the same and an `odd-…` golden file.
 - **Missing is never drawn, told or stored as air.** A state nobody can name is missing.
 - **Whatever a server can make large has a bound in `caps.rs`,** with its reason. Whoever inflates stops at `MAX_INFLATED`. New data goes into the open places (`Details`) or a kind from 128 on; a server's text is cleaned and bounded before it goes there.
 - **A decoded message is never logged:** its `Debug` shows where the bot stands (ADR-0063).

@@ -14,6 +14,9 @@ const BORDER: i32 = 4;
 /// sections. It only matters in a world higher than [`MAX_SECTIONS`].
 const EDGE: i32 = 6;
 
+/// The name of a dimension that has none this release can read, as the rest of afkfleet has it.
+const UNKNOWN: &str = "minecraft:unknown";
+
 /// The lowest and the highest section a Minecraft dimension can have (its lowest block is at
 /// least -2,032, its highest at most 2,031).
 const LOWEST: i32 = -127;
@@ -227,11 +230,13 @@ impl Dimension {
             part: Part::Dimension,
         };
         let text = from.text(Part::Dimension, Identifier::MAX_LEN)?;
-        let name = Identifier::try_from(text).map_err(|_| refused)?;
-        // Text without a namespace reads as one in `minecraft`: only the whole name is written.
-        if name.as_str() != text {
-            return Err(refused);
-        }
+        // Only the whole name is written. What this release takes for none is a dimension it
+        // can't name, and it goes on with the picture.
+        let name = Identifier::try_from(text)
+            .ok()
+            .filter(|name| name.as_str() == text)
+            .or_else(|| Identifier::try_from(UNKNOWN).ok())
+            .ok_or(refused)?;
         Self::new(name, from.signed()?, from.short()?).ok_or(refused)
     }
 }
@@ -332,6 +337,24 @@ impl Area {
         self.has_chunk(at.chunk) && self.has_height(at.y)
     }
 
+    /// Whether something in the section `at` is shown.
+    pub(super) fn view_of(&self, at: SectionPos) -> InView {
+        match (self.has_chunk(at.chunk), self.has_height(at.y)) {
+            (true, true) => InView::Shown,
+            (true, false) => InView::Cut,
+            (false, _) => InView::Outside,
+        }
+    }
+
+    /// Whether whoever is in the section `at` is shown. Over the world's highest block and under
+    /// its lowest there's room that no section stands for, as over the roof a bot stands on: it
+    /// belongs to the highest and the lowest section.
+    pub(super) fn room_of(&self, at: SectionPos, dimension: &Dimension) -> InView {
+        let highest = dimension.lowest + i32::from(dimension.sections) - 1;
+        let y = at.y.clamp(dimension.lowest, highest);
+        self.view_of(SectionPos { y, ..at })
+    }
+
     /// Whether sections at this height are shown.
     pub(super) fn has_height(&self, y: i32) -> bool {
         y >= self.lowest && y < self.lowest + i32::from(self.sections)
@@ -379,6 +402,16 @@ impl Area {
         })
         .ok_or(refused)
     }
+}
+
+/// Whether a picture shows something, by its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum InView {
+    Shown,
+    /// Its chunk is shown and its height isn't: it's counted as left out.
+    Cut,
+    /// Its chunk isn't shown.
+    Outside,
 }
 
 /// The block a point is in.

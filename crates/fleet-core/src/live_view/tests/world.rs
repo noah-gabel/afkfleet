@@ -216,11 +216,8 @@ impl Rig {
         assert!(draft.bytes().len() <= caps::MAX_INFLATED);
         let packet = Packet::decode(draft.bytes()).unwrap();
         assert_eq!(
-            draft.ticket(),
-            Ticket {
-                picture: packet.picture,
-                place: packet.place
-            }
+            (draft.picture(), draft.place()),
+            (packet.picture, packet.place)
         );
         self.made.push_back(draft);
         Some(packet)
@@ -237,7 +234,7 @@ impl Rig {
     pub(super) fn lose(&mut self) {
         let draft = self.made.pop_front().unwrap();
         self.encoder.lost(draft.ticket());
-        let same = |later: &Draft| later.ticket().picture == draft.ticket().picture;
+        let same = |later: &Draft| later.picture() == draft.picture();
         self.made.retain(|later| !same(later));
     }
 
@@ -318,11 +315,23 @@ pub(super) fn assert_true(
         assert_eq!(seen(viewer, at), expected, "{at:?}");
     }
     let name = |code: Code| viewer.name(code).unwrap().as_str().to_owned();
-    let in_view = |entity: &&Entity| {
-        let [x, y, z] = entity.spot().at.map(|part| part.div_euclid(64));
-        area.has_section(SectionPos::holding(block(x, y, z)))
+    // Whoever is over the world's highest block or under its lowest is shown with the section
+    // next to it; at another height that isn't shown they're counted.
+    let bottom = world.dimension.lowest();
+    let top = bottom + i32::from(world.dimension.sections()) - 1;
+    let shown_at = |at: BlockPosition| {
+        let y = (at.y >> 4).clamp(bottom, top);
+        area.heights().any(|shown| shown == y)
     };
-    let entities: Vec<_> = world.entities.values().filter(in_view).collect();
+    let (entities, cut): (Vec<_>, Vec<_>) = world
+        .entities
+        .values()
+        .map(|entity| (entity, entity.spot().at.map(|part| part.div_euclid(64))))
+        .map(|(entity, [x, y, z])| (entity, block(x, y, z)))
+        .filter(|(entity, at)| entity.id() == 1 || area.has_chunk(ChunkPos::holding(*at)))
+        .partition(|(entity, at)| entity.id() == 1 || shown_at(*at));
+    let entities: Vec<_> = entities.into_iter().map(|(entity, _)| entity).collect();
+    assert_eq!(viewer.left_out().0, u32::try_from(cut.len()).unwrap());
     assert_eq!(viewer.entities().count(), entities.len());
     for (has, there) in viewer.entities().zip(entities) {
         assert_eq!(*has, there.coded(*has.kind()));

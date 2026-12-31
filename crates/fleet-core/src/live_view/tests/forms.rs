@@ -303,15 +303,34 @@ const fn not_allowed(part: Part) -> FormError {
 #[case::a_radius_of_three(&packet_of(3, &[0, 0, 3, 0, 24]), not_allowed(Part::Area))]
 #[case::no_sections(&packet_of(3, &[0, 0, 1, 0, 0]), not_allowed(Part::Area))]
 #[case::too_many_sections(&packet_of(3, &[0, 0, 1, 0, 25]), not_allowed(Part::Area))]
-#[case::a_name_with_a_space(&packet_of(4, &[1, 1, b' ', 0]), not_allowed(Part::Name))]
 #[case::a_box_inside_out(&packet_of(4, &[1, 1, b'a', 1, 1, 0, 0, 0, 9, 9]), not_allowed(Part::OutlineBox))]
 #[case::sections_out_of_order(&packet_of(5, &[0, 0, 2, 4, 1, 1, 2, 1, 1]), not_allowed(Part::Chunk))]
 #[case::a_cell_past_the_last(&packet_of(7, &[1, 0, 0, 0, 1, 0, 0x10, 1]), not_allowed(Part::Cell))]
 #[case::a_cell_twice(&packet_of(7, &[1, 0, 0, 0, 2, 5, 0, 1, 5, 0, 1]), not_allowed(Part::Cell))]
-#[case::a_dimension_with_a_short_name(&packet_of(2, &[1, b'a', 0, 1, 0, 0, 1, 0, 1]), not_allowed(Part::Dimension))]
 #[case::a_dimension_with_no_height(&packet_of(2, &[3, b'a', b':', b'b', 0, 0, 0, 0, 1, 0, 1]), not_allowed(Part::Dimension))]
 fn bytes_that_are_no_message_say_why(#[case] bytes: &[u8], #[case] error: FormError) {
     assert_eq!(Packet::decode(bytes), Err(error));
+}
+
+/// What characters a name may have is a release's own rule, and a server can pick a name that
+/// only a later one takes. So such a name isn't refused, which would cost the whole picture.
+#[test]
+fn a_name_this_release_has_no_rule_for_is_read_as_unknown() {
+    let names = packet_of(4, &[2, 1, b' ', 0, 1, b'a', 0]);
+    let expected = vec![Name::unknown(), Name::of_state("a", []).unwrap()];
+    let read = |bytes: &[u8]| Packet::decode(bytes).map(|packet| packet.message);
+    assert_eq!(read(&names), Ok(Message::Names(expected)));
+
+    for name in ["a", "A:b", "a:b c", ""] {
+        let mut rest = vec![u8::try_from(name.len()).unwrap()];
+        rest.extend(name.bytes());
+        // One section from 0 on, and one chunk to every side of 0, 0.
+        rest.extend([0, 1, 0, 0, 1, 0, 1]);
+        let Ok(Message::Enter { dimension, .. }) = read(&packet_of(2, &rest)) else {
+            panic!("{name:?} is refused");
+        };
+        assert_eq!(dimension.name().as_str(), "minecraft:unknown", "{name:?}");
+    }
 }
 
 #[test]

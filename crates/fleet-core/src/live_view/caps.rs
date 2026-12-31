@@ -93,8 +93,16 @@ pub const BLOCK_ENTITIES_EVERY: Duration = Duration::from_secs(1);
 pub const HEARTBEAT: Duration = Duration::from_secs(5);
 
 /// The shortest time between the beginnings of two pictures. A viewer that joins or falls behind
-/// asks for one, and everyone pays for it.
+/// asks for one, and everyone pays for it. It begins later while the last one isn't whole
+/// ([`WHOLE_WITHIN`]).
 pub const PICTURE_EVERY: Duration = Duration::from_secs(5);
+
+/// How long a picture that's asked for waits for the last one to be whole, counted from that
+/// one's beginning. Without it, one viewer that falls behind all the time would keep everyone
+/// else from ever seeing more than 5 seconds bring. In this time the budget carries 2.4 MB, 20
+/// of S3's largest first pictures; a place that isn't whole by then may never be, because its
+/// server changes it all the time or the bot flies on, and whoever joined waits no longer.
+pub const WHOLE_WITHIN: Duration = Duration::from_secs(30);
 
 /// How many bytes a second one watched bot may send, deflated: S3's busy farm needs about 5 KB.
 pub const BYTES_A_SECOND: u32 = 64 * 1024;

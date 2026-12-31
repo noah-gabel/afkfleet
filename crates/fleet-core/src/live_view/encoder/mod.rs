@@ -12,11 +12,11 @@ use rand::{Rng, RngExt};
 
 use self::names::{Key, Names, Naming};
 use self::told::{Told, Undo, nearest};
-use super::area::{Area, Cell, ChunkPos, Dimension, Radius, SectionPos};
+use super::area::{Area, Cell, ChunkPos, Dimension, InView, Radius, SectionPos};
 use super::bytes::Writer;
 use super::caps::{
     BLOCK_ENTITIES_EVERY, CHANGES_EVERY, HEARTBEAT, MAX_BLOCK_ENTITIES, MAX_ENTITIES,
-    MAX_IN_FLIGHT, MAX_INFLATED, MOVES_EVERY, PICTURE_EVERY,
+    MAX_IN_FLIGHT, MAX_INFLATED, MOVES_EVERY, PICTURE_EVERY, WHOLE_WITHIN,
 };
 use super::message::{BlockEntities, Change, Changed, Message, Moves, Packet};
 use super::name::Name;
@@ -46,12 +46,12 @@ pub trait Scene {
     /// asked once a picture.
     fn name(&self, state: StateId) -> Option<Name>;
 
-    /// The entities near the bot, the bot itself among them. A reader may stop at the nearest
-    /// [`MAX_ENTITIES`] in the picture's area and count the rest.
+    /// The entities in the chunks around the bot, at any height, the bot itself among them in
+    /// any case. A reader may stop at the nearest [`MAX_ENTITIES`] and count the rest.
     fn entities(&self) -> Listed<Entity>;
 
-    /// The block entities near the bot, bounded as [`entities`](Self::entities), at
-    /// [`MAX_BLOCK_ENTITIES`].
+    /// The block entities in the chunks around the bot, bounded as [`entities`](Self::entities),
+    /// at [`MAX_BLOCK_ENTITIES`].
     fn block_entities(&self) -> Listed<BlockEntity>;
 }
 
@@ -64,19 +64,16 @@ pub struct Listed<T> {
     pub left_out: u32,
 }
 
-/// Which message a [`Draft`] is.
+/// Which [`Draft`] it was, to say what became of it. No other draft ever has the same one,
+/// whereas a place in a picture is used again behind a loss.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Ticket {
-    /// The picture's number.
-    pub picture: u32,
-    /// Its place in the picture. A picture begins with 0, which is all that anyone between the
-    /// agent and the app needs to know of a message.
-    pub place: u32,
-}
+pub struct Ticket(u64);
 
 /// A message that was made and must now go out, in order.
 pub struct Draft {
     ticket: Ticket,
+    picture: u32,
+    place: u32,
     bytes: Vec<u8>,
 }
 
@@ -84,16 +81,31 @@ impl fmt::Debug for Draft {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Draft")
             .field("ticket", &self.ticket)
+            .field("picture", &self.picture)
+            .field("place", &self.place)
             .field("bytes", &self.bytes.len())
             .finish()
     }
 }
 
 impl Draft {
-    /// Which message it is, to say what became of it.
+    /// Which draft it is, to say what became of it.
     #[must_use]
     pub const fn ticket(&self) -> Ticket {
         self.ticket
+    }
+
+    /// The number of its picture.
+    #[must_use]
+    pub const fn picture(&self) -> u32 {
+        self.picture
+    }
+
+    /// Its place in the picture. A picture begins with 0, which is all that anyone between the
+    /// agent and the app needs to know of a message.
+    #[must_use]
+    pub const fn place(&self) -> u32 {
+        self.place
     }
 
     /// Its bytes, at most [`MAX_INFLATED`], to be deflated.
@@ -125,12 +137,15 @@ enum Carried {
     Moves {
         undo: Undo<i32>,
         jumped: bool,
+        /// Whether it was the first to say that the picture is whole.
+        first_whole: bool,
     },
     BlockEntities(Undo<Place>),
 }
 
 /// A message on its way: made, and not yet known to have gone out.
 struct Flight {
+    ticket: Ticket,
     place: u32,
     carried: Carried,
 }
@@ -189,7 +204,7 @@ impl Lane {
 enum Beginning {
     /// The last one goes on.
     No,
-    /// Somebody asked for one. The last one goes on until it may begin.
+    /// Somebody asked for one. The last one goes on until it may begin: once it was whole.
     Asked,
     /// There's none to go on with.
     Needed,
@@ -208,7 +223,8 @@ enum Beginning {
 ///    **Until then no message is made,** so none tells a block as it was before a change that is
 ///    already marked.
 /// 4. [`next`](Self::next), while the [`ByteBudget`](super::ByteBudget) allows one, and each
-///    draft's fate, in order: [`sent`](Self::sent) or [`lost`](Self::lost).
+///    draft's fate, however late: [`sent`](Self::sent) or [`lost`](Self::lost). The drafts go
+///    out in the order they're made, and what's behind a lost one doesn't.
 ///
 /// A mark holds no value: what's told is what the world has when the message is made. So marking
 /// too much costs bytes, and marking a block twice costs nothing.
@@ -225,6 +241,8 @@ pub struct Encoder {
     beginning: Beginning,
     /// The messages on their way, the oldest first.
     in_flight: VecDeque<Flight>,
+    /// The next draft's ticket.
+    ticket: u64,
     /// Counts what's told, to see what waits longest.
     turn: u64,
     lane: Lane,
@@ -234,6 +252,9 @@ pub struct Encoder {
     names: Names,
     /// Every chunk of the area.
     chunks: BTreeMap<ChunkPos, Chunk>,
+    /// Whether the viewers were told that they have every chunk, since the picture or the
+    /// world began.
+    was_whole: bool,
     changes_at: Option<DateTime<Utc>>,
 
     /// What the viewers have of the last message of positions; `None` after one was lost.
@@ -284,7 +305,9 @@ const PLACE: usize = 15;
 impl Encoder {
     /// An encoder for a bot somebody begins to watch. `rng` draws the number of the first
     /// picture: a viewer that followed another encoder of the same bot, on an agent that
-    /// restarted say, must not take this one's messages for a continuation.
+    /// restarted say, must not take this one's messages for a continuation. And it draws the
+    /// first ticket: a late word about another encoder's draft must not be taken for one of
+    /// this one's.
     #[must_use]
     pub fn new(radius: Radius, rng: &mut impl Rng) -> Self {
         Self {
@@ -296,11 +319,13 @@ impl Encoder {
             begun_at: None,
             beginning: Beginning::Needed,
             in_flight: VecDeque::new(),
+            ticket: rng.random(),
             turn: 0,
             lane: Lane::Moves,
             area: None,
             names: Names::default(),
             chunks: BTreeMap::new(),
+            was_whole: false,
             changes_at: None,
             moves: None,
             entities: Told::new(),
@@ -359,8 +384,9 @@ impl Encoder {
     }
 
     /// Somebody needs a picture from its beginning: a viewer that joined or fell behind. It
-    /// begins at the next [`next`](Self::next), but no sooner than [`PICTURE_EVERY`] after the
-    /// last one; until then that one goes on.
+    /// begins no sooner than [`PICTURE_EVERY`] after the last one, and not before that one was
+    /// told whole, so that whoever follows it sees all of it at least once: for that it waits
+    /// until [`WHOLE_WITHIN`] after the last one began. Until then that one goes on.
     pub const fn begin_anew(&mut self) {
         if matches!(self.beginning, Beginning::No) {
             self.beginning = Beginning::Asked;
@@ -387,11 +413,20 @@ impl Encoder {
         let bot = scene.bot()?;
         match self.beginning {
             Beginning::No => {}
-            _ if is_due(self.begun_at, now, PICTURE_EVERY) => {
+            Beginning::Needed if is_due(self.begun_at, now, PICTURE_EVERY) => {
                 return Some(self.begin(now, dimension, bot));
             }
-            Beginning::Asked => {}
             Beginning::Needed => return None,
+            Beginning::Asked => {
+                let after = if self.was_whole {
+                    PICTURE_EVERY
+                } else {
+                    WHOLE_WITHIN
+                };
+                if is_due(self.begun_at, now, after) {
+                    return Some(self.begin(now, dimension, bot));
+                }
+            }
         }
         let area = Area::around(bot.position(), &dimension, self.radius, self.area);
         match self.area {
@@ -424,30 +459,36 @@ impl Encoder {
 
     /// The message went out, and with it every one before it of its picture. What a viewer makes
     /// of it is the viewer's.
+    ///
+    /// Words may come late, twice and in any order: one about a draft that's void or already
+    /// known to have gone out changes nothing.
     pub fn sent(&mut self, ticket: Ticket) {
         if let Some(index) = self.flight(ticket) {
             self.in_flight.drain(..=index);
         }
     }
 
-    /// The message didn't go out and never will. Every later one of its picture is void with it,
-    /// and must not be sent: what they told, names and all, is told again.
+    /// The message didn't go out and never will. Every later one of its picture that was made
+    /// until now is void with it, and must not be sent: what they told, names and all, is told
+    /// again. Whether a void one is reported too is no matter.
+    ///
+    /// **Whoever sends knows a void draft by its place:** behind a lost one the next to go out
+    /// has the lost one's place again, or begins a picture.
     pub fn lost(&mut self, ticket: Ticket) {
         let Some(index) = self.flight(ticket) else {
             return;
         };
-        self.place = ticket.place;
         for flight in self.in_flight.split_off(index).into_iter().rev() {
+            self.place = flight.place;
             self.undo(flight.carried);
         }
     }
 
-    /// Where among the messages on their way this one is. One of an older picture isn't.
+    /// Where among the messages on their way this one is: nowhere if it's void, went out or is
+    /// of an older picture.
     fn flight(&self, ticket: Ticket) -> Option<usize> {
-        let place = |flight: &Flight| flight.place == ticket.place;
-        (ticket.picture == self.picture)
-            .then(|| self.in_flight.iter().position(place))
-            .flatten()
+        let same = |flight: &Flight| flight.ticket == ticket;
+        self.in_flight.iter().position(same)
     }
 
     /// Takes back what a lost message told.
@@ -481,10 +522,15 @@ impl Encoder {
                     }
                 }
             }
-            Carried::Moves { undo, jumped } => {
+            Carried::Moves {
+                undo,
+                jumped,
+                first_whole,
+            } => {
                 self.entities.undo(undo);
                 self.moves = None;
                 self.jumped |= jumped;
+                self.was_whole &= !first_whole;
             }
             Carried::BlockEntities(undo) => {
                 self.block_entities.undo(undo);
@@ -495,23 +541,25 @@ impl Encoder {
 
     /// Gives the message its place and notes what it told.
     fn draft(&mut self, message: Message, carried: Carried) -> Draft {
-        let ticket = Ticket {
-            picture: self.picture,
-            place: self.place,
-        };
-        self.place = self.place.wrapping_add(1);
+        let ticket = Ticket(self.ticket);
+        let (picture, place) = (self.picture, self.place);
+        self.ticket = self.ticket.wrapping_add(1);
+        self.place = place.wrapping_add(1);
         self.turn = self.turn.saturating_add(1);
         self.in_flight.push_back(Flight {
-            place: ticket.place,
+            ticket,
+            place,
             carried,
         });
         let packet = Packet {
-            picture: ticket.picture,
-            place: ticket.place,
+            picture,
+            place,
             message,
         };
         Draft {
             ticket,
+            picture,
+            place,
             bytes: packet.encode(),
         }
     }
@@ -536,6 +584,7 @@ impl Encoder {
     fn show_nothing(&mut self, area: Area) {
         self.area = Some(area);
         self.chunks = area.chunks().map(|at| (at, Chunk::new())).collect();
+        self.was_whole = false;
         self.moves = None;
         self.entities.clear();
         self.block_entities.clear();
@@ -580,12 +629,22 @@ impl Encoder {
         if !is_due(self.looked_at, now, MOVES_EVERY) {
             return None;
         }
+        let dimension = self.dimension.as_ref()?;
+        let is_bot = |entity: &Entity| entity.id() == bot.id();
         let (near, left_out) = nearest(
             scene.entities(),
             MAX_ENTITIES,
             Entity::id,
-            |entity| area.has_section(entity.spot().section()),
-            |entity| entity.spot().square_to(bot.position()),
+            |entity| match area.room_of(entity.spot().section(), dimension) {
+                // By the bot's number an app knows which of them the bot is.
+                _ if is_bot(entity) => InView::Shown,
+                view => view,
+            },
+            |entity| match entity.spot().square_to(bot.position()) {
+                // The nearest of all, also in a crowd on one spot.
+                _ if is_bot(entity) => -1.0,
+                square => square,
+            },
         );
         let gone = self.entities.gone(&near);
         let changed = self.entities.changed(&near);
@@ -632,6 +691,8 @@ impl Encoder {
         self.moved_at = Some(now);
         self.moves = Some(head);
         let jumped = core::mem::take(&mut self.jumped);
+        let first_whole = whole && !self.was_whole;
+        self.was_whole |= whole;
         let undo = self.entities.tell(gone.clone(), told, self.turn);
         let message = Message::Moves(Moves {
             bot,
@@ -642,7 +703,12 @@ impl Encoder {
             seen,
             moved,
         });
-        Some((message, Carried::Moves { undo, jumped }))
+        let carried = Carried::Moves {
+            undo,
+            jumped,
+            first_whole,
+        };
+        Some((message, carried))
     }
 
     /// The chunks that left; or the chunk that waits longest to be told whole, the nearest first
@@ -761,7 +827,7 @@ impl Encoder {
             scene.block_entities(),
             MAX_BLOCK_ENTITIES,
             |one| place_of(one.at),
-            |one| area.has_section(SectionPos::holding(one.at)),
+            |one| area.view_of(SectionPos::holding(one.at)),
             |one| one.square_to(bot.position()),
         );
         let gone = self.block_entities.gone(&near);

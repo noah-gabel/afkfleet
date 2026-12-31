@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::super::area::InView;
 use super::Listed;
 
 /// The things the viewers of a picture have, each as it was told last.
@@ -87,21 +88,30 @@ impl<K: Ord + Copy, V: PartialEq> Told<K, V> {
     }
 }
 
-/// The `most` nearest of what was `listed` and is `shown`, each key once, the nearest first; and
-/// how many more there are.
+/// The `most` nearest of what was `listed` and is shown, each key once, the nearest first; and
+/// how many more there are, those at a height that isn't shown among them.
 pub(super) fn nearest<K: Ord + Copy, V>(
     listed: Listed<V>,
     most: usize,
     key: impl Fn(&V) -> K,
-    shown: impl Fn(&V) -> bool,
+    view: impl Fn(&V) -> InView,
     square: impl Fn(&V) -> f64,
 ) -> (Vec<(K, V)>, u32) {
-    let shown = listed.list.into_iter().filter(|one| shown(one));
-    let mut near: Vec<(f64, K, V)> = shown.map(|one| (square(&one), key(&one), one)).collect();
+    let (mut near, mut cut) = (Vec::<(f64, K, V)>::new(), BTreeSet::new());
+    for one in listed.list {
+        match view(&one) {
+            InView::Shown => near.push((square(&one), key(&one), one)),
+            InView::Cut => {
+                cut.insert(key(&one));
+            }
+            InView::Outside => {}
+        }
+    }
     near.sort_by(|(a, one, _), (b, other, _)| a.total_cmp(b).then(one.cmp(other)));
     let mut known = BTreeSet::new();
     near.retain(|(_, key, _)| known.insert(*key));
-    let more = u32::try_from(near.len().saturating_sub(most)).unwrap_or(u32::MAX);
+    let more = near.len().saturating_sub(most) + cut.len();
+    let more = u32::try_from(more).unwrap_or(u32::MAX);
     near.truncate(most);
     let near = near.into_iter().map(|(_, key, one)| (key, one)).collect();
     (near, listed.left_out.saturating_add(more))

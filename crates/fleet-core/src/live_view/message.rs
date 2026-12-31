@@ -19,12 +19,15 @@
 //! | 9 | [`BlockEntities`](Message::BlockEntities) | left out `var`, n × gone block, n × (block, code, details) |
 //! | from 128 on | a later release's | a reader that doesn't know it skips it |
 //!
-//! - **dimension:** its name `text`, its lowest section `int`, how many sections `var`
+//! - **dimension:** its name `text`, at most 128 characters, its lowest section `int`, how many
+//!   sections `var`. A name that is no whole identifier reads as `minecraft:unknown`
 //! - **area:** the chunk in the middle, the radius (1 byte), the lowest section shown `int`, how
 //!   many sections (1 byte)
 //! - **chunk:** x `int`, z `int`; **block:** x `int`, y `int`, z `int`
-//! - **name:** `text`, n × box of 6 signed bytes in 1/32 of a block: the lowest corner's x, y,
-//!   z, then the highest's
+//! - **name:** `text`, at most 256 bytes, n × box of 6 signed bytes in 1/32 of a block: the
+//!   lowest corner's x, y, z, then the highest's. An empty one stands for what nobody could name,
+//!   and one with a character other than `a-z 0-9 _ - . / : [ ] = ,` is read as an empty one:
+//!   its code is taken, and its blocks are missing
 //! - **code** (`var`): 0 missing, 1 air, then the picture's names from 2 on, in the order they
 //!   were told
 //! - **section:** a `var`: 1, then the one code of every block; or 2 to 256, as many codes, and a
@@ -35,10 +38,16 @@
 //! - **bot:** its id `int`, x, y, z (8 bytes each), yaw and pitch in degrees (4 bytes each), all
 //!   little-endian decimals
 //! - **entity:** id `int`, code of its kind, name `text` (empty for none), width and height `var`
-//!   in 1/64 of a block, spot, details
+//!   in 1/64 of a block, spot, details. The name is a server's text, at most 64 characters; its
+//!   reader cleans it itself and takes what's left (none, if nothing is)
 //! - **spot:** x, y, z `int` in 1/64 of a block, then body, head and pitch in 1/256 of a turn (1
 //!   byte each)
 //! - **details:** n × (tag 1 byte, how many bytes `var`, the bytes), the tags rising
+//!
+//! **A count, a length or a height past its bound is refused, and so is a form that isn't this
+//! one;** a release that needs more raises the version. **What characters a text may hold is
+//! never a reason to refuse it:** that can change from release to release, and a server picks
+//! some of these texts, so that one name would keep an app from every picture.
 //!
 //! Each message is deflated alone, by whoever sends it.
 
@@ -133,7 +142,8 @@ pub struct Moves {
     /// Every chunk that's there has been told in this picture. An app that already shows an
     /// older picture may keep it until then.
     pub whole: bool,
-    /// How many entities are there beyond the ones a picture holds.
+    /// How many entities are in the shown chunks beyond the ones a picture holds: farther ones,
+    /// and those at a height that isn't shown in a world higher than a picture.
     pub left_out: u32,
     /// The entities that aren't there any more.
     pub gone: Vec<i32>,
@@ -146,7 +156,7 @@ pub struct Moves {
 /// The block entities that came, went or changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlockEntities {
-    /// How many are there beyond the ones a picture holds.
+    /// How many are in the shown chunks beyond the ones a picture holds, as for entities.
     pub left_out: u32,
     /// The blocks that have none any more.
     pub gone: Vec<BlockPosition>,

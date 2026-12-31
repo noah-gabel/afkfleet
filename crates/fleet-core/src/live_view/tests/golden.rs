@@ -2,7 +2,8 @@
 //!
 //! A file is hex bytes, parted by spaces and ends of lines; from a `#` to the end of its line
 //! it's a description. Those with a number tell one picture, in order; those called `bad-…` must
-//! be refused. **They hold the form:** a file that no longer fits means that an app of the last
+//! be refused; those called `odd-…` must be read, and a name in them isn't taken as it's
+//! written. **They hold the form:** a file that no longer fits means that an app of the last
 //! release reads something else, and that [`VERSION`](super::super::caps::VERSION) goes up.
 
 use rstest::rstest;
@@ -266,6 +267,28 @@ fn the_files_tell_one_picture() {
     let nether = after(12);
     assert_eq!(nether.dimension().unwrap().name(), &kind("the_nether"));
     assert_eq!((nether.entities().count(), nether.bot()), (0, None));
+}
+
+/// A server can pick such names, and a later release may write them: the picture goes on.
+#[test]
+fn an_odd_file_is_read_and_its_names_are_put_right() {
+    let odd = |before: usize, file: &str| {
+        let mut viewer = after(before);
+        assert_eq!(viewer.take(&bytes(file)), Ok(Standing::Following));
+        viewer
+    };
+
+    let states = odd(1, include_str!("../golden/odd-state-name.hex"));
+    let names = [2, 3].map(|code| states.name(of(code)).map(Name::as_str));
+    assert_eq!(names, [None, Some("minecraft:stone")]);
+
+    let cows = odd(3, include_str!("../golden/odd-entity-names.hex"));
+    let names: Vec<_> = cows.entities().map(Entity::name).collect();
+    assert_eq!(names, [Some("Bessie"), None]);
+
+    let elsewhere = odd(11, include_str!("../golden/odd-dimension.hex"));
+    let dimension = elsewhere.dimension().unwrap();
+    assert_eq!(dimension.name(), &kind("unknown"));
 }
 
 #[rstest]

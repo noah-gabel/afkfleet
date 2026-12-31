@@ -197,11 +197,7 @@ impl Name {
     }
 
     pub(super) fn read(from: &mut Reader<'_>) -> Result<Self, FormError> {
-        let refused = FormError::NotAllowed { part: Part::Name };
         let text = from.text(Part::Name, MAX_NAME)?;
-        if !is_name(text) {
-            return Err(refused);
-        }
         let outline = from.list(Part::OutlineBox, MAX_BOXES, 6, |from| {
             let [ax, ay, az, bx, by, bz] = from.array::<6>()?.map(u8::cast_signed);
             let ordered = ax <= bx && ay <= by && az <= bz;
@@ -214,6 +210,11 @@ impl Name {
                     part: Part::OutlineBox,
                 })
         })?;
+        // A later release may write names with other characters: this one can't draw those, and
+        // goes on with the picture.
+        if !is_name(text) {
+            return Ok(Self::unknown());
+        }
         Ok(Self {
             text: text.to_owned(),
             outline,

@@ -1,6 +1,9 @@
 //! Any order of events: a viewer that follows shows the world as it is or was a moment ago,
 //! never one it wasn't; and once all is quiet, exactly the world. One that lost a message or
 //! joined late shows it with the next picture, and knows until then that it doesn't.
+//!
+//! Between the encoder and the viewers is an [`Outbox`]. What became of a message reaches the
+//! encoder when it likes: late, twice, and after the word about a later one.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,7 +43,8 @@ enum Event {
     Jump(i32, i32),
     /// Another world, its chunks not there yet.
     Enter(u16),
-    Entity(i32, i32),
+    /// The entity with this number at this x and height. Number 1 is the bot's.
+    Entity(i32, i32, i32),
     EntityGone(i32),
     BlockEntity(usize),
     BlockEntityGone(usize),
@@ -51,6 +55,9 @@ enum Event {
     /// The oldest goes out: the first viewer takes it, and the second only with luck.
     Send(bool),
     Lose,
+    /// The encoder hears one of the words that wait, or one it has heard before.
+    Hear(usize),
+    HearAgain(usize),
     /// The second viewer goes, and another one comes.
     Join,
     Anew,
@@ -79,8 +86,9 @@ fn event() -> impl Strategy<Value = Event> {
         2 => any_chunk().prop_map(Event::Unload),
         2 => (steps(), steps()).prop_map(|(x, z)| Event::Walk(x, z)),
         1 => (steps(), steps()).prop_map(|(x, z)| Event::Jump(x, z)),
-        1 => (1..5_u16).prop_map(Event::Enter),
-        2 => (0..4_i32, steps()).prop_map(|(id, x)| Event::Entity(id, x)),
+        1 => prop_oneof![1..5_u16, Just(60)].prop_map(Event::Enter),
+        2 => (0..4_i32, steps(), prop_oneof![Just(20), Just(-20), Just(100), Just(700), Just(2000)])
+            .prop_map(|(id, x, y)| Event::Entity(id, x, y)),
         1 => (0..4_i32).prop_map(Event::EntityGone),
         2 => at.clone().prop_map(Event::BlockEntity),
         1 => at.prop_map(Event::BlockEntityGone),
@@ -89,6 +97,8 @@ fn event() -> impl Strategy<Value = Event> {
         12 => (1..6_u8).prop_map(Event::Make),
         12 => prop::bool::weighted(0.8).prop_map(Event::Send),
         2 => Just(Event::Lose),
+        12 => any::<usize>().prop_map(Event::Hear),
+        2 => any::<usize>().prop_map(Event::HearAgain),
         1 => Just(Event::Join),
         1 => Just(Event::Anew),
     ]
@@ -103,8 +113,50 @@ struct Past {
     bots: Vec<Option<Bot>>,
 }
 
+/// Sends the drafts in order, as whoever is behind the encoder does, and keeps what became of
+/// them until the encoder hears it.
+#[derive(Default)]
+struct Outbox {
+    /// The place a lost draft leaves open: what comes before a draft with that place, or before
+    /// a picture's beginning, is void.
+    open: Option<u32>,
+    /// What the encoder hasn't heard: whether a draft went out.
+    words: Vec<(Ticket, bool)>,
+    heard: Vec<(Ticket, bool)>,
+}
+
+impl Outbox {
+    /// Whether this draft may go out, being the oldest there is.
+    fn takes(&mut self, draft: &Draft) -> bool {
+        let takes = draft.place() == 0 || self.open.is_none_or(|open| open == draft.place());
+        if takes {
+            self.open = None;
+        }
+        takes
+    }
+
+    /// The encoder hears the word at `index`, whichever that is.
+    fn tell(&mut self, index: usize, encoder: &mut Encoder) {
+        if self.words.is_empty() {
+            return;
+        }
+        let word = self.words.swap_remove(index % self.words.len());
+        self.heard.push(word);
+        hear(word, encoder);
+    }
+}
+
+fn hear((ticket, went_out): (Ticket, bool), encoder: &mut Encoder) {
+    if went_out {
+        encoder.sent(ticket);
+    } else {
+        encoder.lost(ticket);
+    }
+}
+
 struct Story {
     rig: Rig,
+    outbox: Outbox,
     /// The viewer that misses messages and joins late.
     other: Viewer,
     /// How many worlds there were. Each has a name of its own, so that a viewer says which it
@@ -124,6 +176,7 @@ impl Story {
         world.walk_to(0.5, 20.0, 0.5);
         let mut story = Self {
             rig: Rig::new(world, Radius::One),
+            outbox: Outbox::default(),
             other: Viewer::new(),
             worlds: 0,
             pasts: BTreeMap::new(),
@@ -193,9 +246,10 @@ impl Story {
                 rig.world.dimension = dimension;
                 rig.world.walk_to(0.5, 20.0, 0.5);
             }
-            Event::Entity(id, x) => {
+            Event::Entity(id, x, y) => {
                 rig.world.entities.insert(id, {
-                    let at = Spot::new(point(f64::from(x), 20.0, 1.0), Angle(1), Angle(2));
+                    let at = point(f64::from(x), f64::from(y), 1.0);
+                    let at = Spot::new(at, Angle(1), Angle(2));
                     let name = if x % 3 == 0 { "Bessie" } else { "" };
                     let kind = kind(["cow", "pig"][usize::from(x % 2 == 0)]);
                     Entity::new(id, kind, [0.9, 1.4], at).named(name)
@@ -222,9 +276,12 @@ impl Story {
                 }
             }
             Event::Send(luck) => self.send(luck),
-            Event::Lose => {
-                if !rig.made.is_empty() {
-                    rig.lose();
+            Event::Lose => self.lose(),
+            Event::Hear(index) => self.outbox.tell(index, &mut rig.encoder),
+            Event::HearAgain(index) => {
+                let heard = &self.outbox.heard;
+                if let Some(word) = heard.get(index % heard.len().max(1)) {
+                    hear(*word, &mut rig.encoder);
                 }
             }
             Event::Join => self.other = Viewer::new(),
@@ -234,15 +291,30 @@ impl Story {
         self.remember();
     }
 
+    /// The oldest draft goes out, if it isn't void.
     fn send(&mut self, luck: bool) {
-        // A picture that began anew leaves the messages of the last one behind; they still go out.
-        let Some(draft) = self.rig.made.front() else {
+        let Some(draft) = self.rig.made.pop_front() else {
             return;
         };
-        if luck {
-            self.other.take(draft.bytes()).unwrap();
+        let takes = self.outbox.takes(&draft);
+        self.outbox.words.push((draft.ticket(), takes));
+        if takes {
+            self.rig.viewer.take(draft.bytes()).unwrap();
+            if luck {
+                self.other.take(draft.bytes()).unwrap();
+            }
         }
-        self.rig.send();
+    }
+
+    /// The oldest draft is lost, if it isn't void anyway.
+    fn lose(&mut self) {
+        let Some(draft) = self.rig.made.pop_front() else {
+            return;
+        };
+        if self.outbox.takes(&draft) {
+            self.outbox.open = Some(draft.place());
+        }
+        self.outbox.words.push((draft.ticket(), false));
     }
 
     /// Whoever follows shows only what its world had at some time, all of it.
@@ -272,12 +344,17 @@ impl Story {
     /// All goes quiet, and every message arrives.
     fn ends(&mut self) {
         for _ in 0..12 {
-            while !self.rig.made.is_empty() {
-                self.send(true);
-            }
             let mut count = 0;
-            while self.rig.make().is_some() {
-                self.send(true);
+            loop {
+                while !self.rig.made.is_empty() {
+                    self.send(true);
+                }
+                while !self.outbox.words.is_empty() {
+                    self.outbox.tell(count, &mut self.rig.encoder);
+                }
+                if self.rig.make().is_none() {
+                    break;
+                }
                 count += 1;
                 assert!(count < 1000, "it never ends");
             }

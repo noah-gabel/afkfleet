@@ -26,7 +26,8 @@ pub enum DetailError {
 /// P18.19: a sign's text, a banner's pattern, equipment, a pose).
 ///
 /// This release writes none. **Whoever adds one that holds a server's text cleans and bounds
-/// it first,** as [`Entity::named`] does (security rule 7), and its reader checks that it is.
+/// it first,** as [`Entity::named`] does (security rule 7), and its reader holds it to the bound
+/// and cleans it again itself.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Details(Vec<(u8, Vec<u8>)>);
 
@@ -297,15 +298,14 @@ impl Entity<Code> {
     pub(super) fn read(from: &mut Reader<'_>) -> Result<Self, FormError> {
         let (id, kind) = (from.signed()?, Code::read(from)?);
         let text = from.text(Part::Text, 4 * MAX_ENTITY_NAME)?;
-        let name = ServerText::clean(text, MAX_ENTITY_NAME);
-        // Whoever wrote it cleaned it: one that isn't came from somebody else.
-        if name.as_str() != text {
+        if text.chars().count() > MAX_ENTITY_NAME {
             return Err(FormError::NotAllowed { part: Part::Text });
         }
         Ok(Self {
             id,
             kind,
-            name,
+            // Whoever wrote it cleaned it, by the rules of its own release or by none.
+            name: ServerText::clean(text, MAX_ENTITY_NAME),
             size: [from.short()?, from.short()?],
             spot: Spot::read(from)?,
             details: Details::read(from)?,
@@ -520,21 +520,36 @@ mod tests {
         );
     }
 
-    #[rstest]
-    #[case::a_code("\u{a7}cCow")]
-    #[case::hidden("Co\u{200b}w")]
-    #[case::too_long(&"a".repeat(MAX_ENTITY_NAME + 1))]
-    fn a_name_nobody_cleaned_is_refused(#[case] text: &str) {
+    /// An entity called `text`, as a release with other rules might write it.
+    fn read_named(text: &str) -> Result<Entity<Code>, FormError> {
         let mut out = Writer::default();
         out.signed(7);
         Code::from(2).put(&mut out);
         out.text(text);
-        let bytes = out.into_bytes();
+        out.var(1);
+        out.var(1);
+        spot(0.0).put(&mut out);
+        Details::default().put(&mut out);
+        Entity::read(&mut Reader::new(&out.into_bytes()))
+    }
 
-        assert_eq!(
-            Entity::read(&mut Reader::new(&bytes)),
-            Err(FormError::NotAllowed { part: Part::Text })
-        );
+    /// Which characters are cleaned away can change from release to release, and a server picks
+    /// the name: refused, one such mob would keep an app from every picture.
+    #[rstest]
+    #[case::clean("Cow", Some("Cow"))]
+    #[case::a_code("\u{a7}cCow", Some("Cow"))]
+    #[case::hidden("Co\u{200b}w", Some("Cow"))]
+    #[case::nothing_left("\u{a7}c\u{202e}", None)]
+    fn a_name_is_cleaned_again_by_its_reader(#[case] text: &str, #[case] name: Option<&str>) {
+        assert_eq!(read_named(text).unwrap().name(), name);
+    }
+
+    #[rstest]
+    #[case::in_characters(&"a".repeat(MAX_ENTITY_NAME + 1))]
+    #[case::in_characters_that_would_be_cleaned_away(&"\u{200b}".repeat(MAX_ENTITY_NAME + 1))]
+    fn a_name_past_its_bound_is_refused(#[case] text: &str) {
+        let refused = FormError::NotAllowed { part: Part::Text };
+        assert_eq!(read_named(text), Err(refused));
     }
 
     #[test]
