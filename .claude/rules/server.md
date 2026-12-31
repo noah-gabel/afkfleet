@@ -28,7 +28,7 @@ fleet-server/src/
   cli/        # serve, migrate, healthcheck, user create-owner, vault status, vault rotate-key, vault create-key, pki init, pki server-cert, agent create-enrollment-token, agent list, agent disable, agent release, backup, database check
   app/        # services: auth, users, accounts, backup, bots, modes, server_settings, agents (connections, renewal), certificates, enrollment, audit, events, event_tickets, live_facts, retention, vault
   ports/      # repository and provider traits
-  infra/      # sqlite/ (sqlx repos), crypto/ (vault, tokens, passwords), msauth/ (Microsoft's account flows over HTTP), pki/ (the CA, certificates, CSRs)
+  infra/      # sqlite/ (sqlx repos), crypto/ (vault, tokens, passwords), msauth/ (Microsoft's account flows over HTTP; bedrock/, a Bedrock account's), pki/ (the CA, certificates, CSRs)
   http/       # router.rs (the API's router and the metrics port's), middleware/, extractors/, handlers/<resource>.rs, error.rs, openapi.rs, ws.rs
   grpc/       # listener.rs, status.rs, enrollment.rs, control/ (gate, session, grants, outbound, renew), registry.rs, reconciler.rs (the scheduler's choice is fleet-core's placement)
 ```

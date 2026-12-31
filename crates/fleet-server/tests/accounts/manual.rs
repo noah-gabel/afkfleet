@@ -18,6 +18,9 @@
 //!   memory and checked for every value the run saw. A leak names only
 //!   targets and counts.
 //!
+//! A Bedrock account's check is [`bedrock_check`](super::bedrock_check), with a
+//! recipe of its own.
+//!
 //! The waits are real, since Microsoft sets the poll interval. That's these
 //! three tests' approved exception to "never a real sleep" (CLAUDE.md,
 //! ADR-0018). The adapter's two checks wait at most 8 minutes each, the link
@@ -47,7 +50,8 @@ use fleet_server::metrics::Metrics;
 use fleet_server::ports::accounts::AccountCredential;
 use fleet_server::ports::audit::{AuditLimit, AuditPage, AuditRecord};
 use fleet_server::ports::msauth::{
-    DeviceFlow, Failure, MicrosoftAuthProvider as _, PollOutcome, RefreshError, RefreshToken,
+    DeviceCode, DeviceFlow, Failure, MicrosoftAuthProvider as _, PollOutcome, RefreshError,
+    RefreshToken,
 };
 use fleet_server::ports::store::Store as _;
 use fleet_server::ports::vault::{Vault as _, VaultPurpose};
@@ -62,7 +66,7 @@ use crate::support::http::{Person, Server};
 use crate::support::service::bounded;
 
 /// The longest wait for the user's answer.
-const WAIT: Duration = Duration::from_mins(8);
+pub(super) const WAIT: Duration = Duration::from_mins(8);
 
 /// The steps' results, printed as they come.
 #[derive(Debug, Default)]
@@ -121,7 +125,7 @@ impl Steps {
 
 /// How waiting for the user's answer ended.
 #[derive(Debug)]
-enum Waited {
+pub(super) enum Waited {
     /// An answer other than "pending" or "slow down".
     Outcome(PollOutcome),
     /// A poll failed.
@@ -169,8 +173,9 @@ async fn start(
 
 /// Polls at Microsoft's interval until the user answers, a poll fails or
 /// `deadline` passes, counting the "pending" answers.
-async fn wait_for_answer(
-    adapter: &ReqwestMicrosoftAuth,
+/// `poll` asks the adapter once: this check's, or [`bedrock_check`](super::bedrock_check)'s.
+pub(super) async fn wait_for_answer(
+    poll: impl AsyncFn(&DeviceCode) -> Result<PollOutcome, Failure>,
     flow: &DeviceFlow,
     deadline: Instant,
 ) -> (Waited, usize) {
@@ -181,7 +186,7 @@ async fn wait_for_answer(
             return (Waited::OutOfTime, pending);
         }
         tokio::time::sleep(interval.get()).await;
-        match adapter.poll(&flow.code).await {
+        match poll(&flow.code).await {
             Ok(PollOutcome::Pending) => pending += 1,
             Ok(PollOutcome::SlowDown) => interval = interval.slowed_down(),
             Ok(outcome) => return (Waited::Outcome(outcome), pending),
@@ -191,7 +196,7 @@ async fn wait_for_answer(
 }
 
 /// What a wait that didn't end as expected found, without any value.
-fn describe(waited: &Waited) -> String {
+pub(super) fn describe(waited: &Waited) -> String {
     match waited {
         Waited::Outcome(PollOutcome::Authorized(_)) => "approved".to_owned(),
         Waited::Outcome(PollOutcome::Declined) => "declined".to_owned(),
@@ -210,7 +215,8 @@ async fn manual_microsoft_account_check() {
         return steps.finish();
     };
 
-    let (waited, pending) = wait_for_answer(&adapter, &flow, deadline).await;
+    let (waited, pending) =
+        wait_for_answer(async |code| adapter.poll(code).await, &flow, deadline).await;
     steps.check(
         "pending seen",
         pending > 0,
@@ -292,7 +298,7 @@ async fn manual_microsoft_declined_link() {
         return steps.finish();
     };
 
-    let (waited, _) = wait_for_answer(&adapter, &flow, deadline).await;
+    let (waited, _) = wait_for_answer(async |code| adapter.poll(code).await, &flow, deadline).await;
     match waited {
         Waited::Outcome(PollOutcome::Declined) => pass("declined"),
         other => steps.fail("declined", describe(&other)),

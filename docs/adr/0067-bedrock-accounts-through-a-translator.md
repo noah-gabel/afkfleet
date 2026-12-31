@@ -159,6 +159,7 @@ The user's two real runs held back 258 and 504 lines of the translator in 120 se
 ## The login through the vault
 As S7 has it ("The login, without a Microsoft token on the agent"), unchanged:
 - **fleet-server does every Microsoft step.** The refresh token, the Xbox and PlayFab tokens and the "Minecraft session" never leave it. They're stored through the vault, bound to the account as the Java tokens are.
+  > **Changed by [ADR-0072](0072-a-bedrock-accounts-sign-in.md), L4** (the user's decision, 2026-12-30): only the refresh token and the device's identity are stored. Every other token stays in memory.
 - **The agent gets one login for one connection:** the multiplayer token and the private key of a pair made for that connection. With both, someone could join a Bedrock server as that player until the token ends, and nothing more. That's the same kind of thing as the Java session token an agent gets today, so rule 6 ("agents never receive Microsoft tokens") holds; ADR-0018 gets the Bedrock steps and ADR-0019 the new message.
 - **How long the token is good for isn't in any source we read.** Your check with a real account measures it. If it's long, the agent drops the login as soon as the bot is in the world.
 - **Open until that check:** whether an account linked today is enough, or has to be linked once more for Bedrock.

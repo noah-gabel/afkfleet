@@ -92,12 +92,16 @@ export const GATES = [
     // handle the refresh tokens and every answer Microsoft sends, the
     // session-token service (P9.5), which refreshes and stores them, and the
     // link flows (P9.4), which poll the device code and store the first
-    // token. Later Phase 9 groups add their account services.
+    // token. Later Phase 9 groups add their account services. The port of a
+    // Bedrock account's sign-in (P18.54) handles its keys and its tokens and
+    // checks the one a bot logs in with; its adapter lies in infra/msauth/.
     name: "msauth",
     min: 90,
     required: true,
     prefixes: [
       "crates/fleet-server/src/ports/msauth.rs",
+      "crates/fleet-server/src/ports/bedrock_auth.rs",
+      "crates/fleet-server/src/ports/bedrock_auth/",
       "crates/fleet-server/src/infra/msauth/",
       "crates/fleet-server/src/app/session_tokens/",
       "crates/fleet-server/src/app/link_flows/",

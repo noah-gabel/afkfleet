@@ -71,6 +71,11 @@ argon2 = { version = "0.6.0", default-features = false }
 # async-trait: fleet-server's ports, which services hold as `Arc<dyn …>`; generics and
 # `impl Future` everywhere else (ADR-0015).
 async-trait = "0.1.92"
+# aws-lc-rs: the elliptic curve keys of a Bedrock account's sign-in, which fleet-server alone
+# makes: P-256 for the device that signs its requests to Xbox Live, P-384 for a connection.
+# Every number is drawn through the SecureRandom port, never by the crate's own `generate`.
+# The provider rustls runs on already, at the version it brings (P18.54, ADR-0067).
+aws-lc-rs = { version = "1.18.1", default-features = false }
 # axum: fleet-server's HTTP layer. Without default features; the server enables only
 # what it uses: `json` arrives with the first request DTOs (P7, group D), and brings
 # serde_path_to_error (ADR-0015, ADR-0016).

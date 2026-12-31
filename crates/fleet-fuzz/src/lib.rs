@@ -22,12 +22,15 @@
 //!   read them, and azalea's identifier (ADR-0064);
 //! - [`wire`]: the control plane's messages, both ways;
 //! - [`vault`]: the vault's envelopes;
+//! - [`bedrock`]: a Bedrock account's sign-in: what Xbox Live, `PlayFab` and
+//!   Minecraft's services answer, and the token at its end (P18.54);
 //! - [`metrics`]: the agent's metrics responder.
 //!
 //! [`TARGETS`] names them all; `fuzz/`'s targets are checked against it
 //! (`just scripts-test`). [`kept`] keeps the input a target fails on, which
 //! libFuzzer alone doesn't on Windows.
 
+pub mod bedrock;
 pub mod kept;
 pub mod menu;
 pub mod metrics;
@@ -45,7 +48,7 @@ use std::borrow::Cow;
 pub type Target = (&'static str, fn(&[u8]));
 
 /// Every target.
-pub const TARGETS: [Target; 20] = [
+pub const TARGETS: [Target; 22] = [
     ("value_objects", text::value_objects),
     ("chat_sanitizer", text::chat_sanitizer),
     ("chat_formats", text::chat_formats),
@@ -65,6 +68,8 @@ pub const TARGETS: [Target; 20] = [
     ("agent_message", wire::agent_message),
     ("server_message", wire::server_message),
     ("vault_envelope", vault::vault_envelope),
+    ("bedrock_answer", bedrock::bedrock_answer),
+    ("bedrock_token", bedrock::bedrock_token),
     ("agent_metrics", metrics::agent_metrics),
 ];
 
