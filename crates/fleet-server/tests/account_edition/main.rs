@@ -97,13 +97,13 @@ async fn raw_pool(options: SqliteConnectOptions) -> SqlitePool {
         .unwrap()
 }
 
-/// A database of the last release, with rows in every table: two users, two
+/// A database of the last release, with rows in every table: three users, two
 /// agents, every account of [`ACCOUNTS`] with its bot, a grant, a chat line
 /// and an open release record, and a row of each other table.
 async fn last_release(options: SqliteConnectOptions) -> SqlitePool {
     let pool = raw_pool(options).await;
     MIGRATOR.run_to(BEFORE, &pool).await.unwrap();
-    for n in 0..2 {
+    for n in 0..3 {
         let (user, name) = (id(USERS, n), format!("user{n}"));
         let role = if n == 0 { "owner" } else { "member" };
         sqlx::query!(
@@ -118,6 +118,8 @@ async fn last_release(options: SqliteConnectOptions) -> SqlitePool {
         .execute(&pool)
         .await
         .unwrap();
+    }
+    for n in 0..2 {
         let (agent, name) = (id(AGENTS, n), format!("agent-{n}"));
         sqlx::query!(
             "INSERT INTO agents (id, name, enabled, created_at) VALUES (?1, ?2, 1, ?3)",
@@ -136,7 +138,7 @@ async fn last_release(options: SqliteConnectOptions) -> SqlitePool {
         &pool,
         &Ids {
             owner: id(USERS, 0),
-            friend: id(USERS, 0),
+            friend: id(USERS, 1),
             account: id(ACCOUNT_IDS, 0),
             one: id(AGENTS, 0),
             two: id(AGENTS, 1),
@@ -160,7 +162,7 @@ async fn last_release(options: SqliteConnectOptions) -> SqlitePool {
 async fn account(pool: &SqlitePool, n: usize) {
     let (kind, uuid, status, reason) = ACCOUNTS[n];
     let (account, bot, name) = (id(ACCOUNT_IDS, n), id(BOTS, n), format!("AfkBot{n}"));
-    let (owner, friend, agent) = (id(USERS, 0), id(USERS, 1), id(AGENTS, n % 2));
+    let (owner, friend, agent) = (id(USERS, 0), id(USERS, 2), id(AGENTS, n % 2));
     let envelope = uuid.map(|_| vec![u8::try_from(n).unwrap(); 61 + n]);
     sqlx::query!(
         "INSERT INTO mc_accounts
@@ -194,7 +196,7 @@ async fn account(pool: &SqlitePool, n: usize) {
     .unwrap();
     sqlx::query!(
         "INSERT INTO account_grants (account_id, user_id, level, granted_by, granted_at)
-         VALUES (?1, ?2, 'operate', ?3, ?4)",
+         VALUES (?1, ?2, 'control', ?3, ?4)",
         account,
         friend,
         owner,
@@ -329,18 +331,16 @@ async fn the_schema_changes_in_two_tables_only(
                 before[table].as_deref().unwrap(),
                 after[table].as_deref().unwrap(),
             );
-            let start = old
+            let same = old
                 .char_indices()
                 .zip(new.chars())
                 .find(|((_, old), new)| old != new)
                 .map_or(old.len(), |((at, _), _)| at);
-            let end = new.len() - (old.len() - start);
-            assert_eq!(
-                format!("{}{}", &new[..start], &new[end..]),
-                old,
-                "every rule {table} had is still there"
-            );
-            new[start..end].to_owned()
+            let (head, tail) = old.split_at(same);
+            new.strip_prefix(head)
+                .and_then(|rest| rest.strip_suffix(tail))
+                .unwrap_or_else(|| panic!("a rule {table} had is gone: {new}"))
+                .to_owned()
         })
         .collect();
     assert_eq!(added[0], added[1], "the same rule for the same shape");
