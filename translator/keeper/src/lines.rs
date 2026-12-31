@@ -119,6 +119,8 @@ const PLUGIN: &[(Level, &str)] = &[
         Level::Error,
         "the plugin can't get ready: nobody is let through",
     ),
+    (Level::Warn, "a login was refused"),
+    (Level::Warn, "nobody came for a login"),
     (Level::Warn, "a server put a bot off"),
     (Level::Warn, "a server sent a bot to another address"),
 ];

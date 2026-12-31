@@ -35,10 +35,11 @@ ADD --chmod=644 --checksum=sha256:d2e5a69bea90e3b5d9e1c8be182070f9af22b008d1ba2d
     https://github.com/ViaVersion/ViaProxy/releases/download/v3.5.1/ViaProxy-3.5.1.jar \
     ViaProxy.jar
 COPY plugin /plugin
+COPY protocol /protocol
 RUN --network=none set -eu; \
     javac --release 17 -encoding UTF-8 -cp /opt/translator/ViaProxy.jar -d /out $(find /plugin/src -name '*.java' | sort); \
     javac -encoding UTF-8 -cp /opt/translator/ViaProxy.jar:/out -d /tests $(find /plugin/test -name '*.java' | sort); \
-    (cd "$(mktemp -d)" && java -cp /opt/translator/ViaProxy.jar:/out:/tests afkfleet.translator.Tests); \
+    (cd "$(mktemp -d)" && java -cp /opt/translator/ViaProxy.jar:/out:/tests:/plugin/test afkfleet.translator.Tests /protocol); \
     cp /plugin/viaproxy.yml /out/; \
     mkdir /opt/translator/plugins; \
     jar --create --file /opt/translator/plugins/afkfleet.jar --date=2026-12-30T00:00:00Z -C /out .

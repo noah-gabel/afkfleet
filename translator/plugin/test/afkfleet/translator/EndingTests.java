@@ -157,7 +157,7 @@ final class EndingTests {
         test("without our handlers nothing is let through", () -> {
             final PreConnectEvent event = new PreConnectEvent(new InetSocketAddress("127.0.0.1", 1), ProtocolConstants.JAVA_VERSION, ProtocolConstants.JAVA_VERSION,
                 HostAndPort.fromParts("mc.example.com", 25568), IntendedState.LOGIN, new EmbeddedChannel());
-            new Door().onBot(event); // it never saw ViaProxy start
+            new Door(null).onBot(event); // it never saw ViaProxy start
             same(true, event.isCancelled());
             same("afkfleet-translator: not ready", event.getCancelMessage());
         });

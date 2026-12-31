@@ -30,6 +30,7 @@ import com.viaversion.viaversion.api.protocol.packet.State;
 import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMapping;
 import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMappings;
 import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
+import net.raphimc.viabedrock.api.util.ServerBlacklist;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.AuthenticationType;
@@ -62,6 +63,9 @@ public final class Tests {
         sounds();
         drops();
         EndingTests.add();
+        LoginTests.add(Path.of(args[0]));
+        test("no name of a server's was looked up, by any of the tests above", () ->
+            same(List.of(), Lookups.NAMES.stream().filter(name -> name.contains("example") || ServerBlacklist.isBlacklisted(name)).toList()));
         Game.start();
         int failed = 0;
         for (final Map.Entry<String, Test> test : ALL.entrySet()) {
@@ -84,6 +88,11 @@ public final class Tests {
         if (ALL.put(name, test) != null) {
             throw new IllegalStateException("two tests with one name: " + name);
         }
+    }
+
+    /** All that any test has printed so far. */
+    static String printed() {
+        return printedSince(0);
     }
 
     /** All that is printed while this runs, by whoever it is. */

@@ -1,73 +1,119 @@
 package afkfleet.translator;
 
+import java.math.BigInteger;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.security.AlgorithmParameters;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
 import java.security.KeyPair;
-import java.security.KeyPairGenerator;
+import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.SecureRandom;
+import java.security.Signature;
+import java.security.interfaces.ECPublicKey;
 import java.security.spec.ECGenParameterSpec;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
+import java.security.spec.ECParameterSpec;
+import java.security.spec.ECPrivateKeySpec;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
-import java.util.Date;
 import java.util.UUID;
 
-import io.jsonwebtoken.Jwts;
-import io.netty.util.AttributeKey;
-import net.lenni0451.lambdaevents.EventHandler;
-import net.raphimc.viabedrock.protocol.storage.AuthData;
-import net.raphimc.viaproxy.plugins.events.FillPlayerDataEvent;
-import net.raphimc.viaproxy.plugins.events.Proxy2ServerChannelInitializeEvent;
-import net.raphimc.viaproxy.plugins.events.types.ITyped;
-import org.cloudburstmc.netty.channel.nethernet.config.NetherChannelOption;
-import org.cloudburstmc.netty.util.nethernet.OperatorIdentity;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 /**
- * Gives each connection a login of its own, from outside ViaProxy's accounts (spike S2's work).
- *
- * <p>A Bedrock login is needed twice, with one key: the transport's offer carries an identity (a
- * token naming the key, and the key's signature over the connection's fingerprints), and the login
- * packet carries the token again. ViaProxy fills both from an account of its own and, without one,
- * sends no identity, which Geyser refuses whatever its settings. Here both are made on the spot,
- * signed by nobody but the key itself, which only a server with its login check off takes. In the
- * product the same two places would take the token and the key fleet-server handed over.
+ * One bot's login, as the agent handed it over for one connection. No fault and no text of this class names a part
+ * of it, and it has no words for itself: Java's own `toString` gives a class and a number.
  */
-public final class Login {
-    private static final AttributeKey<KeyPair> KEY = AttributeKey.valueOf("afkfleet-session-key");
-    /** The transport's identity: set before the channel connects. The player's name isn't known yet. */
-    @EventHandler
-    public void onChannel(final Proxy2ServerChannelInitializeEvent event) throws Exception {
-        if (event.getType() != ITyped.Type.PRE || event.isLegacyPassthrough()) {
-            return;
+final class Login {
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    /** The one-time key's hash. The key itself isn't kept. */
+    final byte[] key;
+    /** Where the agent's gate for this one connection listens: where the login came from. */
+    final InetSocketAddress gate;
+    /** The server's name and port as the bot's owner wrote them. Nobody here looks the name up. */
+    final String host;
+    final int port;
+    final UUID device;
+    /** Microsoft's word for who this is. It names the public half of the key. */
+    final String token;
+    final KeyPair keys;
+    /** The account's number and name, out of the token. */
+    final String xuid;
+    final String name;
+    /** Whether the token is signed by nobody but its own key, which only a server that checks no logins takes. */
+    final boolean selfSigned;
+
+    /**
+     * @param number the private number, highest byte first
+     * @throws Refused the token isn't one, or the number and the token don't belong together
+     */
+    Login(final byte[] key, final InetSocketAddress gate, final String host, final int port, final UUID device, final byte[] number, final String token) throws Refused {
+        this.key = key;
+        this.gate = gate;
+        this.host = host;
+        this.port = port;
+        this.device = device;
+        this.token = token;
+        try {
+            final String[] parts = token.split("\\.", -1);
+            if (parts.length != 3) {
+                throw new Refused(Answer.MISMATCHED);
+            }
+            JsonParser.parseString(text(parts[0])).getAsJsonObject();
+            final JsonObject claims = JsonParser.parseString(text(parts[1])).getAsJsonObject();
+            this.xuid = claims.getAsJsonPrimitive("xid").getAsString();
+            this.name = claims.getAsJsonPrimitive("xname").getAsString();
+            final PublicKey named = KeyFactory.getInstance("EC").generatePublic(
+                    new X509EncodedKeySpec(Base64.getDecoder().decode(claims.getAsJsonPrimitive("cpk").getAsString())));
+            final PrivateKey ours = KeyFactory.getInstance("EC").generatePrivate(new ECPrivateKeySpec(new BigInteger(1, number), curve()));
+            if (!isOnP384(named) || !belong(ours, named)) {
+                throw new Refused(Answer.MISMATCHED);
+            }
+            this.keys = new KeyPair(named, ours);
+            this.selfSigned = isSigned(named, parts);
+        } catch (final Exception fault) {
+            throw new Refused(Answer.MISMATCHED);
         }
-        final KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
-        generator.initialize(new ECGenParameterSpec("secp384r1"));
-        final KeyPair key = generator.generateKeyPair();
-        event.getChannel().attr(KEY).set(key);
-        event.getChannel().config().setOption(NetherChannelOption.NETHER_CLIENT_IDENTITY,
-                OperatorIdentity.fromToken(key, token(key, "player"), "afkfleet"));
     }
 
-    /** The login packet's token: the same key, with the name the bot joined by. */
-    @EventHandler
-    public void onLogin(final FillPlayerDataEvent event) throws Exception {
-        final var connection = event.getProxyConnection();
-        final KeyPair key = connection.getChannel().attr(KEY).get();
-        final String name = connection.getGameProfile().name();
-        connection.getUserConnection().put(new AuthData(token(key, name), key,
-                UUID.nameUUIDFromBytes(("afkfleet-device:" + name).getBytes(StandardCharsets.UTF_8))));
+    /** P-384, which every key of Bedrock's is on. */
+    static ECParameterSpec curve() throws GeneralSecurityException {
+        final AlgorithmParameters parameters = AlgorithmParameters.getInstance("EC");
+        parameters.init(new ECGenParameterSpec("secp384r1"));
+        return parameters.getParameterSpec(ECParameterSpec.class);
     }
 
-    /** A token no service signed: `cpk` is the key it belongs to, `xid` and `xname` who it's for. */
-    private static String token(final KeyPair key, final String name) {
-        // An offline stand-in for the account's number: the same for a name every time.
-        final long xuid = 2_535_400_000_000_000L + Integer.toUnsignedLong(name.hashCode());
-        final Instant now = Instant.now();
-        return Jwts.builder()
-                .signWith(key.getPrivate(), Jwts.SIG.ES384)
-                .claim("cpk", Base64.getEncoder().encodeToString(key.getPublic().getEncoded()))
-                .claim("xid", Long.toString(xuid))
-                .claim("xname", name)
-                .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plus(1, ChronoUnit.HOURS)))
-                .compact();
+    private static boolean isOnP384(final PublicKey key) throws GeneralSecurityException {
+        final ECParameterSpec curve = curve();
+        return key instanceof ECPublicKey of && of.getParams().getCurve().equals(curve.getCurve()) && of.getParams().getOrder().equals(curve.getOrder());
+    }
+
+    /** Whether the one key opens what the other closed, by trying it: a signature of random bytes. */
+    private static boolean belong(final PrivateKey ours, final PublicKey named) throws GeneralSecurityException {
+        final byte[] bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        final Signature signature = Signature.getInstance("SHA384withECDSA");
+        signature.initSign(ours);
+        signature.update(bytes);
+        final byte[] signed = signature.sign();
+        signature.initVerify(named);
+        signature.update(bytes);
+        return signature.verify(signed);
+    }
+
+    /** Whether the token's own key signed it. Another's signature isn't looked at: that's the server's to do. */
+    private static boolean isSigned(final PublicKey named, final String[] parts) throws GeneralSecurityException {
+        final Signature signature = Signature.getInstance("SHA384withECDSAinP1363Format");
+        signature.initVerify(named);
+        signature.update((parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII));
+        final byte[] signed = Base64.getUrlDecoder().decode(parts[2]);
+        return signed.length == 96 && signature.verify(signed);
+    }
+
+    private static String text(final String part) {
+        return new String(Base64.getUrlDecoder().decode(part), StandardCharsets.UTF_8);
     }
 }

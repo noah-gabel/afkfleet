@@ -1,5 +1,6 @@
 package afkfleet.translator;
 
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,7 +34,9 @@ final class Game {
     static void start() throws Exception {
         final Path folder = Files.createTempDirectory("afkfleet-game");
         System.setProperty("user.dir", folder.toString());
-        new Plugin().onEnable();
+        System.setProperty("skipUpdateCheck", "true"); // as in the image
+        ViaProxy.EVENT_MANAGER.register(new Door(new InetSocketAddress("127.0.0.1", 0)));
+        ViaProxy.EVENT_MANAGER.register(new MadeUp());
         final Thread main = new Thread(() -> {
             try {
                 ViaProxy.injectedMain("the tests", new String[] {"cli", "--bind-address", "127.0.0.1:0",

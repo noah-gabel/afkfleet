@@ -1,5 +1,8 @@
 package afkfleet.translator;
 
+import java.net.InetSocketAddress;
+import java.time.Duration;
+
 import com.viaversion.viaversion.api.Via;
 import net.lenni0451.lambdaevents.EventHandler;
 import net.raphimc.netminecraft.netty.connection.NetClient;
@@ -17,7 +20,17 @@ import org.cloudburstmc.netty.channel.nethernet.signaling.HttpSignalingSettings;
  * fault down. So each one here refuses first and lifts its refusal last, and whatever fails, nobody gets through.
  */
 public final class Door {
+    /** For a login's message and its answer. */
+    private static final Duration PATIENCE = Duration.ofSeconds(5);
+
+    private final Waiting waiting = new Waiting(System::nanoTime);
+    private final InetSocketAddress logins;
     private volatile boolean ready;
+
+    /** @param logins where the agent hands over the bots' logins */
+    Door(final InetSocketAddress logins) {
+        this.logins = logins;
+    }
 
     /** Before ViaProxy listens. ViaVersion's own start is over by then; ViaBedrock's tables may still be filling, which is waited for. */
     @EventHandler
@@ -27,6 +40,7 @@ public final class Door {
             Handlers.put(Via.getManager().getProtocolManager().getProtocol(BedrockProtocol.class));
             // The transport has one client for all connections, so once is enough.
             Current.tell(HttpSignalingSettings.DEFAULT);
+            new LoginSocket(this.waiting, PATIENCE).listen(this.logins);
             this.ready = true;
             Say.READY.say();
         } catch (final Throwable fault) {

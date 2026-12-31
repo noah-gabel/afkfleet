@@ -8,6 +8,8 @@ package afkfleet.translator;
 enum Say {
     READY("the plugin is ready"),
     NOT_READY("the plugin can't get ready: nobody is let through"),
+    REFUSED("a login was refused"),
+    UNCLAIMED("nobody came for a login"),
     KICKED("a server put a bot off"),
     MOVED("a server sent a bot to another address");
 
