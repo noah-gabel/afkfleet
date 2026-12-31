@@ -826,6 +826,8 @@ const IN = [
   wait(900),
 ];
 const AWAY = [...IN, game("Walk 40 blocks away"), press("give-back"), wait(500)];
+/** A Bedrock bot with the view and with playing, which the first version doesn't have. */
+const BUILT = "edition:bedrock,offers:built";
 const D7 = [
   ...["a", "b", "c"].flatMap((o) => {
     const name = `D7 ${o.toUpperCase()}`;
@@ -877,7 +879,8 @@ const D7 = [
       ],
       [`${name}, what it leaves out`, d7(o), [wait(1500), press("view-about"), wait(400)]],
       [`${name}, it fills the window`, d7(o), [wait(1500), press("fill-window"), wait(500)]],
-      [`${name}, on Bedrock`, d7(o, { view: "edition:bedrock" }), [wait(1500)]],
+      [`${name}, on Bedrock as built`, d7(o, { view: BUILT }), [wait(1500)]],
+      [`${name}, on Bedrock in this version`, d7(o, { view: "edition:bedrock" }), [wait(500)]],
       [`${name}, their game is on its way`, d7(o), [wait(1500), press("play-as"), wait(600)]],
       [
         `${name}, another version`,
@@ -936,7 +939,7 @@ const D7 = [
   ],
   [
     "D7, without its berries",
-    d7("b", { view: "edition:bedrock" }),
+    d7("b", { view: BUILT }),
     [
       wait(1500),
       ...IN,
@@ -982,6 +985,16 @@ const D7 = [
   ["D7, sam plays and the inventory's room", d7("b", { room: "inventory" }), SAM],
   ["D7, sam plays and the chat's room", d7("b", { room: "chat" }), SAM],
   ["D7, sam plays, on the cards", d7("b"), [press("all-bots"), ...SAM]],
+  [
+    "D7, a Bedrock bot in this version, on the cards",
+    d7("b", { view: "edition:bedrock" }),
+    [press("all-bots"), wait(500)],
+  ],
+  [
+    "D7, a Bedrock bot in this version, off its spot",
+    d7("b", { view: "edition:bedrock", room: "job" }),
+    [make("Move it off its spot"), wait(500)],
+  ],
 ];
 
 export const WALKS = [

@@ -2,7 +2,7 @@
 // clicks that led to each picture listed in index.md beside them: the task everybody tries, in each option and
 // both ways of playing, also with the page scrolled down; every state the view can be in; names nobody would
 // expect; the view filling the window; each way a game ends, in each option; what everybody else sees while
-// somebody plays; a Bedrock bot; and the switches of the tuning panel.
+// somebody plays; a Bedrock bot, in this version and as built; and the switches of the tuning panel.
 //
 // Run `pnpm single` first, then from this folder: `node scripts/shots-d7.mjs`. Words picture only the ways whose
 // title has one of them (`node scripts/shots-d7.mjs "in b" bedrock`), and leave the other pictures. Where the
@@ -12,7 +12,7 @@
 import { existsSync } from "node:fs";
 import { game, until as untilSo } from "./d7.mjs";
 import { MINE, named } from "./edge.mjs";
-import { does, keys, make, picture, press, startWalks, until, wait } from "./walks.mjs";
+import { bar, does, keys, make, picture, press, startWalks, until, wait } from "./walks.mjs";
 
 /** The small window in the dark, and the large one in the light. */
 const TWICE = [
@@ -381,7 +381,30 @@ for (const [size, choices] of TWICE) {
       picture("in-the-chats-room-afterwards"),
     ]);
   }
-  await walk(`A Bedrock bot${size}`, { ...choices, o: "b", view: "edition:bedrock" }, [
+  await walk(
+    `A Bedrock bot, not in this version${size}`,
+    { ...choices, o: "b", view: "edition:bedrock" },
+    [
+      SEEN,
+      picture("it-opens"),
+      press("room-job"),
+      pause(600),
+      picture("its-job"),
+      make("Move it off its spot"),
+      pause(700),
+      picture("off-its-spot"),
+      press("room-view"),
+      bar("Control"),
+      pause(500),
+      picture("with-control"),
+      bar("Manage (the Owner)"),
+      press("all-bots"),
+      pause(600),
+      picture("on-the-cards"),
+    ],
+  );
+  const built = { ...choices, o: "b", view: "edition:bedrock,offers:built" };
+  await walk(`A Bedrock bot, as built${size}`, built, [
     SEEN,
     picture("it-opens"),
     press("view-about"),
