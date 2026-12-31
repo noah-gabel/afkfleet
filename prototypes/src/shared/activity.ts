@@ -101,6 +101,8 @@ export interface Activity {
   BotPage?: ComponentType<{ bot: Bot }>;
   /** D5: the open option's chat, in its room of the bot's page. */
   Chat?: ComponentType<{ bot: Bot }>;
+  /** D5-9: in the chat's room the band is one row, so the chat has more lines and the balance stays in sight. */
+  isBandSmallInChat?: boolean;
   /** D7: the open option's live view, in its room of the bot's page. */
   View?: ComponentType<{ bot: Bot }>;
   /** D5: what the room's name says about what came meanwhile. */

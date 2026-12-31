@@ -4,15 +4,18 @@ import {
   ArchiveIcon,
   BellIcon,
   CoinsIcon,
+  DoorOpenIcon,
   GavelIcon,
   GiftIcon,
   type LucideIcon,
   MegaphoneIcon,
   MessageCircleIcon,
   ReplyIcon,
+  SendIcon,
   ShoppingCartIcon,
   StarIcon,
   TriangleAlertIcon,
+  UserIcon,
   UsersIcon,
   WrenchIcon,
 } from "lucide-react";
@@ -44,6 +47,9 @@ export const ICONS: Readonly<Record<IconId, { Icon: LucideIcon; name: string }>>
   star: { Icon: StarIcon, name: "Star" },
   wrench: { Icon: WrenchIcon, name: "Wrench" },
   alert: { Icon: TriangleAlertIcon, name: "Warning" },
+  send: { Icon: SendIcon, name: "Paper plane" },
+  user: { Icon: UserIcon, name: "Person" },
+  door: { Icon: DoorOpenIcon, name: "Door" },
 };
 
 export const COLOUR_NAMES: Readonly<Record<ClassColour, string>> = {
@@ -55,6 +61,10 @@ export const COLOUR_NAMES: Readonly<Record<ClassColour, string>> = {
   6: "Olive",
   7: "Red",
   8: "Grey",
+  9: "Teal",
+  10: "Gold",
+  11: "Indigo",
+  12: "Magenta",
 };
 
 /** A look as it's drawn. `accent`: the app's own colour, which no class can have. */

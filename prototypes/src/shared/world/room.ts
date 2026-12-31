@@ -54,7 +54,38 @@ export interface Mine {
   knowsNameless: boolean;
   /** Which start of the app the first two are of. */
   opened: number;
+  /** The mended chat: the folds that are open, kept while the app is open (D5-14). */
+  openFolds?: readonly string[];
 }
+
+/** How a kind of line looks: one of four ways (D5-2). */
+export type KindLook = "loud" | "normal" | "quiet" | "away";
+
+/** What can be set of a kind: its chip's name, its colour, its icon and how its lines look. */
+export interface KindStyle {
+  name: string;
+  colour: number;
+  icon: string;
+  look: KindLook;
+}
+
+/**
+ * What somebody changed of a server's kinds: the fleet's default, or a person's own over it (D5-3). Looks
+ * only: nothing here is asked by a job, a script or a payout (D5-7).
+ */
+export interface KindLooks {
+  /** What's changed of a kind there is, by its id. */
+  styles: Readonly<Record<string, Partial<KindStyle>>>;
+  /** Kinds of their own. */
+  kinds: readonly ({ id: string } & KindStyle)[];
+  /** Which lines are of which kind for them: by how a line begins. The newest first. */
+  rules: readonly { id: string; pattern: string; kind: string }[];
+}
+export const NO_LOOKS: KindLooks = { styles: {}, kinds: [], rules: [] };
+
+/** Whose looks of `server`: the fleet's, or `who`'s own. */
+export const looksKey = (server: ServerId, who: string | null): string =>
+  `${who === null ? "fleet" : `of ${who}`} ${server}`;
 
 export interface ChatWorld {
   /** What each bot has read, the oldest first. */
@@ -77,6 +108,8 @@ export interface ChatWorld {
   lookedAt: number;
   /** What the app has loaded of each bot's lines, where it has pages; without an entry it's the first one. */
   pages: Readonly<Record<string, Pages>>;
+  /** The mended chat: the kinds' looks, by `looksKey`. */
+  looks?: Readonly<Record<string, KindLooks>>;
 }
 
 /** How many lines the app loads at a time, as today. */
@@ -136,6 +169,8 @@ export type ChatAction =
   /** Loads so many more pages of a bot's lines. */
   | { do: "load"; bot: string; pages: number }
   | { do: "mine"; isKept: boolean; change: Partial<Mine> }
+  /** The mended chat: the fleet's looks of a server's kinds, or a person's own. */
+  | { do: "looks"; key: string; looks: KindLooks }
   | { do: "edition"; bot: string; edition: Edition }
   /** The bar's "Your right": the same bots, seen by the Owner or by a Member. */
   | { do: "become"; persona: Persona };
@@ -168,7 +203,9 @@ export function mineOf(world: World, isKept: boolean): Mine {
     return { chip: "all", unfolded: [], looked: {}, seen: [], knowsNameless: false, opened };
   }
   const own = chat.mine[world.me] ?? FIRST_TIME(chat, opened);
-  return isKept || own.opened === opened ? own : { ...own, chip: "all", unfolded: [], opened };
+  return isKept || own.opened === opened
+    ? own
+    : { ...own, chip: "all", unfolded: [], openFolds: [], opened };
 }
 
 /** `coming` as lines of a bot's room; `clockAt` is the clock's time at a moment of the chat's. */
@@ -750,6 +787,8 @@ export function chatDone(world: World, action: ChatAction): World {
         mine: { ...chat.mine, [world.me]: { ...own, ...action.change, opened } },
       });
     }
+    case "looks":
+      return withChat(world, { looks: { ...chat.looks, [action.key]: action.looks } });
     case "edition":
       return {
         ...withBot(world, action.bot, (bot) => ({ ...bot, edition: action.edition })),

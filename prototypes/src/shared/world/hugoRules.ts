@@ -4,49 +4,33 @@
 // app itself knows, each with a behaviour, so the same rules lead to those there.
 import type { ChatClass, ChatRule, How, RuleSet } from "./chatRules";
 
+const kind = (
+  id: string,
+  name: string,
+  meaning: ChatClass["meaning"],
+  colour: ChatClass["style"]["colour"],
+  icon: ChatClass["style"]["icon"],
+  badge: string,
+  weight: ChatClass["style"]["weight"] = "plain",
+): ChatClass => ({ id, name, meaning, style: { colour, weight, icon, badge } });
+
+/**
+ * The kinds of line the preset knows, in the order of their chips (D5-1). The first three are what the bot's
+ * job has to do with. `players` has no rule: it's every player's line that no other kind takes.
+ */
 const CLASSES: readonly ChatClass[] = [
-  {
-    id: "payment",
-    name: "Payment line",
-    meaning: "payment",
-    style: { colour: 3, weight: "plain", icon: "coins", badge: "Payment line" },
-  },
-  {
-    id: "reply",
-    name: "The server's reply to the bot",
-    meaning: "reply",
-    style: { colour: 1, weight: "plain", icon: "reply", badge: "Reply" },
-  },
-  {
-    id: "sale",
-    name: "The bot's sale",
-    meaning: "sale",
-    style: { colour: 4, weight: "plain", icon: "cart", badge: "Sale" },
-  },
-  {
-    id: "auction",
-    name: "Auction",
-    meaning: "noise",
-    style: { colour: 6, weight: "quiet", icon: "gavel", badge: "Auction" },
-  },
-  {
-    id: "announcement",
-    name: "Announcement",
-    meaning: "announcement",
-    style: { colour: 5, weight: "quiet", icon: "megaphone", badge: "" },
-  },
-  {
-    id: "clan",
-    name: "Clan chat",
-    meaning: "talk",
-    style: { colour: 2, weight: "plain", icon: "users", badge: "Clan" },
-  },
-  {
-    id: "private",
-    name: "Private message",
-    meaning: "private",
-    style: { colour: null, weight: "plain", icon: "chat", badge: "" },
-  },
+  kind("payment", "Payment", "payment", 3, "coins", "Payment"),
+  kind("sale", "The bot's sale", "sale", 4, "cart", "Sale"),
+  kind("reply", "The server's answer to the bot", "reply", 1, "reply", "Answer"),
+  kind("private", "Private message", "private", 2, "chat", "Private"),
+  kind("tpa", "TPA request", "announcement", 5, "send", "TPA"),
+  kind("players", "Players' chat", "talk", 8, "user", "Players"),
+  kind("clan", "Clan chat", "talk", 11, "users", "Clan"),
+  kind("about", "About players", "announcement", 10, "door", "Player info", "quiet"),
+  kind("auction", "Auction", "noise", 6, "gavel", "Auction", "quiet"),
+  kind("announcement", "Server message", "announcement", 9, "megaphone", "Server", "quiet"),
+  kind("advert", "Advert", "noise", 12, "gift", "Advert", "quiet"),
+  kind("warning", "Warning", "announcement", 7, "alert", "Warning", "marked"),
 ];
 
 const rule = (
@@ -70,9 +54,16 @@ const RULES: readonly ChatRule[] = [
   rule("whole", "got", "[Shop] You got {count} {text} for {count} stars", "reply"),
   rule("whole", "listed", "[AH] Your {count} {text} are up for auction", "reply"),
   rule("whole", "may-not", "[Server] You may not use /{text} here.", "reply"),
-  rule("start", "restarts", "[HugoSMP] The {any} restarts {any}", "announcement", { stays: true }),
-  rule("start", "restart", "[Server] Restart {any}", "announcement", { stays: true }),
+  rule("whole", "tpa", "[TPA] {player} wants to teleport to you. /tpaccept or /tpdeny", "tpa"),
+  rule("whole", "joined", "[+] {player} joined the game", "about"),
+  rule("whole", "left", "[-] {player} left the game", "about"),
+  rule("whole", "died", "[Death] {player} was slain by {text}", "about"),
+  rule("start", "restarts", "[HugoSMP] The {any} restarts {any}", "warning", { stays: true }),
+  rule("start", "shutdown", "[HugoSMP] Shutdown {any}", "warning", { stays: true }),
+  rule("start", "restart", "[Server] Restart {any}", "warning", { stays: true }),
   rule("start", "auctions", "[AH] {any}", "auction"),
+  rule("start", "shop-open", "[HugoSMP] The shop is open{any}", "advert"),
+  rule("start", "shop-new", "[HugoSMP] New in the shop{any}", "advert"),
   rule("start", "announced", "[HugoSMP] {any}", "announcement"),
 ];
 
@@ -103,7 +94,7 @@ const KNOWN: readonly ChatClass[] = [
     icon: "chat",
     badge: "",
   }),
-  ...CLASSES.slice(0, 3),
+  ...CLASSES.filter(({ id }) => ["payment", "reply", "sale"].includes(id)),
   known("announcement", "Announcements", "announcement", {
     colour: null,
     weight: "quiet",
@@ -121,8 +112,12 @@ const KNOWN: readonly ChatClass[] = [
 
 const LEADS_TO: Readonly<Record<string, KnownClass>> = {
   auction: "noise",
+  advert: "noise",
   clan: "players",
   private: "said",
+  tpa: "announcement",
+  about: "announcement",
+  warning: "announcement",
 };
 
 /** What option C knows on a server without a preset: its classes, and no line of any of them yet. */

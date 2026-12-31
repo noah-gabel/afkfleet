@@ -51,6 +51,30 @@ export function Rooms({ bot }: { bot: Bot }) {
 /** The band: in a wide window in one row, in a small one the values take a row of their own. */
 function Glance({ bot, told }: { bot: Bot; told: BotTold }) {
   const [room, setRoom] = useRoom();
+  const isSmall = useActivity()?.isBandSmallInChat === true && room === "chat";
+  const [isWhole, setWhole] = useState(false);
+  if (isSmall && !isWhole && !told.isHidden) {
+    return (
+      <section
+        data-name="glance"
+        data-small
+        aria-label="At a glance"
+        className="flex shrink-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 surface-card px-[calc(var(--spacing)*var(--card-steps))] py-2"
+      >
+        <span data-name="glance-balance" className="min-w-0">
+          <Values bot={bot} form="line" />
+        </span>
+        <button
+          type="button"
+          data-name="glance-whole"
+          onClick={() => setWhole(true)}
+          className="shrink-0 text-note text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        >
+          Health, hotbar and job
+        </button>
+      </section>
+    );
+  }
   if (told.isHidden) {
     return (
       <section
@@ -77,8 +101,20 @@ function Glance({ bot, told }: { bot: Bot; told: BotTold }) {
         </div>
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 empty:hidden">
-        <Values bot={bot} form="line" />
+        <span data-name="glance-balance" className="min-w-0">
+          <Values bot={bot} form="line" />
+        </span>
         <Place bot={bot} told={told} />
+        {isSmall ? (
+          <button
+            type="button"
+            data-name="glance-small"
+            onClick={() => setWhole(false)}
+            className="shrink-0 text-note text-muted-foreground underline underline-offset-4 hover:text-foreground"
+          >
+            Show less
+          </button>
+        ) : null}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rule-t pt-2">
         <JobLine

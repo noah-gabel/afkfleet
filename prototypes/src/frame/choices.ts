@@ -133,12 +133,8 @@ export const PAGE_OPTIONS: Values<PageOption> = [
   { value: "b", label: "B · The game's screen" },
   { value: "c", label: "C · One glance, then rooms" },
 ];
-export const CHAT_OPTIONS: Values<ChatOption> = [
-  { value: "a", label: "A · Marked lines" },
-  { value: "b", label: "B · Channels" },
-  { value: "c", label: "C · Folded stream" },
-  { value: "d", label: "D · Folded, by pointing" },
-];
+/** D5-10: the user chose B, the channels. The other three were tried and aren't offered any more. */
+export const CHAT_OPTIONS: Values<ChatOption> = [{ value: "b", label: "The chat, as decided" }];
 export const VIEW_OPTIONS: Values<ViewOption> = [
   { value: "a", label: "A · Through its eyes" },
   { value: "b", label: "B · From outside" },
@@ -273,7 +269,7 @@ export function pageOption(option: OptionId): PageOption {
 
 /** `option` as one of D5's. */
 export function chatOption(option: OptionId): ChatOption {
-  return known(CHAT_OPTIONS, option) ?? "a";
+  return known(CHAT_OPTIONS, option) ?? "b";
 }
 
 /** `option` as one of D7's. */
@@ -311,7 +307,7 @@ export function parseChoices(hash: string): Choices {
   const moves = known(MOVES, given.get("m")) ?? DECIDED.moves;
   return {
     topic,
-    option: only ?? known(optionsOf(topic), given.get("o")) ?? "a",
+    option: only ?? known(optionsOf(topic), given.get("o")) ?? optionsOf(topic)[0]?.value ?? "a",
     look,
     moves,
     lab: given.get("lab") === "open",

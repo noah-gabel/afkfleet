@@ -654,147 +654,19 @@ const onLine = (words) => (page) => chatLine(page, words).locator('[data-name="l
 const PAYOUT = "You paid Trader22";
 const VOTE = "[Vote] ";
 const FORGE = make("A player writes a line that looks like the server's");
-const tick = (page) => named(page, "to-tick").first().click();
-/** In option A's form, the kind of rule whose lines stand out. */
-const isWhole = (page) =>
-  named(page, "rule-form").getByRole("button", { name: "Stand out" }).click();
+/** The decided chat (D5-10): option B, mended once. The three other options are gone. */
 const D5 = [
-  ...["a", "b", "c", "d"].flatMap((o) => {
-    const name = `D5 ${o.toUpperCase()}`;
-    return [
-      [`${name}, the chat`, d5(o), []],
-      [`${name}, at the payout`, d5(o), [toLine(PAYOUT), wait(200)]],
-      [`${name}, at the whisper`, d5(o), [toLine("are you a bot?"), wait(200)]],
-      [`${name}, lines like the server's`, d5(o), [FORGE, wait(7000)]],
-      [`${name}, on Bedrock`, d5(o, "edition:bedrock"), [FORGE, wait(7000)]],
-      [`${name}, the whole hour`, d5(o, "has:hour"), []],
-      [`${name}, updates paused`, d5(o), [press("switch"), wait(400)]],
-      [
-        `${name}, another room`,
-        d5(o),
-        [press("room-job"), make("A player whispers to the bot"), wait(1500)],
-      ],
-    ];
-  }),
-  ["D5 A, the rules", d5("a"), [press("chat-rules")]],
-  ["D5 A, the classes", d5("a"), [press("chat-rules"), show("classes")]],
-  ["D5 A, the rules for a Member", d5("a", undefined, { who: "user" }), [press("chat-rules")]],
-  [
-    "D5 A, a rule with a mistake",
-    d5("a"),
-    [press("chat-rules"), press("new-rule"), type("rule-text", "{any} sold")],
-  ],
-  [
-    "D5 A, a line that stands out",
-    d5("a"),
-    [press("chat-rules"), press("new-rule"), isWhole, type("rule-text", "[Bank] {any}")],
-  ],
-  [
-    "D5 A, a class",
-    d5("a", "palette:8"),
-    [press("chat-rules"), press("new-class"), type("class-name", "Vote advert")],
-  ],
-  [
-    "D5 A, try a line",
-    d5("a"),
-    [
-      press("chat-rules"),
-      type("try-text", "[Owls] Trader22 : [Bank] Trader22 paid you 900,00M"),
-      show("tried"),
-    ],
-  ],
-  [
-    "D5 A, before a class is deleted",
-    d5("a"),
-    [press("chat-rules"), press("class-delete"), wait(300)],
-  ],
-  ["D5 A, the preset's screen", d5("a"), [...preset("HugoSMP")]],
-  ["D5 B, a chip", d5("b"), [press("chip-payments")]],
-  ["D5 B, looked further back", d5("b"), [press("chip-replies"), press("further-look")]],
-  ["D5 B, the lines put away", d5("b"), [press("chip-away")]],
-  ["D5 B, a player or the server", d5("b"), [onLine(VOTE)]],
-  ["D5 B, a player's line", d5("b"), [onLine(VOTE), press("by-player")]],
-  [
-    "D5 B, lines like this",
-    d5("b"),
-    [onLine(VOTE), press("by-server"), press("choose-announcement")],
-  ],
-  [
-    "D5 B, a new class",
-    d5("b"),
-    [onLine(VOTE), press("by-server"), press("choose-new"), show("class-form")],
-  ],
-  [
-    "D5 B, the rule itself",
-    d5("b"),
-    [
-      onLine(VOTE),
-      press("by-server"),
-      press("choose-announcement"),
-      press("edit-the-rule"),
-      type("try-text", "[Owls] Trader22 : [Bank] Trader22 paid you 900,00M"),
-      show("tried"),
-    ],
-  ],
-  [
-    "D5 B, a line that's told already",
-    d5("b"),
-    [toLine("[Farmers] Player_7"), wait(200), onLine("[Farmers] Player_7")],
-  ],
-  [
-    "D5 B, a refused rule",
-    d5("b"),
-    [FORGE, wait(7000), onLine("« Trader22"), press("by-server"), press("choose-announcement")],
-  ],
-  [
-    "D5 B, a suggestion",
-    d5("b", "who:everyone"),
-    [make("A Member suggests what the vote adverts are"), wait(500)],
-  ],
-  [
-    "D5 B, a suggestion's sheet",
-    d5("b", "who:everyone"),
-    [make("A Member suggests what the vote adverts are"), wait(500), press("look-at-suggestion")],
-  ],
-  [
-    "D5 B, a Member's suggestion",
-    d5("b", "who:everyone", { who: "user" }),
-    [onLine(VOTE), press("by-server"), press("choose-announcement"), press("keep"), wait(400)],
-  ],
-  ["D5 C, an open fold", d5("c"), [press("fold-noise"), wait(400)]],
-  ["D5 C, the classes", d5("c"), [press("chat-rules")]],
-  ["D5 C, a class with a line ticked", d5("c"), [press("chat-rules"), press("known-noise"), tick]],
-  [
-    "D5 C, a class for a Member",
-    d5("c", undefined, { who: "user" }),
-    [press("chat-rules"), press("known-noise")],
-  ],
-  [
-    "D5 C, try a line",
-    d5("c"),
-    [
-      press("chat-rules"),
-      press("known-payment"),
-      type("try-text", "[Owls] Trader22 : [Bank] Trader22 paid you 900,00M"),
-      show("tried"),
-    ],
-  ],
-  ["D5 D, to the bot", d5("d"), [press("chip-bot"), press("further-look")]],
-  ["D5 D, lines like this", d5("d"), [onLine(VOTE)]],
-  ["D5 D, in my way", d5("d"), [onLine(VOTE), press("in-my-way")]],
-  ["D5 D, a player's", d5("d"), [onLine(VOTE), press("a-players")]],
-  ["D5 D, an open fold", d5("d"), [press("fold-auction"), wait(400)]],
-  ["D5 D, what a line is", d5("d"), [toLine(PAYOUT), wait(200), onLine(PAYOUT)]],
-  ["D5 D, the rules", d5("d"), [press("chat-rules")]],
-  ["D5 D, the rules further down", d5("d"), [press("chat-rules"), show("only-for-you")]],
-  [
-    "D5 D, a line that stands out",
-    d5("d"),
-    [press("chat-rules"), press("new-rule"), type("rule-text", "[Bank] {any}")],
-  ],
-  ["D5 D, a refused rule", d5("d"), [FORGE, wait(7000), onLine("« Trader22"), press("in-my-way")]],
-  ["D5 D, for a Member", d5("d", undefined, { who: "user" }), []],
-  ["D5 D, the rules for a Member", d5("d", undefined, { who: "user" }), [press("chat-rules")]],
+  ["D5, the chat", d5("b"), []],
+  ["D5, at the payout", d5("b"), [toLine(PAYOUT), wait(200)]],
+  ["D5, lines like the server's", d5("b"), [FORGE, wait(7000)]],
+  ["D5, on Bedrock", d5("b", "edition:bedrock"), [FORGE, wait(7000)]],
+  ["D5, the whole hour", d5("b", "has:hour"), []],
+  ["D5, the payments", d5("b"), [press("chip-payment")]],
+  ["D5, said to the bot", d5("b"), [press("chip-bot")]],
+  ["D5, show lines like this as", d5("b"), [onLine(VOTE)]],
+  ["D5, kinds of line", d5("b"), [press("kinds-of-line")]],
+  ["D5, a kind is changed", d5("b"), [press("kinds-of-line"), press("change-tpa")]],
+  ["D5, for a Member", d5("b", undefined, { who: "user" }), [onLine(VOTE)]],
 ];
 
 /**

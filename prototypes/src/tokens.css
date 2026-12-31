@@ -531,6 +531,10 @@
   --color-tile-6: var(--tile-6);
   --color-tile-7: var(--tile-7);
   --color-tile-8: var(--tile-8);
+  --color-tile-9: var(--tile-9);
+  --color-tile-10: var(--tile-10);
+  --color-tile-11: var(--tile-11);
+  --color-tile-12: var(--tile-12);
   --color-tile-foreground: var(--tile-foreground);
   --color-head-skin-1: var(--head-skin-1);
   --color-head-skin-2: var(--head-skin-2);
@@ -664,6 +668,11 @@
   /* D5: two more, only for a class of chat lines, and only with the largest palette. */
   --tile-7: #9c2f2a;
   --tile-8: #4c5b66;
+  /* D5: four more for the kinds of a chat's lines, each at 4.5:1 or more on the chat's ground. */
+  --tile-9: #1b6a80;
+  --tile-10: #7a5a00;
+  --tile-11: #3f4bb0;
+  --tile-12: #8a2a8a;
   --tile-foreground: #ffffff;
   /* Prototype only: a drawn head, standing in for the bot's skin (option E). The same in both themes. */
   --head-skin-1: #e3b98f;
@@ -792,6 +801,10 @@
   --tile-6: #c3cf7a;
   --tile-7: #ffa59b;
   --tile-8: #b6c2cc;
+  --tile-9: #6fd3e8;
+  --tile-10: #e6c76a;
+  --tile-11: #a9b4ff;
+  --tile-12: #e79be7;
   --tile-foreground: #101317;
   /* Prototype only: a drawn head, standing in for the bot's skin (option E). The same in both themes. */
   --head-skin-1: #e3b98f;

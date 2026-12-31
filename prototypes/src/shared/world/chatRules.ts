@@ -44,11 +44,14 @@ export const ICON_IDS = [
   "star",
   "wrench",
   "alert",
+  "send",
+  "user",
+  "door",
 ] as const;
 export type IconId = (typeof ICON_IDS)[number];
 
-/** One of the colours of the look's own tokens: `--tile-1` to `--tile-8`. */
-export const COLOURS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+/** One of the colours of the look's own tokens: `--tile-1` to `--tile-12`. */
+export const COLOURS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 export type ClassColour = (typeof COLOURS)[number];
 
 /** How much a class stands out: behind the players' lines, like them, or with its whole line coloured. */
@@ -368,10 +371,17 @@ export const rulesOfKind = ({ rules }: RuleSet, how: How): readonly ChatRule[] =
 export const classOf = ({ classes }: RuleSet, id: string): ChatClass | null =>
   classes.find((one) => one.id === id) ?? null;
 
-/** The class `rule` gives. Nothing gets around it: a loose start never gives a class that stands out. */
+/**
+ * The class `rule` gives. Nothing gets around it: a loose start never gives a class that stands out. A whole
+ * line may give any class, since it's the stricter of the two.
+ */
 function givenBy(set: RuleSet, rule: ChatRule | null): ChatClass | null {
   const gives = rule === null ? null : classOf(set, rule.gives);
-  return gives !== null && rule !== null && HOW_OF[gives.meaning] === rule.how ? gives : null;
+  return gives !== null &&
+    rule !== null &&
+    (HOW_OF[gives.meaning] === rule.how || rule.how === "whole")
+    ? gives
+    : null;
 }
 
 /** The first of `names` in `text`, as a word of its own. */

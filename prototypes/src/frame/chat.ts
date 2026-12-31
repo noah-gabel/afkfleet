@@ -43,13 +43,13 @@ export const CHAT_START: ChatSwitches = {
 
 /** Which options a switch is about; the others are about all four. */
 export const ONLY_IN: { readonly [K in ChatSwitchId]?: readonly ChatOption[] } = {
-  palette: ["a", "b", "d"],
-  highlight: ["a", "b"],
+  palette: ["a", "d"],
+  highlight: ["a"],
   announcements: ["c", "d"],
   noise: ["c", "d"],
   sales: ["c"],
-  keep: ["b", "c", "d"],
-  who: ["b"],
+  keep: ["c", "d"],
+  who: [],
 };
 
 /** What one part of the hash's text sets; null if it isn't understood. */

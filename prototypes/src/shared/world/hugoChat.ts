@@ -73,8 +73,12 @@ const ANNOUNCED = [
 const RESTARTS = [
   "The farm world restarts in 10 minutes",
   "The farm world restarts in 1 minute",
+  "Shutdown in 2 minutes for maintenance",
   "The server restarts at 23:20, as every night",
 ];
+/** Who comes and goes, and who asks to be brought to the bot. */
+const COMERS = ["Fieldmouse", "NightOwl", "Player_7", "Trader22", "Sly_Fox", "Moss_42"];
+const SLAIN_BY = ["Zombie", "Skeleton", "Creeper", "Spider"];
 /** A line the server puts in the middle of the chat, with spaces, and one it breaks in two. */
 export const CENTRED = "                    [HugoSMP] Double stars all weekend";
 export const BROKEN = "[HugoSMP] The season's best farms are open\nSee them with /warp best";
@@ -211,6 +215,9 @@ const EVERY = {
   whisper: 1_140,
   named: 960,
   restart: 1_100,
+  comes: 50,
+  dies: 620,
+  tpa: 840,
   centred: 1_500,
   broken: 1_700,
   plugin: 1_900,
@@ -298,6 +305,34 @@ export function comingUp(
       `[HugoSMP] ${RESTARTS[mod(slot, RESTARTS.length)] ?? RESTARTS[0]}`,
     ),
   );
+  const about = [
+    ...slots(EVERY.comes, from, to).map((slot) =>
+      server(
+        slot * EVERY.comes + 7,
+        levelOf(slot, 4, 2),
+        mod(slot, 2) === 0
+          ? `[+] ${pick(COMERS, slot, 11) ?? "Fieldmouse"} joined the game`
+          : `[-] ${pick(COMERS, slot, 12) ?? "Fieldmouse"} left the game`,
+      ),
+    ),
+    ...slots(EVERY.dies, from, to).map((slot) =>
+      server(
+        slot * EVERY.dies + 11,
+        1,
+        `[Death] ${pick(COMERS, slot, 13) ?? "NightOwl"} was slain by ${pick(SLAIN_BY, slot, 14) ?? "Zombie"}`,
+      ),
+    ),
+  ];
+  const asked = slots(EVERY.tpa, from, to).map(
+    (slot): Coming => ({
+      ...server(
+        slot * EVERY.tpa + 17,
+        1,
+        `[TPA] ${pick(COMERS, slot, 15) ?? "Fieldmouse"} wants to teleport to you. /tpaccept or /tpdeny`,
+      ),
+      only: HEARD_BY,
+    }),
+  );
   const odd = [
     ...slots(EVERY.centred, from, to).map((slot) => server(slot * EVERY.centred, 1, CENTRED)),
     ...slots(EVERY.broken, from, to).map((slot) => server(slot * EVERY.broken, 1, BROKEN)),
@@ -353,7 +388,8 @@ export function comingUp(
     ...auctions,
     ...announced,
     ...[...talks, ...clan].filter(isIn(from, to)),
+    ...about,
     ...[...restarts, ...odd].filter(isIn(from, to)),
-    ...[...paidIn, ...whispers, ...named, ...beside].filter(isLoud),
+    ...[...paidIn, ...whispers, ...named, ...beside, ...asked].filter(isLoud),
   ].toSorted((one, other) => one.t - other.t);
 }

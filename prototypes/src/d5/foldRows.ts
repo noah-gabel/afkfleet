@@ -11,6 +11,8 @@ export interface Folding {
   mine: Pick<Mine, "unfolded">;
   /** Option C: the bot's sales are one line too. */
   hasSales: boolean;
+  /** The mended chat: which fold a line belongs to, by its kind's look; null where it stays a line. */
+  group?: (read: Read) => string | null;
 }
 
 /** Whether the kind of line `read` is of folds in this option; what a person set for themself comes on top. */
@@ -36,6 +38,10 @@ export const NO_PLACES: Places = { since: null, at: {} };
 
 /** Which row of many lines `read` belongs to; null where it's one by itself. */
 function groupOf(read: Read, folding: Folding): { is: "fold" | "repeat"; id: string } | null {
+  if (folding.group !== undefined) {
+    const id = folding.group(read);
+    return id === null ? null : { is: "fold", id };
+  }
   const { gives, rule, toBot, text } = read;
   if (gives === null || toBot !== null || rule?.stays === true) {
     return null;

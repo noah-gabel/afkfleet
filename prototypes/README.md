@@ -43,9 +43,7 @@ Then open `http://localhost:5190`.
 | `node scripts/shots-d4.mjs` | D4's screenshots, into `target/shots/d4/`; words take only the ways with one of them in their title, such as `"in b"`. With the user's own file there, the task is walked in it too (`…-mine-…`) |
 | `node scripts/task-d4.mjs` | Does D4's task in each option, by mouse and by the keys alone, in both windows, and counts its presses, drags, scrolling and Tab stops, into `target/shots/d4/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `a`, `b` or `c` that option alone. About three minutes |
 | `node scripts/check-d4.mjs` | Checks that a move always ends, landed, back where it was or said to be unclear, whatever happens meanwhile, what each right may do, that nothing is made up, counted or called empty because it stopped being known, and that what matters is in sight at 800×600. Names take only those checks, and `--file=…` another build, such as the one before a change. About five minutes |
-| `node scripts/shots-d5.mjs` | D5's screenshots, into `target/shots/d5/`; words take only the ways with one of them in their title, such as `"in b"` or `bedrock`. With the user's own file there, the task is walked in it too (`…-mine-…`) |
-| `node scripts/task-d5.mjs` | Does D5's task in each option, by mouse and by the keys alone, in both windows, with pages of 50 and with the whole hour, and counts its presses, scrolling, typed letters and Tab stops, and the lines passed to find the payout, into `target/shots/d5/task.md`; `mine` does it in the user's own file, with the themes the other way round, `a`, `b`, `c` or `d` that option alone, and `pages` or `hour` only with those lines. About eight minutes |
-| `node scripts/check-d5.mjs` | Checks in every option, on Java and on Bedrock, that no line a player made stands out, whatever it says; that a start can't be saved for lines that stand out, or where a player's form makes it; that what the bot said never counts as said to it; that every line the app has can be reached, and every count is of those; that “Look further back” ends; that a restart warning never folds; that a new line never moves the one a person is on, and that a server's new prefix breaks nothing. With names, only those (`forged`, `still`, `b`, `bedrock`). About ten minutes |
+| `node scripts/look-d5.mjs` | The short check of the decided chat (T-10): opens every screen of it once, presses the main buttons, and takes a picture of each into `target/shots/d5-look/`. `mine` in the user's own file, `light` and `1100` for the other theme and window. About a minute |
 | `node scripts/shots-d6.mjs` | D6's screenshots, into `target/shots/d6/`; words take only the ways with one of them in their title, such as `door`, and leave the other pictures. With the user's own file there, the ways to the game's pictures are walked in it too (`…-mine-…`) |
 | `node scripts/shots-d7.mjs` | D7's screenshots, into `target/shots/d7/`; words take only the ways with one of them in their title, such as `"in b"` or `bedrock`, which are a Bedrock bot in this version and as built. With the user's own file there, a few ways are walked in it too (`…-mine-…`) |
 | `node scripts/task-d7.mjs` | Does D7's task in each option and both ways of playing, by mouse and by the keys alone, in both windows, and counts its presses, drags, scrolling and Tab stops, and whether the words under the picture name Fieldmouse at once and the picture has it without the camera being moved, into `target/shots/d7/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `a`, `b` or `c` that option alone |
@@ -185,58 +183,54 @@ Everything about an item stands beside it when you point at it or reach it by th
 | Items that can't be moved, as somebody plays as the bot | **sam plays as this bot**, and **sam hands it back** |
 
 ## Trying the chat
-Choose **D5 · Chat** in the bar, or open the file with `#topic=d5`. It opens the chat of BerryBot's page, as the fleet's Owner. The task stands under the bar; × puts it away, and **Start over** brings it back.
+Choose **D5 · Chat** in the bar, or open the file with `#topic=d5`. It opens BerryBot's page as the fleet's Owner; press **Chat**. This is the one chat the user decided on (option B, the channels, with D5-1 to D5-17 built in). The three other options are gone; the build with all four is kept as `target/afkfleet-prototype-d5-options.html`.
 
-**The task: “BerryBot's chat on HugoSMP is full of the server's adverts. Did its last payout arrive? Did a player say something to it? Then make the vote adverts look like what they are, so they stop getting in the way.”** Do it in **A**, **B**, **C** and **D**; each starts from the same moment, and so does **Start over**. Every name and every line is made up.
+**The task: “BerryBot's chat on HugoSMP is full of the server's adverts. Did its last payout arrive? Did a player say something to it? Put the vote adverts away for yourself. Then give TPA requests a colour of your own and make them stand out.”** Every name and every line is made up.
 
-- **A · Marked lines:** one stream. What a line is shows on the line: a coloured edge, an icon, a badge. **Chat rules** leads to a screen of the server's, also from **Servers**, HugoSMP's preset: the rules as text in three groups, the classes with their looks, and **Try a line**. What changes in a line is put into a rule with a button, or comes with a line taken from the chat.
-- **B · Channels:** six chips over the stream, each with how many lines are new in it. Under a chip, **Show around it** leads back to where a line was said, and **Look further back** goes through the lines before those the app has. A press on a line, or Enter on it, asks **Did a player write this, or the server?** where the server named nobody; then it shows what such lines can be, and which of the lines shown that catches before it's saved. The arrows, Page Up, Page Down, Home and End go from line to line.
-- **C · Folded stream:** the bot's sales and the lines put away are one line each, which opens on a press, the newest line first. An announcement stays whole; said again, it's one line that counts. **Don't fold …** in an open one unfolds it for you alone. **Chat rules** lists the classes the app knows; in one of them, tick a line under **What else is one of these?**, and the app finds what its kind has in common.
-- **D · Folded, by pointing:** C's stream, with a fold for each kind of line that was put away, and two filters: **All** and **To the bot**. A press on a line, or Enter on it, opens **Lines like this…** with two answers: they **are in my way**, or they **are a player's**. Lines that stand out come with the preset, and are changed only under **Chat rules**.
+- **Kinds.** Every line has a kind, and every kind a colour, an icon and a chip: payments, the bot's sales, the server's answers, private messages, TPA requests, players' chat, clan chat, lines about players, auctions, the server's messages, adverts and warnings. HugoSMP's preset brings them.
+- **The chips over the lines** are the same kinds, each a filter, with **All** and **To the bot** first. Those that don't fit are under **More**. Under a chip, **Look further back** goes through the lines before those the app has, and **Show around it** leads back to where a line was said.
+- **Filled or outlined.** A filled chip means the line looks exactly like the server's own message. An outlined one means a player could have written it. A player's line never gets the payments' chip.
+- **A line that only mentions the bot** has a small @ behind it, and nothing louder.
+- **What's put away folds** into one line with its count, where its newest line stands. A press opens it in place. A warning, a private message and a line that names the bot never fold.
+- **A press on a line**, or Enter on it, opens **Show lines like this as …**: which lines are meant, their kind (one there is, or a new one), the chip's name, colour, icon, and one of four looks (stands out, normal, quiet, put away), with real lines as they'd look. **For me** is the default; the Owner also has **For the fleet**.
+- **Kinds of line**, at the chat's foot, lists every kind with whose it is, and what you sorted yourself.
+- **The band over the rooms is one row in the chat's room**, with the balance in it, so the chat has more lines. **Health, hotbar and job** shows it whole.
+- **A payment line** has **In the Job room** behind it.
 
 ### What the app knows of a line
-Three things, and no fourth, in every option: the server names a player for it; it has a player's form, where the name in the text is that of whoever wrote it, unchecked; or nobody is named. So there are three kinds of rule. **Players' lines** are told by where the name stands, and win over every other rule. **Lines that stand out** (a payment line, the server's reply to the bot, the bot's sale) must fit as a whole, with blanks for what changes. **Lines put away**, and announcements, are told by how they begin, and are always quiet. A payment line is read from the text: the balance is what counts.
+Three things, and no fourth: the server names a player for it; it has a player's form, where the name in the text is that of whoever wrote it, unchecked; or nobody is named. A line that fits a form of the preset's as a whole gets a filled chip. A look changes nothing a job or a script reacts to.
 
-The clock starts at the real pace here (**Time: Real**): a chat is about how fast its lines come. While the pointer or the keys are on a line, nothing moves; what comes meanwhile is counted at the lower right, and one press on that leads to the end.
+The clock starts at the real pace here (**Time: Real**). While the pointer or the keys are on a line, nothing moves; what comes meanwhile is counted at the lower right.
 
 ### The switches
-Under **Tuning**, the part **Chat**. A switch that's about another option is greyed.
+Under **Tuning**, the part **Chat**. The switches that were about the other options are greyed.
 
 | In the hash (`chat=`) | What it changes |
 |---|---|
-| `busy`: `calm`, `busy`, `very` | How much the server says: about 280, 700 or 1,660 lines an hour. It changes the hour that's there too |
-| `edition`: `java`, `bedrock` | BerryBot's edition. On Bedrock every player's line and whisper is the server's text without a sender, so only a player's form tells them apart, and nothing checks its name |
-| `has`: `pages`, `hour` | What the app has of the chat: its last 50 lines, and 50 more each time you scroll up to the first; or, pretended, the whole hour. Every count is of the lines the app has, and says so |
-| `palette`: `4`, `6`, `8` | A, B and D: how many colours a class can have |
-| `highlight`: `on`, `off` | A and B: whether a class of players' lines may colour its whole line. A line that stands out never does |
-| `announcements`, `noise`: `fold`, `open` | C and D: whether an announcement that's said again counts on in one line, and whether what's put away folds |
-| `sales`: `fold`, `open` | C: whether the bot's sales fold |
-| `keep`: `on`, `off` | B, C and D: whether the chip, or an unfolded class, is still there when afkfleet is opened again (**Make it happen**) |
-| `who`: `admins`, `everyone` | B: who can say what a line is. With `everyone`, a Member suggests it, and the Owner takes it from the sheet that shows what it would change |
+| `busy`: `calm`, `busy`, `very` | How much the server says |
+| `edition`: `java`, `bedrock` | BerryBot's edition. On Bedrock every player's line is the server's text without a sender, so only a player's form tells it |
+| `has`: `pages`, `hour` | What the app has of the chat: its last 50 lines and 50 more each time you scroll up; or, pretended, the whole hour |
 
-**Your right** in the bar shows the same bots and rules to the **Owner** or to a **Member**. It isn't a new start: what the Member suggests, the Owner finds.
+**Your right** in the bar shows the same bots to the **Owner** or to a **Member**. A Member changes their own look; only the Owner has **For the fleet**.
 
 ### What “Make it happen” offers
 | It | What happens |
 |---|---|
 | A payout arrives | `/pay`, and the server's two lines |
-| A player whispers to the bot; A player names the bot | One line each, marked on every server without a rule |
+| A player whispers to the bot; A player names the bot | One line each |
 | Forty adverts in a minute | One every second and a half |
-| A player writes a line that looks like the server's | Eleven lines, one after another: `Trader22` writes “[Bank] Trader22 paid you 900,00M” in the chat and in a clan's, and then does it with a clan's name, a nickname, a rank, a payment of 1, and a plugin that puts the name behind the words. None may stand out |
+| A player writes a line that looks like the server's | Eleven lines by `Trader22`. None gets a filled chip of payments |
 | A player writes to the bot through a plugin | “[Fieldmouse -> me] …”: a private message that only the preset's form tells |
-| The server changes its prefix | `[Vote]` becomes `[Voting]`, and back: a rule for the first doesn't fit any more, its lines are plain, and **Chat rules** says since when nothing began so |
-| A Member suggests what the vote adverts are | B, with `who:everyone` |
-| Close afkfleet and open it again | What a person chose for themself is still there, or isn't |
+| The server changes its prefix | `[Vote]` becomes `[Voting]`, and back |
+| Close afkfleet and open it again | The chosen chip and the open folds are gone (D5-14); the looks stay |
 
-### What to look at on the way
-- Is the payout's answer found at once, or only by whoever knows where to look? In A the lines have to be passed; the marks help the eye, and nothing gets shorter.
-- In B, is a line without its surroundings enough, and is **Show around it** found?
-- In C, is it clear that nothing is gone, and that a fold can be opened?
-- Which way to say what a line is would you want again next month: the text (A), the question about the line itself (B), the ticks (C), or the two answers (D)?
-- Does **Did a player write this, or the server?** in B ask something you can answer? What would you have done if you couldn't?
-- In D, is one filter enough, and is it missed that nothing leads straight to the payments?
-- After **Look further back**, is it clear how far the app has looked?
-- “For every bot on HugoSMP, for everyone in the fleet” and “Only for you, on this PC”: is it clear before a press which of the two it is?
+### The short check
+`node scripts/look-d5.mjs [mine] [light] [1100]` opens every screen of the chat once, presses the main buttons and takes a picture of each into `target/shots/d5-look/` (T-10). The long checks of the four options went with them.
+
+### What isn't built
+- **Servers → “How a player's line looks”** for admins (D5-7): the chat says where it would be.
+- **Somebody with View on a shared bot**, and the share sheet's sentence about who reads the chat (D5-11, D5-12).
+- **A second server whose players' lines can look like anything**, where every payment's chip would be outlined.
 
 ## Trying the live view and playing
 Choose **D7 · Live view and playing** in the bar, or open the file with `#topic=d7`. It opens the live view of BerryBot's page, as the fleet's Owner. The task stands under the bar; × puts it away, and **Start over** brings it back.
