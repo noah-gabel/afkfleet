@@ -99,6 +99,7 @@ impl MadeUp {
             "m=application 19133 UDP/DTLS/SCTP webrtc-datachannel",
             "c=IN IP4 10.0.0.9",
             "a=mid:0",
+            "a=sendrecv",
             "a=sctp-port:5000",
             "a=max-message-size:262144",
             "a=ice-ufrag:WxYz",

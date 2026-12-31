@@ -46,22 +46,47 @@ const ANSWERS_LINES: [&str; 18] = [
     "a=end-of-candidates",
 ];
 
+/// The attributes an offer may go on with. An address of the translator's
+/// could stand in any other.
+const OFFERS_ATTRIBUTES: [&str; 13] = [
+    "group",
+    "msid-semantic",
+    "ice-options",
+    "ice-lite",
+    "ice-ufrag",
+    "ice-pwd",
+    "fingerprint",
+    "identity",
+    "setup",
+    "mid",
+    "sctp-port",
+    "max-message-size",
+    "end-of-candidates",
+];
+
+/// The most bytes of an offer that are the gate's own words.
+const OFFERS_OWN_WORDS: usize = 256;
+
 /// The login's lines, which go to the server as they came.
 const THE_LOGINS: [&str; 2] = ["a=identity:", "a=fingerprint:"];
 
-/// Rules that allow public addresses and `10.0.0.0/8`, and the network that
-/// the agent and the translator are on.
-fn rules() -> Option<AddressRules> {
+/// A policy that allows public addresses and `10.0.0.0/8`, and the network
+/// that the agent and the translator are on.
+fn policy() -> Option<TargetPolicy> {
     let listed = ["10.0.0.0/8", "172.16.0.0/12"].map(|network| network.parse().ok());
-    let targets = TargetPolicy::Checked {
+    Some(TargetPolicy::Checked {
         private: PrivateTargets::try_new(listed.into_iter().flatten().collect()).ok()?,
         public: true,
-    };
+    })
+}
+
+/// The gate's rules under `policy`.
+fn rules(policy: &TargetPolicy) -> Option<AddressRules> {
     let ours = Ours {
         agent: AGENT,
         translator: TRANSLATOR,
     };
-    AddressRules::try_new(targets, ours).ok()
+    AddressRules::try_new(policy.clone(), ours).ok()
 }
 
 /// `gate_answer`: whatever a server answers, only addresses that may be
@@ -77,13 +102,13 @@ pub(crate) fn gate_answer(data: &[u8]) {
     };
     let candidates = answer.candidates();
     assert!(candidates.len() <= limits.named_addresses);
-    let rules = rules();
-    assert!(rules.is_some(), "the rules can be made");
-    for (rules, reached) in rules.iter().flat_map(|it| SERVERS.map(|at| (it, at))) {
+    let made = policy().and_then(|policy| rules(&policy).map(|rules| (policy, rules)));
+    assert!(made.is_some(), "the rules can be made");
+    for ((policy, rules), reached) in made.iter().flat_map(|it| SERVERS.map(|at| (it, at))) {
         let relays = match rules.judge(candidates, reached, &limits) {
             Ok(judged) => {
                 assert_eq!(judged.tally.named(), candidates.len());
-                dialled(&judged, reached, &limits)
+                dialled(&judged, policy, reached, &limits)
             }
             Err(left) => {
                 assert_eq!(left.tally.named(), candidates.len());
@@ -96,8 +121,9 @@ pub(crate) fn gate_answer(data: &[u8]) {
     }
 }
 
-/// Holds what `judged` leaves to dial, and gives each a port of the gate's.
-fn dialled(judged: &Judged, reached: IpAddr, limits: &Limits) -> Vec<Relay> {
+/// Holds what `judged` leaves to dial, asking `policy` itself about each, and
+/// gives each a port of the gate's.
+fn dialled(judged: &Judged, policy: &TargetPolicy, reached: IpAddr, limits: &Limits) -> Vec<Relay> {
     let targets = &judged.targets;
     assert!((1..=limits.relays).contains(&targets.len()));
     assert_eq!(judged.tally.kept, targets.len());
@@ -109,12 +135,11 @@ fn dialled(judged: &Judged, reached: IpAddr, limits: &Limits) -> Vec<Relay> {
         let socket = target.socket();
         assert_ne!(socket.port(), 0);
         assert!(![AGENT, TRANSLATOR].contains(&socket.ip()));
-        let may_be_dialled = match classify(socket.ip()) {
-            AddressClass::Public => true,
-            AddressClass::Private(_) => !server_is_public,
-            AddressClass::Never(_) => false,
-        };
-        assert!(may_be_dialled, "an address the server may not name");
+        let is_private = matches!(classify(socket.ip()), AddressClass::Private(_));
+        assert!(
+            policy.check(socket.ip()).is_ok() && !(server_is_public && is_private),
+            "an address the server may not name"
+        );
     }
     targets
         .iter()
@@ -176,19 +201,26 @@ pub(crate) fn gate_offer(data: &[u8]) {
     let sent = offer.text().expose_secret();
     assert!(sent.ends_with("\r\n"));
     let lines: Vec<&str> = sent.split_terminator("\r\n").collect();
+    // Each line's end may have become one byte longer.
+    assert!(sent.len() <= data.len() + lines.len() + OFFERS_OWN_WORDS);
+    let mut written_anew = BTreeSet::new();
     for line in &lines {
         assert!(!line.contains(char::is_control));
         let names_no_address = match line.split_once('=') {
             Some(("v", value)) => value == "0",
-            Some(("o", value)) => value.ends_with(" IN IP4 0.0.0.0"),
+            Some(("o", value)) => value == "- 1 1 IN IP4 0.0.0.0",
             Some(("c", value)) => value == "IN IP4 0.0.0.0",
             Some(("s", value)) => value == "-",
             Some(("t", value)) => value == "0 0",
             Some(("m", value)) => value == "application 9 UDP/DTLS/SCTP webrtc-datachannel",
-            Some(("a", value)) => !value.starts_with("candidate"),
+            Some(("a", value)) => {
+                let name = value.split_once(':').map_or(value, |(name, _)| name);
+                OFFERS_ATTRIBUTES.contains(&name)
+            }
             _ => false,
         };
         assert!(names_no_address, "a line that isn't the gate's");
+        assert!(line.starts_with("a=") || written_anew.insert(*line));
     }
     let came = String::from_utf8_lossy(data);
     let came = came
