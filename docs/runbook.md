@@ -289,14 +289,17 @@ sh setup.sh check
 docker compose up --detach --wait
 ```
 
-**To turn it off,** take `:compose.bedrock.yaml` out of `COMPOSE_FILE` again, then run both lines below. The first ends its container, which would run on without `--remove-orphans`; the server and the agent start anew once more. The second removes its network, which compose leaves behind, and which an uninstall no longer finds (on an agent's own host it's `afkfleet-agent_bedrock`). Success: compose says `Removed` for the translator, and Docker answers with the network's name.
+**To turn it off,** take `:compose.bedrock.yaml` out of `COMPOSE_FILE` again, then run the three lines below. The first names your proxy path: **go on only if it's still the one you had,** since the next line ends every service the files no longer name, your Caddy too if its file went out by mistake. The second ends the translator's container, which would run on without `--remove-orphans`; the server and the agent start anew once more. The third removes its network, which compose leaves behind, and which an uninstall no longer finds (on an agent's own host it's `afkfleet-agent_bedrock`). Success: `check`'s line about `.env` no longer names the translator, compose says `Removed` for it, and Docker answers with the network's name.
 
 ```sh
+sh setup.sh check
 docker compose up --detach --wait --remove-orphans
 docker network rm afkfleet_bedrock
 ```
 
 **What it says** is counts and fixed texts, never a name, an address or chat: its log tells that something failed and how often, not for whom. It writes no log file, and its one folder is in memory and empty again at every start.
+
+That holds for the translator as it's built. A Minecraft server that broke into it could write its own text into this log, past what holds the rest back; Docker still keeps 50 MB of it at most. Every line of ours starts with `INFO`, `WARN` or `ERROR`, behind compose's `translator-1  |`. If you find others, don't act on what they say: turn the translator off, and report it.
 
 ## Updating
 
