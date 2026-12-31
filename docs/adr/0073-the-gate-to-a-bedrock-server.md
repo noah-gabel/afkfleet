@@ -62,7 +62,7 @@ A Bedrock bot's session, which opens the gate, is ADR-0067's part G1.
 - **A server that announces a name instead of an address can't be joined,** nor one that announces a private address to the world. The error says which.
 - An operator who runs a Bedrock server in a listed private network reaches it as before, on every listed address it names.
 - **An agent from before this section refuses a configuration that has it,** as it refuses every unknown key. The agent is updated first.
-- `src/gate/` counts to the `agent-control-plane` coverage gate (90 %), since it decides what a host dials.
+- `src/gate/` counts to the `agent-control-plane` coverage gate (90 %), since it decides what a host dials, and so does `src/http_head.rs`, which reads the bytes that hold a login.
 - The metrics endpoint's bounded reader of a request's head is a module of its own now, `http_head`, which both use. What it accepts is unchanged.
 
 ## Options not taken
