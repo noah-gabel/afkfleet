@@ -1,0 +1,31 @@
+# The bot, which was put where it is, and two entities: a cow with a name, and the bot itself,
+# which is a player and has the same number. Every chunk that is there was told.
+
+08                                               # kind 8: Moves
+78 56 34 12                                      # picture 0x12345678
+03 00 00 00                                      # place 3
+0d                                               # the bot's number -7
+# the bot at 8.5, 64, 8.25:
+00 00 00 00 00 00 21 40 00 00 00 00 00 00 50 40 00 00 00 00 00 80 20 40
+00 00 b4 42 00 00 48 c1                          # yaw 90, pitch -12.5
+03                                               # flags: jumped, whole
+ac 02                                            # 300 entities left out
+00                                               # none gone
+02                                               # 2 entities seen
+a4 13                                            # number 1234
+05                                               # kind: cow
+0a 42 65 73 73 69 65 20 e2 9d a4                 # its name "Bessie ❤"
+39 59                                            # 0.890625 wide, 1.390625 high (in 1/64)
+c0 02 80 40 bf 01                                # at 2.5, 64, -1.5 (in 1/64)
+40 80 fa                                         # body 64, head 128, pitch 250 (in 1/256 of a turn)
+00                                               # nothing in its open place
+0d                                               # number -7
+06                                               # kind: player
+00                                               # no name
+26 73                                            # 0.59375 wide, 1.796875 high
+c0 08 80 40 a0 08                                # at 8.5, 64, 8.25 (in 1/64)
+40 40 f7                                         # body 64, head 64, pitch 247 (in 1/256 of a turn)
+02                                               # 2 entries in its open place
+01 03 0a 0b 0c                                   # tag 1: 0a 0b 0c
+c8 00                                            # tag 200: empty
+00                                               # none only moved

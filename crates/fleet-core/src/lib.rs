@@ -29,6 +29,8 @@
 //!   dial.
 //! - [`live`]: a bot's live facts for a page that is open: its health and
 //!   food, its place and its inventory, as values that any hop may merge.
+//! - [`live_view`]: the blocks and entities around a bot, as messages for the
+//!   app that draws them.
 //! - [`hud`]: a server's sidebar, as a player reads it, and one value of it
 //!   found by its label.
 //! - [`mc`]: the Minecraft ports the runtime drives a session through.
@@ -98,6 +100,7 @@ pub mod enrollment;
 pub mod hud;
 pub mod id;
 pub mod live;
+pub mod live_view;
 pub mod mc;
 pub mod mode;
 pub mod net;
