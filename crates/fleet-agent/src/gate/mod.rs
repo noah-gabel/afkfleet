@@ -151,7 +151,7 @@ impl<L: Lookup + 'static> Gates<L> {
                 translator: nobodys,
             },
         )?;
-        let dial = Dial::new(lookup, rules.clone(), settings.limits);
+        let dial = Dial::new(lookup, settings.limits);
         let client = Client::try_new(dial, settings.require_https, &settings.roots)?;
         metrics::register();
         Ok(Self {
@@ -182,7 +182,6 @@ impl<L: Lookup + 'static> Gates<L> {
         let agent = route::own_address_towards(translator)
             .map_err(|error| OpenError::NoTranslator(error.kind()))?;
         let rules = self.rules.beside(Ours { agent, translator });
-        self.client.dial().judge_by(rules.clone());
         // Judged here so that a server that's refused never costs a login's
         // connection. What's dialled is looked up and judged anew.
         self.client
@@ -192,6 +191,7 @@ impl<L: Lookup + 'static> Gates<L> {
             .inspect_err(|error| tell_blocked(server, error))?;
 
         let not_listening = |error: io::Error| OpenError::NotListening(error.kind());
+        // An address, so no lookup: the bind waits for nothing.
         let listener = TcpListener::bind((agent, 0)).await.map_err(not_listening)?;
         let address = listener.local_addr().map_err(not_listening)?;
         let (end, ended) = watch::channel(None);
@@ -230,9 +230,11 @@ impl Gate {
         self.address
     }
 
-    /// Waits until the gate is over, and says why. The reason is there before
-    /// the translator hears of it, so once the bot's connection failed this
-    /// answers at once. It may be asked again.
+    /// Waits until the gate is over, and says why. Where the translator is
+    /// sent a status, the reason is there before it. Where its connection is
+    /// just closed (it was too slow, connected too often or was gone, or the
+    /// agent stops), the reason follows at once. So after the bot's connection
+    /// failed there's nothing to wait for. It may be asked again.
     ///
     /// It waits as long as the game lasts, so it's raced against the bot's
     /// session. Cancel-safe.

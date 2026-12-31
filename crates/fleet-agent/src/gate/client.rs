@@ -1,17 +1,24 @@
 //! What asks a Bedrock server for a bot (ADR-0073, K2, K4, K9, K12): the
 //! agent's one HTTP client, and what its errors mean.
 //!
-//! **It dials only what was judged.** For a name the client asks its resolver
-//! at every dial, and that is [`Dial`]: the one judged lookup. For an address
-//! it asks no resolver, so such an address is judged before its URL is
+//! **It dials only what was judged.** Before a request to a name goes out, the
+//! name is looked up and judged by the rules of the gate that asks ([`Dial`]),
+//! and the request is sent with those addresses at hand. The HTTP client's
+//! resolver looks nothing up: it hands out the addresses of the request that's
+//! being sent, and to anything else none ([`Handed`]). About an address the
+//! client asks no resolver, so such an address is judged before its URL is
 //! written. It follows no redirect, takes no proxy and keeps no connection.
 //!
-//! **HTTPS comes first, always.** Plain HTTP follows only when the server took
-//! the connection and then showed no TLS: it closed, or what it sent isn't
-//! TLS. Never after a certificate that doesn't hold, a TLS alert or a timeout.
-//! From here a server that breaks off within the greeting looks like one that
-//! never spoke TLS. So the question goes first in plain HTTP too, which holds
-//! no login, and only a server that says yes there gets the offer there.
+//! **HTTPS comes first, at every address.** Plain HTTP follows only at an
+//! address that took the connection and then showed no TLS itself: it closed,
+//! or what it sent isn't TLS. Never after a certificate that doesn't hold, a
+//! fatal TLS alert or a timeout. From here a server that breaks off within the
+//! greeting looks like one that never spoke TLS, whether it warned before
+//! (rustls ignores a TLS alert that's only a warning) or had begun its hello.
+//! So the question goes first in plain HTTP too, which holds no login, and
+//! only a server that says yes there gets the offer there. An honest server
+//! with TLS doesn't say it, and one that isn't honest could have closed at
+//! once: that's the known limit on plain HTTP, and no more than that.
 //!
 //! **The offer goes the way the question went.** [`Client::ask`] makes a
 //! [`Way`], nothing else does, and [`Client::offer`] uses it up. What comes
@@ -19,7 +26,8 @@
 //! addresses it names are the ones for the server that really answered.
 //!
 //! The reader is bounded: an announced length over the limit is refused before
-//! a byte is read, and a body that grows past it drops the connection. An
+//! a byte is read, and a body that grows past it drops the connection. A
+//! reply's head is hyper's to bound: at 100 headers and some 400 KiB. An
 //! offer's bytes in reqwest's and hyper's own buffers can't be wiped, a known
 //! limit (as ADR-0018 has it for the server).
 //!
@@ -32,9 +40,10 @@
 
 use core::error::Error;
 use core::fmt;
+use core::future::ready;
+use core::slice;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, Mutex, PoisonError};
 
 use fleet_core::account::Edition;
 use fleet_core::value::{Host, ServerAddress};
@@ -69,17 +78,22 @@ pub enum Roots {
 #[error("the HTTP client for Bedrock servers can't be built")]
 pub struct BuildError(#[source] Box<dyn Error + Send + Sync>);
 
-/// The judged lookup, which the client dials by.
-pub(super) struct Dial<L>(Arc<Judging<L>>);
-
-struct Judging<L> {
+/// The one lookup, which hands out judged addresses alone.
+pub(super) struct Dial<L> {
     lookup: L,
     limits: Limits,
-    /// The newest gate's. The client's resolver is told a name and nothing of
-    /// the gate that asks. What differs from gate to gate is the translator's
-    /// address, and the newest is the one that's true.
-    rules: Mutex<AddressRules>,
 }
+
+tokio::task_local! {
+    /// The addresses judged for the request that this task is sending.
+    static JUDGED: Vec<IpAddr>;
+}
+
+/// The HTTP client's resolver: what was judged for the request that asks, and
+/// for nothing else. The client asks it within the request's own task, since
+/// it keeps no connections to look for one beside. Were it ever asked from
+/// another, there would be no address, and so no connection.
+struct Handed;
 
 /// The agent's one client for Bedrock servers.
 pub(super) struct Client<L> {
@@ -90,12 +104,10 @@ pub(super) struct Client<L> {
 
 /// The way on which a server said yes to the question. Only [`Client::ask`]
 /// makes one, and the offer uses it up.
-pub(super) struct Way(Reached);
-
-enum Reached {
-    Https,
-    /// At this address, which the offer goes to as well.
-    Http(IpAddr),
+pub(super) struct Way {
+    scheme: Scheme,
+    /// The address that said yes.
+    address: IpAddr,
 }
 
 /// What a server answered to the offer, and where it came from. Only
@@ -114,34 +126,10 @@ enum Failure {
     Final(Refusal),
 }
 
-impl<L> Clone for Dial<L> {
-    fn clone(&self) -> Self {
-        Self(Arc::clone(&self.0))
-    }
-}
-
 impl<L: Lookup> Dial<L> {
-    /// Looks names up with `lookup`, within `limits`, and judges them by
-    /// `rules` until a gate brings its own.
-    pub(super) fn new(lookup: L, rules: AddressRules, limits: Limits) -> Self {
-        Self(Arc::new(Judging {
-            lookup,
-            limits,
-            rules: Mutex::new(rules),
-        }))
-    }
-
-    /// Judges what the client dials by `rules` from now on.
-    pub(super) fn judge_by(&self, rules: AddressRules) {
-        *self.0.rules.lock().unwrap_or_else(PoisonError::into_inner) = rules;
-    }
-
-    fn rules(&self) -> AddressRules {
-        self.0
-            .rules
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+    /// Looks names up with `lookup`, within `limits`.
+    pub(super) const fn new(lookup: L, limits: Limits) -> Self {
+        Self { lookup, limits }
     }
 
     /// The addresses of `host` to dial now, by `rules`: looked up anew, judged,
@@ -155,7 +143,7 @@ impl<L: Lookup> Dial<L> {
         host: &Host,
     ) -> Result<Vec<IpAddr>, OpenError> {
         let allowed = rules
-            .resolve(&self.0.lookup, host, &self.0.limits)
+            .resolve(&self.lookup, host, &self.limits)
             .await?
             .into_iter()
             .map(|address| (address, route::from_here(address).map(|_own| ())));
@@ -184,22 +172,20 @@ fn left(
     Ok(left)
 }
 
-impl<L: Lookup + 'static> Resolve for Dial<L> {
-    fn resolve(&self, name: Name) -> Resolving {
-        let dial = self.clone();
-        Box::pin(async move {
-            let host = Host::Domain(name.as_str().to_owned());
-            let addresses = dial.addresses(&dial.rules(), &host).await?;
+impl Resolve for Handed {
+    fn resolve(&self, _name: Name) -> Resolving {
+        let judged = JUDGED.try_with(Vec::clone).map(|addresses| {
             // The URL has the port, which takes the place of this 0.
             let sockets = addresses
                 .into_iter()
                 .map(|address| SocketAddr::new(address, 0));
-            Ok(Box::new(sockets) as Addrs)
-        })
+            Box::new(sockets) as Addrs
+        });
+        Box::pin(ready(judged.map_err(Into::into)))
     }
 }
 
-impl<L: Lookup + 'static> Client<L> {
+impl<L: Lookup> Client<L> {
     /// The client, which dials by `dial`. It reads the system's roots, so it's
     /// built once, when the agent starts.
     ///
@@ -212,8 +198,8 @@ impl<L: Lookup + 'static> Client<L> {
     ) -> Result<Self, BuildError> {
         let failed = |error: reqwest::Error| BuildError(Box::new(error));
         let builder = reqwest::Client::builder()
-            .dns_resolver(dial.clone())
-            .connect_timeout(dial.0.limits.connect)
+            .dns_resolver(Handed)
+            .connect_timeout(dial.limits.connect)
             .https_only(require_https)
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
@@ -261,36 +247,80 @@ impl<L: Lookup + 'static> Client<L> {
         server: &ServerAddress,
         question: &Question,
     ) -> Result<Way, Refusal> {
-        let path = format!("{PATH}?{}", question.query());
-        let url = self.https(rules, server, &path).await?;
-        match self.question(url, question).await {
-            Ok(response) => {
-                said_yes(&response, Scheme::Https)?;
-                return Ok(Way(Reached::Https));
-            }
+        let judged = self.judged(rules, server).await?;
+        // At all of them first: the client takes one that takes the connection.
+        match self.ask_over_https(&judged, server, question).await {
+            Ok(way) => return Ok(way),
             Err(Failure::Final(refusal)) => return Err(refusal),
-            Err(Failure::NoTls) if self.require_https => return Err(Refusal::HttpsRequired),
             Err(Failure::NoTls) => {}
         }
-        let addresses = self
-            .dial
-            .addresses(rules, server.host())
-            .await
-            .map_err(Refusal::NotDialled)?;
+        // One of them showed no TLS, and nothing says which. That's no word on
+        // the others, so each is asked for itself, over HTTPS first again. A
+        // lone one has been.
         let mut last = Refusal::Unreachable;
-        for address in addresses {
-            // The address stands in the URL, and so in `Host`: a server that
-            // doesn't know its own name learns there how it's reached.
-            let url = url_of(Scheme::Http, &Host::Ip(address), server, &path)?;
-            match self.question(url, question).await {
-                Ok(response) => {
-                    said_yes(&response, Scheme::Http)?;
-                    return Ok(Way(Reached::Http(address)));
+        for address in &judged {
+            let failure = if judged.len() == 1 {
+                Failure::NoTls
+            } else {
+                match self
+                    .ask_over_https(slice::from_ref(address), server, question)
+                    .await
+                {
+                    Ok(way) => return Ok(way),
+                    Err(failure) => failure,
                 }
-                Err(failure) => last = failure.refusal(),
+            };
+            let refusal = match failure {
+                Failure::NoTls if self.require_https => Refusal::HttpsRequired,
+                Failure::NoTls => match self.ask_over_http(*address, server, question).await {
+                    Ok(way) => return Ok(way),
+                    Err(refusal) => refusal,
+                },
+                Failure::Final(refusal) => refusal,
+            };
+            if !gave_no_word(refusal) {
+                return Err(refusal);
+            }
+            // That one speaks no TLS says more than that another isn't there.
+            if last != Refusal::HttpsRequired {
+                last = refusal;
             }
         }
         Err(last)
+    }
+
+    /// Asks `server` over HTTPS at one of the `judged` addresses.
+    async fn ask_over_https(
+        &self,
+        judged: &[IpAddr],
+        server: &ServerAddress,
+        question: &Question,
+    ) -> Result<Way, Failure> {
+        let scheme = Scheme::Https;
+        let url = asking(scheme, server.host(), server, question).map_err(Failure::Final)?;
+        let response = self.question(url, judged, question).await?;
+        said_yes(&response, scheme).map_err(Failure::Final)?;
+        let address = peer_of(&response).map_err(Failure::Final)?;
+        Ok(Way { scheme, address })
+    }
+
+    /// Asks `server` in plain HTTP at the judged `address`, which has just
+    /// shown no TLS. The address stands in the URL, and so in `Host`: a server
+    /// that doesn't know its own name learns there how it's reached.
+    async fn ask_over_http(
+        &self,
+        address: IpAddr,
+        server: &ServerAddress,
+        question: &Question,
+    ) -> Result<Way, Refusal> {
+        let scheme = Scheme::Http;
+        let url = asking(scheme, &Host::Ip(address), server, question)?;
+        let response = self
+            .question(url, &[address], question)
+            .await
+            .map_err(Failure::refusal)?;
+        said_yes(&response, scheme)?;
+        Ok(Way { scheme, address })
     }
 
     /// Sends the offer the `way` the question went, and reads what the server
@@ -308,11 +338,18 @@ impl<L: Lookup + 'static> Client<L> {
         offer: &Offer,
     ) -> Result<Replied, Refusal> {
         let path = format!("{PATH}/{}", posted.id());
-        let (scheme, url) = match way.0 {
-            Reached::Https => (Scheme::Https, self.https(rules, server, &path).await?),
-            Reached::Http(address) => (
-                Scheme::Http,
-                url_of(Scheme::Http, &Host::Ip(address), server, &path)?,
+        let Way { scheme, address } = way;
+        let (url, judged) = match scheme {
+            Scheme::Https => {
+                let mut judged = self.judged(rules, server).await?;
+                // The one that said yes comes first, if the name still leads
+                // there: another may be the one without TLS.
+                judged.sort_by_key(|it| *it != address);
+                (url_of(scheme, server.host(), server, &path)?, judged)
+            }
+            Scheme::Http => (
+                url_of(scheme, &Host::Ip(address), server, &path)?,
+                vec![address],
             ),
         };
         let request = self
@@ -321,47 +358,45 @@ impl<L: Lookup + 'static> Client<L> {
             .header(CONTENT_TYPE, DESCRIPTION)
             .header(ACCEPT, DESCRIPTION)
             .body(offer.text().expose_secret().to_owned());
-        let response = send(request, posted.user_agent())
+        let response = send(request, posted.user_agent(), judged)
             .await
             .map_err(Failure::refusal)?;
         said_yes_to_the_offer(&response, scheme)?;
         // Which server answered is the connection's word, never a lookup's: a
         // name may lead to a listed private address and to a public one.
-        let peer = response.remote_addr().ok_or(Refusal::NoReply)?.ip();
-        let body = read(response, self.dial.0.limits.answer_bytes).await?;
+        let peer = peer_of(&response)?;
+        let body = read(response, self.dial.limits.answer_bytes).await?;
         Ok(Replied { body, peer })
     }
 
-    async fn question(&self, url: Url, question: &Question) -> Result<Response, Failure> {
+    /// The question to `url`, whose name leads to the `judged` addresses.
+    async fn question(
+        &self,
+        url: Url,
+        judged: &[IpAddr],
+        question: &Question,
+    ) -> Result<Response, Failure> {
         let request = self.http.get(url).header(ACCEPT, "application/json");
-        send(request, question.user_agent()).await
+        send(request, question.user_agent(), judged.to_vec()).await
     }
 
-    /// The HTTPS URL of `path` at `server`. The client asks its resolver about
-    /// a name; about an address it asks nobody, so that is judged here.
-    async fn https(
+    /// The addresses of `server` to dial now, by `rules`.
+    async fn judged(
         &self,
         rules: &AddressRules,
         server: &ServerAddress,
-        path: &str,
-    ) -> Result<Url, Refusal> {
-        if let Host::Ip(_) = server.host() {
-            self.dial
-                .addresses(rules, server.host())
-                .await
-                .map_err(Refusal::NotDialled)?;
-        }
-        url_of(Scheme::Https, server.host(), server, path)
+    ) -> Result<Vec<IpAddr>, Refusal> {
+        self.dial
+            .addresses(rules, server.host())
+            .await
+            .map_err(Refusal::NotDialled)
     }
 }
 
 impl Way {
     /// How the server was reached.
     pub(super) const fn scheme(&self) -> Scheme {
-        match self.0 {
-            Reached::Https => Scheme::Https,
-            Reached::Http(_) => Scheme::Http,
-        }
+        self.scheme
     }
 }
 
@@ -394,6 +429,17 @@ impl fmt::Debug for Replied {
     }
 }
 
+/// The question's URL at `host`.
+fn asking(
+    scheme: Scheme,
+    host: &Host,
+    server: &ServerAddress,
+    question: &Question,
+) -> Result<Url, Refusal> {
+    let path = format!("{PATH}?{}", question.query());
+    url_of(scheme, host, server, &path)
+}
+
 /// `path` at `host`, on the `server`'s port. A URL's reader takes some names
 /// for addresses, and the client would dial such a one without asking its
 /// resolver. A [`Host`] has no such name, and this holds it.
@@ -409,12 +455,35 @@ fn url_of(scheme: Scheme, host: &Host, server: &ServerAddress, path: &str) -> Re
         .ok_or(Refusal::NotDialled(OpenError::Unresolvable))
 }
 
-async fn send(request: RequestBuilder, user_agent: Option<&str>) -> Result<Response, Failure> {
+/// Sends `request`, which may be dialled at the `judged` addresses alone.
+async fn send(
+    request: RequestBuilder,
+    user_agent: Option<&str>,
+    judged: Vec<IpAddr>,
+) -> Result<Response, Failure> {
     let request = match user_agent {
         Some(user_agent) => request.header(USER_AGENT, user_agent),
         None => request,
     };
-    request.send().await.map_err(|error| classify(&error))
+    JUDGED
+        .scope(judged, request.send())
+        .await
+        .map_err(|error| classify(&error))
+}
+
+/// The address that `response` came from, which its connection knows.
+fn peer_of(response: &Response) -> Result<IpAddr, Refusal> {
+    let peer = response.remote_addr().ok_or(Refusal::NoReply)?;
+    Ok(peer.ip())
+}
+
+/// Whether `refusal` leaves it to another address of the server's to say yes:
+/// nobody said no at this one, and nothing is wrong with its TLS.
+const fn gave_no_word(refusal: Refusal) -> bool {
+    matches!(
+        refusal,
+        Refusal::Unreachable | Refusal::TimedOut | Refusal::NoReply | Refusal::HttpsRequired
+    )
 }
 
 /// Whether the status of the reply to the question is a yes.
@@ -480,9 +549,6 @@ fn failure_of(error: &(dyn Error + 'static), connecting: bool, timed_out: bool) 
     let mut timed_out = timed_out;
     let mut broke_off = false;
     for cause in causes(error) {
-        if let Some(refused) = cause.downcast_ref::<OpenError>() {
-            return Failure::Final(Refusal::NotDialled(*refused));
-        }
         if let Some(tls) = cause.downcast_ref::<rustls::Error>() {
             return match tls {
                 rustls::Error::InvalidMessage(rustls::InvalidMessage::InvalidContentType)
@@ -532,15 +598,15 @@ fn cause_of<'a>(error: &'a (dyn Error + 'static)) -> Option<&'a (dyn Error + 'st
 
 #[cfg(test)]
 mod tests {
-    use core::time::Duration;
+    use std::sync::Arc;
 
     use fleet_core::net::{PrivateTargets, TargetPolicy};
     use rstest::rstest;
 
-    use super::super::address::Ours;
+    use super::super::address::{AddressRefusal, Ours};
     use super::super::request::{self, Asked};
     use super::super::samples::{ANSWER, OFFER};
-    use super::super::servers::{Authority, Greeting, Names, Server, loopback, reply};
+    use super::super::servers::{Authority, Greeting, Names, Server, loopback, patient, reply};
     use super::*;
 
     fn ip(text: &str) -> IpAddr {
@@ -610,10 +676,6 @@ mod tests {
         Failure::Final(Refusal::Unreachable)
     )]
     #[case::timed_out(io::ErrorKind::TimedOut.into(), Failure::Final(Refusal::TimedOut))]
-    #[case::not_allowed(
-        io::Error::other(OpenError::TimedOut),
-        Failure::Final(Refusal::NotDialled(OpenError::TimedOut))
-    )]
     fn a_failure_while_connecting_is_told_apart(
         #[case] error: io::Error,
         #[case] expected: Failure,
@@ -704,7 +766,7 @@ mod tests {
     #[test]
     fn an_answer_is_judged_by_the_peer_that_sent_it() {
         let rules = rules(&["10.0.0.0/8"]);
-        let limits = Limits::default();
+        let limits = patient();
         let judged_from = |peer: &str| {
             let body = ANSWER.replace("8.8.8.8 19133", "10.0.0.7 22");
             let replied = Replied {
@@ -742,7 +804,7 @@ mod tests {
 
     async fn read_question() -> Question {
         let request = b"GET /v1/join?version=1.26.50&protocol=1001&id=42 HTTP/1.1\r\n\r\n";
-        match request::read(&mut &request[..], &Limits::default()).await {
+        match request::read(&mut &request[..], &patient()).await {
             Ok(Asked::Question(question)) => question,
             other => panic!("{other:?}"),
         }
@@ -753,7 +815,7 @@ mod tests {
             "POST /v1/join/42 HTTP/1.1\r\nContent-Length: {}\r\n\r\n{OFFER}",
             OFFER.len()
         );
-        match request::read(&mut request.as_bytes(), &Limits::default()).await {
+        match request::read(&mut request.as_bytes(), &patient()).await {
             Ok(Asked::Offer(posted)) => posted,
             other => panic!("{other:?}"),
         }
@@ -766,23 +828,25 @@ mod tests {
         let server = Server::start(SocketAddr::new(loopback(1), 0), Greeting::Says(b""), |_| {
             reply("200 OK", "")
         });
-        let (allowed, limits) = (rules(&["127.0.0.0/8"]), Limits::default());
-        let names = Arc::new(Names::new(&[]));
-        let dial = Dial::new(names, allowed, limits);
+        let limits = patient();
+        let dial = Dial::new(Arc::new(Names::new(&[])), limits);
         let roots = Roots::Only(vec![Authority::new().root]);
         let client = Client::try_new(dial, false, &roots).unwrap();
         let address: ServerAddress = server.address.to_string().parse().unwrap();
         let posted = read_offer().await;
         let offer = Offer::read(posted.body(), &limits).unwrap();
-        // The gate's own rules count, not the ones the resolver has.
         let strict = rules(&[]);
+        let way = Way {
+            scheme: Scheme::Https,
+            address: loopback(1),
+        };
 
         let asked = client
             .ask(&strict, &address, &read_question().await)
             .await
             .map(|_way| ());
         let offered = client
-            .offer(&strict, &address, Way(Reached::Https), &posted, &offer)
+            .offer(&strict, &address, way, &posted, &offer)
             .await
             .map(|_replied| ());
 
@@ -793,6 +857,65 @@ mod tests {
             );
         }
         assert_eq!(server.connections(), 0);
+    }
+
+    /// The HTTP client gets no address for a request that none was judged for,
+    /// whatever the name leads to.
+    #[tokio::test]
+    async fn a_name_that_wasnt_judged_for_the_request_is_never_dialled() {
+        let server = Server::start(SocketAddr::new(loopback(1), 0), Greeting::Says(b""), |_| {
+            reply("200 OK", "")
+        });
+        let names = Arc::new(Names::new(&[&[loopback(1)]]));
+        let client = Client::try_new(
+            Dial::new(Arc::clone(&names), patient()),
+            false,
+            &Roots::Only(vec![Authority::new().root]),
+        )
+        .unwrap();
+        let url = format!("http://localhost:{}/", server.address.port());
+
+        let unjudged = client.http.get(&url).send().await;
+        let judged = send(client.http.get(&url), None, vec![loopback(1)]).await;
+
+        assert!(unjudged.unwrap_err().is_connect());
+        assert_eq!(judged.unwrap().status(), 200);
+        assert_eq!((server.connections(), names.asked()), (1, 0));
+    }
+
+    /// Each gate is judged by its own two addresses, whatever another's are.
+    /// The translator's is one for documentation, which nobody dials under any
+    /// rules: a wrong one shows, and still nothing leaves this machine.
+    #[tokio::test]
+    async fn a_name_is_judged_by_the_addresses_of_the_gate_that_asks() {
+        let translator = ip("192.0.2.3");
+        let names = Arc::new(Names::new(&[&[translator]]));
+        let limits = patient();
+        let client = Client::try_new(
+            Dial::new(names, limits),
+            false,
+            &Roots::Only(vec![Authority::new().root]),
+        )
+        .unwrap();
+        let server: ServerAddress = "mc.example.com".parse().unwrap();
+        let question = read_question().await;
+        let asked_by_a_gate_to = async |translator: IpAddr| {
+            let rules = rules(&[]).beside(Ours {
+                agent: ip("192.0.2.2"),
+                translator,
+            });
+            match client.ask(&rules, &server, &question).await.map(|_way| ()) {
+                Err(Refusal::NotDialled(OpenError::Blocked { refusal, .. })) => refusal,
+                other => panic!("{other:?}"),
+            }
+        };
+
+        let own = asked_by_a_gate_to(translator).await;
+        let anothers = asked_by_a_gate_to(ip("192.0.2.9")).await;
+        let own_again = asked_by_a_gate_to(translator).await;
+
+        assert_eq!([own, own_again], [AddressRefusal::Ours; 2]);
+        assert!(matches!(anothers, AddressRefusal::Class(_)), "{anothers:?}");
     }
 
     /// The first address the name leads to doesn't answer, and the second
@@ -814,12 +937,9 @@ mod tests {
         // An address no other test uses: nobody listens there.
         let names = Arc::new(Names::new(&[&[loopback(8), loopback(1)]]));
         let rules = rules(&["127.0.0.0/8"]);
-        let limits = Limits {
-            connect: Duration::from_secs(10),
-            ..Limits::default()
-        };
+        let limits = patient();
         let client = Client::try_new(
-            Dial::new(names, rules.clone(), limits),
+            Dial::new(names, limits),
             false,
             &Roots::Only(vec![authority.root.clone()]),
         )

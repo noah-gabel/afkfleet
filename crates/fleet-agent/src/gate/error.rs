@@ -294,7 +294,7 @@ pub struct Tally {
     pub public: usize,
     /// Names, which a gate never looks up.
     pub names: usize,
-    /// The agent's own address or the translator's.
+    /// Addresses of the agent's own machine, or the translator's.
     pub ours: usize,
     /// Those the game can't use: another protocol than UDP, port 0, or a line
     /// that can't be read.

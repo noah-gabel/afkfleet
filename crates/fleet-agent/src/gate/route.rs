@@ -46,6 +46,11 @@ pub(super) fn from_here(peer: IpAddr) -> Result<IpAddr, NoWay> {
     judged(own_address_towards(peer).ok(), peer)
 }
 
+/// Whether `peer` is an address of the machine the agent runs on.
+pub(super) fn is_home(peer: IpAddr) -> bool {
+    from_here(peer) == Err(NoWay::Home)
+}
+
 /// What `own`, the agent's address on the way to `peer`, means. The system
 /// has none where it knows no way.
 fn judged(own: Option<IpAddr>, peer: IpAddr) -> Result<IpAddr, NoWay> {

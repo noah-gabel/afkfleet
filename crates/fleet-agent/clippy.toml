@@ -25,9 +25,10 @@ disallowed-methods = [
 ]
 
 # The gate's one client has its settings on purpose: no redirect, no proxy, no
-# second try, and the judged lookup as its resolver, so it dials nothing that
-# wasn't judged. Another client would have none of that. A type ban, because clippy
-# can't name `Client::default` (ADR-0018).
+# second try, and a resolver that knows nothing but the addresses judged for the
+# request at hand, so it dials nothing that wasn't judged. Another client would
+# have none of that. A type ban, because clippy can't name `Client::default`
+# (ADR-0018).
 disallowed-types = [
     { path = "reqwest::Client", reason = "build and hold the reqwest client only in gate/client.rs, through its one builder (ADR-0073)" },
     { path = "reqwest::ClientBuilder", reason = "build and hold the reqwest client only in gate/client.rs, through its one builder (ADR-0073)" },

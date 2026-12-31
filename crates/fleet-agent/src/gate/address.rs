@@ -109,6 +109,34 @@ pub struct Judged {
     pub targets: Vec<Target>,
     /// How many there were of each kind.
     pub tally: Tally,
+    /// Whether the server itself was reached on a public address.
+    pub server_is_public: bool,
+}
+
+impl Judged {
+    /// These without the ones that `is_home` finds to be the agent's own
+    /// machine, by another address than the one in [`Ours`]. They're counted
+    /// like that one.
+    ///
+    /// # Errors
+    /// [`NoAddressLeft`] when no other is left.
+    pub(super) fn away_from_home(
+        mut self,
+        is_home: impl Fn(IpAddr) -> bool,
+    ) -> Result<Self, NoAddressLeft> {
+        self.targets.retain(|target| !is_home(target.socket.ip()));
+        for _ in self.targets.len()..self.tally.kept {
+            self.tally.refuse(AddressRefusal::Ours);
+        }
+        self.tally.kept = self.targets.len();
+        if self.targets.is_empty() {
+            return Err(NoAddressLeft {
+                tally: self.tally,
+                server_is_public: self.server_is_public,
+            });
+        }
+        Ok(self)
+    }
 }
 
 impl AddressRules {
@@ -228,7 +256,11 @@ impl AddressRules {
                 server_is_public,
             });
         }
-        Ok(Judged { targets, tally })
+        Ok(Judged {
+            targets,
+            tally,
+            server_is_public,
+        })
     }
 
     /// Whether a socket that got the address `local` of its own on the way to
@@ -394,6 +426,36 @@ mod tests {
             .iter()
             .map(|target| target.socket().to_string())
             .collect()
+    }
+
+    /// The agent's own machine by another address than the one the translator
+    /// sees is refused and counted like that one.
+    #[test]
+    fn the_agents_own_machine_is_taken_out_and_counted() {
+        let judge = |named: &[&str]| {
+            judge(&rules(&["10.0.0.0/8"]), named, "10.0.0.9")
+                .unwrap()
+                .away_from_home(|address| address == ip("10.0.0.7"))
+        };
+
+        let judged = judge(&["10.0.0.7 22", "10.0.0.8 19133", "10.0.0.7 80"]).unwrap();
+        let nothing_left = judge(&["10.0.0.7 22"]).unwrap_err();
+
+        assert_eq!(sockets(&judged), ["10.0.0.8:19133"]);
+        let refused = |kept, ours| Tally {
+            kept,
+            ours,
+            first_refused: Some(AddressRefusal::Ours),
+            ..Tally::default()
+        };
+        assert_eq!(judged.tally, refused(1, 2));
+        assert_eq!(
+            nothing_left,
+            NoAddressLeft {
+                tally: refused(0, 1),
+                server_is_public: false,
+            }
+        );
     }
 
     /// A resolver that gives its planned answers in turn, counts how often

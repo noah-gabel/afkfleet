@@ -23,9 +23,25 @@ use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use secrecy::ExposeSecret as _;
 
 use super::address::Lookup;
+use super::limits::Limits;
 
 /// How long a server waits for a client that says nothing.
-const PATIENCE: Duration = Duration::from_secs(10);
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// An agent's limits, with waits that a machine which stands still for a while
+/// doesn't overrun. A test of one of them sets that one.
+pub(super) fn patient() -> Limits {
+    let patience = Duration::from_secs(300);
+    Limits {
+        lookup: patience,
+        connect: patience,
+        wait: patience,
+        exchange: patience,
+        reply: patience,
+        silence: patience,
+        ..Limits::default()
+    }
+}
 
 /// The loopback address that ends in `last`.
 pub(super) const fn loopback(last: u8) -> IpAddr {
@@ -147,6 +163,7 @@ pub(super) struct Server {
     pub(super) address: SocketAddr,
     heard: Arc<Mutex<Vec<Heard>>>,
     connections: Arc<AtomicUsize>,
+    waited_in_vain: Arc<AtomicBool>,
     stopped: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -163,11 +180,13 @@ impl Server {
         let address = listener.local_addr().unwrap();
         let heard = Arc::new(Mutex::default());
         let connections = Arc::new(AtomicUsize::new(0));
+        let waited_in_vain = Arc::new(AtomicBool::new(false));
         let stopped = Arc::new(AtomicBool::new(false));
         let thread = std::thread::spawn({
-            let (heard, connections, stopped) = (
+            let (heard, connections, waited_in_vain, stopped) = (
                 Arc::clone(&heard),
                 Arc::clone(&connections),
+                Arc::clone(&waited_in_vain),
                 Arc::clone(&stopped),
             );
             move || {
@@ -177,7 +196,16 @@ impl Server {
                     }
                     connections.fetch_add(1, Ordering::SeqCst);
                     // A client that breaks off is part of the tests.
-                    let _over = stream.and_then(|it| serve(it, &greeting, &plan, &heard));
+                    let over = stream.and_then(|it| serve(it, &greeting, &plan, &heard));
+                    // What a read says whose time is up, on Linux and Windows.
+                    if over.is_err_and(|it| {
+                        matches!(
+                            it.kind(),
+                            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                        )
+                    }) {
+                        waited_in_vain.store(true, Ordering::SeqCst);
+                    }
                 }
             }
         });
@@ -185,6 +213,7 @@ impl Server {
             address,
             heard,
             connections,
+            waited_in_vain,
             stopped,
             thread: Some(thread),
         }
@@ -193,6 +222,13 @@ impl Server {
     /// Every request so far.
     pub(super) fn heard(&self) -> Vec<Heard> {
         self.heard.lock().unwrap().clone()
+    }
+
+    /// Whether the server closed a connection because its client neither went
+    /// on nor broke off for [`PATIENCE`]. True of a connection only once a
+    /// later one was served.
+    pub(super) fn waited_in_vain(&self) -> bool {
+        self.waited_in_vain.load(Ordering::SeqCst)
     }
 
     /// How many connections came.

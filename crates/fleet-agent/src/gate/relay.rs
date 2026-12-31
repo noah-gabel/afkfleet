@@ -6,19 +6,25 @@
 //!   port its offer named count.
 //! - **To the server** they go to the one judged address, from the agent's own
 //!   address on the way there. Only what comes from that address counts.
-//! - **A peer that hasn't answered yet gets STUN alone,** the connectivity
-//!   checks, and a bounded number of them. A server's answer may name a
-//!   stranger's public address, which can't be told from an honest one: that
-//!   stranger gets a few small packets and nothing after them.
+//! - **A peer gets STUN alone until it has sent some itself,** the
+//!   connectivity checks, and a bounded number of them for each address,
+//!   whatever its ports ([`Unanswered`]). A server's answer may name a
+//!   stranger's public address, which can't be told from an honest one. One
+//!   that doesn't speak STUN gets those few small packets and nothing after
+//!   them. One that does opens its relay with its reply: any STUN message
+//!   counts, since a server may be one that only replies to checks. How much
+//!   goes there from then on is the translator's ICE to bound.
 //! - **It ends** when either side was silent for [`Limits::silence`], and when
 //!   its sockets do nothing but fail. A datagram that can't be sent is lost,
 //!   as on any network.
 //!
 //! Nothing of a datagram is kept, logged or changed.
 
+use core::future::Future;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tokio::net::UdpSocket;
 use tokio::time::{Instant, sleep_until};
@@ -41,6 +47,27 @@ pub(super) struct Sender {
 impl Sender {
     fn is(&self, from: SocketAddr) -> bool {
         from.ip().to_canonical() == self.address && self.ports.contains(&from.port())
+    }
+}
+
+/// How many more datagrams an address may get that hasn't answered. All relays
+/// of a gate to that address share it: several ports are still one stranger.
+#[derive(Clone)]
+pub(super) struct Unanswered(Arc<AtomicUsize>);
+
+impl Unanswered {
+    /// As many as [`Limits::unanswered`] says.
+    pub(super) fn new(limits: &Limits) -> Self {
+        Self(Arc::new(AtomicUsize::new(limits.unanswered)))
+    }
+
+    /// Whether one more may go out, which counts it.
+    fn one_more(&self) -> bool {
+        self.0
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
     }
 }
 
@@ -68,14 +95,21 @@ pub(super) struct Relaying {
     peer: SocketAddr,
     /// What the translator's answer says of it.
     written: Relay,
+    /// What `peer` may get before it has answered.
+    unanswered: Unanswered,
 }
 
 impl Relaying {
-    /// Opens a relay to `target`, for the translator to find at `agent`.
+    /// Opens a relay to `target`, for the translator to find at `agent`. It
+    /// shares `unanswered` with the others to the same address.
     ///
     /// # Errors
     /// [`NotOpened`].
-    pub(super) async fn open(agent: IpAddr, target: &Target) -> Result<Self, NotOpened> {
+    pub(super) async fn open(
+        agent: IpAddr,
+        target: &Target,
+        unanswered: Unanswered,
+    ) -> Result<Self, NotOpened> {
         let no_socket = |error: io::Error| NotOpened::NoSocket(error.kind());
         let peer = target.socket();
         let own = route::from_here(peer.ip()).map_err(|_no_way| NotOpened::NoWay)?;
@@ -95,6 +129,7 @@ impl Relaying {
             outside,
             peer,
             written,
+            unanswered,
         })
     }
 
@@ -109,7 +144,7 @@ impl Relaying {
         // One byte more than a datagram may have, so that a longer one shows.
         let room = limits.datagram_bytes.saturating_add(1);
         let (mut out, mut back) = (vec![0_u8; room], vec![0_u8; room]);
-        let mut flow = Flow::new(Instant::now(), limits);
+        let mut flow = Flow::new(Instant::now(), limits, self.unanswered.clone());
         let silence = sleep_until(flow.ends());
         tokio::pin!(silence);
         while !flow.is_broken() {
@@ -123,9 +158,8 @@ impl Relaying {
                     match flow.outwards(sent, Instant::now()) {
                         // UDP waits for room in the system's buffer alone, and
                         // the gate's end drops this task. A datagram that can't
-                        // be sent is lost: a closed port at the peer says so
-                        // here, for the one sent before.
-                        Some(datagram) => if self.outside.send(datagram).await.is_err() {
+                        // be sent is lost.
+                        Some(datagram) => if pass_on(|| self.outside.send(datagram)).await.is_err() {
                             dropped(Side::Translator);
                         },
                         None => dropped(Side::Translator),
@@ -155,6 +189,20 @@ impl Relaying {
     }
 }
 
+/// Sends a datagram by `send`, and once more when that failed with what became
+/// of the datagram before. Linux says at the next send that the peer's port was
+/// closed for the last one, and then sends nothing, so every second check to a
+/// server that isn't up yet would be lost.
+async fn pass_on<F>(send: impl Fn() -> F) -> io::Result<usize>
+where
+    F: Future<Output = io::Result<usize>>,
+{
+    match send().await {
+        Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => send().await,
+        said => said,
+    }
+}
+
 /// What a relay decides about each datagram, apart from its sockets.
 struct Flow {
     limits: Limits,
@@ -165,21 +213,21 @@ struct Flow {
     translator: Option<SocketAddr>,
     /// Whether the peer has sent a STUN message.
     answered: bool,
-    /// How much went out before it did.
-    unanswered: usize,
+    /// What may still go out before it does.
+    unanswered: Unanswered,
     /// Failed reads since the last datagram.
     faults: usize,
 }
 
 impl Flow {
-    const fn new(now: Instant, limits: Limits) -> Self {
+    const fn new(now: Instant, limits: Limits, unanswered: Unanswered) -> Self {
         Self {
             limits,
             translator_heard: now,
             server_heard: now,
             translator: None,
             answered: false,
-            unanswered: 0,
+            unanswered,
             faults: 0,
         }
     }
@@ -208,11 +256,10 @@ impl Flow {
         if datagram.len() > self.limits.datagram_bytes {
             return None;
         }
-        if !self.answered {
-            if self.unanswered >= self.limits.unanswered || !is_stun(datagram) {
-                return None;
-            }
-            self.unanswered += 1;
+        // What isn't STUN uses none of the few up.
+        let may_go = self.answered || (is_stun(datagram) && self.unanswered.one_more());
+        if !may_go {
+            return None;
         }
         self.translator = Some(from);
         self.translator_heard = now;
@@ -273,15 +320,13 @@ mod tests {
     const BOT: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(172, 30, 9, 3)), 47_000);
 
     fn flow() -> Flow {
-        Flow::new(
-            Instant::now(),
-            Limits {
-                unanswered: 3,
-                faults: 2,
-                silence: Duration::from_secs(60),
-                ..Limits::default()
-            },
-        )
+        let limits = Limits {
+            unanswered: 3,
+            faults: 2,
+            silence: Duration::from_secs(60),
+            ..Limits::default()
+        };
+        Flow::new(Instant::now(), limits, Unanswered::new(&limits))
     }
 
     /// A STUN message with `attributes` behind its header.
@@ -320,16 +365,22 @@ mod tests {
         assert_eq!(out, [true, true, true, false, false]);
     }
 
-    /// What isn't a check doesn't use the few up either.
+    /// Any STUN message does, a reply too: a server may be one that sends no
+    /// check of its own. What isn't STUN doesn't use the few up either.
+    #[rstest]
+    #[case::a_check(0x0001)]
+    #[case::a_reply(0x0101)]
     #[tokio::test(start_paused = true)]
-    async fn only_a_peers_own_check_opens_the_way_for_the_game() {
+    async fn only_stun_from_the_peer_opens_the_way_for_the_game(#[case] kind: u16) {
+        let mut from_the_peer = stun(&[]);
+        from_the_peer[..2].copy_from_slice(&kind.to_be_bytes());
         let mut flow = flow();
         assert!(!goes_out(&mut flow, b"game"));
         assert!(goes_out(&mut flow, &stun(&[])));
-        assert_eq!(comes_back(&mut flow, b"no check"), Some(BOT));
-        assert!(!goes_out(&mut flow, b"game"), "the peer sent no check yet");
+        assert_eq!(comes_back(&mut flow, b"no STUN"), Some(BOT));
+        assert!(!goes_out(&mut flow, b"game"), "the peer sent no STUN yet");
 
-        assert_eq!(comes_back(&mut flow, &stun(&[])), Some(BOT));
+        assert_eq!(comes_back(&mut flow, &from_the_peer), Some(BOT));
 
         assert!((0..9).all(|_| goes_out(&mut flow, b"game")));
     }
@@ -393,6 +444,31 @@ mod tests {
         assert_eq!(flow.back(Ok(None), Instant::now()), None);
 
         assert_eq!(flow.ends(), ends);
+    }
+
+    /// What a send says of the datagram before costs the next one nothing, and
+    /// what it says of its own is an end of it.
+    #[rstest]
+    #[case::the_ones_before(&[Err(io::ErrorKind::ConnectionRefused), Ok(20)], true, 2)]
+    #[case::twice(&[Err(io::ErrorKind::ConnectionRefused); 2], false, 2)]
+    #[case::its_own(&[Err(io::ErrorKind::NetworkUnreachable)], false, 1)]
+    #[case::none(&[Ok(20)], true, 1)]
+    #[tokio::test]
+    async fn a_send_is_tried_again_only_for_the_datagram_befores_fault(
+        #[case] said: &[Result<usize, io::ErrorKind>],
+        #[case] goes_out: bool,
+        #[case] sends: usize,
+    ) {
+        let count = core::cell::Cell::new(0);
+
+        let sent = pass_on(|| {
+            let said = said[count.get()];
+            count.set(count.get() + 1);
+            core::future::ready(said.map_err(io::Error::from))
+        })
+        .await;
+
+        assert_eq!((sent.is_ok(), count.get()), (goes_out, sends));
     }
 
     #[tokio::test(start_paused = true)]

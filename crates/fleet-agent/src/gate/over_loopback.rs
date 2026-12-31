@@ -21,17 +21,22 @@ use super::limits::Limits;
 use super::request::RequestError;
 use super::samples::{ANSWER, OFFER};
 use super::servers::{
-    Authority, Greeting, Heard, Names, Said, Server, loopback, reply, with_headers,
+    Authority, Greeting, Heard, Names, Said, Server, loopback, patient, reply, with_headers,
 };
 use super::{Gate, GateSettings, Gates, Roots};
 
 /// The server's name in most tests. It leads where a test's [`Names`] say.
 const NAME: &str = "mc.example.com";
 
-/// The most anything here may take: far more than it does.
-const BOUND: Duration = Duration::from_secs(20);
+/// The most anything here may take: far more than it does, and less than the
+/// limits of a [`patient`] gate, so that a hang shows as one.
+const BOUND: Duration = Duration::from_secs(60);
 
 const QUESTION: &str = "GET /v1/join?version=1.26.50&protocol=1001&id=42 HTTP/1.1\r\nHost: gate\r\nUser-Agent: libhttpclient/1.0.0.0\r\n\r\n";
+
+/// A test's own request to its server. That takes one connection after the
+/// other, so once it has answered this one it's done with all the gate's.
+const LAST: &str = "GET /last HTTP/1.1\r\n\r\n";
 
 /// The year a certificate ends that holds.
 const VALID: i32 = 4000;
@@ -78,7 +83,7 @@ fn settings(authority: &Authority) -> GateSettings {
     GateSettings {
         require_https: false,
         roots: Roots::Only(vec![authority.root.clone()]),
-        limits: Limits::default(),
+        limits: patient(),
     }
 }
 
@@ -139,17 +144,25 @@ fn at(last: u8) -> SocketAddr {
     SocketAddr::new(loopback(last), 0)
 }
 
-/// The one address in an answer the gate wrote.
-fn relay_of(reply: &str) -> SocketAddr {
-    let lines: Vec<_> = reply
+/// The addresses in an answer the gate wrote.
+fn relays_of(reply: &str) -> Vec<SocketAddr> {
+    reply
         .lines()
         .filter_map(|line| line.strip_prefix("a=candidate:"))
-        .collect();
-    let [line] = lines[..] else {
-        panic!("not one address: {lines:?}");
+        .map(|line| {
+            let words: Vec<_> = line.split(' ').collect();
+            SocketAddr::new(words[4].parse().unwrap(), words[5].parse().unwrap())
+        })
+        .collect()
+}
+
+/// The one address in an answer the gate wrote.
+fn relay_of(reply: &str) -> SocketAddr {
+    let relays = relays_of(reply);
+    let [relay] = relays[..] else {
+        panic!("not one address: {relays:?}");
     };
-    let words: Vec<_> = line.split(' ').collect();
-    SocketAddr::new(words[4].parse().unwrap(), words[5].parse().unwrap())
+    relay
 }
 
 // ---- The exchange ----
@@ -215,9 +228,13 @@ fn assert_head(head: &str, lines: &[&str]) {
     assert_eq!(said, expected);
 }
 
-/// The server learns its own address from `Host`, over plain HTTP.
+/// The server learns its own address from `Host`, over plain HTTP. The last
+/// two do speak some TLS, which rustls doesn't tell from none: a warning is
+/// nothing to it, and a hello that breaks off is a closed connection.
 #[rstest]
 #[case::that_closes(Greeting::Says(b""))]
+#[case::that_warns_in_tls_and_closes(Greeting::Says(&[0x15, 3, 3, 0, 2, 1, 0]))]
+#[case::that_breaks_off_its_hello(Greeting::Says(&[0x16, 3, 3, 0, 4, 2, 0, 0, 50]))]
 #[case::that_answers_in_http(Greeting::Says(b"HTTP/1.1 400 Bad Request\r\n\r\n"))]
 #[case::that_resets(Greeting::Resets)]
 #[tokio::test]
@@ -237,6 +254,83 @@ async fn a_server_without_tls_is_asked_over_plain_http(#[case] greeting: Greetin
     assert_eq!(heard.len(), 2);
     let host = format!("host: {}\r\n", server.address);
     assert!(heard.iter().all(|it| !it.tls && it.head.contains(&host)));
+}
+
+/// Each address of a name is taken for itself: plain HTTP is for one that
+/// showed no TLS, and never for another that speaks it. Here one closes on
+/// everybody, and one speaks both on the same port.
+#[rstest]
+#[case::in_the_same_order(false, false)]
+#[case::in_turned_order(true, false)]
+#[case::with_https_required(false, true)]
+#[tokio::test]
+async fn an_address_that_speaks_tls_is_never_asked_in_plain_http(
+    #[case] turned: bool,
+    #[case] require_https: bool,
+) {
+    let authority = Authority::new();
+    let peer = UdpSocket::bind(at(1)).await.unwrap();
+    let closes = Server::start(at(2), Greeting::Says(b""), |_| Said::Whole(Vec::new()));
+    let port = closes.address.port();
+    let speaks = Server::start(
+        SocketAddr::new(loopback(1), port),
+        authority.tls(&[NAME], VALID),
+        joins(answer(peer.local_addr().unwrap())),
+    );
+    let settings = GateSettings {
+        require_https,
+        ..settings(&authority)
+    };
+    let order: &[IpAddr] = &[loopback(2), loopback(1)];
+    let third: &[IpAddr] = if turned {
+        &[loopback(1), loopback(2)]
+    } else {
+        order
+    };
+    let world = World::new(&settings, &[order, order, third, order]);
+    let gate = world.open(NAME, port).await;
+
+    let yes = ask(gate.address(), QUESTION.as_bytes()).await;
+    let answered = ask(gate.address(), &offer(47_000)).await;
+
+    assert!(yes.contains("\r\nafkfleet-scheme: https\r\n"), "{yes}");
+    assert!(answered.starts_with("HTTP/1.1 200 OK\r\n"), "{answered}");
+    let heard: Vec<_> = speaks.heard().iter().map(|it| it.tls).collect();
+    assert_eq!(heard, [true, true]);
+}
+
+/// The same where the one that speaks TLS has a certificate that doesn't
+/// hold: it's never asked in plain HTTP because another showed no TLS, and
+/// it's the end, whatever another address behind it would say.
+#[tokio::test]
+async fn a_bad_certificate_beside_an_address_without_tls_ends_the_gate() {
+    let authority = Authority::new();
+    let closes = Server::start(at(2), Greeting::Says(b""), |_| Said::Whole(Vec::new()));
+    let port = closes.address.port();
+    let anothers = Server::start(
+        SocketAddr::new(loopback(1), port),
+        Authority::new().tls(&[NAME], VALID),
+        |_| reply("200 OK", ""),
+    );
+    let willing = Server::start(
+        SocketAddr::new(loopback(3), port),
+        Greeting::Says(b""),
+        |_| reply("200 OK", ""),
+    );
+    let world = World::new(
+        &settings(&authority),
+        &[&[loopback(2), loopback(1), loopback(3)]],
+    );
+    let mut gate = world.open(NAME, port).await;
+
+    ask(gate.address(), QUESTION.as_bytes()).await;
+
+    assert_eq!(
+        ended(&mut gate).await,
+        GateEnd::Refused(Refusal::Certificate)
+    );
+    assert_eq!(anothers.heard(), []);
+    assert_eq!(willing.connections(), 0);
 }
 
 /// The offer carries the login. It follows an HTTPS question over HTTPS alone,
@@ -268,8 +362,8 @@ async fn an_offer_never_goes_plain_after_an_https_question() {
     assert_eq!(plain.heard(), [], "it heard no request");
 }
 
-/// A server that shows it speaks TLS, or says nothing, is never asked again
-/// in plain HTTP.
+/// A certificate that doesn't hold, a fatal TLS alert and silence are the end:
+/// that server isn't asked in plain HTTP.
 #[rstest]
 #[case::anothers_ca(|_: &Authority| Authority::new().tls(&[NAME], VALID), Refusal::Certificate)]
 #[case::another_name(|it: &Authority| it.tls(&["other.example.com"], VALID), Refusal::Certificate)]
@@ -293,19 +387,26 @@ async fn plain_http_follows_no_failure_of_tls(
     ask(gate.address(), QUESTION.as_bytes()).await;
 
     assert_eq!(ended(&mut gate).await, GateEnd::Refused(expected));
-    assert_eq!(server.heard(), []);
-    assert_eq!(server.connections(), 1);
+    ask(server.address, LAST.as_bytes()).await;
+    let heard: Vec<_> = server.heard().into_iter().map(|it| it.head).collect();
+    assert_eq!(heard, [LAST]);
+    assert_eq!(server.connections(), 2, "the gate's one, and this one");
 }
 
+/// That the server speaks no TLS is the reason, also when another address of
+/// its isn't there at all.
+#[rstest]
+#[case::at_its_one_address(&[loopback(1)])]
+#[case::beside_a_dead_one(&[loopback(1), loopback(8)])]
 #[tokio::test]
-async fn plain_http_is_refused_when_https_is_required() {
+async fn plain_http_is_refused_when_https_is_required(#[case] addresses: &[IpAddr]) {
     let authority = Authority::new();
     let server = Server::start(at(1), Greeting::Says(b""), |_| reply("200 OK", ""));
     let settings = GateSettings {
         require_https: true,
         ..settings(&authority)
     };
-    let world = World::new(&settings, &[&[loopback(1)]]);
+    let world = World::new(&settings, &[addresses]);
     let mut gate = world.open(NAME, server.address.port()).await;
 
     ask(gate.address(), QUESTION.as_bytes()).await;
@@ -476,10 +577,36 @@ async fn a_server_that_answers_too_slowly_ends_the_gate_in_time() {
     let server = answers_with(|| {
         Said::Stalling(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nv=0\r\n".to_vec())
     });
+    let world = World::new(&settings, &[&[loopback(1)]]);
+    let mut gate = world.open(NAME, server.address.port()).await;
 
-    let end = end_after(&settings, &server).await;
+    // Both requests wait at the gate's port before it takes the first, so all
+    // it can wait for is the server, however slow this machine is.
+    let _translator = [QUESTION.as_bytes().to_vec(), offer(47_000)].map(|request| {
+        let mut stream = std::net::TcpStream::connect(gate.address()).unwrap();
+        std::io::Write::write_all(&mut stream, &request).unwrap();
+        stream
+    });
 
-    assert_eq!(end, GateEnd::Refused(Refusal::TimedOut));
+    assert_eq!(ended(&mut gate).await, GateEnd::Refused(Refusal::TimedOut));
+}
+
+/// The head of a reply is hyper's to bound. A server that never ends it is
+/// refused all the same, and it's the gate that breaks off.
+#[tokio::test]
+async fn a_reply_whose_head_never_ends_is_refused() {
+    let authority = Authority::new();
+    let server = answers_with(|| {
+        let mut head = b"HTTP/1.1 200 OK\r\nX-Long: ".to_vec();
+        head.resize(1024 * 1024, b'a');
+        Said::Stalling(head)
+    });
+
+    let end = end_after(&settings(&authority), &server).await;
+
+    assert_eq!(end, GateEnd::Refused(Refusal::NoReply));
+    ask(server.address, LAST.as_bytes()).await;
+    assert!(!server.waited_in_vain());
 }
 
 /// The four addresses that a hostile answer once planted (spike S7), and the
@@ -611,10 +738,9 @@ async fn a_plain_offer_goes_to_the_address_that_said_yes() {
         Greeting::Says(b""),
         |_| reply("200 OK", ""),
     );
-    // Open, the question over HTTPS, the addresses for plain HTTP, and any
-    // lookup after that.
+    // Open, the question, and any lookup after that.
     let here: &[IpAddr] = &[loopback(1)];
-    let world = World::new(&settings(&authority), &[here, here, here, &[loopback(2)]]);
+    let world = World::new(&settings(&authority), &[here, here, &[loopback(2)]]);
     let gate = world.open(NAME, port).await;
 
     ask(gate.address(), QUESTION.as_bytes()).await;
@@ -711,9 +837,13 @@ async fn a_server_on_the_agents_own_machine_opens_no_gate() {
     assert_eq!(refused, Err(OpenError::ours(own_address())));
 }
 
-/// The same for an address that an answer names.
+/// The same for an address that an answer names. It's counted and named like
+/// the agent's address towards the translator.
 #[tokio::test]
 async fn an_answer_that_names_the_agents_own_machine_opens_no_relay() {
+    let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+    let rendered = recorder.handle();
+    let _recorder = metrics::set_default_local_recorder(&recorder);
     let authority = Authority::new();
     let named = answer(SocketAddr::new(own_address(), 19_133));
     let server = Server::start(at(1), Greeting::Says(b""), joins(named));
@@ -726,7 +856,16 @@ async fn an_answer_that_names_the_agents_own_machine_opens_no_relay() {
     ask(gate.address(), QUESTION.as_bytes()).await;
     ask(gate.address(), &offer(47_000)).await;
 
-    assert_eq!(ended(&mut gate).await, GateEnd::Refused(Refusal::NoRoute));
+    assert_eq!(
+        ended(&mut gate).await.to_string(),
+        "the server's answer names no address the bot may use: 1 of the agent's or the translator's, \
+         1 not usable for the game"
+    );
+    let rendered = rendered.render();
+    assert!(
+        rendered.contains("\nafkfleet_gate_refused_addresses_total 1\n"),
+        "{rendered}"
+    );
 }
 
 /// An address no socket gets a way to: Windows knows none to the unspecified
@@ -994,7 +1133,7 @@ async fn next(socket: &UdpSocket) -> (Vec<u8>, SocketAddr) {
 
 #[tokio::test]
 async fn the_game_runs_both_ways_through_its_relay() {
-    let game = Game::new(Limits::default()).await;
+    let game = Game::new(patient()).await;
     let outside = game.check().await;
 
     game.bot.send_to(b"from the bot", game.relay).await.unwrap();
@@ -1011,7 +1150,7 @@ async fn the_game_runs_both_ways_through_its_relay() {
 /// outer port goes through. The next honest one is the first that arrives.
 #[tokio::test]
 async fn only_the_two_that_belong_to_a_relay_are_heard() {
-    let game = Game::new(Limits::default()).await;
+    let game = Game::new(patient()).await;
     let outside = game.check().await;
     // On the translator's address with a port its offer doesn't name, and on
     // another address altogether.
@@ -1033,7 +1172,7 @@ async fn only_the_two_that_belong_to_a_relay_are_heard() {
 /// alone. How many is [`super::relay`]'s own test.
 #[tokio::test]
 async fn a_peer_that_hasnt_answered_gets_no_part_of_the_game() {
-    let game = Game::new(Limits::default()).await;
+    let game = Game::new(patient()).await;
 
     game.bot.send_to(b"too early", game.relay).await.unwrap();
     // The first thing the server hears is the check that follows.
@@ -1043,9 +1182,62 @@ async fn a_peer_that_hasnt_answered_gets_no_part_of_the_game() {
     assert_eq!(next(&game.server).await.0, b"in time");
 }
 
+/// One stranger behind two ports is one stranger: what it may get before it
+/// has answered is counted for its address.
+#[tokio::test]
+async fn a_stranger_behind_two_ports_gets_no_more_than_behind_one() {
+    let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+    let rendered = recorder.handle();
+    let _recorder = metrics::set_default_local_recorder(&recorder);
+    let authority = Authority::new();
+    let mut settings = settings(&authority);
+    settings.limits.unanswered = 3;
+    let first = UdpSocket::bind(at(1)).await.unwrap();
+    let second = UdpSocket::bind(at(1)).await.unwrap();
+    let another = second.local_addr().unwrap();
+    let answer = answer(first.local_addr().unwrap()).replace(
+        "a=end-of-candidates\r\n",
+        &format!(
+            "a=candidate:5 1 UDP 5 {} {} typ host\r\na=end-of-candidates\r\n",
+            another.ip(),
+            another.port()
+        ),
+    );
+    let http = Server::start(at(1), Greeting::Says(b""), joins(answer));
+    let world = World::new(&settings, &[&[loopback(1)]]);
+    let gate = world.open(NAME, http.address.port()).await;
+    let bot = UdpSocket::bind(at(1)).await.unwrap();
+    ask(gate.address(), QUESTION.as_bytes()).await;
+    let answered = ask(gate.address(), &offer(bot.local_addr().unwrap().port())).await;
+    let [to_first, to_second] = relays_of(&answered)[..] else {
+        panic!("{answered}");
+    };
+
+    for (relay, server, arrive) in [(to_first, &first, 2), (to_second, &second, 1)] {
+        for _ in 0..2 {
+            bot.send_to(&stun(BINDING_REQUEST), relay).await.unwrap();
+        }
+        for _ in 0..arrive {
+            assert_eq!(next(server).await.0, stun(BINDING_REQUEST));
+        }
+    }
+
+    // The fourth is dropped, which its number says.
+    let dropped = timeout(BOUND, async {
+        let series = "afkfleet_gate_dropped_datagrams_total{side=\"translator\"} 1";
+        while !rendered.render().lines().any(|line| line == series) {
+            tokio::task::yield_now().await;
+        }
+    });
+    tokio::select! {
+        dropped = dropped => dropped.unwrap(),
+        _ = next(&second) => panic!("the stranger got a fourth"),
+    }
+}
+
 #[tokio::test]
 async fn a_datagram_that_is_too_long_is_dropped_whole() {
-    let game = Game::new(Limits::default()).await;
+    let game = Game::new(patient()).await;
     let outside = game.check().await;
     let most = Limits::default().datagram_bytes;
 
@@ -1065,9 +1257,14 @@ async fn a_datagram_that_is_too_long_is_dropped_whole() {
 }
 
 /// A server that isn't up yet, or restarts its socket: the system reports a
-/// closed port for each datagram, and none of that ends the relay.
+/// closed port for each datagram, and none of that ends the relay or costs the
+/// next one. Linux says it at the next send, which then sends nothing, so an
+/// odd and an even number went there before.
+#[rstest]
+#[case::after_an_odd_number(9)]
+#[case::after_an_even_number(10)]
 #[tokio::test]
-async fn a_closed_port_at_the_peer_doesnt_end_the_relay() {
+async fn a_closed_port_at_the_peer_doesnt_end_the_relay(#[case] before: usize) {
     let authority = Authority::new();
     // An address no other test uses, so nobody takes the port in between.
     let first = UdpSocket::bind(at(9)).await.unwrap();
@@ -1081,14 +1278,15 @@ async fn a_closed_port_at_the_peer_doesnt_end_the_relay() {
     let answered = ask(gate.address(), &offer(bot.local_addr().unwrap().port())).await;
     let relay = relay_of(&answered);
 
-    for _ in 0..10 {
+    for _ in 0..before {
         bot.send_to(&stun(BINDING_REQUEST), relay).await.unwrap();
         tokio::task::yield_now().await;
     }
     let server = UdpSocket::bind(place).await.unwrap();
-    bot.send_to(&stun(BINDING_REQUEST), relay).await.unwrap();
+    // Another kind, so that it can't be taken for one of those before.
+    bot.send_to(&stun(BINDING_SUCCESS), relay).await.unwrap();
 
-    assert_eq!(next(&server).await.0, stun(BINDING_REQUEST));
+    while next(&server).await.0 != stun(BINDING_SUCCESS) {}
 }
 
 // ---- The end ----
@@ -1097,7 +1295,7 @@ async fn a_closed_port_at_the_peer_doesnt_end_the_relay() {
 async fn a_silent_game_ends_its_gate() {
     let mut game = Game::new(Limits {
         silence: Duration::from_millis(200),
-        ..Limits::default()
+        ..patient()
     })
     .await;
 
@@ -1136,7 +1334,7 @@ async fn a_translator_that_stops_midway_ends_the_gate() {
 
 #[tokio::test]
 async fn the_agents_stop_ends_every_gate() {
-    let mut game = Game::new(Limits::default()).await;
+    let mut game = Game::new(patient()).await;
     let mut unused = game.world.open(NAME, 19_132).await;
 
     game.world.stop.cancel();
@@ -1177,7 +1375,7 @@ async fn is_free<S>(bind: impl AsyncFn() -> std::io::Result<S>) -> bool {
 #[tokio::test]
 async fn dropping_a_gate_closes_its_relays() {
     for _ in 0..5 {
-        let Game { gate, relay, .. } = Game::new(Limits::default()).await;
+        let Game { gate, relay, .. } = Game::new(patient()).await;
         drop(gate);
         if is_free(async || UdpSocket::bind(relay).await).await {
             return;
@@ -1190,7 +1388,7 @@ async fn dropping_a_gate_closes_its_relays() {
 #[tokio::test]
 async fn the_gates_port_closes_with_the_answer() {
     for _ in 0..5 {
-        let game = Game::new(Limits::default()).await;
+        let game = Game::new(patient()).await;
         let address = game.gate.address();
         if is_free(async || tokio::net::TcpListener::bind(address).await).await {
             game.check().await;
@@ -1213,7 +1411,7 @@ async fn a_gates_numbers_are_counted() {
         !rendered.render().contains("afkfleet_gate"),
         "an agent without gates has none of their numbers"
     );
-    let game = Game::new(Limits::default()).await;
+    let game = Game::new(patient()).await;
     let outside = game.check().await;
     let stranger = UdpSocket::bind(at(2)).await.unwrap();
     stranger.send_to(b"stranger", game.relay).await.unwrap();
@@ -1243,7 +1441,7 @@ async fn a_gates_numbers_are_counted() {
 #[tokio::test]
 async fn no_log_line_holds_a_login_or_an_answer() {
     fleet_testkit::log_capture::install().unwrap();
-    let game = Game::new(Limits::default()).await;
+    let game = Game::new(patient()).await;
     game.check().await;
     drop(game);
     let authority = Authority::new();

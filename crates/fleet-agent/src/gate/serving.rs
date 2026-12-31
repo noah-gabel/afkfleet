@@ -4,10 +4,12 @@
 //! - **The first thing that goes wrong ends the gate.** It's good for one
 //!   attempt, so a translator that was told no doesn't come back to it, and a
 //!   gate at which two ask serves neither.
-//! - **Why it ends is stored before the translator hears of it**
+//! - **Why it ends is stored before the translator is sent a status**
 //!   ([`Serving::refuse`]), so it's there as soon as the bot's connection
 //!   fails. The status itself may be lost: a connection that's closed with
-//!   bytes unread is reset.
+//!   bytes unread is reset. An end without a status (the translator is too
+//!   slow, connects too often or is gone, or the agent stops) closes the
+//!   connection first and is stored right after, with no wait in between.
 //! - **Every wait has a bound:** [`Limits::wait`] for the translator's first
 //!   connection, [`Limits::exchange`] from there to the answer,
 //!   [`Limits::reply`] for writing a reply.
@@ -15,6 +17,7 @@
 //!   any other is closed unread and counts for nothing.
 
 use core::future::Future;
+use std::collections::HashMap;
 use std::io;
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -34,8 +37,9 @@ use super::error::{GateEnd, OpenError, Refusal, Tally, TranslatorFault};
 use super::limits::Limits;
 use super::metrics::{Counted, refused};
 use super::offer::Offer;
-use super::relay::{NotOpened, Relaying, Sender};
+use super::relay::{NotOpened, Relaying, Sender, Unanswered};
 use super::request::{self, Asked, Exchange, Posted, Question, RequestError, Scheme};
+use super::route;
 use crate::metrics_endpoint::is_one_connections;
 
 /// Everything one gate's run needs.
@@ -235,6 +239,12 @@ impl<L: Lookup + 'static> Serving<L> {
         let replied = self.asked(offering, deadline).await?;
         let (answer, judged) = replied
             .judged(&self.rules, &self.limits)
+            .and_then(|(answer, judged)| {
+                let judged = judged
+                    .away_from_home(route::is_home)
+                    .map_err(Refusal::NoAddressLeft)?;
+                Ok((answer, judged))
+            })
             .map_err(|refusal| {
                 if let Refusal::NoAddressLeft(left) = refusal {
                     tell_refused(&left.tally);
@@ -260,8 +270,13 @@ impl<L: Lookup + 'static> Serving<L> {
     /// Opens a relay to each of the `targets` there is a way to.
     async fn open(&self, targets: &[Target]) -> Result<Vec<Relaying>, GateEnd> {
         let mut relays = Vec::with_capacity(targets.len());
+        let mut addresses: HashMap<IpAddr, Unanswered> = HashMap::new();
         for target in targets {
-            match Relaying::open(self.agent, target).await {
+            let unanswered = addresses
+                .entry(target.socket().ip())
+                .or_insert_with(|| Unanswered::new(&self.limits))
+                .clone();
+            match Relaying::open(self.agent, target, unanswered).await {
                 Ok(relay) => relays.push(relay),
                 Err(NotOpened::NoWay) => {}
                 Err(NotOpened::NoSocket(kind)) => return Err(GateEnd::Broken(kind)),
@@ -352,7 +367,7 @@ mod tests {
 
     use fleet_core::net::{PrivateTargets, TargetPolicy};
 
-    use super::super::servers::{Authority, Names, loopback};
+    use super::super::servers::{Authority, Names, loopback, patient};
     use super::super::{GateSettings, Gates, Roots};
     use super::*;
 
@@ -392,8 +407,9 @@ mod tests {
         };
         let names = Arc::new(Names::new(&[]));
         let settings = GateSettings {
+            require_https: false,
             roots: Roots::Only(vec![Authority::new().root]),
-            ..GateSettings::new(false)
+            limits: patient(),
         };
         let gates = Gates::try_new(&settings, targets, names).unwrap();
         let (end, ended) = watch::channel(None);

@@ -4,7 +4,9 @@
 //!
 //! How long a single value may be (a version, a connection's number, an ICE
 //! password) isn't here: it belongs to the value's form and stands beside its
-//! reader, in [`request`](super::request) and [`answer`](super::answer).
+//! reader, in [`request`](super::request) and [`answer`](super::answer). Nor
+//! is the head of a server's reply, which hyper bounds by itself: at 100
+//! headers and some 400 KiB.
 
 use core::time::Duration;
 
@@ -28,9 +30,12 @@ pub struct Limits {
     pub relays: usize,
     /// The most addresses taken from a lookup of the server's name.
     pub server_addresses: usize,
-    /// The longest a lookup of the server's name may take.
+    /// The longest a lookup of the server's name may take. There is one when
+    /// the gate opens, one for the question and one for an offer over HTTPS.
     pub lookup: Duration,
-    /// The longest connecting to the server may take, its TLS included.
+    /// The longest one try to connect to the server may take, its TLS
+    /// included. Its name was looked up before: that has a limit of its own
+    /// and isn't in here.
     pub connect: Duration,
     /// How long an open gate waits for the translator's first connection.
     pub wait: Duration,
@@ -46,7 +51,9 @@ pub struct Limits {
     /// The largest datagram that's passed on. The transport keeps to what a
     /// network carries in one piece, some 1,500 bytes.
     pub datagram_bytes: usize,
-    /// The most datagrams that go to a peer before it has answered.
+    /// The most datagrams that go to one address before it has answered, over
+    /// all the relays of a gate to its ports. With [`Self::relays`] addresses
+    /// that's 256 for one gate.
     pub unanswered: usize,
     /// How long either side of a relay may be silent.
     pub silence: Duration,
