@@ -174,7 +174,9 @@ try {
       .locator('[data-name="chat-line"][data-look="loud"]')
       .filter({ hasText: "900,00M" })
       .count();
-    console.log(`       ${many} forged lines, none with a filled payment chip, ${loud} standing out`);
+    console.log(
+      `       ${many} forged lines, none with a filled payment chip, ${loud} standing out`,
+    );
   });
   await step("as-a-member", async () => {
     await load(page, file, { topic: "d5", o: "b", w: width, t: theme, who: "user" });
