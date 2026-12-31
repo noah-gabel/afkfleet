@@ -108,12 +108,15 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 - **The world around the bot.** The live view has a stream of its own (P18.9).
 
 ## An account's edition
-*Built: server (P18.53, [ADR-0071](adr/0071-the-wire-for-bedrock-accounts.md)). Every account is a Java account until a Bedrock account can be linked (ADR-0067, part E1).*
+*Built: server (P18.53, [ADR-0071](adr/0071-the-wire-for-bedrock-accounts.md); P18.56, [ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)). Every account is a Java account until a Bedrock account can be linked (ADR-0067, part E1).*
 
 - **`edition`** is `"java"` or `"bedrock"` (the type `Edition`; more may come, so the interface has a fallback for a value it doesn't know).
 - **Where:** always on `AccountResponse`, `AccountLabel` (so on every bot's account too) and `CreatedOfflineAccountResponse`; on `LinkFlowResponse` once its state is `linked`.
 - **An answer without it** comes from an older server and is a Java account's.
-- **Not yet:** choosing the edition at linking, a Bedrock account's name (a gamertag, longer than a Java name) and its Xbox ID. They come with part E1.
+- **An account's `name`** has up to 32 characters, wherever an account is shown. A Bedrock account's is its gamertag, which may have spaces and a `#`; a Java name keeps its 16 characters without either. So a place that shows a name has room for 32, and never takes one apart.
+- **A bot on a Bedrock account** waits while no live agent has a translator: its status is `unplaced` with `why` `no_translator`, "No agent with a Bedrock translator" in the app. An app that doesn't know the value shows its fallback.
+- **No answer has an Xbox ID.**
+- **Not yet:** choosing the edition at linking. It comes with part E1's next pieces.
 
 ## What existed before this file
 Each area's routes, answers, rights and limits are described in [the developers' guide](development.md#running-the-server) under the heading given, and its types are in `packages/ui/src/generated/`. A row moves into a section of its own, in this file's form, when a group changes it or the design track asks about it.

@@ -322,6 +322,7 @@ sh setup.sh fetch X.Y.Z
 sh setup.sh update
 ```
 
+- **The release after 0.5.1 changes the database, so going back from it loses what happened since the update.** An older server refuses the changed database on every host, whether you use Bedrock or not. The only way back is the backup `update` takes first: note its name, which `update` prints (`/backups/afkfleet-backup-….db`), and copy the file away from the backups' folder if you want that way for longer than `backup_keep` newer backups last (14 days by default), since it's removed like any other. The steps are under **Going back from the release after 0.5.1** below.
 - **The server goes first:** [agents on other hosts](#agents-on-other-hosts) update after it, with the same two commands.
 - **Agents older than 0.1.2 never renew their certificate.** Update each before its certificate ends, 60 days after it enrolled ([Agents' certificates](#agents-certificates)): it renews at its first connection. An agent on 0.1.2 beside a server that's still older keeps running, logs "the server doesn't renew certificates yet" and renews within an hour of the server's update.
 - **The app from 0.1.2 on asks for the password once, at login.** Only a new password and a new authenticator ask again ([ADR-0028](adr/0028-a-session-is-enough.md)). An app on 0.1.2 beside a server that's still older says "This server is older than the app and still asks for your password here. Ask its owner to update it." where the older server wants the password: update the server. An older app beside a server on 0.1.2 works, and already without those prompts.
@@ -378,24 +379,43 @@ sh setup.sh update
   - **A chat line or command behind `hotbar.select`** goes out once the server has said that it has the new slot, about one trip there and back, or it isn't sent: after a second without that word, and where the bot is on another slot by then. The script's log says which. Up to 0.5.0 the server could run the command with the item of the slot before. A login lobby that keeps no hotbar still gets its `/login`.
   - **What a script or a mode asked for on one server isn't done on the next** when a proxy moves the bot: a chat line, a hotbar selection, a press, a look, a drop, a use or a mount that the move overtakes isn't sent, and the script's log says "the bot wasn't in a world". Letting go of a key or a button is always done.
   - **The bundled auction lister** can no longer list the item of the slot before, and it collects its expired listings on a server that lists without a confirm screen too. A script that sends its command from a short timer, as 0.5.0's notes advised, can send it right behind `hotbar.select` again; the timer does no harm.
-- **Going back from 0.5.1 to 0.5.0** needs no restore either: no release since 0.1.0 has added a migration, and 0.5.1's compose files are 0.5.0's. It is the same steps as **Going back from 0.3.0 to 0.2.1** below, with two differences: no mode needs switching off and no bot needs a reset, and the two lines are the images v0.5.0's release page names:
+- **Going back from the release after 0.5.1 to 0.5.1 needs the restore of the backup `update` took.** On the changed database 0.5.1's server doesn't start: "the database has migration 22, which this server doesn't know: a newer server migrated it".
+
+  **What's lost** is everything since that backup: accounts linked, bots and their settings, modes, users, grants, chat and the audit log. An account whose refresh token Microsoft renewed since may say that it has to be linked again.
+  1. **Every agent on another host that was updated:** the agent's line below into its folder's `.env`, then the start there. Success: every service healthy.
+     ```ini
+     AFKFLEET_SERVER_IMAGE=<the server's image, from v0.5.1's release page>
+     AFKFLEET_AGENT_IMAGE=<the agent's image, from v0.5.1's release page>
+     ```
+     ```sh
+     docker compose up --detach --wait
+     ```
+  2. **The server's host:** both lines into `.env`, the images v0.5.1's release page names under "Server images:". Don't start anything yet.
+  3. **The restore,** with the backup's name. It stops the server, puts the backup in place and starts afkfleet from the two images. Success: `ok: afkfleet runs on afkfleet-backup-….db`.
+     ```sh
+     sh setup.sh restore afkfleet-backup-YYYYMMDDTHHMMSSZ.db
+     ```
+     If the new server wasn't running when you began, it ends with the server stopped and says what to do before you start it ([Restoring a backup](#restoring-a-backup), **After a crash**).
+  - **"the backup is from a newer server than this one"** means the backup was taken after the update: put the old database back with the command it prints, then restore an older backup.
+  - **Then** redo in the app what [Restoring a backup](#restoring-a-backup) lists. Apps keep their version. To update again, remove the two lines and run `update`.
+- **Going back from 0.5.1 to 0.5.0** needs no restore: no release from 0.1.0 to 0.5.1 has added a migration, and 0.5.1's compose files are 0.5.0's. It is the same steps as **Going back from 0.3.0 to 0.2.1** below, with two differences: no mode needs switching off and no bot needs a reset, and the two lines are the images v0.5.0's release page names:
   ```ini
   AFKFLEET_SERVER_IMAGE=ghcr.io/noah-gabel/afkfleet-server:0.5.0@sha256:5b903a66534905319a7203139defb59f801da5a3e90ffb14f2b430fea7181b7f
   AFKFLEET_AGENT_IMAGE=ghcr.io/noah-gabel/afkfleet-agent:0.5.0@sha256:9657f2edf13980f5ded844404a0c7b2bd8d35006c7ea8d1ca58c4ab8d41526ad
   ```
   The Minecraft servers stay as they are, and apps keep 0.5.1. The bots have 0.5.0's faults again: behind a proxy a banned bot keeps coming back, and a command behind `hotbar.select` can act on the item of the slot before unless it's sent from a short timer.
-- **Going back from 0.5.0 to 0.4.1** needs no restore either: no release since 0.1.0 has added a migration, and 0.5.0's compose files are 0.4.1's. It is the same steps as **Going back from 0.3.0 to 0.2.1** below, with two differences: no mode needs switching off, but every bot that shows "Kicked, the reason couldn't be read" is reset first, as **Going back** in general says below; and the two lines are the images v0.4.1's release page names:
+- **Going back from 0.5.0 to 0.4.1** needs no restore either: no release from 0.1.0 to 0.5.1 has added a migration, and 0.5.0's compose files are 0.4.1's. It is the same steps as **Going back from 0.3.0 to 0.2.1** below, with two differences: no mode needs switching off, but every bot that shows "Kicked, the reason couldn't be read" is reset first, as **Going back** in general says below; and the two lines are the images v0.4.1's release page names:
   ```ini
   AFKFLEET_SERVER_IMAGE=ghcr.io/noah-gabel/afkfleet-server:0.4.1@sha256:ab103bb5419765ef41b43b342842bc7ea4e55c7082d83871a32e27faf46992cb
   AFKFLEET_AGENT_IMAGE=ghcr.io/noah-gabel/afkfleet-agent:0.4.1@sha256:257c6ed9595083e7e0064decf865ddcac1e6f384fcfebec3fe326673d80fd0a4
   ```
   The Minecraft servers stay as they are. Apps keep 0.5.0 and say "No live values come for this bot."
-- **Going back from 0.4.1 to 0.3.0** needs no restore either: no release since 0.1.0 has added a migration, and 0.4.1's compose files are 0.3.0's. It is the same steps as **Going back from 0.3.0 to 0.2.1** below, with three differences: switch the bots off every mode that uses level 3 first; move the Minecraft servers back to 26.1 with the agents; and the two lines are the images v0.3.0's release page names:
+- **Going back from 0.4.1 to 0.3.0** needs no restore either: no release from 0.1.0 to 0.5.1 has added a migration, and 0.4.1's compose files are 0.3.0's. It is the same steps as **Going back from 0.3.0 to 0.2.1** below, with three differences: switch the bots off every mode that uses level 3 first; move the Minecraft servers back to 26.1 with the agents; and the two lines are the images v0.3.0's release page names:
   ```ini
   AFKFLEET_SERVER_IMAGE=ghcr.io/noah-gabel/afkfleet-server:0.3.0@sha256:663de0e8dd21c4c82d558ac26ad6b6d22856bc4c33a7549102902d1c022dede5
   AFKFLEET_AGENT_IMAGE=ghcr.io/noah-gabel/afkfleet-agent:0.3.0@sha256:1c7cf7be2be73f9079e1305ce3b51fac6dd969c06be2e5b74aa6123eb46c5714
   ```
-- **Going back from 0.3.0 to 0.2.1** needs no restore: no release since 0.1.0 has added a migration, so 0.2.1 reads the database as it is, and 0.3.0's compose files are 0.2.1's. `.env` names 0.2.1's images, in the update's reverse order:
+- **Going back from 0.3.0 to 0.2.1** needs no restore: no release from 0.1.0 to 0.5.1 has added a migration, so 0.2.1 reads the database as it is, and 0.3.0's compose files are 0.2.1's. `.env` names 0.2.1's images, in the update's reverse order:
   1. **In the app,** switch the bots off every mode that uses level 2: 0.2.1 reads such a mode as corrupt.
   2. **Every agent on another host that runs 0.3.0:** the agent's line below into its folder's `.env`, then the commands below.
   3. **The server's host:** both lines into `.env`, then the same commands.
@@ -411,7 +431,7 @@ sh setup.sh update
   docker compose ps
   ```
   Apps keep their version, since an app never installs an older one: beside 0.2.1 they show an error where they ask for what it lacks, such as a bot's "What it sees". To update again, remove the lines and run `update` as above, on the server's host first.
-- **Going back** in general is never an older `fetch`, which refuses: it's the older release's images named in `.env`, as above. If [the translator](#the-translator-to-bedrock-edition) is on and you go back to 0.5.1 or older, turn it off first: the folder keeps the newer release's files, so it would run on beside an agent that doesn't know it. A server rolled back past a mode feature reads such modes as corrupt: switch the bots off them, or delete them, before you go back. A server rolled back to 0.4.1 or older can't read a bot that failed with "Kicked, the reason couldn't be read" either, and answers its bots list with an error while one is stored: reset every such bot before you go back ([ADR-0062](adr/0062-a-packet-azalea-cant-read.md), U4).
+- **Going back** in general is never an older `fetch`, which refuses: it's the older release's images named in `.env`, as above, and to 0.5.1 or older from a newer release the backup's restore with them. If [the translator](#the-translator-to-bedrock-edition) is on and you go back to 0.5.1 or older, turn it off first: the folder keeps the newer release's files, so it would run on beside an agent that doesn't know it. A server rolled back past a mode feature reads such modes as corrupt: switch the bots off them, or delete them, before you go back. A server rolled back to 0.4.1 or older can't read a bot that failed with "Kicked, the reason couldn't be read" either, and answers its bots list with an error while one is stored: reset every such bot before you go back ([ADR-0062](adr/0062-a-packet-azalea-cant-read.md), U4).
 - **When `fetch` stops halfway** it leaves `.afkfleet-fetch` for a look and says why; `RELEASE` still names the old release. Fix what it named, then remove the folder and fetch again. Success: as above.
   ```sh
   rm -r .afkfleet-fetch
