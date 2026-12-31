@@ -21,7 +21,8 @@ use super::limits::Limits;
 use super::request::RequestError;
 use super::samples::{ANSWER, OFFER};
 use super::servers::{
-    Authority, Greeting, Heard, Names, Said, Server, loopback, patient, reply, with_headers,
+    Authority, Greeting, Heard, Names, Said, Server, loopback, on_one_port, patient, reply,
+    with_headers,
 };
 use super::{Gate, GateSettings, Gates, Roots};
 
@@ -270,10 +271,11 @@ async fn an_address_that_speaks_tls_is_never_asked_in_plain_http(
 ) {
     let authority = Authority::new();
     let peer = UdpSocket::bind(at(1)).await.unwrap();
-    let closes = Server::start(at(2), Greeting::Says(b""), |_| Said::Whole(Vec::new()));
+    let [closes, speaks] = on_one_port([loopback(2), loopback(1)]);
+    let closes = Server::listening(closes, Greeting::Says(b""), |_| Said::Whole(Vec::new()));
     let port = closes.address.port();
-    let speaks = Server::start(
-        SocketAddr::new(loopback(1), port),
+    let speaks = Server::listening(
+        speaks,
         authority.tls(&[NAME], VALID),
         joins(answer(peer.local_addr().unwrap())),
     );
@@ -305,18 +307,13 @@ async fn an_address_that_speaks_tls_is_never_asked_in_plain_http(
 #[tokio::test]
 async fn a_bad_certificate_beside_an_address_without_tls_ends_the_gate() {
     let authority = Authority::new();
-    let closes = Server::start(at(2), Greeting::Says(b""), |_| Said::Whole(Vec::new()));
+    let [closes, anothers, willing] = on_one_port([loopback(2), loopback(1), loopback(3)]);
+    let closes = Server::listening(closes, Greeting::Says(b""), |_| Said::Whole(Vec::new()));
     let port = closes.address.port();
-    let anothers = Server::start(
-        SocketAddr::new(loopback(1), port),
-        Authority::new().tls(&[NAME], VALID),
-        |_| reply("200 OK", ""),
-    );
-    let willing = Server::start(
-        SocketAddr::new(loopback(3), port),
-        Greeting::Says(b""),
-        |_| reply("200 OK", ""),
-    );
+    let anothers = Server::listening(anothers, Authority::new().tls(&[NAME], VALID), |_| {
+        reply("200 OK", "")
+    });
+    let willing = Server::listening(willing, Greeting::Says(b""), |_| reply("200 OK", ""));
     let world = World::new(
         &settings(&authority),
         &[&[loopback(2), loopback(1), loopback(3)]],
@@ -338,15 +335,10 @@ async fn a_bad_certificate_beside_an_address_without_tls_ends_the_gate() {
 #[tokio::test]
 async fn an_offer_never_goes_plain_after_an_https_question() {
     let authority = Authority::new();
-    let tls = Server::start(at(1), authority.tls(&[NAME], VALID), |_| {
-        reply("200 OK", "")
-    });
+    let [tls, plain] = on_one_port([loopback(1), loopback(2)]);
+    let tls = Server::listening(tls, authority.tls(&[NAME], VALID), |_| reply("200 OK", ""));
     let port = tls.address.port();
-    let plain = Server::start(
-        SocketAddr::new(loopback(2), port),
-        Greeting::Says(b""),
-        |_| reply("200 OK", ""),
-    );
+    let plain = Server::listening(plain, Greeting::Says(b""), |_| reply("200 OK", ""));
     // Open, question, offer: each looks the name up.
     let world = World::new(
         &settings(&authority),
@@ -731,13 +723,10 @@ async fn a_plain_offer_goes_to_the_address_that_said_yes() {
     let authority = Authority::new();
     let peer = UdpSocket::bind(at(1)).await.unwrap();
     let answer = answer(peer.local_addr().unwrap());
-    let server = Server::start(at(1), Greeting::Says(b""), joins(answer));
+    let [server, other] = on_one_port([loopback(1), loopback(2)]);
+    let server = Server::listening(server, Greeting::Says(b""), joins(answer));
     let port = server.address.port();
-    let other = Server::start(
-        SocketAddr::new(loopback(2), port),
-        Greeting::Says(b""),
-        |_| reply("200 OK", ""),
-    );
+    let other = Server::listening(other, Greeting::Says(b""), |_| reply("200 OK", ""));
     // Open, the question, and any lookup after that.
     let here: &[IpAddr] = &[loopback(1)];
     let world = World::new(&settings(&authority), &[here, here, &[loopback(2)]]);

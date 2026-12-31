@@ -158,6 +158,48 @@ pub(super) fn with_headers(status: &str, headers: &str, body: &str) -> Said {
 
 type Plan = dyn Fn(&Heard) -> Said + Send + Sync;
 
+/// How often [`on_one_port`] tries another port.
+const PORTS_TRIED: usize = 64;
+
+/// Listeners on one port, one at each of `hosts`: for a name that leads to
+/// several addresses. The system picks the port for the first. Another test,
+/// in a process of its own, may hold that port at a later address; then all
+/// are let go and another port is tried, where binding the later ones to a
+/// port chosen before could only fail.
+pub(super) fn on_one_port<const N: usize>(hosts: [IpAddr; N]) -> [TcpListener; N] {
+    on_one_port_by(hosts, |host, port| {
+        TcpListener::bind(SocketAddr::new(host, port))
+    })
+}
+
+/// [`on_one_port`], binding through `bind`.
+fn on_one_port_by<const N: usize>(
+    hosts: [IpAddr; N],
+    mut bind: impl FnMut(IpAddr, u16) -> io::Result<TcpListener>,
+) -> [TcpListener; N] {
+    for _ in 0..PORTS_TRIED {
+        let mut port = 0;
+        let mut bound = Vec::with_capacity(N);
+        for host in hosts {
+            match bind(host, port) {
+                Ok(listener) => {
+                    // The first one's port is the one the others are asked for.
+                    if bound.is_empty() {
+                        port = listener.local_addr().unwrap().port();
+                    }
+                    bound.push(listener);
+                }
+                Err(fault) if fault.kind() == io::ErrorKind::AddrInUse => break,
+                Err(fault) => panic!("{host}: {fault}"),
+            }
+        }
+        if let Ok(all) = <[TcpListener; N]>::try_from(bound) {
+            return all;
+        }
+    }
+    panic!("no port was free at every one of {hosts:?} in {PORTS_TRIED} tries");
+}
+
 /// A running server.
 pub(super) struct Server {
     pub(super) address: SocketAddr,
@@ -176,7 +218,15 @@ impl Server {
         greeting: Greeting,
         plan: impl Fn(&Heard) -> Said + Send + Sync + 'static,
     ) -> Self {
-        let listener = TcpListener::bind(at).unwrap();
+        Self::listening(TcpListener::bind(at).unwrap(), greeting, plan)
+    }
+
+    /// A server on `listener`, which is bound already: see [`on_one_port`].
+    pub(super) fn listening(
+        listener: TcpListener,
+        greeting: Greeting,
+        plan: impl Fn(&Heard) -> Said + Send + Sync + 'static,
+    ) -> Self {
         let address = listener.local_addr().unwrap();
         let heard = Arc::new(Mutex::default());
         let connections = Arc::new(AtomicUsize::new(0));
@@ -368,4 +418,44 @@ impl Lookup for Arc<Names> {
         };
         ready(answer.ok_or_else(|| io::Error::other("no such host")))
     }
+}
+
+/// A port that another test holds at the second address costs a try, not the
+/// test: both listeners are let go, and the next try starts from a port of the
+/// system's choice again.
+#[test]
+fn a_port_taken_at_a_later_address_is_let_go_and_another_is_tried() {
+    let mut asked = Vec::new();
+    let mut taken_once = false;
+
+    let [first, _second] = on_one_port_by([loopback(1), loopback(2)], |host, port| {
+        asked.push((host, port));
+        if host == loopback(2) && !taken_once {
+            taken_once = true;
+            return Err(io::Error::from(io::ErrorKind::AddrInUse));
+        }
+        // The stand-in for the later address binds wherever it's free, so this
+        // test can't meet a port that really is taken.
+        let port = if host == loopback(1) { port } else { 0 };
+        TcpListener::bind(SocketAddr::new(host, port))
+    });
+
+    let port = first.local_addr().unwrap().port();
+    let hosts: Vec<IpAddr> = asked.iter().map(|(host, _)| *host).collect();
+    assert_eq!(hosts, [loopback(1), loopback(2), loopback(1), loopback(2)]);
+    let fresh: Vec<bool> = asked.iter().map(|(_, port)| *port == 0).collect();
+    assert_eq!(fresh, [true, false, true, false]);
+    assert_eq!(asked.last(), Some(&(loopback(2), port)));
+}
+
+/// A fault that isn't a taken port isn't tried away.
+#[test]
+#[should_panic(expected = "127.0.0.2")]
+fn another_fault_than_a_taken_port_ends_the_test() {
+    let _: [TcpListener; 2] = on_one_port_by([loopback(1), loopback(2)], |host, port| {
+        if host == loopback(2) {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        TcpListener::bind(SocketAddr::new(host, port))
+    });
 }
