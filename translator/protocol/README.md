@@ -9,6 +9,7 @@ The files beside this one are the same words as bytes. Each side's tests read th
 | `login.hex` | one login message, a field a line |
 | `question.http`, `question-answered.http` | the first request to the gate and its answer |
 | `offer.http`, `offer-answered.http` | the second one and its answer; the offer's body isn't in the file |
+| `channel.hex` | the channel's messages (E), one a line: four to the agent, then the one to the plugin |
 
 A line of an `.http` file ends with a line feed here and with CR LF on the wire. Everything in the files is made up. The private number in `login.hex` was drawn for this file and is used nowhere else.
 

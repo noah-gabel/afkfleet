@@ -47,6 +47,7 @@ final class Handlers {
         wrap(up, ServerboundPackets26_3.CONTAINER_CLOSE, Clicks::close);
         wrap(up, ServerboundPackets26_3.CLIENT_COMMAND, Answers::command);
         wrap(up, ServerboundPackets26_3.PLAYER_ACTION, Drops::action);
+        wrap(up, ServerboundPackets26_3.CUSTOM_PAYLOAD, Talk::told);
         wrap(up, ServerboundLoginPackets.HELLO, Handlers::hello);
 
         Via.getManager().getProviders().use(NettyPipelineProvider.class, new Batches.Provider());

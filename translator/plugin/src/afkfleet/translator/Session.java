@@ -39,6 +39,8 @@ final class Session implements StorableObject {
     private final Deque<Consumer<Runnable>> acts = new ArrayDeque<>();
     /** The one that came last. */
     Consumer<Runnable> last;
+    /** How many clicks a tick may take, as the agent said last. 0: it said nothing of it. */
+    int clicksATick;
     /** When the last group of shift-clicks went out, and when the last shift-click came in. */
     long groupSent;
     long shiftCame;

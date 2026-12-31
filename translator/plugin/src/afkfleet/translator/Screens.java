@@ -64,7 +64,10 @@ final class Screens {
                 : new Place(inventory.getInventoryContainer(), own - 27, ContainerEnumName.HotbarContainer);
     }
 
-    /** Kept back until the first content comes: only that tells how many rows there are. */
+    /**
+     * A chest is kept back until its first content comes: only that tells how many rows there are. Every other
+     * window is closed again and told to the agent, but for the bot's own inventory, which the server may open.
+     */
     static PacketHandler open(final PacketHandler before) {
         return wrapper -> {
             final byte id = wrapper.passthrough(Types.BYTE);
@@ -72,6 +75,12 @@ final class Screens {
             final BlockPosition position = wrapper.passthrough(BedrockTypes.BLOCK_POSITION);
             final Session session = Session.of(wrapper.user());
             final InventoryTracker inventory = session.inventory();
+            if (type != null && type != ContainerType.CONTAINER && type != ContainerType.INVENTORY && !inventory.isAnyScreenOpen()) {
+                wrapper.cancel();
+                PacketFactory.sendBedrockContainerClose(session.user, id, ContainerType.NONE);
+                Talk.closed(session.user, type);
+                return;
+            }
             if (type != ContainerType.CONTAINER) {
                 wrapper.resetReader();
                 before.handle(wrapper);

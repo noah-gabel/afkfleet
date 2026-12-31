@@ -2,6 +2,7 @@ package afkfleet.translator;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.Objects;
 import java.util.UUID;
 
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
@@ -235,7 +236,7 @@ final class Answers {
         });
         this.session.later(this.answers == null ? TRIAL_MS : LOST_MS, () -> {
             if (this.asked && question == this.questions) {
-                this.answers = false;
+                this.know(false);
                 this.asked = false;
                 this.wanted = 0;
                 this.lower = 0;
@@ -264,13 +265,21 @@ final class Answers {
         this.asked = false;
         this.wanted = 0;
         this.lower = 0;
-        this.answers = null;
+        this.know(null);
         final int world = ++this.worlds;
         this.session.later(AGAIN_MS, () -> {
             if (world == this.worlds) {
                 this.ask();
             }
         });
+    }
+
+    /** The agent is told of every change. */
+    private void know(final Boolean answers) {
+        if (!Objects.equals(this.answers, answers)) {
+            this.answers = answers;
+            Talk.answers(this.session.user, answers);
+        }
     }
 
     private void askForDistance(final int distance) {
@@ -299,7 +308,7 @@ final class Answers {
         this.distance = now;
         if (this.asked && (now == this.wanted || now == this.lower)) {
             this.wanted = 0;
-            this.answers = true;
+            this.know(true);
             this.asked = false;
             this.through(this.askedBehind);
             return;

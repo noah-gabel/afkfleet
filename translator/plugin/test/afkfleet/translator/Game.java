@@ -97,6 +97,11 @@ final class Game {
         return ((EmbeddedChannel) user.getChannel()).readOutbound();
     }
 
+    /** The next packet that went to the bot on such a connection, by the plugin's own hand, or null. */
+    static ByteBuf toBot(final UserConnection user) {
+        return ((EmbeddedChannel) user.getChannel()).readInbound();
+    }
+
     static void string(final ByteBuf to, final String text) {
         final byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         BedrockTypes.UNSIGNED_VAR_INT.writePrimitive(to, bytes.length);
