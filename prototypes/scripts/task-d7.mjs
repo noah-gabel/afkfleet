@@ -2,9 +2,10 @@
 // play as it for a moment, leave it somewhere else, and give it back. Does it go on selling?" By mouse and by
 // the keys alone, at both sizes, counting what it takes in the app: the clicks, the drags, how far something is
 // scrolled, the Tab key and the other keys. What the person does in their own game is pretended and isn't
-// counted. The first question is answered once Fieldmouse is in the picture with its name, and it's told whether
-// it was there without the camera being moved; the second once the page says that the job waits, and then it's
-// looked at for a while whether that's true. Every stop of the Tab key has to show its focus whole. The friends'
+// counted. The first question is answered by the words under the picture; it's told whether they're there at
+// once, whether Fieldmouse is in the picture at once too, and what it takes to bring it there where it isn't.
+// The second is answered once the page says that the job waits, and then it's looked at for a while whether
+// that's true. Every stop of the Tab key has to show its focus whole. The friends'
 // file is dark at 800×600 and light at 1100×720, the user's own the other way round.
 //
 // Run `pnpm single` first, then from this folder: `node scripts/task-d7.mjs`; with `mine`, in the user's own
@@ -54,6 +55,7 @@ async function plays(page) {
     page,
     async () => (await named(page, "give-back").count()) > 0,
     "they're in, and can give it back",
+    25,
   );
   await page.waitForTimeout(800);
   await game(page, "Walk 40 blocks away");
@@ -69,7 +71,7 @@ async function answer(page, way) {
   await page.waitForTimeout(12_000);
   if (way === "page") {
     const line = await wordsOf(page, "job-line");
-    if (!/isn't selling/.test(line)) {
+    if (!/not on its spot/.test(line)) {
       throw new Error(`the job's line says “${line}”`);
     }
   }
@@ -79,8 +81,19 @@ async function answer(page, way) {
   return said;
 }
 
+/** Whether the words name who's near, and can be read without scrolling. */
+const isSaid = async (page) => {
+  const words = named(page, "who-is-near").first();
+  if ((await words.count()) === 0 || !/Fieldmouse/.test(await words.innerText())) {
+    return false;
+  }
+  const [box, window] = [await words.boundingBox(), await app(page).boundingBox()];
+  return box.y >= window.y && box.y + box.height <= window.y + window.height;
+};
+
 async function byMouse(page, way) {
   const count = { clicks: 0, drags: 0, scrolled: 0 };
+  const words = await isSaid(page);
   const isThere = await isNear(page);
   // A drag from one side of the picture to the other, until somebody is in it.
   while (!(await isNear(page))) {
@@ -106,7 +119,7 @@ async function byMouse(page, way) {
   await click("play-as");
   await plays(page);
   await click("give-back");
-  return { ...count, isThere, said: await answer(page, way) };
+  return { ...count, words, isThere, said: await answer(page, way) };
 }
 
 async function byKeys(page, way, where) {
@@ -201,8 +214,8 @@ const WINDOWS = isMine
 const said = [
   `# D7's task${isMine ? ", in the user's own file" : ""}`,
   "",
-  "| Option | Playing | Window | Fieldmouse in the picture at once | Clicks | Drags | Scrolled | By keys: Tab | By keys: other keys |",
-  "|---|---|---|---|---|---|---|---|---|",
+  "| Option | Playing | Window | Who's near, in words at once | Fieldmouse in the picture at once | Clicks | Drags to see it too | Scrolled | By keys: Tab | By keys: other keys |",
+  "|---|---|---|---|---|---|---|---|---|---|",
 ];
 for (const option of asked) {
   for (const [way, wayName] of Object.entries(WAYS)) {
@@ -211,13 +224,17 @@ for (const option of asked) {
       const at = `${NAMES[option]}, ${wayName}, ${size}, ${t}`;
       const choices = { o: option, playing: way, w, t };
       const mouse = await run(`${at}, by mouse`, choices, (page) => byMouse(page, way));
+      if (mouse?.words === false) {
+        failed.push(`${at}: the words don't say at once who's near`);
+      }
       const keys = await run(`${at}, by keys`, choices, (page) =>
         byKeys(page, way, `${at}, by keys`),
       );
-      const [there, clicks, drags, far] =
+      const [words, there, clicks, drags, far] =
         mouse === null
-          ? ["not done", "", "", ""]
+          ? ["not done", "", "", "", ""]
           : [
+              mouse.words ? "yes" : "no",
               mouse.isThere ? "yes" : "no",
               mouse.clicks,
               mouse.drags,
@@ -225,7 +242,7 @@ for (const option of asked) {
             ];
       const [tabs, others] = keys === null ? ["not done", ""] : [keys.tabs, keys.others];
       said.push(
-        `| ${NAMES[option]} | ${wayName} | ${size}, ${t} | ${there} | ${clicks} | ${drags} | ${far} | ${tabs} | ${others} |`,
+        `| ${NAMES[option]} | ${wayName} | ${size}, ${t} | ${words} | ${there} | ${clicks} | ${drags} | ${far} | ${tabs} | ${others} |`,
       );
     }
   }

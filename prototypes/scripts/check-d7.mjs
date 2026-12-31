@@ -11,14 +11,23 @@
 // it, so rather in pieces.
 import { resolve } from "node:path";
 import process from "node:process";
+import { BEDROCK } from "./check-d7-bedrock.mjs";
+import { SAID } from "./check-d7-said.mjs";
 import {
   bar,
   coloursOf,
+  count,
   drawnOf,
+  expect,
   game,
   isNear,
+  isThere,
+  joined,
   make,
+  NEAR,
+  overOf,
   press,
+  rowOf,
   seenIn,
   until,
   untilDrawn,
@@ -28,48 +37,8 @@ import {
 } from "./d7.mjs";
 import { app, chromium, FILE, load, named } from "./edge.mjs";
 
-function expect(isSo, words) {
-  if (!isSo) {
-    throw new Error(words);
-  }
-}
 /** What the bar calls the Owner's right. */
 const MANAGE = "Manage (the Owner)";
-const count = (page, name) => named(page, name).count();
-const isThere = async (page, name) => (await count(page, name)) > 0;
-
-/** BerryBot's row in the column. */
-const rowOf = (page) =>
-  named(page, "bot-row").and(page.locator('[aria-label^="BerryBot"]')).first();
-
-/** The person's game has joined. */
-async function joined(page) {
-  await press(page, "play-as");
-  await until(page, () => isThere(page, "on-its-way"), "their Minecraft is on its way");
-  await game(page, "Your Minecraft joins");
-  await until(page, () => isThere(page, "give-back"), "they're in");
-  // Right after it has become “Give it back”, a press on the button does nothing.
-  await page.waitForTimeout(750);
-}
-/** What came of it, once it's said. */
-const overOf = (page, seconds = 8) =>
-  until(
-    page,
-    async () => {
-      const over = named(page, "game-over").first();
-      return (await over.count()) === 0
-        ? null
-        : {
-            after: await over.getAttribute("data-after"),
-            how: (await wordsOf(page, "how-it-ended")) ?? "",
-            where: await wordsOf(page, "where-it-is"),
-            again: await isThere(page, "play-again"),
-            here: await isThere(page, "use-here"),
-          };
-    },
-    "it says what came of it",
-    seconds,
-  );
 
 /** Every way a game ends, what makes it end so, and what has to be said then. */
 const ENDS = {
@@ -81,7 +50,8 @@ const ENDS = {
     },
     after: "spot",
     how: /^$/,
-    where: /^BerryBot is back on its spot and goes on/,
+    // Whether it had rested by then is a matter of a moment.
+    where: /^BerryBot is on its spot(\. Its job goes on in a few seconds|, and its job goes on)\.$/,
   },
   "away from its spot": {
     does: async (page) => {
@@ -90,7 +60,7 @@ const ENDS = {
     },
     after: "off",
     how: /^$/,
-    where: /^You left BerryBot 40 blocks from its spot\. Its job waits\.$/,
+    where: /^BerryBot is 40 blocks from its spot\. Its job waits until somebody brings it back\.$/,
     again: true,
     here: true,
   },
@@ -101,7 +71,8 @@ const ENDS = {
     },
     after: "world",
     how: /^$/,
-    where: /^It's in the lobby\. Its job waits/,
+    where:
+      /^BerryBot is in the lobby\. Its job waits until somebody brings it back to the farm world\.$/,
     again: true,
   },
   "without its tool": {
@@ -111,7 +82,7 @@ const ENDS = {
     },
     after: "tool",
     how: /^$/,
-    where: /^Its job needs sweet berries in its first slot/,
+    where: /^BerryBot needs sweet berries in its first slot\. Its job waits until they're there\.$/,
     again: true,
   },
   "by closing the game": {
@@ -121,14 +92,15 @@ const ENDS = {
     },
     after: "off",
     how: /^$/,
-    where: /^You left BerryBot 40 blocks/,
+    where: /^BerryBot is 40 blocks from its spot/,
     again: true,
     here: true,
   },
-  "taken by sam": {
-    does: (page) => make(page, "sam takes it back (while you play)"),
+  "ended by sam": {
+    does: (page) => make(page, "sam ends your game (while you play)"),
     after: "spot",
-    how: /^sam took BerryBot back, which ended your game\.$/,
+    // sam never had it: that isn't “took it back”.
+    how: /^sam ended your game as BerryBot\.$/,
     where: /^BerryBot is on its spot/,
   },
   stopped: {
@@ -149,21 +121,33 @@ const ENDS = {
       }
     },
     after: "stopped",
-    how: /^You stopped BerryBot, which ended your game\.$/,
-    where: /^Its job waits until somebody starts it/,
+    how: /^You stopped BerryBot, and that ended your game\.$/,
+    where: /^BerryBot has left the server, and does nothing until somebody starts it\.$/,
   },
   stalled: {
     does: (page) => game(page, "The connection stalls"),
     says: "play-stalled",
     after: "spot",
-    how: /^Your game's connection stalled/,
+    how: /^Your game's connection didn't come back, so BerryBot was given back\.$/,
     where: /^BerryBot is on its spot/,
   },
-  kicked: {
-    does: (page) => make(page, "HugoSMP kicks BerryBot"),
+  "kicked: it restarts": {
+    does: (page) => make(page, "HugoSMP kicks BerryBot: it restarts"),
     after: "gone",
-    how: /^HugoSMP kicked BerryBot, which ended your game\.$/,
-    where: /^It joins again by itself/,
+    how: /^HugoSMP restarted\. BerryBot joins again by itself\.$/,
+    where: /^Its job goes on once it's back\.$/,
+  },
+  "kicked: its account joined elsewhere": {
+    does: (page) => make(page, "HugoSMP kicks BerryBot: somebody joined with its account"),
+    after: "stopped",
+    how: /^Somebody joined with BerryBot's account\. It waits until you start it again\.$/,
+    where: /^$/,
+  },
+  "kicked: it's banned": {
+    does: (page) => make(page, "HugoSMP kicks BerryBot: it's banned"),
+    after: "stopped",
+    how: /^HugoSMP refused BerryBot\. It said:/,
+    where: /^$/,
   },
   "at the death screen": {
     does: async (page) => {
@@ -172,8 +156,8 @@ const ENDS = {
       await game(page, "Leave the game");
     },
     after: null,
-    how: /^You left at the death screen/,
-    where: /./,
+    how: /^$/,
+    where: /^BerryBot died, and came back to life where the server puts everybody\./,
   },
 };
 
@@ -188,7 +172,7 @@ const placesOf = (page) =>
       "job-line",
       "rooms",
       "room-chat",
-      "view-place",
+      "under-view",
       "view-grip",
       "view-about",
       "fill-window",
@@ -234,6 +218,11 @@ const THEIRS = new Set([
   "give-back",
   "take-back",
   "power-button",
+  // What it says to whoever may not is looked at in “restart”.
+  "restart-button",
+  "not-mine",
+  "its-eyes",
+  "its-own",
   "back",
   "fill-window",
   "view-about",
@@ -241,8 +230,6 @@ const THEIRS = new Set([
   "to-this-pc",
   "zoom-in",
   "zoom-out",
-  "window-large",
-  "map-large",
   "room-job",
   "room-inventory",
   "room-chat",
@@ -296,7 +283,7 @@ const CHECKS = {
         expect(now.calls === from.calls, `with ${right} it draws on`);
         const said = (await wordsOf(page, "view-needs")) ?? "";
         expect(
-          /you need Manage/.test(said) && /alex can give it to you/.test(said),
+          /takes the right “Manage”/.test(said) && /alex can give it to you/.test(said),
           `with ${right} it says “${said}”`,
         );
         for (const name of ["play-as", "fill-window", "view-grip", "take-back"]) {
@@ -412,7 +399,7 @@ const CHECKS = {
       };
       const back = () => untilDrawn(page, option);
       await make(page, "Its machine is too old for the view");
-      await says("too old", /runs on is too old/, /An admin has to update it/);
+      await says("too old", /machine is too old/, /An admin has to update it/);
       await make(page, "Its machine was updated for the view");
       await back();
       await make(page, "BerryBot changes worlds");
@@ -423,11 +410,14 @@ const CHECKS = {
         "in the lobby Fieldmouse is still there",
       );
       await make(page, "All of the machine's views are in use");
-      await says("all in use", /2 others are watching bots/, /Try again in a moment/);
-      expect(await isThere(page, "view-again"), "there's no “Try again”");
+      await says(
+        "all in use",
+        /^BerryBot's machine can't send another live view right now\./,
+        /Try again$/,
+      );
       await press(page, "view-again");
       expect(
-        /still watching/.test((await wordsOf(page, "note")) ?? ""),
+        /can't send another/.test((await wordsOf(page, "note")) ?? ""),
         "too early it says nothing",
       );
       await make(page, "sam plays as this bot");
@@ -436,9 +426,14 @@ const CHECKS = {
       await page.waitForTimeout(24_000);
       await press(page, "view-again");
       await back();
-      await make(page, "Another window of yours uses all your views");
-      await says("one's own window", /Another window of yours/, /Leave a live view there/);
-      expect(await isThere(page, "view-again"), "there's no “Try again”");
+      await make(page, "Your live view is opened on another PC");
+      await says(
+        "one's own other PC",
+        /^Your live view is open on another PC\./,
+        /Use it here instead$/,
+      );
+      await press(page, "view-again");
+      await back();
     },
   },
   waits: {
@@ -489,10 +484,7 @@ const CHECKS = {
       );
       await make(page, "This PC can't draw the view");
       const cannot = await until(page, () => wordsOf(page, "view-cannot"), "it says it can't");
-      expect(
-        /can't draw the view/.test(cannot) && /another PC/.test(cannot),
-        `can't be drawn: “${cannot}”`,
-      );
+      expect(/^This PC can't draw the view\./.test(cannot), `can't be drawn: “${cannot}”`);
       expect((await drawnOf(page)).kept === 0, "a picture in 3D is still open");
       const isLive = await named(page, "view-live").first().isVisible();
       expect(
@@ -662,7 +654,7 @@ const CHECKS = {
             expect(over.here === (end.here ?? false), `${is}: “Use where…” is ${over.here}`);
           }
           if (name !== "by closing the game") {
-            const words = `${over.how} ${over.where}`;
+            const words = over.all;
             const same = [...texts].find(([key, said]) => said === words && !key.startsWith(name));
             expect(same === undefined, `${is} says the same as ${same?.[0]}`);
             texts.set(is, words);
@@ -730,7 +722,12 @@ const CHECKS = {
         if (stops) {
           await press(page, "power-button");
           const asked = (await wordsOf(page, "bot-header")) ?? "";
-          expect(/ends sam's game/.test(asked), `Stop with ${right} asks “${asked}”`);
+          expect(
+            asked.includes(
+              "This ends sam's game. BerryBot leaves the server and stops selling until somebody starts it.",
+            ),
+            `Stop with ${right} asks “${asked}”`,
+          );
           await press(page, "confirm-no");
           expect(/sam plays/.test(await wordsOf(page, "bot-header")), "Cancel ended the game");
         }
@@ -839,10 +836,15 @@ const CHECKS = {
             );
           }
         }
-        // The one button changes its words, and stays the same one.
-        const now = await page.evaluate(() =>
-          document.activeElement === window.had ? null : document.activeElement?.dataset.name,
-        );
+        // The one button changes its words, and stays the same one; what follows a part that's gone has it.
+        const now = await page.evaluate(() => {
+          const on = document.activeElement;
+          const isWell =
+            on === window.had ||
+            (!window.had.isConnected &&
+              on?.closest('[data-key="game"], [data-name="follows"]') != null);
+          return isWell ? null : (on?.dataset.name ?? on?.tagName);
+        });
         expect(now === null, `${what}: the focus went to “${now}”`);
       };
       await settled();
@@ -853,11 +855,17 @@ const CHECKS = {
         "The view falls behind",
         "sam plays as this bot",
         "sam gives it back",
+        "An invisible player stands beside it",
+        "Fieldmouse goes away",
+        "Fieldmouse comes back",
+        "The graphics are lost",
+        "Nobody touched the view for a while",
         "All of the machine's views are in use",
+        "Your live view is opened on another PC",
         "Its machine is too old for the view",
         "Its machine was updated for the view",
         "BerryBot changes worlds",
-        "HugoSMP kicks BerryBot",
+        "HugoSMP kicks BerryBot: it restarts",
       ]) {
         await stays(what, () => make(page, what));
       }
@@ -872,11 +880,14 @@ const CHECKS = {
       expect(/The bots play on/.test(await app(page).innerText()), "a wrong version isn't told");
       await open(page, {});
       await settled();
+      await make(page, "The next game arrives in the middle of a payout");
       await named(page, "play-as").first().focus();
       await page.keyboard.press("Enter");
       await page.waitForTimeout(1_200);
+      const isIn = () => until(page, () => isThere(page, "give-back"), "they're in", 25);
       const ways = [
-        ["it joins", () => game(page, "Your Minecraft joins")],
+        ["it's there, and waits for the payout", () => game(page, "Your Minecraft joins")],
+        ["it joins", isIn],
         ["it walks away", () => game(page, "Walk 40 blocks away")],
         ["it dies", () => game(page, "Die")],
         ["it respawns", () => game(page, "Respawn")],
@@ -885,14 +896,17 @@ const CHECKS = {
       for (const [what, does, wait] of ways) {
         await stays(what, does, wait);
       }
-      expect((await overOf(page)).how.includes("stalled"), "it wasn't given back by itself");
+      expect(
+        (await overOf(page)).how.includes("didn't come back"),
+        "it wasn't given back by itself",
+      );
       // On the page the button is another one once the game has ended by itself: a press that was meant for
       // “Give it back” must not begin a new game.
       await open(page, {});
       await settled();
       await joined(page);
       const give = await named(page, "give-back").first().elementHandle();
-      await make(page, "sam takes it back (while you play)");
+      await make(page, "sam ends your game (while you play)");
       await give.evaluate((one) => one.click());
       await page.waitForTimeout(500);
       expect(
@@ -922,6 +936,7 @@ const CHECKS = {
         if (await isThere(page, name)) {
           const at = await under(name);
           await game(page, "Your Minecraft joins");
+          await isIn();
           await page.waitForTimeout(700);
           const now = await pressableAt(at);
           expect(
@@ -929,10 +944,10 @@ const CHECKS = {
             `the game joins with the pointer on “${name}”: now it's on “${now}”`,
           );
           const on = await under("give-back");
-          await make(page, "sam takes it back (while you play)");
+          await make(page, "sam ends your game (while you play)");
           await page.waitForTimeout(700);
           const then = await pressableAt(on);
-          expect(then === null, `sam takes it back while one is about to: it's on “${then}”`);
+          expect(then === null, `sam ends it while one is about to: it's on “${then}”`);
           await open(page, { playing: "screen" });
           await settled();
           await press(page, "play-as");
@@ -977,8 +992,11 @@ const CHECKS = {
         `before it joins it says “${said}”`,
       );
       expect(
-        /Starting|Waiting for your Minecraft/.test(await wordsOf(page, "play-as")),
-        "the button doesn't say how far it is",
+        // In A the button has given its place to the words: they say it.
+        /Starting|Waiting for your Minecraft|is on its way/.test(
+          (await wordsOf(page, "play-as")) ?? said,
+        ),
+        "nothing says how far it is",
       );
       await press(page, "cancel-waiting");
       expect(!(await isThere(page, "on-its-way")), "Cancel doesn't end it");
@@ -994,7 +1012,7 @@ const CHECKS = {
   },
   start: {
     says: "it starts the same everywhere: on its spot, selling, nobody plays, somebody behind it",
-    async does(page, option) {
+    async does(page, option, edition) {
       const isSo = async (when) => {
         await untilDrawn(page, option);
         expect(
@@ -1011,9 +1029,11 @@ const CHECKS = {
       await isSo("at first");
       if (option === "a") {
         // Behind it: half a turn away.
-        expect(!(await isNear(page)), "its eyes see what's behind it");
+        // On Bedrock nobody has a name: there it's "Player".
+        const near = edition === "bedrock" ? "Player" : NEAR;
+        expect(!(await isNear(page, near)), "its eyes see what's behind it");
         await named(page, "view-grip").first().focus();
-        for (let i = 0; i < 40 && !(await isNear(page)); i += 1) {
+        for (let i = 0; i < 40 && !(await isNear(page, near)); i += 1) {
           await page.keyboard.press("ArrowRight");
           await page.waitForTimeout(80);
         }
@@ -1039,6 +1059,7 @@ const words = process.argv.slice(2);
 const other = words.find((one) => one.startsWith("--file="));
 const file = other === undefined ? FILE : resolve(other.slice("--file=".length));
 const given = words.filter((one) => !one.startsWith("--"));
+Object.assign(CHECKS, SAID, BEDROCK);
 const OPTIONS = ["a", "b", "c"];
 const EDITIONS = ["java", "bedrock"];
 const all = [...OPTIONS, ...EDITIONS, ...Object.keys(CHECKS)];
@@ -1056,7 +1077,7 @@ let done = 0;
 for (const name of only(Object.keys(CHECKS))) {
   for (const edition of only(EDITIONS)) {
     for (const option of only(OPTIONS)) {
-      const { says, does, choices = {} } = CHECKS[name];
+      const { says, does, choices = {}, isBuilt = true } = CHECKS[name];
       const called = `${name}, ${option.toUpperCase()} on ${edition}: ${says}`;
       const page = await browser.newPage({ viewport: { width: 1500, height: 1050 } });
       await watchDrawing(page);
@@ -1067,15 +1088,19 @@ for (const name of only(Object.keys(CHECKS))) {
           broke.push(line.text());
         }
       });
-      const open = (at, more) =>
-        load(at, file, {
+      const open = (at, more) => {
+        // In the first version a Bedrock bot has neither the view nor playing: the checks look at both as built.
+        const bedrock = isBuilt ? "edition:bedrock,offers:built" : "edition:bedrock";
+        const view = [edition === "bedrock" ? bedrock : "", choices.view, more.view];
+        return load(at, file, {
           topic: "d7",
           o: option,
           w: 800,
-          ...(edition === "bedrock" ? { view: "edition:bedrock" } : {}),
           ...choices,
           ...more,
+          view: view.filter((one) => one).join(),
         });
+      };
       const from = Date.now();
       const took = () => `(${Math.round((Date.now() - from) / 1_000)} s)`;
       try {

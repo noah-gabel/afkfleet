@@ -5,7 +5,8 @@
 import { FARM_WORLD } from "../../shared/world/post";
 import { B, type Block } from "./blocks";
 
-export type LandId = "farm" | "lobby";
+/** `hole`: the farm world again, with a shaft in its ground under whoever fell into it. */
+export type LandId = "farm" | "lobby" | "hole";
 export const landOf = (world: string): LandId => (world === FARM_WORLD ? "farm" : "lobby");
 
 export interface Land {
@@ -21,7 +22,7 @@ export interface Land {
   changes: readonly { x: number; z: number }[];
 }
 
-const GROUND = 63;
+export const GROUND = 63;
 
 type Area = readonly [west: number, north: number, east: number, south: number];
 const isIn = ([west, north, east, south]: Area, x: number, z: number): boolean =>
@@ -209,7 +210,46 @@ const lobby: Land = {
   changes: [],
 };
 
-export const LANDS: Readonly<Record<LandId, Land>> = { farm, lobby };
+const LANDS: Readonly<Record<Exclude<LandId, "hole">, Land>> = { farm, lobby };
+
+/** The farm world with a shaft at (`x`, `z`), three blocks wide and down to where somebody stands at `y`. */
+function holeAt(x: number, y: number, z: number): Land {
+  const isShaft = (bx: number, by: number, bz: number) =>
+    Math.abs(bx - x) <= 1 && Math.abs(bz - z) <= 1 && by >= y && by <= GROUND;
+  return {
+    ...farm,
+    from: y - 2,
+    groundAt: (bx, bz) =>
+      Math.abs(bx - x) <= 1 && Math.abs(bz - z) <= 1 ? y - 1 : farm.groundAt(bx, bz),
+    blockAt: (bx, by, bz, now) =>
+      isShaft(bx, by, bz) ? B.air : by < y - 2 ? B.stone : farm.blockAt(bx, by, bz, now),
+  };
+}
+const holes = new Map<string, Land>();
+
+/** The land of a scene: there's one shaft at a time, and it's where the bot is. */
+export function landIn({
+  land,
+  bot,
+}: {
+  land: LandId;
+  bot: { x: number; y: number; z: number };
+}): Land {
+  if (land !== "hole") {
+    return LANDS[land];
+  }
+  const at = [bot.x, bot.y, bot.z].map(Math.floor);
+  const key = at.join(" ");
+  const known = holes.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const [x = 0, y = 0, z = 0] = at;
+  const made = holeAt(x, y, z);
+  holes.clear();
+  holes.set(key, made);
+  return made;
+}
 
 /** Something like chance that's the same every time, from 0 up to 1, by where it is. */
 export function chanceAt(x: number, z: number): number {

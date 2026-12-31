@@ -3,6 +3,10 @@ import { span } from "../format";
 import type { Tone } from "../ui";
 import type { Bot, BotState } from "../world/types";
 
+/** Where a bot runs, for a line about it: an Admin knows the machines by their names, and nobody else does. */
+export const machineOf = ({ agent, sharedBy }: Bot): string =>
+  sharedBy === null ? agent : "its machine";
+
 export const STATE: Record<BotState, { word: string; tone: Tone }> = {
   online: { word: "Online", tone: "success" },
   reconnecting: { word: "Reconnecting", tone: "warning" },
@@ -21,20 +25,25 @@ export const STATE: Record<BotState, { word: string; tone: Tone }> = {
  * fleet, only what it was is known, and it has no state's colour.
  */
 export function stateOf(
-  { state, playedBy, unseen, gives }: Bot,
+  { state, playedBy, unseen, gives, endedBy }: Bot,
   isLast = false,
 ): { word: string; tone: Tone } {
   const now =
     state === "stopped" && unseen === true
       ? { word: "Not started yet", tone: "neutral" as const }
-      : state === "taken" && playedBy !== undefined
+      : state === "stopped" && endedBy !== undefined
         ? {
-            word: gives ? `${playedBy} plays as this bot` : `${playedBy} is playing`,
-            tone: "info" as const,
+            word: endedBy === "ban" ? "Refused by its server" : "Stopped",
+            tone: "warning" as const,
           }
-        : state === "taken" && gives
-          ? { word: "You're playing as it", tone: "info" as const }
-          : STATE[state];
+        : state === "taken" && playedBy !== undefined
+          ? {
+              word: gives ? `${playedBy} plays as this bot` : `${playedBy} is playing`,
+              tone: "info" as const,
+            }
+          : state === "taken" && gives
+            ? { word: "You're playing as it", tone: "info" as const }
+            : STATE[state];
   if (!isLast) {
     return now;
   }
@@ -49,12 +58,14 @@ export function stateOf(
 }
 
 /** What the job of a bot waits for while somebody plays as it. */
-export const whenHandedBack = ({ playedBy, gives }: Bot): string =>
-  gives
-    ? `Its job waits until ${playedBy === undefined ? "you give" : `${playedBy} gives`} it back`
-    : playedBy === undefined
-      ? "Its job goes on when you hand it back"
-      : `Its job goes on when ${playedBy} hands it back`;
+export const whenHandedBack = ({ playedBy, gives, isCut }: Bot): string =>
+  isCut
+    ? "Its job waited while you played"
+    : gives
+      ? `Its job waits until ${playedBy === undefined ? "you give" : `${playedBy} gives`} it back`
+      : playedBy === undefined
+        ? "Its job goes on when you hand it back"
+        : `Its job goes on when ${playedBy} hands it back`;
 
 /** Since when, or why, in one short line; empty where there's nothing to say. */
 export function stateSince(bot: Bot, clock: number): string {
@@ -69,11 +80,17 @@ export function stateSince(bot: Bot, clock: number): string {
     case "stopping":
       return "leaving the server";
     case "stopped":
-      return bot.unseen === true ? "" : `for ${since}`;
+      return bot.unseen === true
+        ? ""
+        : bot.endedBy === "login"
+          ? "somebody joined with its account"
+          : `for ${since}`;
     case "waiting":
       return bot.noRoom === true
         ? `for ${since}, for a free place in the fleet`
-        : `for ${since}, its agent is offline`;
+        : bot.sharedBy === null
+          ? `for ${since}, its agent is offline`
+          : `for ${since}, its machine is offline`;
     case "approval":
       return `for ${since}`;
     case "unset":

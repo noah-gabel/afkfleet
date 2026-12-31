@@ -817,8 +817,17 @@ const pressOff = (name) => (page) =>
     .first()
     .evaluate((one) => one.click());
 /** A button that has just become another one takes no press for a moment. */
-const IN = [press("play-as"), wait(600), game("Your Minecraft joins"), wait(600)];
+const IN = [
+  press("play-as"),
+  wait(600),
+  game("Your Minecraft joins"),
+  // One time in two its job is in the middle of a sale, and the game joins after it.
+  until("give-back"),
+  wait(900),
+];
 const AWAY = [...IN, game("Walk 40 blocks away"), press("give-back"), wait(500)];
+/** A Bedrock bot with the view and with playing, which the first version doesn't have. */
+const BUILT = "edition:bedrock,offers:built";
 const D7 = [
   ...["a", "b", "c"].flatMap((o) => {
     const name = `D7 ${o.toUpperCase()}`;
@@ -832,13 +841,46 @@ const D7 = [
         [wait(1500), make("The view falls behind"), wait(900)],
       ],
       [
-        `${name}, another window has the views`,
+        `${name}, the view is open on another PC`,
         d7(o),
-        [make("Another window of yours uses all your views"), wait(500)],
+        [make("Your live view is opened on another PC"), wait(500)],
+      ],
+      [
+        `${name}, nobody touched the view`,
+        d7(o),
+        [wait(1500), make("Nobody touched the view for a while"), wait(500)],
+      ],
+      [
+        `${name}, the graphics are lost`,
+        d7(o),
+        [wait(1500), make("The graphics are lost, and stay so"), wait(1500)],
+      ],
+      [
+        `${name}, odd names over white`,
+        d7(o),
+        [
+          wait(1500),
+          make("A mob is named “This PC can't draw the view”"),
+          make("Somebody's name has 200 characters"),
+          wait(600),
+          WHITE,
+        ],
+      ],
+      [
+        `${name}, odd names over black`,
+        d7(o),
+        [
+          wait(1500),
+          make("A mob is named “This PC can't draw the view”"),
+          make("Somebody's name has 200 characters"),
+          wait(600),
+          BLACK,
+        ],
       ],
       [`${name}, what it leaves out`, d7(o), [wait(1500), press("view-about"), wait(400)]],
       [`${name}, it fills the window`, d7(o), [wait(1500), press("fill-window"), wait(500)]],
-      [`${name}, on Bedrock`, d7(o, { view: "edition:bedrock" }), [wait(1500)]],
+      [`${name}, on Bedrock as built`, d7(o, { view: BUILT }), [wait(1500)]],
+      [`${name}, on Bedrock in this version`, d7(o, { view: "edition:bedrock" }), [wait(500)]],
       [`${name}, their game is on its way`, d7(o), [wait(1500), press("play-as"), wait(600)]],
       [
         `${name}, another version`,
@@ -853,6 +895,16 @@ const D7 = [
       ],
       [`${name}, they play`, d7(o), [wait(1500), ...IN]],
       [`${name}, they left it away from its spot`, d7(o), [wait(1500), ...AWAY]],
+      [
+        `${name}, a ban ended their game`,
+        d7(o),
+        [wait(1500), ...IN, make("HugoSMP kicks BerryBot: it's banned"), wait(500)],
+      ],
+      [
+        `${name}, their right is taken away while they play`,
+        d7(o, { view: "whose:shared" }),
+        [wait(1500), ...IN, make("alex lowers your right to View"), wait(500)],
+      ],
       [`${name}, sam plays`, d7(o), SAM],
       [`${name}, before it's taken back`, d7(o), [...SAM, wait(400), press("take-back")]],
       [
@@ -860,13 +912,60 @@ const D7 = [
         d7(o, { right: "control" }),
         [...SAM, press("power-button"), wait(400)],
       ],
+      [
+        `${name}, Restart takes Manage while sam plays`,
+        d7(o, { right: "control" }),
+        [...SAM, pressOff("restart-button"), wait(300)],
+      ],
       [`${name}, sam plays and they have View`, d7(o, { right: "view" }), SAM],
     ];
   }),
   ["D7 A, the game's hotbar over white", d7("a", { view: "over:hud" }), [wait(1500), WHITE]],
   ["D7 A, the game's hotbar over black", d7("a", { view: "over:hud" }), [wait(1500), BLACK]],
+  ["D7 B, through its eyes", d7("b"), [wait(1500), press("its-eyes"), wait(900)]],
+  ["D7 C, through its eyes", d7("c"), [wait(1500), press("its-eyes"), wait(900)]],
+  ["D7 A, the map instead", d7("a", { view: "pc:not,cannot:map" }), [wait(1500)]],
+  [
+    "D7, its job is in the middle of something",
+    d7("b"),
+    [
+      wait(1500),
+      make("The next game arrives in the middle of a sale"),
+      press("play-as"),
+      wait(600),
+      game("Your Minecraft joins"),
+      wait(400),
+    ],
+  ],
+  [
+    "D7, without its berries",
+    d7("b", { view: BUILT }),
+    [
+      wait(1500),
+      ...IN,
+      game("Take the berries out of its first slot"),
+      press("give-back"),
+      wait(500),
+    ],
+  ],
+  ["D7, its spot is here now", d7("b"), [wait(1500), ...AWAY, press("use-here"), wait(500)]],
+  [
+    "D7, closing the app ends their game",
+    d7("b"),
+    [wait(1500), ...IN, make("You close afkfleet (while you play)"), wait(400)],
+  ],
+  [
+    "D7, the fleet can't be reached",
+    d7("b"),
+    [wait(1500), ...IN, make("The connection to the fleet drops"), wait(500)],
+  ],
+  [
+    "D7, sam plays and they have Control, the chat's room",
+    d7("b", { right: "control", room: "chat" }),
+    SAM,
+  ],
   ["D7 C, a PC that can't draw it", d7("c", { view: "pc:not" }), [wait(1500)]],
-  ["D7 C, its window made large", d7("c"), [wait(1500), press("window-large"), wait(500)]],
+  ["D7 C, its window made large", d7("c"), [wait(1500), press("its-eyes"), wait(500)]],
   ["D7, a screen of its own", d7("b", { playing: "screen" }), [wait(1500), ...IN]],
   [
     "D7, a screen of its own, dead",
@@ -886,6 +985,16 @@ const D7 = [
   ["D7, sam plays and the inventory's room", d7("b", { room: "inventory" }), SAM],
   ["D7, sam plays and the chat's room", d7("b", { room: "chat" }), SAM],
   ["D7, sam plays, on the cards", d7("b"), [press("all-bots"), ...SAM]],
+  [
+    "D7, a Bedrock bot in this version, on the cards",
+    d7("b", { view: "edition:bedrock" }),
+    [press("all-bots"), wait(500)],
+  ],
+  [
+    "D7, a Bedrock bot in this version, off its spot",
+    d7("b", { view: "edition:bedrock", room: "job" }),
+    [make("Move it off its spot"), wait(500)],
+  ],
 ];
 
 export const WALKS = [

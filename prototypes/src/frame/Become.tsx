@@ -4,7 +4,7 @@
 import { useLayoutEffect } from "react";
 import type { Persona } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import type { Right } from "./choices";
+import type { Viewer } from "./choices";
 
 export function Become({ who }: { who: Persona }) {
   const { world, act } = useWorld();
@@ -18,10 +18,10 @@ export function Become({ who }: { who: Persona }) {
   return null;
 }
 
-/** D7's: only the Owner has Manage here, so any other right is a Member's the bots are shared with. */
-export function BecomeWith({ right }: { right: Right }) {
+/** D7's: the bots are the Owner's, or shared with a Member, whatever right that one has on them. */
+export function BecomeWith({ viewer }: { viewer: Viewer }) {
   const { world, act } = useWorld();
-  const isOwner = right === "manage";
+  const isOwner = viewer === "owner";
   const isOther = world.view !== null && (world.persona === "admin") !== isOwner;
   useLayoutEffect(() => {
     if (isOther) {

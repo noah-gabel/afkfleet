@@ -1,6 +1,6 @@
 // The jobs, the quick actions and the servers: what every person's fake fleet shares. The jobs'
 // list is a placeholder until D3 decides what a job is and how one is set up.
-import { whenHandedBack } from "../bot/state";
+import { machineOf, whenHandedBack } from "../bot/state";
 import { count, money, span } from "../format";
 import { countOf } from "./items";
 import type { ActionId, Bot, JobId, Server, ServerId, World } from "./types";
@@ -104,12 +104,14 @@ export function jobLine(bot: Bot, clock: number): string {
     case "reconnecting":
       return "Goes on as soon as it's back";
     case "waiting":
-      return `Goes on when ${bot.agent} is back`;
+      return `Goes on when ${machineOf(bot)} is back`;
     case "starting":
       return "Begins when the bot is online";
     case "stopping":
     case "stopped":
-      return "Begins when you start the bot";
+      return bot.endedBy === undefined
+        ? "Begins when you start the bot"
+        : "Goes on when somebody starts it again";
     case "approval":
       return "An admin approves its account first";
     case "refused":

@@ -202,12 +202,27 @@ const RIGHTS: Values<Right> = [
   { value: "manage", label: "Manage" },
 ];
 const RIGHTS_IN_D9: Values<Right> = [{ value: "view", label: "View" }, ...RIGHTS];
-/** In D7 it's about the page's own bot: the Owner's, or shared with less than that. */
+/** In D7 it's about the page's own bot: the Owner's, or shared with that much. */
 const RIGHTS_IN_D7: Values<Right> = [
-  { value: "manage", label: "Manage (the Owner)" },
+  { value: "manage", label: "Manage" },
   { value: "control", label: "Control" },
   { value: "view", label: "View" },
 ];
+/** Who sees D7's page: with Manage it may be the Owner, or a friend the bot is shared with. */
+export type Viewer = "owner" | "friend" | "control" | "view";
+export const VIEWERS: Values<Viewer> = [
+  { value: "owner", label: "Manage (the Owner)" },
+  { value: "friend", label: "Manage (a friend)" },
+  { value: "control", label: "Control" },
+  { value: "view", label: "View" },
+];
+export const viewerOf = ({ right, view }: Pick<Choices, "right" | "view">): Viewer =>
+  right !== "manage" ? right : view.whose === "own" ? "owner" : "friend";
+/** What the bar changes for `viewer`. */
+export const asViewer = (viewer: Viewer, view: ViewSwitches): Pick<Choices, "right" | "view"> => ({
+  right: viewer === "owner" || viewer === "friend" ? "manage" : viewer,
+  view: { ...view, whose: viewer === "friend" ? "shared" : "own" },
+});
 
 /**
  * Whether `topic` has D9's presets in it, and with them every right on a shared bot: D6, D4, D5 and D7 are

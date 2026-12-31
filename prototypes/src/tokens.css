@@ -158,6 +158,15 @@
   box-shadow: var(--slot-sink);
 }
 /* What lies on D4's stage, inside a `.dark` of its own: as in the dark, in both themes. */
+/* What a server calls somebody, wherever the live view shows it: never like the app's own words. */
+@utility server-name {
+  border: 1px solid rgb(0 0 0 / 0.55);
+  background-color: rgb(253 246 219);
+  color: rgb(24 22 14);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
 @utility surface-stage {
   color: var(--game-fg);
   --slot: #1c1e21;

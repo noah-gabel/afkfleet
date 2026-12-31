@@ -1,11 +1,11 @@
 // Option C's map: the made-up world from straight above in flat colours, drawn with a plain canvas, so it's
 // there on a PC that can't draw the picture. North is up. The bot is an arrow, everybody else a dot with a
 // name, and where a roof is over the bot it's taken off at the height of its head, with its outline left.
-import type { Scene } from "./beings";
+import { namedIn, type Scene, type Seen, shortName } from "./beings";
 import { B, BUSHES, LOOKS, type Rgb } from "./blocks";
-import { chanceAt, LANDS, type Land, roofOver, stageAt } from "./land";
+import { chanceAt, type Land, landIn, roofOver, stageAt } from "./land";
 import { CHUNK } from "./mesh";
-import { freeRow, nameTag } from "./nameTag";
+import { appsRows, callIt, freeRow, nameTag, ROW, type Taken } from "./nameTag";
 
 /** What of the map is in sight: how far its middle is from the bot, and how large a block is. */
 export interface MapView {
@@ -24,14 +24,18 @@ export interface MapAsked {
 
 /** So many pictures a second: nothing on it goes faster than somebody walks. */
 const RATE = 15;
-const DOTS: Readonly<Record<string, string>> = {
+/** What each dot is, for the map and for what explains it. */
+export const DOTS = {
   player: "#4f8fe0",
+  hidden: "#4f8fe0",
   cow: "#8a5a3c",
   zombie: "#d5533f",
-};
+  stand: "#8b8f93",
+  bot: "#ffffff",
+} as const;
 const DARK = "#14181a";
 const LIGHT = "#ffffff";
-const SPOT = "#ffd23c";
+export const SPOT = "#ffd23c";
 const UNKNOWN = "#2b3330";
 
 const css = ([red, green, blue]: Rgb, by = 1): string =>
@@ -46,6 +50,9 @@ export class LandMap {
   private west = 0;
   private north = 0;
   private roof: ReadonlySet<string> = new Set();
+  /** The rows the app's own words and buttons take, and when that was looked at. */
+  private apps: readonly Taken[] = [];
+  private looked: number | null = null;
   private readonly names = new Map<string, HTMLSpanElement>();
   private readonly watch: ResizeObserver;
   private frame = 0;
@@ -105,7 +112,7 @@ export class LandMap {
       this.canvas.width = Math.round(wide * ratio);
       this.canvas.height = Math.round(high * ratio);
     }
-    const land = LANDS[scene.land];
+    const land = landIn(scene);
     this.survey(land, scene, reach);
     const part = isStill || !view.isEased || this.is === null ? 1 : 1 - Math.exp(-passed * 9);
     const was = this.is ?? view;
@@ -265,61 +272,57 @@ export class LandMap {
             side: point.y < 0 ? "north" : point.y > high ? "south" : point.x < 0 ? "west" : "east",
             blocks: Math.round(Math.hypot(spot.x - bot.x, spot.z - bot.z)),
           }
-        : null,
+        : spot.y - bot.y > 3
+          ? // Its frame is on the map, and nothing there tells that it's far over the bot.
+            { side: "above", blocks: Math.round(spot.y - bot.y) }
+          : null,
     );
   }
 
   private people(
-    { bot, others }: Scene,
+    scene: Scene,
     at: (x: number, z: number) => { x: number; y: number },
     scale: number,
     wide: number,
     high: number,
   ) {
-    const { pen } = this;
     const sees: string[] = [];
-    const taken: Parameters<typeof freeRow>[0] = [];
-    const all = [...others, bot];
+    if (this.looked === null || performance.now() - this.looked > 200) {
+      this.looked = performance.now();
+      this.apps = appsRows(this.place);
+    }
+    const taken = [...this.apps];
+    // The bot lies over the rest, and its name goes first: then the others' that the picture has.
+    const { bot, others } = scene;
+    const named = [bot, ...namedIn(scene)];
     for (const [id, name] of this.names) {
-      if (!all.some((one) => one.id === id)) {
+      if (!named.some((one) => one.id === id)) {
         name.remove();
         this.names.delete(id);
       }
     }
     const round = Math.max(4.5, Math.min(9, scale * 0.6));
-    for (const one of all) {
+    const isOn = (point: { x: number; y: number }) =>
+      point.x > 0 && point.y > 0 && point.x < wide && point.y < high;
+    for (const one of [...others.toReversed(), bot]) {
       const point = at(one.x, one.z);
-      const isIn = point.x > 0 && point.y > 0 && point.x < wide && point.y < high;
+      if (isOn(point)) {
+        this.dot(one, point, round);
+      }
+    }
+    for (const one of named) {
+      const point = at(one.x, one.z);
+      const isIn = isOn(point);
       let name = this.names.get(one.id);
       if (name === undefined) {
         name = nameTag(one.name);
         this.place.append(name);
         this.names.set(one.id, name);
       }
-      if (name.textContent !== one.name) {
-        name.textContent = one.name;
-        name.dataset.who = one.name;
-      }
+      callIt(name, one.name);
       name.hidden = !isIn;
       if (!isIn) {
         continue;
-      }
-      sees.push(one.name);
-      pen.lineWidth = 2;
-      pen.strokeStyle = DARK;
-      if (one.id === "bot") {
-        this.arrow(point, one.yaw, round * 1.5);
-      } else {
-        pen.fillStyle = DOTS[one.kind] ?? LIGHT;
-        pen.beginPath();
-        pen.arc(point.x, point.y, round + 1, 0, Math.PI * 2);
-        pen.fillStyle = LIGHT;
-        pen.fill();
-        pen.stroke();
-        pen.beginPath();
-        pen.arc(point.x, point.y, round - 1, 0, Math.PI * 2);
-        pen.fillStyle = DOTS[one.kind] ?? DARK;
-        pen.fill();
       }
       // Beside its dot; the bot's under its arrow, where whoever stands behind it isn't covered.
       const long = name.offsetWidth;
@@ -328,17 +331,44 @@ export class LandMap {
       const left = Math.min(wide - long - 2, Math.max(2, x));
       const top = freeRow(
         taken,
-        { x: left, y: Math.min(high - 22, Math.max(2, y)), wide: long },
+        { x: left, y: Math.min(high - ROW, Math.max(2, y)), wide: long },
         2,
-        high - 22,
+        high - ROW,
       );
-      name.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+      name.hidden = top === null;
+      if (one.id === "bot") {
+        // Nobody's name covers the arrow: whoever stands right beside the bot has theirs above or below it.
+        taken.push({ x: point.x - round * 1.2, y: point.y - ROW / 2, wide: round * 2.4 });
+      }
+      if (top !== null) {
+        sees.push(shortName(one.name));
+        name.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+      }
     }
     const now = sees.join(", ");
     if (now !== this.sees) {
       this.sees = now;
       this.place.dataset.sees = now;
     }
+  }
+
+  private dot(one: Seen, point: { x: number; y: number }, round: number) {
+    const { pen } = this;
+    pen.lineWidth = 2;
+    pen.strokeStyle = DARK;
+    if (one.id === "bot") {
+      this.arrow(point, one.yaw, round * 1.5);
+      return;
+    }
+    pen.beginPath();
+    pen.arc(point.x, point.y, round + 1, 0, Math.PI * 2);
+    pen.fillStyle = LIGHT;
+    pen.fill();
+    pen.stroke();
+    pen.beginPath();
+    pen.arc(point.x, point.y, round - 1, 0, Math.PI * 2);
+    pen.fillStyle = DOTS[one.kind];
+    pen.fill();
   }
 
   /** The bot, pointing where it looks. */

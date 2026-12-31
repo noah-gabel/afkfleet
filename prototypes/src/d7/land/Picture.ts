@@ -18,9 +18,9 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
-import type { Scene, Seen } from "./beings";
+import { namedIn, type Scene, type Seen, shortName } from "./beings";
 import { BODIES, BUSHES, isWall, type Rgb } from "./blocks";
-import { LANDS, type Land, type LandId, stageAt } from "./land";
+import { GROUND, type Land, type LandId, landIn, stageAt } from "./land";
 import {
   bodyMesh,
   CHUNK,
@@ -31,7 +31,7 @@ import {
   plantsMesh,
   type TileAt,
 } from "./mesh";
-import { freeRow, nameTag } from "./nameTag";
+import { appsRows, callIt, freeRow, nameTag, ROW, type Taken } from "./nameTag";
 
 /** Where the camera is, beside the bot's own look or around it. */
 export interface Camera {
@@ -61,18 +61,20 @@ export interface Asked {
   isStill: boolean;
 }
 
-const SKY: Readonly<Record<LandId, Rgb>> = { farm: [0.64, 0.79, 0.92], lobby: [0.55, 0.69, 0.87] };
+const DAY: Rgb = [0.64, 0.79, 0.92];
+const SKY: Readonly<Record<LandId, Rgb>> = { farm: DAY, hole: DAY, lobby: [0.55, 0.69, 0.87] };
+const EARTH: Rgb = [0.13, 0.12, 0.11];
 const MARK: Rgb = [0.98, 0.79, 0.22];
 const DEGREE = Math.PI / 180;
 /** How much is seen, in degrees: at most so high, and at most so wide. */
 const LENS = { eyes: { high: 70, wide: 100 }, outside: { high: 55, wide: 84 } };
-/** A name never lies under what stands at the picture's upper edge. */
-const TOP_ROW = 62;
 const EYES = 1.62;
 /** The bot's middle, which the camera from outside looks at. */
 const MIDDLE = 1.2;
 /** How wide the hole is that's cut into whatever stands between the camera and the bot, in blocks. */
 const CUT = 2.7;
+/** How far on this side of the bot the camera from outside looks, as a part of how far away it is. */
+const LEAD = 0.12;
 
 const VERTEX = `
 in vec3 paint;
@@ -175,7 +177,7 @@ export class Picture {
   private is: { yaw: number; pitch: number; far: number } | null = null;
   private sees = "";
   /** What's said over the picture, at its upper left: no name lies under it. */
-  private lines = { right: 0, bottom: 0 };
+  private apps: readonly Taken[] = [];
   private readonly watch: ResizeObserver;
 
   /** Throws where this PC can't draw it. */
@@ -185,6 +187,8 @@ export class Picture {
     private readonly tiles: Tiles | null,
     private readonly ask: () => Asked,
     private readonly onDrawn: (isWhole: boolean) => void,
+    /** The PC has taken its drawing away: it slept, or its graphics began anew. */
+    private readonly onLost: () => void,
   ) {
     this.renderer = new WebGLRenderer({ antialias: true, powerPreference: "low-power" });
     this.canvas = this.renderer.domElement;
@@ -207,6 +211,7 @@ export class Picture {
     this.mark = new Mesh(geometryOf(markMesh(MARK)), this.material);
     this.mark.visible = false;
     this.stage.add(this.mark);
+    this.canvas.addEventListener("webglcontextlost", this.gone);
     place.prepend(this.canvas);
     this.watch = new ResizeObserver(() => this.resize());
     this.watch.observe(place);
@@ -214,9 +219,21 @@ export class Picture {
     this.frame = requestAnimationFrame(this.draw);
   }
 
+  /** As if the PC had taken its drawing away. */
+  lose() {
+    this.renderer.forceContextLoss();
+  }
+
+  private readonly gone = (event: Event) => {
+    event.preventDefault();
+    cancelAnimationFrame(this.frame);
+    this.onLost();
+  };
+
   /** Gives back all it had. */
   end() {
     cancelAnimationFrame(this.frame);
+    this.canvas.removeEventListener("webglcontextlost", this.gone);
     this.watch.disconnect();
     this.empty();
     this.mark.geometry.dispose();
@@ -293,7 +310,7 @@ export class Picture {
       this.land = scene.land;
       this.is = null;
     }
-    const land = LANDS[scene.land];
+    const land = landIn(scene);
     const isWhole = this.load(land, scene, asked.reach);
     this.grow(land, scene, asked.reach);
     this.aim(scene, asked, passed);
@@ -399,7 +416,8 @@ export class Picture {
       return;
     }
     // Around it, and always from its south at first, whichever way it looks: the picture doesn't turn with it.
-    const flat = Math.cos(now.pitch) * now.far;
+    // It looks at a place on this side of the bot: what's behind it is wanted as much as what's in front.
+    const flat = (Math.cos(now.pitch) + LEAD) * now.far;
     this.lens.position.set(
       bot.x + Math.sin(now.yaw) * flat,
       bot.y + MIDDLE + Math.sin(now.pitch) * now.far,
@@ -440,7 +458,9 @@ export class Picture {
 
   private colour({ land, bot }: Scene, reach: number) {
     const { uniforms } = this.material;
-    const [red, green, blue] = SKY[land];
+    // Beside a hole the camera from outside is in the ground, where there's no sky.
+    const isIn = land === "hole" && this.kind === "outside" && this.lens.position.y < GROUND + 1;
+    const [red, green, blue] = isIn ? EARTH : SKY[land];
     this.renderer.setClearColor(new Color().setRGB(red, green, blue, "srgb-linear"), 1);
     // What isn't loaded any more fades before its edge is seen. The lobby ends by itself.
     const end = reach * CHUNK + 6;
@@ -493,26 +513,26 @@ export class Picture {
 
   /** Each name stands over its head, small and steady, and isn't there where a wall hides who it is. */
   private name(land: Land, scene: Scene, time: number) {
-    const all = this.kind === "eyes" ? scene.others : [scene.bot, ...scene.others];
+    // Where a server puts a hundred names, the nearest are what anybody looks for.
+    const nearest = namedIn(scene);
+    const all = this.kind === "eyes" ? nearest : [scene.bot, ...nearest];
+    for (const [id, name] of this.names) {
+      if (!all.some((one) => one.id === id)) {
+        name.remove();
+        this.names.delete(id);
+        this.hidden.delete(id);
+      }
+    }
     const isTime = time - this.looked > 200;
     if (isTime) {
       this.looked = time;
     }
     const { clientWidth, clientHeight } = this.place;
     if (isTime) {
-      const lines = this.place.parentElement?.querySelector<HTMLElement>(
-        '[data-name="view-lines"]',
-      );
-      this.lines =
-        lines == null
-          ? { right: 0, bottom: 0 }
-          : {
-              right: lines.offsetLeft + lines.offsetWidth,
-              bottom: lines.offsetTop + lines.offsetHeight,
-            };
+      this.apps = appsRows(this.place);
     }
     const sees: string[] = [];
-    const taken: Parameters<typeof freeRow>[0] = [];
+    const taken = [...this.apps];
     for (const one of all) {
       let name = this.names.get(one.id);
       if (name === undefined) {
@@ -520,40 +540,34 @@ export class Picture {
         this.place.append(name);
         this.names.set(one.id, name);
       }
-      if (name.textContent !== one.name) {
-        name.textContent = one.name;
-        name.dataset.who = one.name;
-      }
+      callIt(name, one.name);
       if (isTime || !this.hidden.has(one.id)) {
         this.hidden.set(one.id, this.isBehind(land, one, scene));
       }
-      const at = new Vector3(one.x, one.y + (one.kind === "cow" ? 1.7 : 2.35), one.z).project(
-        this.lens,
-      );
+      const at = new Vector3(
+        one.x,
+        one.y + (one.kind === "cow" || one.kind === "stand" ? 1.8 : 2.35),
+        one.z,
+      ).project(this.lens);
       const body = new Vector3(one.x, one.y + 1, one.z).project(this.lens);
       const isInside = (point: Vector3) =>
         point.z < 1 && Math.abs(point.x) < 1 && Math.abs(point.y) < 1;
       const isSeen = (isInside(at) || isInside(body)) && this.hidden.get(one.id) !== true;
       name.hidden = !isSeen;
       if (isSeen) {
-        sees.push(one.name);
         const half = name.offsetWidth / 2;
         const x = Math.min(
           clientWidth - half - 2,
           Math.max(half + 2, ((at.x + 1) / 2) * clientWidth),
         );
-        const free = x - half < this.lines.right ? this.lines.bottom + 22 : 0;
-        const y = Math.min(
-          clientHeight - 2,
-          Math.max(TOP_ROW, free, ((1 - at.y) / 2) * clientHeight),
-        );
-        const row = freeRow(
-          taken,
-          { x: x - half, y: y - 20, wide: half * 2 },
-          Math.max(TOP_ROW, free) - 20,
-          clientHeight - 22,
-        );
-        name.style.transform = `translate(${Math.round(x - half)}px, ${Math.round(row)}px)`;
+        const low = clientHeight - ROW;
+        const y = Math.min(low, Math.max(2, ((1 - at.y) / 2) * clientHeight - 22));
+        const row = freeRow(taken, { x: x - half, y, wide: half * 2 }, 2, low);
+        name.hidden = row === null;
+        if (row !== null) {
+          sees.push(shortName(one.name));
+          name.style.transform = `translate(${Math.round(x - half)}px, ${Math.round(row)}px)`;
+        }
       }
     }
     const now = sees.join(", ");

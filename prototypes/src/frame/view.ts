@@ -4,9 +4,11 @@
 import { createContext, useContext } from "react";
 import type { ViewOption } from "./choices";
 
-/** The switches; the first value of each is the start. */
+/** The switches; the first value of each is the start, and what's proposed. */
 export const VIEW_SWITCHES = {
   edition: ["java", "bedrock"],
+  /** Whether a Bedrock bot has the live view and can be played as: in the first version it's neither (T-9). */
+  offers: ["not", "built"],
   /** What this PC can draw. */
   pc: ["well", "slowly", "not"],
   /** The person's own Minecraft's textures, which only the user's own file has, or flat colours. */
@@ -15,12 +17,52 @@ export const VIEW_SWITCHES = {
   over: ["nothing", "hud"],
   /** How many chunks each way from the bot. */
   reach: ["2", "1", "3"],
-  /** A bot that was given back away from its spot. */
-  after: ["waits", "walks"],
   /** All of the machine's views are in use. */
   full: ["again", "line"],
-  /** Whether others with Manage can watch while somebody plays. */
+  /** Minutes until a view nobody touches asks whether somebody's still there. */
+  asks: ["10", "1", "5", "30", "60"],
+  /** Players the game itself would hide: invisible ones. */
+  hidden: ["out", "shown"],
+  /** The view in a window that's in the background or small. */
+  background: ["pauses", "goes-on"],
+  /** Options A and B on a PC that can't draw their picture. */
+  cannot: ["says", "map"],
+  /** The room of the live view in a small window. */
+  opens: ["room", "filled"],
+  /** A bot that was given back away from its spot. */
+  after: ["waits", "walks"],
+  /** Whether its job has a spot at all. */
+  spot: ["has", "none"],
+  /** Whether what's known of the server names its worlds. */
+  worlds: ["named", "plain"],
+  /** "Use where it stands now", which gives up the old spot. */
+  here: ["undo", "asks"],
+  /** A payout that fell due during a game, once the bot is given back in another world. */
+  payout: ["waits", "at-once"],
+  /** Its owner, when it has stood away from its spot for an hour. */
+  reminder: ["no", "hour"],
+  /** The person's game ended without them. */
+  own: ["as-set", "page"],
+  /** The sentence about the game's own notice on chat messages. */
+  notice: ["always", "first"],
+  /** No Minecraft: Java Edition on this PC. */
+  java: ["says", "hides"],
+  /** "Play as this bot" on a bot that waits for a free place in the fleet. */
+  free: ["says", "hides"],
+  /** That it takes Java Edition, for a Bedrock bot. */
+  bedrock: ["small", "asks"],
+  /** Which right Stop and Restart take while somebody plays. */
+  stop: ["control", "manage"],
+  restart: ["manage", "control"],
+  /** What others with Manage have while somebody plays: the view, and the place. */
   watch: ["no", "yes"],
+  place: ["stays", "goes"],
+  /** What's read below Manage of the chat of a time somebody played. */
+  chat: ["played", "all"],
+  /** Whether the owner reads what changed while somebody else played. */
+  changes: ["untold", "told"],
+  /** Whose bot it is: the bar's "Your right" sets it, for somebody else who has Manage. */
+  whose: ["own", "shared"],
 } as const;
 export type ViewSwitchId = keyof typeof VIEW_SWITCHES;
 export type ViewSwitches = { [K in ViewSwitchId]: (typeof VIEW_SWITCHES)[K][number] };
@@ -29,17 +71,83 @@ const IDS = Object.keys(VIEW_SWITCHES) as ViewSwitchId[];
 
 export const VIEW_START: ViewSwitches = {
   edition: "java",
+  offers: "not",
   pc: "well",
   pictures: "textures",
   over: "nothing",
   reach: "2",
-  after: "waits",
   full: "again",
+  asks: "10",
+  hidden: "out",
+  background: "pauses",
+  cannot: "says",
+  opens: "room",
+  after: "waits",
+  spot: "has",
+  worlds: "named",
+  here: "undo",
+  payout: "waits",
+  reminder: "no",
+  own: "as-set",
+  notice: "always",
+  java: "says",
+  free: "says",
+  bedrock: "small",
+  stop: "control",
+  restart: "manage",
   watch: "no",
+  place: "stays",
+  chat: "played",
+  changes: "untold",
+  whose: "own",
 };
 
 /** Which options a switch is about; the others are about all three. */
-export const ONLY_IN: { readonly [K in ViewSwitchId]?: readonly ViewOption[] } = { over: ["a"] };
+export const ONLY_IN: { readonly [K in ViewSwitchId]?: readonly ViewOption[] } = {
+  over: ["a"],
+  cannot: ["a", "b"],
+};
+
+/** The two parts of the tuning panel these are in; whose bot it is has its place in the bar. */
+export const VIEW_PARTS: Readonly<Record<"view" | "playing", readonly ViewSwitchId[]>> = {
+  view: [
+    "edition",
+    "offers",
+    "pc",
+    "pictures",
+    "over",
+    "reach",
+    "full",
+    "asks",
+    "hidden",
+    "background",
+    "cannot",
+    "opens",
+  ],
+  playing: [
+    "after",
+    "spot",
+    "worlds",
+    "here",
+    "payout",
+    "reminder",
+    "own",
+    "notice",
+    "java",
+    "free",
+    "bedrock",
+    "stop",
+    "restart",
+    "watch",
+    "place",
+    "chat",
+    "changes",
+  ],
+};
+
+/** What the switches make of BerryBot: a Bedrock bot in a version that has neither the view nor playing for it. */
+export const isBedrockOut = ({ edition, offers }: ViewSwitches): boolean =>
+  edition === "bedrock" && offers === "not";
 
 /** What one part of the hash's text sets; null if it isn't understood. */
 function read(part: string): Partial<ViewSwitches> | null {

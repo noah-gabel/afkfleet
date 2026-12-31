@@ -59,7 +59,9 @@ export function usePlay(bot: Bot, onArrived?: () => void) {
       note(
         isJoining
           ? `${bot.name} is just joining. You can play as it in a moment.`
-          : `${bot.name} isn't online. You can play as it once it is.`,
+          : bot.noRoom === true
+            ? `${bot.name} waits for a free place in the fleet. You can play as it once it has one.`
+            : `${bot.name} isn't online. You can play as it once it is.`,
       );
     } else if (game?.state === "playing") {
       note(`You're playing as ${game.bot}. Hand it back first.`);

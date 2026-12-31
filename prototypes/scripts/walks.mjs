@@ -3,7 +3,7 @@
 // to it. A way stops where something it needs isn't there or the page reports an error, and then the script
 // ends with 1 and says which. It needs what `shots.mjs` needs: the installed Edge, and `pnpm install` once at
 // the repository's root.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, FILE, load, MINE } from "./edge.mjs";
@@ -35,6 +35,17 @@ export const bar = (button) => ({ bar: button });
 export const does = (says, act) => ({ says, act });
 export const BACK = /^Back/;
 
+/** The list as it `was`, with what's in `now` in the place of the same ways, or after them. */
+function joined(was, now) {
+  const [head, ...ways] = was.split(/^(?=### )/m);
+  const titleOf = (way) => way.slice(0, way.indexOf("\n"));
+  const all = new Map(ways.map((way) => [titleOf(way), way]));
+  for (const way of now.split(/^(?=### )/m).slice(1)) {
+    all.set(titleOf(way), `${way.trimEnd()}\n\n`);
+  }
+  return `${[head, ...all.values()].join("").trimEnd()}\n`;
+}
+
 /**
  * Walks the ways of `topic`, each opened with `first` and its own choices. Words on the command line take
  * only the ways whose title has one of them.
@@ -65,7 +76,9 @@ export async function startWalks(topic, title, first = {}) {
     };
     index.push("", `### ${title}${mine ? ", in the user's own file" : ""}`, "");
     index.push(`Opened with \`#${new URLSearchParams(choices)}\`.`, "");
-    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    // D7 has the pretended game under the app: the large window is whole only on a higher page.
+    const height = topic === "d7" ? 1050 : 900;
+    const page = await browser.newPage({ viewport: { width: 1400, height } });
     if (!mine) {
       await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     }
@@ -209,7 +222,13 @@ export async function startWalks(topic, title, first = {}) {
   /** Writes the list, says what went wrong, and closes the browser. */
   async function done() {
     await browser.close();
-    writeFileSync(join(OUT, "index.md"), `${index.join("\n")}\n`);
+    const list = join(OUT, "index.md");
+    const now = `${index.join("\n")}\n`;
+    // Taken in pieces, each piece keeps what the ones before it wrote about their own ways.
+    writeFileSync(
+      list,
+      asked.length > 0 && existsSync(list) ? joined(readFileSync(list, "utf8"), now) : now,
+    );
     console.log(`${taken} pictures in ${OUT}`);
     for (const one of failed) {
       console.error(`FAILED ${one}`);

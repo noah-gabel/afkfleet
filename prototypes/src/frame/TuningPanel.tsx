@@ -134,15 +134,18 @@ export function TuningPanel({
         </Group>
       ) : null}
 
-      {topic === "d7" ? (
-        <Group title="View">
-          <ViewGroup
-            view={view}
-            option={viewOption(choices.option)}
-            onChange={(next) => onChange({ view: next })}
-          />
-        </Group>
-      ) : null}
+      {topic === "d7"
+        ? (["view", "playing"] as const).map((part) => (
+            <Group key={part} title={part === "view" ? "View" : "Playing"}>
+              <ViewGroup
+                part={part}
+                view={view}
+                option={viewOption(choices.option)}
+                onChange={(next) => onChange({ view: next })}
+              />
+            </Group>
+          ))
+        : null}
 
       <Group title="Problems and alternatives">
         <Problems

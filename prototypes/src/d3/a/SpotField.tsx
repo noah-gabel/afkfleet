@@ -12,6 +12,7 @@ import { hereOf, postHere } from "../../shared/world/post";
 import { wasNeverOnline } from "../../shared/world/setup";
 import type { Post, Spot } from "../../shared/world/turnTypes";
 import type { Bot } from "../../shared/world/types";
+import { isNotYet, NOT_PLAYED } from "../../shared/world/viewing";
 import { useWorld } from "../../shared/world/world";
 import { NumberField } from "../shared/fields";
 
@@ -128,7 +129,9 @@ export function SpotField({
       ) : null}
       <p className="text-note text-muted-foreground">
         Anywhere else the job pauses, so it never clicks or sells where it doesn't belong.{" "}
-        {NO_WAY_BACK}
+        {isNotYet(bot, world.view)
+          ? `The bot doesn't walk back by itself. ${NOT_PLAYED}.`
+          : NO_WAY_BACK}
       </p>
     </div>
   );

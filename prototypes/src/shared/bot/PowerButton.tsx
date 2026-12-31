@@ -1,13 +1,51 @@
 // Start or Stop, whichever applies, the same control on a card and on the bot's page. While the bot is on
 // its way the button is quiet and only says what's happening; a press still turns it around at once. In D6
-// somebody may be playing as the bot: then Stop would end their game, and that's asked first.
-import { PlayIcon, SquareIcon } from "lucide-react";
+// somebody may be playing as the bot: then Stop would end their game, and that's asked first. D7 has Restart
+// beside it, which ends a game as well.
+import { PlayIcon, RotateCwIcon, SquareIcon } from "lucide-react";
+import { useAppWindow } from "../../frame/window";
+import { useRefusedMeanwhile } from "../locked";
 import { Become } from "../motion/Become";
 import { Button } from "../ui";
 import { isLost } from "../world/facts";
 import type { Bot } from "../world/types";
 import { useWorld } from "../world/world";
-import { isOn } from "./state";
+import { isOn, isOnline } from "./state";
+
+/** D7: it leaves its server and joins again. While somebody plays, that's asked about first too. */
+export function RestartButton({
+  bot,
+  asks,
+}: {
+  bot: Bot;
+  asks: { isOpen: boolean; toggle: () => void };
+}) {
+  const { world, act } = useWorld();
+  const { note } = useAppWindow();
+  const refused = useRefusedMeanwhile(bot, "restart");
+  const isPlayed = bot.state === "taken";
+  return (
+    <Button
+      data-name="restart-button"
+      variant="outline"
+      size="icon"
+      aria-label={`Restart ${bot.name}`}
+      title={refused ?? "Restart: it leaves its server and joins again"}
+      aria-disabled={refused !== null || undefined}
+      aria-expanded={isPlayed && refused === null ? asks.isOpen : undefined}
+      disabled={isLost(world) || !isOnline(bot)}
+      onClick={() =>
+        refused !== null
+          ? note(refused)
+          : isPlayed
+            ? asks.toggle()
+            : act({ type: "restart", bot: bot.name })
+      }
+    >
+      <RotateCwIcon aria-hidden />
+    </Button>
+  );
+}
 
 export function PowerButton({
   bot,
@@ -23,6 +61,8 @@ export function PowerButton({
   asks?: { isOpen: boolean; toggle: () => void };
 }) {
   const { world, act } = useWorld();
+  const { note } = useAppWindow();
+  const refused = useRefusedMeanwhile(bot, "stop");
   const on = isOn(bot);
   const busy =
     bot.state === "starting" ? "Starting…" : bot.state === "stopping" ? "Stopping…" : null;
@@ -37,10 +77,16 @@ export function PowerButton({
       className={busy === null ? undefined : "text-muted-foreground"}
       // It begins with the words that are seen.
       aria-label={busy === null ? `${does} ${bot.name}` : `${busy} ${does} ${bot.name} instead`}
-      aria-expanded={isPlayed ? asks.isOpen : undefined}
+      aria-disabled={refused !== null || undefined}
+      title={refused ?? undefined}
+      aria-expanded={isPlayed && refused === null ? asks.isOpen : undefined}
       disabled={isLost(world)}
       onClick={() =>
-        isPlayed ? asks.toggle() : act({ type: on ? "stop" : "start", bot: bot.name })
+        refused !== null
+          ? note(refused)
+          : isPlayed
+            ? asks.toggle()
+            : act({ type: on ? "stop" : "start", bot: bot.name })
       }
     >
       <Become as={busy ?? does}>

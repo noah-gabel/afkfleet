@@ -23,13 +23,14 @@ import { isLost } from "../world/facts";
 import { ACTION_IDS, serverNameOf, serverOf } from "../world/jobs";
 import { nameOfPreset } from "../world/known";
 import type { Bot, FleetEvent } from "../world/types";
+import { isNotYet } from "../world/viewing";
 import { useWorld } from "../world/world";
 import { Chat } from "./Chat";
 import { useShowsEdition } from "./edition";
 import { Inventory } from "./Inventory";
 import { JobCard } from "./JobCard";
 import { LastPayout } from "./LastPayout";
-import { PowerButton } from "./PowerButton";
+import { PowerButton, RestartButton } from "./PowerButton";
 import { accountProblem, Problem } from "./Problem";
 import { QuickAction } from "./QuickAction";
 import {
@@ -139,8 +140,12 @@ export function BotHeader({
   const activity = useActivity();
   const PresetLine = activity?.presets?.Line;
   const setup = activity?.setup;
-  /** Stop was pressed while somebody plays as it: whose game that ends is said first. */
-  const [ends, setEnds] = useState(false);
+  /** Stop or Restart was pressed while somebody plays as it: whose game that ends is said first. */
+  const [ends, setEnds] = useState<"stop" | "restart" | null>(null);
+  const asks = (what: "stop" | "restart") => ({
+    isOpen: ends === what,
+    toggle: () => setEnds(ends === what ? null : what),
+  });
   const isNew = isUnfinished(bot);
   const showsEdition = useShowsEdition();
   const { word, tone } = stateOf(bot, isLost(world));
@@ -199,7 +204,8 @@ export function BotHeader({
               <GamepadIcon aria-hidden />
               Take over
             </Button>
-          ) : manages ? (
+          ) : manages || isNotYet(bot, world.view) ? (
+            // Where nobody can play as it, it's said there: "Manage" wouldn't help.
             <setup.PlayAs bot={bot} />
           ) : bot.state === "taken" ? null : (
             <p
@@ -209,15 +215,17 @@ export function BotHeader({
               To play as {bot.name} you need Manage. {whoCan(bot)} can give it to you.
             </p>
           )}
-          <PowerButton bot={bot} asks={{ isOpen: ends, toggle: () => setEnds(!ends) }} />
+          <PowerButton bot={bot} asks={asks("stop")} />
+          {world.view === null ? null : <RestartButton bot={bot} asks={asks("restart")} />}
         </div>
       ) : (
         <p data-name="only-view" className="max-w-60 text-note text-muted-foreground">
-          You can see {bot.name}, but not control it. {whoCan(bot)} can change that.
+          You can see {world.view === null ? bot.name : `how ${bot.name} is`}, but not control it.{" "}
+          {whoCan(bot)} can change that.
         </p>
       )}
-      {setup !== undefined && ends && controls && bot.state === "taken" ? (
-        <setup.EndsGame bot={bot} onDone={() => setEnds(false)} />
+      {setup !== undefined && ends !== null && controls && bot.state === "taken" ? (
+        <setup.EndsGame key={ends} bot={bot} what={ends} onDone={() => setEnds(null)} />
       ) : null}
     </header>
   );

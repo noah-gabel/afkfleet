@@ -20,6 +20,7 @@ import { nextPayout } from "../shared/world/pass";
 import { useWorld } from "../shared/world/world";
 import { BarButton, Choice } from "./BarButton";
 import {
+  asViewer,
   type Choices,
   hasPresets,
   known,
@@ -36,6 +37,8 @@ import {
   SIZES,
   THEMES,
   TOPICS,
+  VIEWERS,
+  viewerOf,
 } from "./choices";
 import { LOOK_NAMES, type LookId } from "./looks";
 import { MakeItHappen } from "./MakeItHappen";
@@ -106,9 +109,9 @@ export function Bar({
           />
           <Choice
             name="Your right"
-            values={rightsOf(choices.topic)}
-            value={choices.right}
-            onChange={(right) => onChange({ right })}
+            values={VIEWERS}
+            value={viewerOf(choices)}
+            onChange={(viewer) => onChange(asViewer(viewer, choices.view))}
           />
         </>
       ) : (

@@ -1,12 +1,15 @@
 // Option B, "From outside": the bot from above and behind, as a box with a head and its name. The person turns
 // around it and goes nearer. What stands between the camera and the bot is cut away, so a roof doesn't hide it,
-// and the job's spot is a mark on the ground.
-import { MinusIcon, PlusIcon, RotateCcwIcon } from "lucide-react";
+// and the job's spot is a mark on the ground. What it sees itself is one press away.
+import { MinusIcon, PlusIcon, RotateCcwIcon, RotateCwSquareIcon } from "lucide-react";
+import { useState } from "react";
 import type { Bot } from "../../shared/world/types";
+import { EyesPicture, EyesSwitch, LookAhead } from "../Eyes";
 import { useHand, type Way } from "../hand";
 import type { Camera } from "../land/Picture";
+import { LOOKS } from "../looks";
 import { Grip, Shown } from "../Shown";
-import { Box, Fills, HowDrawn, Lines, NoView, OnView, Tools } from "../Stage";
+import { Asks, Box, Fills, Lines, NoView, OnView, Tools, Under } from "../Stage";
 import { useStream } from "../stream";
 
 type Around = Omit<Camera, "isEased">;
@@ -16,7 +19,8 @@ const between = (low: number, high: number, value: number) => Math.min(high, Mat
 const height = (pitch: number) => between(0.12, 1.45, pitch);
 
 const TURNS: Way<Around> = {
-  home: { yaw: 0, pitch: 0.74, far: 19 },
+  // Far enough away for who stands behind it and for the farm's entrance, in a small window too.
+  home: { yaw: 0, pitch: 0.82, far: 26 },
   drag: ({ yaw, pitch, far }, right, down, wide) => {
     const by = (Math.PI * 1.25) / Math.max(420, wide);
     return { yaw: yaw - right * by, pitch: height(pitch + down * by), far };
@@ -37,39 +41,69 @@ const TURNS: Way<Around> = {
 export function FromOutside({ bot }: { bot: Bot }) {
   const stream = useStream(bot);
   const hand = useHand(TURNS);
-  if (stream.refusal === "needs") {
+  const look = useHand(LOOKS);
+  const [isEyes, setEyes] = useState(false);
+  if (stream.isShut) {
     return <NoView stream={stream} />;
   }
+  const isOn = stream.refusal === null && !stream.isUndrawable;
   return (
     <Fills bot={bot}>
       {(fill) => (
-        <Box
-          name="view-picture-box"
-          className="absolute inset-0"
-          over={<Tools bot={bot} fill={fill} kind="picture" />}
-        >
-          <Shown kind="outside" stream={stream} at={hand.at} />
-          {stream.isUndrawable ? null : (
-            <Grip
-              hand={hand}
-              stream={stream}
-              label={`${bot.name} from outside`}
-              keys="The arrows go around it, + and − nearer and further, Home goes back behind it."
-            />
-          )}
-          <Lines stream={stream}>
-            <HowDrawn stream={stream} inside />
-          </Lines>
-          {stream.refusal !== null || stream.isUndrawable ? null : (
-            <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex justify-between gap-2">
-              <OnView data-name="view-back" aria-disabled={!hand.isMoved} onClick={hand.back}>
-                <RotateCcwIcon aria-hidden />
-                Back behind it
-              </OnView>
-              <Zooms zoom={hand.zoom} />
-            </div>
-          )}
-        </Box>
+        <div className="absolute inset-0 flex flex-col gap-1">
+          <Box
+            name="view-picture-box"
+            className="relative min-h-0 flex-1"
+            over={
+              <>
+                <Tools bot={bot} fill={fill} kind="picture" showsHidden={stream.showsHidden}>
+                  {isOn ? (
+                    <EyesSwitch
+                      isEyes={isEyes}
+                      own="From outside"
+                      icon={<RotateCwSquareIcon aria-hidden />}
+                      onSwitch={() => setEyes(!isEyes)}
+                    />
+                  ) : null}
+                </Tools>
+                <Asks stream={stream} />
+              </>
+            }
+          >
+            {isEyes ? (
+              <EyesPicture bot={bot} stream={stream} hand={look} />
+            ) : (
+              <>
+                <Shown kind="outside" bot={bot} stream={stream} at={hand.at} />
+                {stream.isUndrawable ? null : (
+                  <Grip
+                    hand={hand}
+                    stream={stream}
+                    label={`${bot.name} from outside`}
+                    keys="The arrows go around it, + and − nearer and further, Home stands behind it again."
+                  />
+                )}
+              </>
+            )}
+            <Lines stream={stream} beside="max-w-[calc(100%-19rem)]" />
+            {!isOn ? null : (
+              <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex justify-between gap-2">
+                {isEyes ? (
+                  <LookAhead hand={look} />
+                ) : (
+                  <>
+                    <OnView data-name="view-back" aria-disabled={!hand.isMoved} onClick={hand.back}>
+                      <RotateCcwIcon aria-hidden />
+                      Stand behind it again
+                    </OnView>
+                    <Zooms zoom={hand.zoom} />
+                  </>
+                )}
+              </div>
+            )}
+          </Box>
+          <Under bot={bot} stream={stream} />
+        </div>
       )}
     </Fills>
   );

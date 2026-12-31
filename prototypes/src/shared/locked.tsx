@@ -10,6 +10,8 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
+import { useManages } from "../frame/rights";
+import { useViewSwitches } from "../frame/view";
 import { useAppWindow } from "../frame/window";
 import type { Bot } from "./world/types";
 import { useWorld } from "./world/world";
@@ -22,6 +24,17 @@ export function useLocked(bot: Bot): string | null {
     : bot.playedBy === undefined
       ? `You're playing as ${bot.name}. Nothing of it can be changed here until you give it back.`
       : `${bot.playedBy} plays as ${bot.name}. Nothing of it can be changed here until ${bot.playedBy} gives it back.`;
+}
+
+/** Why the person may not stop or restart `bot` now: somebody else plays as it. Null if they may. */
+export function useRefusedMeanwhile(bot: Bot, what: "stop" | "restart"): string | null {
+  const { world } = useWorld();
+  const manages = useManages()(bot);
+  const { stop, restart } = useViewSwitches();
+  const isOpen = (what === "stop" ? stop : restart) === "control";
+  return world.view === null || manages || isOpen || bot.state !== "taken"
+    ? null
+    : `${bot.playedBy ?? "Somebody"} plays as ${bot.name}. To ${what} it meanwhile you need Manage. ${bot.sharedBy ?? "Its owner"} can give it to you.`;
 }
 
 /** The same in a few words, at the title of what's locked: its row is there anyway, so nothing moves. */

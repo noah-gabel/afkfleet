@@ -238,8 +238,8 @@ const REASONS = [
 ] as const;
 
 /** The bot `name` is kicked now, whatever it's doing: the prototype's bar asked for it. */
-export function kicked(world: World, name: string): World {
-  return away(world, name, REASONS[1], BACK[1]);
+export function kicked(world: World, name: string, phrase: string = REASONS[1]): World {
+  return away(world, name, phrase, BACK[1]);
 }
 
 /** The bot `name` goes with `phrase` and is back after `seconds`, by itself. */
