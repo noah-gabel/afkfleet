@@ -9,17 +9,22 @@
 //!   exec`), so the kernel counts every byte against the translator's own
 //!   limit, never against a container beside it. Each is the web server of the
 //!   image's Java, listening on the container's loopback alone, that writes to
-//!   its whole heap of 100 MB at its start and then keeps it.
-//! - **Until the kernel acts.** The translator's own Java is three times as
-//!   large as any of them, so it's the one the kernel ends. It doesn't always
-//!   do so at once: at the limit it first throws out pages of files, which the
-//!   programs read back, and all of them can stand still meanwhile (12 s and
-//!   more, measured). So the test goes on looking, for 4 minutes at most.
+//!   its whole heap at its start and then keeps it.
+//! - **In a leap over the limit** ([`HEAPS`]): two small ones, then one that
+//!   wants three times what is left. The kernel has nothing to give it and ends
+//!   the largest program, which is the translator's own Java.
 //! - **Not Java's own bound** on its heap, `-Xmx`: that would hold with no limit
 //!   on the container at all.
 //!
-//! Without the limit, or with one above what the test fills
-//! ([`PROGRAMS`]), nothing ends and the test says how much the container holds.
+//! **What this doesn't say:** that a translator which creeps up to its limit
+//! ends there. Filled in small steps, until nobody asked for much more, it once
+//! stood still at its limit for the 4 minutes the test looked on, unhealthy:
+//! the kernel found file pages to throw out, the programs read them back, and
+//! Docker starts no container again for its health. The limit held all the
+//! while, and nobody beside it noticed.
+//!
+//! Without the limit, or with one above what the test fills, nothing ends and
+//! the test says how much the container holds.
 
 use std::time::Instant;
 
@@ -34,15 +39,13 @@ use super::world::{BOTS, Chaos, busybox_image, until};
 const PROJECT: &str = "afkfleet-chaos-memory";
 /// The container that has nothing to do with afkfleet, by name.
 const NEIGHBOUR: &str = "afkfleet-chaos-memory-neighbour";
-/// How many programs the test starts at most. They hold about 160 MB each,
-/// 1.3 GB together, beside the 500 MB of the translator's own Java: the limit
-/// of 1 GB is reached at the fourth or fifth.
-const PROGRAMS: u16 = 8;
-/// One of them: 100 MB of heap, written to at once.
-const PROGRAM: [&str; 10] = [
+/// The heaps of the programs the test starts, in MB. The translator's own Java
+/// holds about 500 MB, and each program 60 MB beside its heap: after two of them
+/// about 250 MB are left of the 1 GB, and the third wants 860.
+const HEAPS: [u16; 3] = [100, 100, 800];
+/// What each of them runs, beside its heap and its port.
+const PROGRAM: [&str; 8] = [
     "/opt/java/openjdk/bin/jwebserver",
-    "-J-Xms100m",
-    "-J-Xmx100m",
     "-J-XX:+AlwaysPreTouch",
     "-J-XX:+UseSerialGC",
     "-J-XX:-UsePerfData",
@@ -129,12 +132,14 @@ async fn fill(
 ) -> Vec<String> {
     let mut seen = Vec::new();
     let started = Instant::now();
-    for n in 1_u16.. {
-        if n <= PROGRAMS {
-            let port = (9000 + n).to_string();
+    let mut heaps = HEAPS.iter().zip(9001_u16..);
+    loop {
+        if let Some((heap, port)) = heaps.next() {
+            let (least, most) = (format!("-J-Xms{heap}m"), format!("-J-Xmx{heap}m"));
+            let port = port.to_string();
             let mut program = vec!["exec", "--detach", translator];
             program.extend(PROGRAM);
-            program.extend(["-p", &port]);
+            program.extend([&least, &most, "-p", &port]);
             // A container that just ended refuses it, which the state tells.
             chaos.stack.docker(&program);
         }
