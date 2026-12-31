@@ -370,17 +370,27 @@ fn check_the_way_out(stack: &mut Stack, ids: &Containers, holes: &mut Holes) {
         .collect();
     holes.unless(six.is_empty(), || format!("it has IPv6: {six:?}"));
 
-    let names = shell(
-        stack,
-        ids,
-        inside,
-        "for name in agent server caddy example.com host.docker.internal; do \
-         nslookup \"$name\" >/dev/null 2>&1 && echo \"$name\"; done; true",
-    );
-    let names: Vec<&str> = names.lines().collect();
-    holes.unless(names == ["agent"], || {
-        format!("it finds the names {names:?}")
+    // One record type, and the answer read, not the tool's exit code: asked for
+    // every type, `nslookup` fails where a resolver has no IPv6 answer to give,
+    // which depends on the Docker that runs this.
+    let looks = "for name in agent server caddy example.com host.docker.internal; do \
+                 nslookup -type=a \"$name\" 2>/dev/null | grep -q '^Name:' && echo \"$name\"; \
+                 done; true";
+    // The same look from the agent finds its neighbours, so a look that finds
+    // nothing from inside isn't a blind one.
+    let from_the_agent = shell(stack, ids, Joins::Network(&ids.agent), looks);
+    let from_the_agent: Vec<&str> = from_the_agent.lines().collect();
+    holes.unless(from_the_agent.contains(&"server"), || {
+        format!("the look for names is blind: from the agent it finds {from_the_agent:?}")
     });
+    let names = shell(stack, ids, inside, looks);
+    let names: Vec<&str> = names.lines().collect();
+    if names != ["agent"] {
+        let told = shell(stack, ids, inside, "nslookup -type=a agent 2>&1; true");
+        holes.unless(false, || {
+            format!("it finds the names {names:?}; asked for the agent's, it's told:\n{told}")
+        });
+    }
 
     let _host = host_listens(stack, ids);
     let [server, caddy, agent] = [&ids.server, &ids.caddy, &ids.agent].map(|id| inspect(stack, id));
