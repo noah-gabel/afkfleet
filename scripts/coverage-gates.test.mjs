@@ -377,13 +377,14 @@ describe("the project's gates", () => {
     ]);
   });
 
-  it("put the agent's managed mode, its enrollment and its gate to a Bedrock server under the agent-control-plane gate (ADR-0019, U20; ADR-0067, C1)", () => {
+  it("put the agent's managed mode, its enrollment, its gate to a Bedrock server and the reader of a request's head under the agent-control-plane gate (ADR-0019, U20; ADR-0073)", () => {
     const gate = GATES_IN_USE.find((g) => g.name === "agent-control-plane");
 
     assert.deepEqual(gate.prefixes, [
       "crates/fleet-agent/src/managed/",
       "crates/fleet-agent/src/enroll/",
       "crates/fleet-agent/src/gate/",
+      "crates/fleet-agent/src/http_head.rs",
     ]);
   });
 
