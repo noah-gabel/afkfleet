@@ -394,6 +394,12 @@ export const TESTED = [
     literal: "const UNINSTALL_TRANSLATOR = String.raw`docker image rm",
   },
   {
+    line: "docker compose restart translator",
+    test: TRANSLATOR_TEST,
+    file: TRANSLATOR,
+    literal: 'stack.typed(&["restart", "translator"], SLOW)',
+  },
+  {
     line: "docker compose up --detach --wait --remove-orphans",
     test: TRANSLATOR_TEST,
     file: TRANSLATOR,

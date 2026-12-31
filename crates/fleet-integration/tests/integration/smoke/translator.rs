@@ -26,8 +26,9 @@
 //!   `compose.grpc.yaml`, and for a remote agent's folder.
 //! - **Turned off** as the runbook says, it's gone with its network, and the
 //!   agent is healthy on its own alone. **Turned on** again, for a stack that
-//!   runs, it's there as before. Then the runbook's uninstall leaves nothing
-//!   behind.
+//!   runs, it's there as before. **Started anew** by hand, as the runbook says
+//!   for one that hangs, it's the only one that restarts. Then the runbook's
+//!   uninstall leaves nothing behind.
 //!
 //! The image has no shell and no tools, so what looks from the inside is a
 //! container of the test's own that joins the translator's network or its
@@ -130,6 +131,7 @@ fn slow_smoke_the_translator_in_its_cage() {
     check_what_a_taken_over_one_writes(&mut stack, &ids);
     check_it_goes_off(&mut stack, &ids);
     check_it_goes_on(&mut stack, &ids);
+    check_it_starts_anew_alone(&mut stack);
     stack.collect_logs();
     stack.transcript.assert_clean();
     check_uninstalling_leaves_nothing(&mut stack);
@@ -769,6 +771,35 @@ fn check_it_goes_on(stack: &mut Stack, before: &Containers) {
         "the agent's way to the translator"
     );
     assert_eq!(ids.caddy, before.caddy, "Caddy went on");
+}
+
+/// The runbook's line for a translator that hangs: it starts anew and is
+/// healthy again, and the agent and the server go on.
+fn check_it_starts_anew_alone(stack: &mut Stack) {
+    let ids = containers(stack);
+    let started = |stack: &mut Stack, id: &str| {
+        inspect(stack, id)
+            .pointer("/State/StartedAt")
+            .map(Value::to_string)
+            .expect("when it started")
+    };
+    let translator = started(stack, &ids.translator);
+    let others = [&ids.agent, &ids.server, &ids.caddy].map(|id| started(stack, id));
+
+    stack.typed(&["restart", "translator"], SLOW);
+
+    // Waits for its health alone: it runs, so there is nothing to start.
+    stack.typed(&["up", "--detach", "--wait", "translator"], SLOW);
+    assert_ne!(
+        started(stack, &ids.translator),
+        translator,
+        "it started anew"
+    );
+    assert_eq!(
+        [&ids.agent, &ids.server, &ids.caddy].map(|id| started(stack, id)),
+        others,
+        "the others went on"
+    );
 }
 
 /// The runbook's uninstall, as an operator types it, with the translator on:

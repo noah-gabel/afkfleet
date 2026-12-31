@@ -299,7 +299,11 @@ docker network rm afkfleet_bedrock
 
 **What it says** is counts and fixed texts, never a name, an address or chat: its log tells that something failed and how often, not for whom. It writes no log file, and its one folder is in memory and empty again at every start.
 
-**If it runs out of its 1 GiB,** nobody else is touched: the agent, its bots on Java Edition, the server and the rest of the host go on. Mostly the kernel then ends the translator, its log says `ERROR the translator was ended by signal 9`, and Docker starts it again within seconds. It can also stand still at its limit instead: `docker compose ps` calls it `unhealthy`, and `docker compose restart translator` ends that.
+**If it runs out of its 1 GiB,** nobody else is touched: the agent, its bots on Java Edition, the server and the rest of the host go on. Mostly the kernel then ends the translator, its log says `ERROR the translator was ended by signal 9`, and Docker starts it again within seconds. It can also stand still at its limit instead: compose then lists it as `unhealthy`, and Docker does nothing about that by itself. Start it anew by hand; nothing else restarts:
+
+```sh
+docker compose restart translator
+```
 
 That holds for the translator as it's built. A Minecraft server that broke into it could write its own text into this log, past what holds the rest back; Docker still keeps 50 MB of it at most. Every line of ours starts with `INFO`, `WARN` or `ERROR`, behind compose's `translator-1  |`. If you find others, don't act on what they say: turn the translator off, and report it.
 
