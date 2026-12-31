@@ -1,5 +1,5 @@
 //! What a gate reads and decides, over its public API: what must hold for
-//! whatever a server or the translator sends (Plan.md P18.55; ADR-0067, C1).
+//! whatever a server or the translator sends (ADR-0067, C1).
 //!
 //! [`bodies`] are the two fuzz targets' bodies. Here they run over made-up
 //! descriptions from seeded randomness; a failure names its seed.

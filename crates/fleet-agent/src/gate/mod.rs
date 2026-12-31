@@ -1,5 +1,5 @@
-//! A Bedrock bot's way to its server: what of it reads and decides (Plan.md
-//! P18.55; ADR-0067, C1). **No bot uses it yet:** what dials comes with this
+//! A Bedrock bot's way to its server: what of it reads and decides (P18.55;
+//! ADR-0067, C1). **No bot uses it yet:** what dials comes with this
 //! task's second part, and a Bedrock bot's session with P18's part G1.
 //!
 //! The translator speaks Bedrock for the bot and can't leave its own

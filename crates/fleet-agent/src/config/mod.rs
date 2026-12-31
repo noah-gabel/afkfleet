@@ -20,7 +20,7 @@
 //! agent's bots may dial, and `public_targets` says whether they may dial
 //! public addresses. `[translator]` names the translator that speaks Bedrock
 //! for a managed agent's bots; it's read and checked, and nothing uses it yet
-//! (Plan.md P18.55, ADR-0067).
+//! (ADR-0067).
 //!
 //! The loader, the generic error types and the `[log]` types come from
 //! fleet-startup (ADR-0015); this module re-exports them under their old
