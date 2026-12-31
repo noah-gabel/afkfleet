@@ -305,7 +305,13 @@ docker network rm afkfleet_bedrock
 docker compose restart translator
 ```
 
-That holds for the translator as it's built. A Minecraft server that broke into it could write its own text into this log, past what holds the rest back; Docker still keeps 50 MB of it at most. Every line of ours starts with `INFO`, `WARN` or `ERROR`, behind compose's `translator-1  |`. If you find others, don't act on what they say: turn the translator off, and report it.
+**If a Minecraft server ever breaks into it,** its log still holds our own lines alone: a small program of ours writes it, and nothing else in the container can. What isn't promised then:
+
+- **That its lines are true.** Code in there can make our program say one of its own sentences, or count what never happened, and so often that the older lines are gone. Docker keeps 50 MB of the log at most.
+- **That Linux and Docker have no hole** through which it gets further.
+- **The same on a host with `fs.suid_dumpable` set to 1,** a setting for debugging: there such code can write what it likes into the log.
+
+Every line of ours starts with `INFO`, `WARN` or `ERROR`, behind compose's `translator-1  |`. If you find others, don't act on what they say: turn the translator off, and report it.
 
 ## Updating
 

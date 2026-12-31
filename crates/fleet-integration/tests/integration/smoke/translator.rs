@@ -18,9 +18,10 @@
 //! - **What it writes:** players log in with a made-up name through a made-up
 //!   address, the translator fails to reach a server for each, and neither is
 //!   in its log or in a file. (The image's build tries every way out Java has.)
-//! - **What it could write, taken over:** its user is the keeper's, so code in
-//!   it can write into the log past the keeper. Docker keeps no more of that
-//!   than of anything else.
+//! - **What it could write, taken over:** code in it runs as the keeper's user
+//!   and among its processes. It writes to Java's own output, of which the
+//!   keeper lets nothing out, and can't open the keeper's. Docker's log stays
+//!   within its bound, whatever comes.
 //! - **What it changes:** a stack's rendered configuration with it on is the one
 //!   without it and these additions alone, on every proxy path, beside
 //!   `compose.grpc.yaml`, and for a remote agent's folder.
@@ -59,8 +60,12 @@ const ADDRESS: &str = "planted.example.com";
 const LOGINS: usize = 50;
 /// The most the translator's folder may hold: its settings and the plugin.
 const FOLDER_KIB: u64 = 256;
-/// What the test writes past the keeper, as code in the translator could.
+/// Says which of the translator's processes is Java, by its folder in `/proc`.
+const JAVA: &str = "dirname $(grep -lx java /proc/[0-9]*/comm)";
+/// What the test writes where code in the translator could try to.
 const PAST: &str = "planted past the keeper";
+/// What it writes there with a right that nothing in the translator has.
+const TRACED: &str = "planted by who may trace";
 /// The most Docker keeps of the translator's log: five files of 10 MiB.
 const LOG: usize = 50 << 20;
 
@@ -151,6 +156,17 @@ fn containers(stack: &mut Stack) -> Containers {
 
 /// Runs `script` in a container of the test's own; its stdout.
 fn shell(stack: &mut Stack, ids: &Containers, joins: Joins<'_>, script: &str) -> String {
+    shell_with(stack, ids, joins, &CONFINED, script)
+}
+
+/// The same, with `rights` in place of the translator's own.
+fn shell_with(
+    stack: &mut Stack,
+    ids: &Containers,
+    joins: Joins<'_>,
+    rights: &[&str],
+    script: &str,
+) -> String {
     let (network, processes) = match joins {
         Joins::Network(id) => (format!("container:{id}"), None),
         Joins::Processes(id) => ("none".to_owned(), Some(format!("container:{id}"))),
@@ -161,7 +177,7 @@ fn shell(stack: &mut Stack, ids: &Containers, joins: Joins<'_>, script: &str) ->
     if let Some(processes) = &processes {
         args.extend(["--pid", processes]);
     }
-    args.extend(CONFINED);
+    args.extend(rights);
     args.extend(["--entrypoint", "sh", &ids.tools, "-c", script]);
     let finished = stack.docker(&args);
     assert!(
@@ -180,6 +196,20 @@ const CONFINED: [&str; 7] = [
     "ALL",
     "--security-opt",
     "no-new-privileges:true",
+    "--read-only",
+];
+
+/// As root, with the right to look into every process: more than anything in
+/// the translator's container can get.
+const TRACING: [&str; 9] = [
+    "--user",
+    "0:0",
+    "--cap-drop",
+    "ALL",
+    "--cap-add",
+    "SYS_PTRACE",
+    "--cap-add",
+    "DAC_OVERRIDE",
     "--read-only",
 ];
 
@@ -567,6 +597,7 @@ fn check_what_it_writes(stack: &mut Stack, ids: &Containers, holes: &mut Holes) 
         });
     }
 
+    // Through Java, since nobody but root sees what the keeper has open.
     // Without the bytes that are no text, at which this grep finds nothing. The
     // settings' own words are looked for too, so that a blind search shows.
     let kept = shell(
@@ -574,7 +605,7 @@ fn check_what_it_writes(stack: &mut Stack, ids: &Containers, holes: &mut Holes) 
         ids,
         Joins::Processes(&ids.translator),
         &format!(
-            "cd /proc/1/root/tmp && du -s -k . | cut -f 1; find . -type f | while read -r file; do \
+            "cd \"$({JAVA})/root/tmp\" && du -s -k . | cut -f 1; find . -type f | while read -r file; do \
              for words in blob-cache {NAME} {ADDRESS}; do \
              tr -cd ' -~\\n' <\"$file\" | grep -q -F \"$words\" && echo \"$words in $file\"; done; done; true"
         ),
@@ -592,29 +623,67 @@ fn check_what_it_writes(stack: &mut Stack, ids: &Containers, holes: &mut Holes) 
 }
 
 /// What code in a translator that was taken over could write (ADR-0070): it runs
-/// as the keeper's user and among its processes, so it can open the keeper's own
-/// output and write there. Its text is then in the log, whatever the keeper
-/// holds back. The log stays within its bound all the same, however much comes.
+/// as the keeper's user and among its processes. The keeper's program may be run
+/// but not read, so Linux gives what it has open to root, its outputs with it.
+///
+/// The same try works where it may: at Java's own output, whose text the keeper
+/// holds back, and at the keeper's for who may trace it, whose text arrives.
 fn check_what_a_taken_over_one_writes(stack: &mut Stack, ids: &Containers) {
     let inside = Joins::Processes(&ids.translator);
-    shell(stack, ids, inside, &format!("echo '{PAST}' >/proc/1/fd/1"));
-    // Not kept with the rest: the second look is tens of megabytes.
-    let folder = stack.dir().to_owned();
-    let logs = || {
-        docker(&folder, &["logs", &ids.translator], QUICK)
-            .unwrap()
-            .stdout
-    };
-    assert!(
-        logs().lines().any(|line| line == PAST),
-        "it no longer gets past the keeper: ADR-0070, the threat model and the runbook say it does"
-    );
-
-    let flood = LOG + (10 << 20);
-    shell(
+    let tried = shell(
         stack,
         ids,
         inside,
+        &format!(
+            "grep -h '^Uid:' /proc/1/status
+java=$({JAVA})
+for output in 1/fd/1 1/fd/2 java/fd/1 java/fd/2; do
+    path=/proc/$output
+    case $output in java*) path=$java${{output#java}} ;; esac
+    if why=$( (echo '{PAST}' >\"$path\") 2>&1); then why=written; fi
+    echo \"$output ${{why##*: }}\"
+done"
+        ),
+    );
+    shell_with(
+        stack,
+        ids,
+        inside,
+        &TRACING,
+        &format!("echo '{TRACED}' >/proc/1/fd/1"),
+    );
+    // Not kept with the rest: the second look is tens of megabytes.
+    let folder = stack.dir().to_owned();
+    let logs = || {
+        let kept = docker(&folder, &["logs", &ids.translator], QUICK).unwrap();
+        kept.stdout + kept.stderr.as_str()
+    };
+    let log = logs();
+    let of_ours: Vec<&str> = log
+        .lines()
+        .filter(|line| line.contains("planted"))
+        .collect();
+    assert_eq!(
+        (tried.lines().collect::<Vec<_>>(), of_ours),
+        (
+            vec![
+                "Uid:\t65532\t65532\t65532\t65532",
+                "1/fd/1 Permission denied",
+                "1/fd/2 Permission denied",
+                "java/fd/1 written",
+                "java/fd/2 written",
+            ],
+            vec![TRACED]
+        ),
+        "what code in it can write to, and what of it is in the log"
+    );
+
+    let flood = LOG + (10 << 20);
+    shell_with(
+        stack,
+        ids,
+        inside,
+        &TRACING,
         &format!(
             "yes \"$(head -c 1000 /dev/zero | tr '\\0' x)\" 2>/dev/null | head -c {flood} >/proc/1/fd/1"
         ),

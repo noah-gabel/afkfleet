@@ -96,7 +96,10 @@ LABEL org.opencontainers.image.title="afkfleet-translator" \
       org.opencontainers.image.created="${CREATED}"
 COPY --from=rehearsed /runtime /opt/java/openjdk
 COPY --from=rehearsed /opt/translator /opt/translator
-COPY --from=rehearsed /usr/local/bin/afkfleet-translator /usr/local/bin/afkfleet-translator
+# To be run, never read: Linux then gives root what the running keeper has open,
+# so nothing else in the container can write into its outputs, Docker's log. The
+# folders this makes get the mode too: they can be entered, not listed.
+COPY --from=rehearsed --chmod=0111 /usr/local/bin/afkfleet-translator /usr/local/bin/afkfleet-translator
 USER 65532:65532
 EXPOSE 25568
 # How the plugin plays (ADR-0067's decisions): stacks go one by one, never

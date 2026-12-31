@@ -254,6 +254,20 @@ describe("the translator's image", () => {
     ]);
   });
 
+  // The stack test shows what it's for: nothing else in the container can write into the keeper's log.
+  it("lets nobody read the keeper's program, word for word: it may only be run", () => {
+    const last = instructions(DOCKERFILE.slice(DOCKERFILE.lastIndexOf("\nFROM ")));
+
+    assert.deepEqual(
+      last.filter((instruction) => /^(COPY|ADD|RUN)\b/.test(instruction)),
+      [
+        "COPY --from=rehearsed /runtime /opt/java/openjdk",
+        "COPY --from=rehearsed /opt/translator /opt/translator",
+        "COPY --from=rehearsed --chmod=0111 /usr/local/bin/afkfleet-translator /usr/local/bin/afkfleet-translator",
+      ],
+    );
+  });
+
   it("gives ViaBedrock these settings, word for word: nothing cached on disk", () => {
     assert.deepEqual(written(read("translator/viabedrock.yml")), [
       'blob-cache: "disabled"',
