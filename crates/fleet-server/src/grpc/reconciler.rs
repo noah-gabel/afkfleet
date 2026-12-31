@@ -24,7 +24,7 @@
 //!
 //! **The servers' conflict texts** (ADR-0020, S74, S76, R132): the snapshot
 //! holds every server's settings, and each bot's spec carries the texts of
-//! its server, by [`ServerKey`](fleet_core::value::ServerKey): the server its
+//! its server, by [`ServerKey`]: the server its
 //! row names, or the last sent spec's while the row has none. A row whose
 //! server doesn't read back fails the whole read, since its bots can't be
 //! told: the pass warns and tries again, and the agents keep their last
