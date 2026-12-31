@@ -13,7 +13,7 @@ import { describe, it } from "node:test";
 import { ROOT } from "./threat-model-citations.mjs";
 
 /** The file this test reads citations against, and its own name, whose cases cite nothing. */
-const PLAN = "Plan.md";
+const PLAN = "docs/archive/Plan-2026-12-31.md";
 const SELF = "scripts/plan-citations.test.mjs";
 
 /** One cited thing: a task ID, a section or an appendix. */
