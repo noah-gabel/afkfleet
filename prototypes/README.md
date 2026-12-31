@@ -273,7 +273,7 @@ Under **Tuning**, the parts **View** and **Playing**. The first value of each is
 | In the hash (`view=`) | What it changes |
 |---|---|
 | `edition`: `java`, `bedrock` | BerryBot's edition |
-| `offers`: `not`, `built` | A Bedrock bot's view and playing. Not in this version, as the user decided for the first one: the live view's room is one sentence, another one stands in the place of **Play as this bot**, and **Make it happen** has nothing of either. BerryBot starts over when it becomes such a bot, so no game is left. Or as built: it's played with Minecraft: Java Edition too, and its view knows no names. A Java bot is the same either way |
+| `offers`: `not`, `built` | A Bedrock bot's view and playing. Not in this version, as the user decided for the first one: the live view's room is one sentence, another one stands in the place of **Play as this bot**, and **Make it happen** has nothing of either. BerryBot starts over when it becomes such a bot or is none any more, so no game is left. Or as built: it's played with Minecraft: Java Edition too, and its view knows no names. A Java bot is the same either way |
 | `pc`: `well`, `slowly`, `not` | What this PC can draw: all of it, less far and fewer pictures a second, or nothing in 3D |
 | `pictures`: `textures`, `flat` | The user's own file alone: Minecraft's textures, or the plain colours everybody else has |
 | `over`: `nothing`, `hud` | A: hearts, hunger, the hotbar and the last chat lines over the picture |

@@ -14,7 +14,7 @@ import {
   WAYS,
   wordsOf,
 } from "./d7.mjs";
-import { app, named } from "./edge.mjs";
+import { app, named, walkTo } from "./edge.mjs";
 
 const VIEW_SAYS = "A Bedrock bot has no live view in this version.";
 const PLAY_SAYS = "A Bedrock bot can't be played as in this version.";
@@ -50,7 +50,7 @@ const OF_THESE = [
   "closing",
 ];
 const WORDS =
-  /Java Edition|play as this bot|(plays?|played|playing) as|(take|give) it back|move berries there|your minecraft/i;
+  /Java Edition|play as this bot|(plays?|played|playing) as|(take|give) it back|take it over|move berries there|your minecraft/i;
 
 /** What "Make it happen" has of the view and of playing. */
 const MADE = [
@@ -303,6 +303,18 @@ export const BEDROCK = {
         `off its spot it says “${off}”`,
       );
       await hasNeither(page, "off its spot");
+      // Where a job's spot is chosen it says what helps a bot that has left it.
+      await walkTo(page, [/^Change job/, /^Click-farm/]);
+      const field = (await wordsOf(page, "spot")) ?? "";
+      expect(
+        field.endsWith(
+          "The bot doesn't walk back by itself. A Bedrock bot can't be played as in this version.",
+        ),
+        `where its spot is chosen it says “${field}”`,
+      );
+      await hasNeither(page, "where its spot is chosen");
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(500);
       await make(page, "HugoSMP kicks BerryBot: somebody joined with its account");
       await page.waitForTimeout(700);
       expect(!/Online/.test(await wordsOf(page, "bot-header")), "it's still online after a kick");
