@@ -27,6 +27,8 @@ use tables::{Ids, TABLES, dump, dump_the_others, fill};
 
 /// The version every release before this one left.
 const BEFORE: i64 = 21;
+/// The migration these tests are about. A later one has tests of its own.
+const EDITION: i64 = 22;
 
 /// Where the migration that wasn't written lies; its file says why.
 const REBUILD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/account_edition/rebuild");
@@ -286,7 +288,7 @@ async fn the_edition_migration_loses_no_row(
         assert!(!rows.is_empty(), "no row of {table} to lose");
     }
 
-    MIGRATOR.run(&pool).await.unwrap();
+    MIGRATOR.run_to(EDITION, &pool).await.unwrap();
 
     let after = everything(&pool).await;
     for (table, rows) in &before {
@@ -310,7 +312,7 @@ async fn the_schema_changes_in_two_tables_only(
     MIGRATOR.run_to(BEFORE, &pool).await.unwrap();
     let before = schema(&pool).await;
 
-    MIGRATOR.run(&pool).await.unwrap();
+    MIGRATOR.run_to(EDITION, &pool).await.unwrap();
 
     let after = schema(&pool).await;
     assert_eq!(
