@@ -6,17 +6,17 @@
 //! stream, from the agent's status ([`crate::agent::status`]) and when it was
 //! last heard from. A bot on a live agent shows the report its current stream
 //! sent, or that none has come yet. A bot with no agent rests: in its sticky
-//! Paused or Failed state, or Stopped, with why it isn't placed. A scripted
-//! bot that qualifies waits for an agent that runs its mode's script API
-//! level: while agents are live and none runs it, that's why it waits
-//! (ADR-0036, D13; ADR-0045).
+//! Paused or Failed state, or Stopped, with why it isn't placed. A bot that
+//! qualifies waits for an agent that can run it: its mode's script API level,
+//! and the translator of a Bedrock account. While agents are live and none
+//! has it all, what they lack is why it waits (ADR-0036, D13; ADR-0045;
+//! ADR-0071).
 
 use chrono::{DateTime, Utc};
 
 use super::{BotSnapshot, LastReport, StickyState};
 use crate::agent::AgentStatus;
-use crate::placement::Unplaced;
-use crate::script::ScriptApiLevel;
+use crate::placement::{Needs, Runs, Unplaced};
 
 /// What a bot's state reads as, computed when it's read: nothing is written
 /// when an agent goes quiet (S41).
@@ -58,10 +58,13 @@ pub enum UnplacedWhy {
     Unqualified(Unplaced),
     /// It qualifies and waits for an agent with room.
     AwaitingAgent,
-    /// It qualifies, its mode is a script, and the agents that are live
-    /// all run a lower script API level than it needs: one must be updated
-    /// (ADR-0036, D13).
+    /// It qualifies, its mode is a script, and none of the live agents runs
+    /// the script API level it needs, or none of those with the translator it
+    /// needs too: one must be updated (ADR-0036, D13).
     AwaitingNewerAgent,
+    /// It qualifies, it plays a Bedrock account, and none of the live agents
+    /// has a translator (ADR-0071).
+    AwaitingTranslator,
 }
 
 /// What [`shown`] reads.
@@ -74,11 +77,10 @@ pub struct ShownFacts {
     pub last: Option<LastReport>,
     /// The agent its row assigns it to, if any.
     pub assigned: Option<AssignedTo>,
-    /// The script API level its mode needs: `None` for a step mode.
-    pub needs: Option<ScriptApiLevel>,
-    /// The highest script API level a live agent runs: `None` while no
-    /// agent is live.
-    pub newest_live: Option<u32>,
+    /// What it asks of its agent.
+    pub needs: Needs,
+    /// What each live agent runs: empty while none is live.
+    pub live: Vec<Runs>,
 }
 
 /// The agent a bot is assigned to, as the read finds it.
@@ -114,11 +116,11 @@ pub fn shown(facts: ShownFacts) -> ShownState {
         last,
         assigned,
         needs,
-        newest_live,
+        live,
     } = facts;
     let Some(assigned) = assigned else {
         let why = match qualifies {
-            Ok(()) => awaiting(needs, newest_live),
+            Ok(()) => awaiting(needs, &live),
             Err(why) => UnplacedWhy::Unqualified(why),
         };
         // It runs nowhere: it rests in its sticky state, or Stopped.
@@ -142,12 +144,16 @@ pub fn shown(facts: ShownFacts) -> ShownState {
     }
 }
 
-/// Why a bot that qualifies waits: for a newer agent while the live ones are
-/// all too old for its mode, for an agent with room otherwise.
-fn awaiting(needs: Option<ScriptApiLevel>, newest_live: Option<u32>) -> UnplacedWhy {
-    match (needs, newest_live) {
-        (Some(level), Some(newest)) if !level.runs_on(newest) => UnplacedWhy::AwaitingNewerAgent,
-        _ => UnplacedWhy::AwaitingAgent,
+/// Why a bot that qualifies waits: for an agent with room while a `live` one
+/// can run it or none is there; for a translator while none of them has the
+/// one it needs; for a newer agent otherwise.
+fn awaiting(needs: Needs, live: &[Runs]) -> UnplacedWhy {
+    if live.is_empty() || live.iter().any(|runs| needs.fits(*runs).is_ok()) {
+        UnplacedWhy::AwaitingAgent
+    } else if needs.translator && !live.iter().any(|runs| runs.translator) {
+        UnplacedWhy::AwaitingTranslator
+    } else {
+        UnplacedWhy::AwaitingNewerAgent
     }
 }
 
@@ -156,8 +162,10 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::account::Edition;
     use crate::bot::{BotState, FailReason, LastState};
     use crate::id::BotId;
+    use crate::script::ScriptApiLevel;
 
     const T0: &str = "2027-01-15T08:00:00Z";
 
@@ -194,6 +202,25 @@ mod tests {
             status,
             last_seen: Some(at("2027-01-15T07:50:00Z")),
             stream,
+        }
+    }
+
+    /// A Java account's scripted mode of Phase 15.
+    const SCRIPT: Needs = Needs::of(Edition::Java, Some(ScriptApiLevel::V1));
+
+    /// An agent at the script API level `script_api`, without a translator.
+    const fn agent(script_api: u32) -> Runs {
+        Runs {
+            script_api,
+            translator: false,
+        }
+    }
+
+    /// An agent at that level with a translator.
+    const fn translating(script_api: u32) -> Runs {
+        Runs {
+            script_api,
+            translator: true,
         }
     }
 
@@ -253,8 +280,8 @@ mod tests {
             qualifies: Err(Unplaced::Stopped),
             last: Some(last(FAILED)),
             assigned,
-            needs: Some(ScriptApiLevel::V1),
-            newest_live: Some(0),
+            needs: SCRIPT,
+            live: vec![agent(0)],
         };
 
         assert_eq!(shown(facts), expected);
@@ -284,8 +311,8 @@ mod tests {
             qualifies,
             last,
             assigned: None,
-            needs: None,
-            newest_live: Some(0),
+            needs: Needs::default(),
+            live: vec![agent(0)],
         };
 
         assert_eq!(shown(facts), ShownState::Unplaced { why, sticky });
@@ -293,21 +320,51 @@ mod tests {
 
     #[rstest]
     #[case::every_live_agent_too_old(
-        Some(ScriptApiLevel::V1),
-        Some(0),
+        SCRIPT,
+        vec![agent(0), agent(0)],
         UnplacedWhy::AwaitingNewerAgent
     )]
-    #[case::one_live_agent_runs_it(Some(ScriptApiLevel::V1), Some(1), UnplacedWhy::AwaitingAgent)]
-    #[case::a_newer_live_agent_runs_it(
-        Some(ScriptApiLevel::V1),
-        Some(7),
+    #[case::one_live_agent_runs_it(
+        SCRIPT,
+        vec![agent(0), agent(1)],
         UnplacedWhy::AwaitingAgent
     )]
-    #[case::no_agent_live(Some(ScriptApiLevel::V1), None, UnplacedWhy::AwaitingAgent)]
-    #[case::a_step_mode(None, Some(0), UnplacedWhy::AwaitingAgent)]
-    fn a_scripted_bot_waits_for_a_newer_agent_while_every_live_one_is_too_old(
-        #[case] needs: Option<ScriptApiLevel>,
-        #[case] newest_live: Option<u32>,
+    #[case::a_newer_live_agent_runs_it(SCRIPT, vec![agent(7)], UnplacedWhy::AwaitingAgent)]
+    #[case::no_agent_live(SCRIPT, vec![], UnplacedWhy::AwaitingAgent)]
+    #[case::a_step_mode(Needs::default(), vec![agent(0)], UnplacedWhy::AwaitingAgent)]
+    #[case::bedrock_beside_a_translator(
+        Needs::of(Edition::Bedrock, None),
+        vec![agent(3), translating(0)],
+        UnplacedWhy::AwaitingAgent
+    )]
+    #[case::bedrock_and_no_translator(
+        Needs::of(Edition::Bedrock, None),
+        vec![agent(3), agent(0)],
+        UnplacedWhy::AwaitingTranslator
+    )]
+    #[case::bedrock_and_no_agent_live(
+        Needs::of(Edition::Bedrock, None),
+        vec![],
+        UnplacedWhy::AwaitingAgent
+    )]
+    #[case::a_bedrock_script_and_neither(
+        Needs::of(Edition::Bedrock, Some(ScriptApiLevel::V1)),
+        vec![agent(0)],
+        UnplacedWhy::AwaitingTranslator
+    )]
+    #[case::a_bedrock_script_beside_an_old_translator(
+        Needs::of(Edition::Bedrock, Some(ScriptApiLevel::V1)),
+        vec![agent(1), translating(0)],
+        UnplacedWhy::AwaitingNewerAgent
+    )]
+    #[case::a_bedrock_script_and_an_agent_with_both(
+        Needs::of(Edition::Bedrock, Some(ScriptApiLevel::V1)),
+        vec![agent(0), translating(1)],
+        UnplacedWhy::AwaitingAgent
+    )]
+    fn a_bot_no_live_agent_can_run_says_what_they_lack(
+        #[case] needs: Needs,
+        #[case] live: Vec<Runs>,
         #[case] why: UnplacedWhy,
     ) {
         let facts = ShownFacts {
@@ -315,7 +372,7 @@ mod tests {
             last: None,
             assigned: None,
             needs,
-            newest_live,
+            live,
         };
 
         assert_eq!(shown(facts), ShownState::Unplaced { why, sticky: None });
@@ -327,8 +384,8 @@ mod tests {
             qualifies: Err(Unplaced::Stopped),
             last: None,
             assigned: None,
-            needs: Some(ScriptApiLevel::V1),
-            newest_live: Some(0),
+            needs: SCRIPT,
+            live: vec![agent(0)],
         };
 
         assert_eq!(

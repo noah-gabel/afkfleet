@@ -333,8 +333,8 @@ impl BotService {
             qualifies,
             last: self.last_known(record.bot.id, record.bot.last),
             assigned,
-            needs: record.mode.script_api(),
-            newest_live: self.live.newest_script_api(),
+            needs: record.needs(),
+            live: self.live.live_runs(),
         });
         Ok(BotView {
             record,

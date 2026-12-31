@@ -628,10 +628,9 @@ fn fleet_records(
 /// The rowid of `record`'s server's settings, and the column, when their
 /// texts or chat formats don't read back.
 fn unreadable_texts(texts: &ServerTexts, record: &BotRecord) -> Option<(i64, &'static str)> {
-    let server = record.bot.server.as_ref()?;
     texts
         .unreadable
-        .get(&ServerKey::from(server))
+        .get(&record.server_key()?)
         .map(|row| (row.rowid, row.column))
 }
 

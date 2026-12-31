@@ -3401,7 +3401,8 @@ expression: document
           "refused",
           "offline_not_allowed",
           "awaiting_agent",
-          "agent_too_old"
+          "agent_too_old",
+          "no_translator"
         ],
         "type": "string"
       },

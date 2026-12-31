@@ -21,7 +21,7 @@ async fn a_live_agents_level_is_the_newest_its_hello_says() {
             .placement_view()
             .iter()
             .find(|live| live.agent == agent.id)
-            .map(|live| live.script_api)
+            .map(|live| live.runs.script_api)
     };
 
     world

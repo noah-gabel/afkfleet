@@ -23,6 +23,7 @@ use fleet_core::audit::{
 use fleet_core::authz::{Actor, Role};
 use fleet_core::id::{AgentId, RequestId, SessionId, UserId};
 use fleet_core::pki::CertFingerprint;
+use fleet_core::placement::Runs;
 use fleet_core::system::Clock as _;
 use fleet_core::value::{AgentName, Username};
 use fleet_proto::control::AgentMessage;
@@ -203,7 +204,10 @@ impl Setup {
                     halt: Halt::default(),
                     connected_at: self.clock.now(),
                     capacity: fleet_core::value::AgentCapacity::try_from(10_u32).unwrap(),
-                    script_api: 1,
+                    runs: Runs {
+                        script_api: 1,
+                        translator: false,
+                    },
                     facts: 0,
                     running: Vec::new(),
                     welcome: fleet_proto::generated::ServerMessage::default(),
@@ -360,7 +364,10 @@ async fn a_disable_during_a_hello_keeps_the_stream_from_being_welcomed(
             halt: Halt::default(),
             connected_at: setup.clock.now(),
             capacity: fleet_core::value::AgentCapacity::try_from(10_u32).unwrap(),
-            script_api: 1,
+            runs: Runs {
+                script_api: 1,
+                translator: false,
+            },
             facts: 0,
             running: Vec::new(),
             welcome: fleet_proto::generated::ServerMessage::default(),

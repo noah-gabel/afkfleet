@@ -187,6 +187,8 @@ export function unplacedText(why: UnplacedReason): string {
       return "No agent with room yet";
     case "agent_too_old":
       return "Waiting for an updated agent";
+    case "no_translator":
+      return "No agent with a Bedrock translator";
     case "stopped":
       return "Stopped";
     default:

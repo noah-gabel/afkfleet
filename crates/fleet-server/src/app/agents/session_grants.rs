@@ -194,7 +194,7 @@ impl SessionGrantService {
         let answer = SessionAnswer {
             number: request.number,
             bot: request.bot,
-            outcome: SessionOutcome::Grant(credentials),
+            outcome: SessionOutcome::Grant(credentials.into()),
         };
         // At the moment of issue (S59): while this transaction holds the
         // write lock, nothing commits, the host's disable included, so what

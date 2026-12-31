@@ -21,7 +21,8 @@ use fleet_core::bot::{BotSnapshot, LastReport, LastState, Lifecycle};
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::{AgentId, BotId, ChatRequestId};
 use fleet_core::live::LiveParts;
-use fleet_core::mc::SessionCredentials;
+use fleet_core::mc::{BedrockLogin, GrantedSession, SessionCredentials};
+use fleet_core::placement::Runs;
 use fleet_proto::control::ScreenOutcome;
 use tokio::sync::oneshot;
 
@@ -43,9 +44,8 @@ pub struct LiveStream {
     pub connected_at: DateTime<Utc>,
     /// When the server last heard from the agent on it, by its clock.
     pub last_seen: DateTime<Utc>,
-    /// The script API level its hello reported: 0 for an agent from before
-    /// scripts (ADR-0036, D13).
-    pub script_api: u32,
+    /// What its hello said it runs (ADR-0036, D13; ADR-0071).
+    pub runs: Runs,
 }
 
 /// A bot an agent's live stream holds assigned, as the server knows it.
@@ -121,9 +121,9 @@ pub struct SessionAnswer {
 /// expiry, never the token, the name or the UUID.
 #[derive(Clone)]
 pub enum SessionOutcome {
-    /// The bot's session: an online account's token, or an offline
-    /// account's name.
-    Grant(SessionCredentials),
+    /// The bot's session: an online account's token, an offline account's
+    /// name, or a Bedrock account's login.
+    Grant(GrantedSession),
     /// No session; `retryable` tells the agent whether asking again later
     /// may help, and a refusal that isn't fails the bot for good.
     Denied {
@@ -149,24 +149,34 @@ impl fmt::Debug for SessionOutcome {
     }
 }
 
-/// A session's kind, and an online session's expiry.
-struct SessionKind<'a>(&'a SessionCredentials);
+/// A session's kind, and the expiry of one that has any.
+struct SessionKind<'a>(&'a GrantedSession);
 
 impl fmt::Debug for SessionKind<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Every field is named here, so a new one has to be placed: shown or
         // hidden.
         match self.0 {
-            SessionCredentials::Offline { username: _ } => {
+            GrantedSession::Java(SessionCredentials::Offline { username: _ }) => {
                 f.debug_struct("Offline").finish_non_exhaustive()
             }
-            SessionCredentials::Online {
+            GrantedSession::Java(SessionCredentials::Online {
                 username: _,
                 uuid: _,
                 access_token: _,
                 expires_at,
-            } => f
+            }) => f
                 .debug_struct("Online")
+                .field("expires_at", expires_at)
+                .finish_non_exhaustive(),
+            GrantedSession::Bedrock(BedrockLogin {
+                token: _,
+                key: _,
+                device_id: _,
+                gamertag: _,
+                expires_at,
+            }) => f
+                .debug_struct("Bedrock")
                 .field("expires_at", expires_at)
                 .finish_non_exhaustive(),
         }
@@ -271,10 +281,10 @@ pub trait LiveAgents: Send + Sync + fmt::Debug {
     /// `agent`'s live stream, if it has one.
     fn live(&self, agent: AgentId) -> Option<LiveStream>;
 
-    /// The highest script API level a live stream's hello named: `None`
-    /// while no stream is live. A bot's page says its agent must be updated
-    /// when every live agent is too old for its mode (ADR-0036, D13).
-    fn newest_script_api(&self) -> Option<u32>;
+    /// What each live stream's hello said its agent runs, in no order: none
+    /// while no stream is live. A bot's page says what every live agent lacks
+    /// for it (ADR-0036, D13; ADR-0071).
+    fn live_runs(&self) -> Vec<Runs>;
 
     /// `bot`, if `agent`'s live stream holds it assigned: since when, and its
     /// latest report on that stream (never an earlier stream's).
@@ -408,6 +418,7 @@ pub trait LiveAgents: Send + Sync + fmt::Debug {
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone as _;
+    use fleet_core::mc::{DeviceId, LoginKey};
     use rstest::rstest;
     use secrecy::SecretString;
     use uuid::Uuid;
@@ -433,16 +444,27 @@ mod tests {
         }
     }
 
-    /// A grant prints its session's kind and expiry, never its name or UUID
-    /// (the threat model), like `MinecraftSession`.
+    fn bedrock() -> BedrockLogin {
+        BedrockLogin {
+            token: TOKEN.parse().unwrap(),
+            key: LoginKey::try_from([0x5A; LoginKey::LEN].as_slice()).unwrap(),
+            device_id: DeviceId::try_from(PROFILE).unwrap(),
+            gamertag: Some(NAME.parse().unwrap()),
+            expires_at: Utc.with_ymd_and_hms(2027, 1, 15, 9, 0, 0).unwrap(),
+        }
+    }
+
+    /// A grant prints its session's kind and expiry, never its name, its
+    /// UUID or its device's (the threat model), like `MinecraftSession`.
     #[rstest]
     #[case::online(online(), "Grant(Online { expires_at: 2027-01-15T09:00:00Z, .. })")]
     #[case::offline(offline(), "Grant(Offline { .. })")]
+    #[case::bedrock(bedrock(), "Grant(Bedrock { expires_at: 2027-01-15T09:00:00Z, .. })")]
     fn a_session_answer_shows_its_grants_kind_and_expiry_never_the_name_or_the_uuid(
-        #[case] credentials: SessionCredentials,
+        #[case] credentials: impl Into<GrantedSession>,
         #[case] shown: &str,
     ) {
-        let outcome = SessionOutcome::Grant(credentials);
+        let outcome = SessionOutcome::Grant(credentials.into());
         let answer = SessionAnswer {
             number: NonZeroU64::MIN,
             bot: BotId::new_v7(Utc.with_ymd_and_hms(2027, 1, 15, 8, 0, 0).unwrap(), [1; 10])

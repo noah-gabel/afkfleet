@@ -14,6 +14,7 @@ use fleet_core::authz::{Actor, Role};
 use fleet_core::id::{AgentId, BotId, RequestId, SessionId, UserId};
 use fleet_core::live::{LivePart, LiveParts};
 use fleet_core::pki::CertFingerprint;
+use fleet_core::placement::Runs;
 use fleet_core::value::{AgentCapacity, AgentName};
 use fleet_proto::control::{ServerMessage, WatchFacts};
 use fleet_proto::generated as wire;
@@ -92,7 +93,10 @@ async fn a_watch_nobody_renews_ends_while_serve_runs() {
                 halt: Halt::default(),
                 connected_at: now(),
                 capacity: AgentCapacity::try_from(5_u32).unwrap(),
-                script_api: 1,
+                runs: Runs {
+                    script_api: 1,
+                    translator: false,
+                },
                 facts: 1,
                 running: Vec::new(),
                 welcome: wire::ServerMessage::default(),

@@ -19,7 +19,7 @@ use chrono::{DateTime, Utc};
 use fleet_core::chat::ChatFormats;
 use fleet_core::disconnect::ConflictTexts;
 use fleet_core::id::ServerSettingsId;
-use fleet_core::value::{ServerAddress, ServerKey};
+use fleet_core::value::ServerKey;
 
 use super::page::Page;
 use super::store::StoreError;
@@ -110,13 +110,14 @@ pub struct TextsOfServer {
 impl ServerTexts {
     /// The texts a bot on `server` gets: none when the server has no
     /// settings, and `None` when its row's texts or formats don't read back.
+    /// The bot's account says which server an address without a port is
+    /// ([`ServerKey::on`]).
     #[must_use]
-    pub fn of(&self, server: &ServerAddress) -> Option<TextsOfServer> {
-        let key = ServerKey::from(server);
-        if self.unreadable.contains_key(&key) {
+    pub fn of(&self, server: &ServerKey) -> Option<TextsOfServer> {
+        if self.unreadable.contains_key(server) {
             return None;
         }
-        Some(self.readable.get(&key).cloned().unwrap_or_default())
+        Some(self.readable.get(server).cloned().unwrap_or_default())
     }
 }
 
@@ -258,6 +259,8 @@ pub trait ServerSettingsWrites: Send {
 
 #[cfg(test)]
 mod tests {
+    use fleet_core::value::ServerAddress;
+
     use super::*;
 
     fn key(address: &str) -> ServerKey {
@@ -295,7 +298,7 @@ mod tests {
 
         for address in ["mc.example.com", "MC.example.com:25565"] {
             assert_eq!(
-                server_texts.of(&address.parse().unwrap()),
+                server_texts.of(&key(address)),
                 Some(of_server()),
                 "{address}"
             );
@@ -307,12 +310,9 @@ mod tests {
         let server_texts = server_texts();
 
         assert_eq!(
-            server_texts.of(&"mc.example.com:25566".parse().unwrap()),
+            server_texts.of(&key("mc.example.com:25566")),
             Some(TextsOfServer::default())
         );
-        assert_eq!(
-            server_texts.of(&"broken.example.com".parse().unwrap()),
-            None
-        );
+        assert_eq!(server_texts.of(&key("broken.example.com")), None);
     }
 }

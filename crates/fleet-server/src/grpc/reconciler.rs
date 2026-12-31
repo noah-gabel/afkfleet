@@ -58,6 +58,7 @@ use fleet_core::placement::{
     PlaceFacts, ReleaseFacts, Run, StopWhy, Stopping, Untouchable, placeable, plan,
 };
 use fleet_core::system::Clock;
+use fleet_core::value::ServerKey;
 use fleet_proto::control::{Assignment, ServerMessage};
 use tokio::sync::{Notify, mpsc};
 use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until};
@@ -809,7 +810,7 @@ impl<'a> Known<'a> {
                 }),
                 agent: record.bot.agent,
                 sticky: self.restore(record).is_some(),
-                needs: record.mode.script_api(),
+                needs: record.needs(),
             })
             .collect()
     }
@@ -824,7 +825,7 @@ impl<'a> Known<'a> {
                 generation: view.generation,
                 plannable: !view.halted && fleet.enabled_agents.contains(&view.agent),
                 capacity: view.capacity,
-                script_api: view.script_api,
+                runs: view.runs,
                 phase: match &view.phase {
                     ViewPhase::Listed(listed) => Phase::Welcomed {
                         listed: listed
@@ -925,7 +926,7 @@ fn spec_of(
         .or_else(|| sent.map(|spec| spec.server.clone()))?;
     // A server whose row's texts or formats don't read back is never sent
     // empty ones: the last spec stays (R132, P15.34).
-    let texts = texts.of(&server)?;
+    let texts = texts.of(&ServerKey::on(&server, record.account.edition()))?;
     Some(BotSpec {
         id: record.bot.id,
         account: record.account.clone(),
@@ -1086,12 +1087,18 @@ fn sent(agent: AgentId, result: Result<(), SendError>) {
             error = %failure,
             "the reconciler's message for an agent can't be sent"
         ),
-        // The plan never sends a scripted mode below its level (fleet-core's
-        // placement); the registry refused one anyway, so it never went.
+        // The plan never sends a scripted mode below its level, nor a Bedrock
+        // account without a translator (fleet-core's placement); the registry
+        // refused one anyway, so it never went.
         Err(failure @ SendError::AgentTooOld) => error!(
             agent_id = %agent,
             error = %failure,
             "the reconciler's plan sent a scripted mode to an agent that doesn't run it; the registry kept it back"
+        ),
+        Err(failure @ SendError::NoTranslator) => error!(
+            agent_id = %agent,
+            error = %failure,
+            "the reconciler's plan sent a Bedrock account to an agent without a translator; the registry kept it back"
         ),
     }
 }

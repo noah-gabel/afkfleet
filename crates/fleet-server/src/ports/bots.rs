@@ -26,8 +26,8 @@ use fleet_core::bot::{BotAccount, DesiredRunState, LastReport};
 use fleet_core::chat::ChatFormats;
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, UserId};
 use fleet_core::mode::ModeDefinition;
-use fleet_core::placement::McIdentity;
-use fleet_core::value::ServerAddress;
+use fleet_core::placement::{McIdentity, Needs};
+use fleet_core::value::{ServerAddress, ServerKey};
 
 use super::accounts::ListedAccount;
 use super::page::Page;
@@ -84,6 +84,24 @@ pub struct BotRecord {
     pub owner_enabled: bool,
     /// Its mode's steps.
     pub mode: ModeDefinition,
+}
+
+impl BotRecord {
+    /// What it asks of its agent: its mode's script API level, and the
+    /// translator of a Bedrock account (ADR-0036, D13; ADR-0071).
+    #[must_use]
+    pub fn needs(&self) -> Needs {
+        Needs::of(self.account.edition(), self.mode.script_api())
+    }
+
+    /// The server it's meant to join, as its settings are found: without a
+    /// port in its address, the one on its account's edition's default port
+    /// (ADR-0020, S74; ADR-0067).
+    #[must_use]
+    pub fn server_key(&self) -> Option<ServerKey> {
+        let server = self.bot.server.as_ref()?;
+        Some(ServerKey::on(server, self.account.edition()))
+    }
 }
 
 /// A bot as one viewer sees it: its record, and its account as
@@ -439,4 +457,61 @@ pub trait BotWrites: Send {
     /// [`StoreError`], or [`StoreError::Unstorable`] for a time outside the
     /// years 0 to 9999.
     async fn clear_sticky(&mut self, bot: BotId, last: &LastReport) -> Result<bool, StoreError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use fleet_core::mode::ModePreset;
+    use rstest::rstest;
+
+    use super::*;
+
+    const T0: &str = "2027-01-15T08:00:00Z";
+
+    /// A bot on `server` that plays `account`.
+    fn record(server: Option<&str>, account: BotAccount) -> BotRecord {
+        let at: DateTime<Utc> = T0.parse().unwrap();
+        BotRecord {
+            bot: Bot {
+                id: BotId::new_v7(at, [1; 10]).unwrap(),
+                account: account_id(),
+                server: server.map(|server| server.parse().unwrap()),
+                mode: ModePreset::Afk.id(),
+                desired: DesiredRunState::Running,
+                agent: None,
+                last: None,
+            },
+            account,
+            identity: McIdentity::offline(&"AfkBot1".parse().unwrap()),
+            kind: AccountKind::Microsoft,
+            status: AccountStatus::Active,
+            owner_enabled: true,
+            mode: ModeDefinition::afk(),
+        }
+    }
+
+    fn account_id() -> AccountId {
+        AccountId::new_v7(T0.parse().unwrap(), [1; 10]).unwrap()
+    }
+
+    #[rstest]
+    #[case::java(BotAccount::Online(account_id()), "mc.example.com:25565", false)]
+    #[case::bedrock(BotAccount::Bedrock(account_id()), "mc.example.com:19132", true)]
+    fn a_bots_edition_says_which_server_it_joins_and_whether_it_needs_a_translator(
+        #[case] account: BotAccount,
+        #[case] server: &str,
+        #[case] translator: bool,
+    ) {
+        let record = record(Some("mc.example.com"), account);
+
+        assert_eq!(record.server_key(), Some(server.parse().unwrap()));
+        assert_eq!(record.needs().translator, translator);
+    }
+
+    #[test]
+    fn a_bot_without_an_address_has_no_server() {
+        let record = record(None, BotAccount::Online(account_id()));
+
+        assert_eq!(record.server_key(), None);
+    }
 }

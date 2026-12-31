@@ -13,6 +13,7 @@ use fleet_core::id::{AccountId, AgentId, BotId, RequestId};
 use fleet_core::mc::{GrantedSession, SessionCredentials};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
+use fleet_core::placement::Runs;
 use fleet_core::value::{AgentCapacity, AgentName, ServerAddress};
 use fleet_proto::control::ServerMessage;
 use fleet_proto::generated as wire;
@@ -149,7 +150,10 @@ async fn rig(setup: &Setup, account: AccountId) -> Rig {
                 halt: Halt::default(),
                 connected_at: now,
                 capacity: AgentCapacity::try_from(10_u32).unwrap(),
-                script_api: 1,
+                runs: Runs {
+                    script_api: 1,
+                    translator: false,
+                },
                 facts: 0,
                 running: Vec::new(),
                 welcome: wire::ServerMessage::default(),

@@ -811,7 +811,9 @@ async fn a_bot_whose_servers_texts_dont_read_back_is_unreadable_and_the_others_r
         }]
     );
     assert_eq!(
-        fleet.server_texts.of(&"mc.example.com".parse().unwrap()),
+        fleet
+            .server_texts
+            .of(&"mc.example.com:25565".parse().unwrap()),
         None
     );
     assert_eq!(
@@ -852,7 +854,7 @@ async fn the_fleets_read_carries_each_servers_chat_formats(
     assert_eq!(fleet.unreadable, []);
     let read = fleet
         .server_texts
-        .of(&"mc.example.com".parse().unwrap())
+        .of(&"mc.example.com:25565".parse().unwrap())
         .unwrap();
     assert_eq!(
         read.conflict_texts,
