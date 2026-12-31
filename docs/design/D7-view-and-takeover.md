@@ -1,6 +1,6 @@
 # D7: the live view, and playing as a bot
 
-- **Status:** draft, 2026-12-29. Nothing here is decided. The options are built, checked and reviewed; a mending round is proposed. The user tries all of them with one task before any question is asked (T-3).
+- **Status:** draft, 2026-12-31. Nothing here is decided. The options are built and reviewed, and the mending round is built. The user tries B and C with one task before the questions are answered (T-3, T-10).
 - **Date:** 2026-12-29
 - **Builds on:** [D4](D4-bot-page.md) (the page is a band and four rooms; the live view has a room of its own, starts when the room is opened and needs Manage: D4-1, D4-2, D4-8, D4-10), [D6](D6-setup.md) ("Play as this bot", your Minecraft, the saved entry, who plays and "Take it back": D6-3, D6-4, D6-7, D6-27, D6-28), [D3](D3-modes.md) (a job has a spot and waits while the bot isn't on it), [D2](D2-look-and-motion.md), and the build track's spikes [S1](../spikes/S1.md) (the takeover), [S3](../spikes/S3.md) (the live view) and [S7](../spikes/S7.md) (a Bedrock bot).
 - **Prototype:** `prototypes/`, "D7 · Live view and playing": options A, B and C for the view, and "On the page" or "A screen of its own" for playing.
@@ -283,6 +283,68 @@ Proposals for a mending round, before the user is asked anything. The round foll
 - **On a Bedrock bot, the whole topic, in the first version** (T-9, 2026-12-30): "No takeover and no live view for Bedrock bots in the first version." There the room and "Play as this bot" say that they aren't there yet. What the prototype shows for a Bedrock bot (a view without names, putting the first slot right) is for a later version; the mending round gets a switch for it, with "not in this version" as the default.
 - **Three records disagree on who may play and watch:** Plan.md's P18.8 and ADR-0060 say Control for playing, S3 says View for the view, and the decisions say Manage for both (D6-3, D4-10). `needs.md` on `main` already carries both decisions, and says that D6-3 changes P18.8.
 
+## The mending round, as built
+Built on 2026-12-30 and 2026-12-31 by one coder, from the list above. All of it is in A, B and C and in both ways of playing. A stays an option of its own, so that the user can still compare it; B and C got "Its eyes" as a press.
+
+### The task, counted again
+The same in both window sizes, both themes and both files.
+
+| Option | Playing | Who's near, in words at once | Fieldmouse in the picture at once | Clicks | Drags to see it too | By keys: Tab, other keys |
+|---|---|---|---|---|---|---|
+| A · Through its eyes | On the page | yes | no | 2 | 1 | 13, 8 |
+| A · Through its eyes | A screen of its own | yes | no | 2 | 1 | 15, 8 |
+| B · From outside | On the page | yes | yes | 2 | 0 | 3, 2 |
+| B · From outside | A screen of its own | yes | yes | 2 | 0 | 5, 2 |
+| C · A map and a window | On the page | yes | yes | 2 | 0 | 3, 2 |
+| C · A map and a window | A screen of its own | yes | yes | 2 | 0 | 5, 2 |
+
+- **"Is anybody near?" is answered at once in every option now,** by the words under the picture. In the first round A needed the picture turned for it. A's higher count by keys is the way until Fieldmouse is in the picture as well; whoever trusts the words needs what B and C need.
+- **"Does it go on selling?"** is answered with "BerryBot is 40 blocks from its spot. Its job waits until somebody brings it back." Nothing scrolls in any of them.
+
+### Where it differs from the list
+- **Players come before nearer armour stands** among the names in a picture (at most twelve, cut at 32 characters). Otherwise a hundred signs somebody put up would hide a person.
+- **A payout only waits while the bot is in another world.** 40 blocks from its spot in the same world it's paid at once, since the command works there.
+- **"Give it back" moves in A.** On the page of a small window the notice pushes the picture down, and the button on the picture was below the window's edge while somebody played. From the press until the game's end it stands with the words. In B and C it's in the page's head.
+- **The notice keeps one height** while a game is on its way, is played and is ended by somebody else, because nothing may move by itself under the pointer (D2-8). After the person's own hand-back it shrinks, and the picture is in sight again: between 88 and 100 % of it, the same in A, B and C.
+- **Under the picture as many names stand as fit whole,** at most four, then "and 7 more". Only the coder's last look at its own pictures found that four long names ran over each other in the large window; no check had.
+- **Machines have no name for whoever a bot is shared with,** in every topic: "Goes on when its machine is back".
+- **"Undo" of "Use where it stands now" stays for 2 minutes.**
+- **Two new switches:** "Play as this bot" on a bot that waits for a free place says why not (the default) or isn't there (question 7); and the bot walking back by itself, off by default (question 4).
+
+### What it shows at 800×600
+The room is about 700 × 190 px, with two lines of words under it.
+
+- **A:** five bushes and a wall. Fieldmouse isn't in the picture, and "Fieldmouse, 6 blocks behind it" says so at once.
+- **B:** the hut, the bot under its cut roof, the yellow frame of its spot, the path and Fieldmouse whole, with the farm's entrance at the lower edge.
+- **C:** the map is about 485 px wide and the bot's own window 210. Everybody is a dot with a name. It answers fastest. The "?" box shows four rows of signs, then "There's more below".
+- **With 100 armour stands** B and C show twelve names at most, none over another.
+- **While a game is on its way and while somebody plays on the page,** the notice is about 175 px high (200 on a Bedrock bot), and only the picture's upper edge is left. The picture is off then anyway. "Give it back" is always in sight.
+- **After an end that somebody else caused,** one sentence stands in a mostly empty box until it's closed. It's the least pretty state, and the price for nothing jumping.
+- **On a screen of its own** everything fits without scrolling. Where the bot stands can't be seen from there, so "Use where it stands now" is still decided without looking.
+
+### Sentences that still say more than the app could know
+- **"HugoSMP restarted."** What's known is the server's text at the kick.
+- **"Somebody joined with BerryBot's account."** Some servers say this also when an old connection hasn't ended yet.
+- **"If it's refused for good, starting it doesn't help"** is a guess at what a ban means.
+- **"Your Minecraft joined as Robin_2."** It's the name the game gives itself, as long as nobody asks Mojang.
+- **"Your launcher, Prism, starts the game, which takes a minute."** The minute is a guess.
+- **"BerryBot sees nobody within 32 blocks."** Somebody invisible may stand there. Behind "?" it says so; the sentence doesn't.
+- **"On its spot, and its job goes on"** says that the job starts, not that it finds anything to do.
+
+### A Bedrock bot, not in this version (T-9)
+A switch in the tuning panel's part "View": "A Bedrock bot's view and playing": "Not in this version" (the default) or "As built".
+
+- **The room "Live view"** says "A Bedrock bot has no live view in this version." Nothing to press, and no picture is asked for.
+- **In the button's place,** on the page and on the bot's card: "A Bedrock bot can't be played as in this version."
+- **Its job, when the bot is off its spot:** "BerryBot isn't on its spot, so its job waits. A Bedrock bot can't be played as in this version, so nobody can walk it back." "Use where it stands now" stays.
+- **With less than Manage** nothing says "You need Manage", since Manage wouldn't help.
+- **A gap this shows:** a Bedrock bot that has left its spot can't be brought back in this version. Only "Use where it stands now" helps, and that isn't offered after a death or in another world.
+
+### Checked
+- **By the coder, on its last commits:** typecheck, biome, both builds, `check-d7.mjs` in eight pieces on Java and on Bedrock (234 cases), the task in both files, the controls and the contrast of D7's screens, 527 pictures, and the other topics' checks (D5, D4, D2, D6) before its last change to D7's own files. One case failed once on Bedrock, as the first of a fresh browser, and never again in 40 more tries. After the Bedrock switch it ran only a short list (T-10): the new kind on both editions, one Bedrock piece as built, and ten pictures.
+- **By the design track, on 2026-12-31, on the merged source:** `pnpm typecheck` (exit 0), `pnpm mine` and `pnpm single` (exit 0, "Nothing of Mojang's in it"; both files are byte for byte the coder's), `task-d7.mjs mine` (exit 0, "Nothing failed."), `check-d7.mjs bedrock not-yet` (exit 0, 3 done), and five pictures at 800×600 looked at: B and C as they open, B while somebody plays, B after the hand-back, and a Bedrock bot's room.
+- **Not run again after the Bedrock switch** (T-10): the contrast and the focus of the new Bedrock screens, and D4's, D5's and D6's checks, though the switch touched the bot's page and the job's card that they share.
+
 ## Open questions for the user
 Asked one at a time, after the options were tried. D4-2 is asked again here.
 
@@ -319,6 +381,22 @@ From the reviews:
 25. **A view nobody touches:** after how long does it ask "Are you still watching?"
 26. **As the bot's owner, watching while somebody else plays** (question 5, asked by the player reviewer from the other side).
 
+From the mending round:
+
+27. **While somebody waits for their game and plays, the notice takes the picture's place at 800×600.** Is that right, since the picture is off then, or should the notice say less?
+28. **After an end that somebody else caused, the notice keeps its height,** so one sentence stands in a mostly empty box. Better than a page that jumps (D2-8)?
+29. **"Undo" gives the job its old spot back, but the bot stands where it stands,** so it's away from its spot again. Is that what "Undo" should do?
+30. **Which names a picture shows when there are too many:** players first (built), or strictly the nearest twelve.
+31. **A payout waits only while the bot is in another world** (built). Should it also wait while the bot is in the right world but away from its spot?
+32. **"Its eyes" makes a new picture each time,** with a moment of "Getting BerryBot's view…".
+33. **"Give it back" stands beside the words in A and in the page's head in B and C.** The same place in all of them?
+34. **Somebody whose right to play was just taken away still reads how the bot is doing,** as everybody with View does.
+35. **"Hidden players: Shown"** together with the words under the picture tells of somebody the game itself hides (question 22). Should the app be able to show them at all?
+36. **On a Bedrock bot the tag over somebody says "Player"** in the look that names from the server have, though no server sent that word. Later than the first version (T-9).
+37. **D6's card "Your Minecraft is 1.21.4" says "Choose an instance",** a word the player reviewer didn't know.
+
+**Settled since the list was written:** question 17 for the first version (T-9: a Bedrock bot offers no playing and no view), and question 10 is built in every option, so it's only asked if the user wants the words gone.
+
 ## What the build track would have to deliver
 A first list, to be made exact after the reviews and written into [needs.md](needs.md) once the questions are answered.
 
@@ -330,6 +408,20 @@ A first list, to be made exact after the reviews and written into [needs.md](nee
 - **Who plays, since when,** for everyone who sees the bot; "Give it back" and "Take it back" as actions; the game's end as an event with its reason (left, taken back, stopped, the connection stalled, the bot was kicked).
 - **The hand-back's result:** where the bot is against its job's spot, and whether the job goes on, as one answer when the game ends.
 - **The game's version** against the bots', before the game is started.
+
+**What the mending round pretends as well.** Each needs the build track, or its sentence has to go:
+
+- **Where the job's spot is against the bot at the moment of the hand-back,** with the height.
+- **That the job is in the middle of a sale,** and when that's over: a safe point in the job and an upper limit, or a stuck sale holds the person's game for ever. The prototype's 3 seconds for a sale and 20 for a payout are made up.
+- **Which kick it was.** A second login is known for certain only on some servers; a ban, a full server and "you're not on the list" all look like a refusal with a text.
+- **"It comes back to life by itself":** the agent has to press Respawn once the person has left the death screen.
+- **"BerryBot's machine gives it back by itself"** while the fleet's server is away: the agent needs that rule of its own, and has to keep the result until the server is back.
+- **"The view was stopped to leave room for others":** the server counts each machine's views and can end one from outside.
+- **"Open on another PC", "Use it here instead":** one view for each person, known to the server.
+- **Undo of "Use where it stands now":** the old spot is kept for a while.
+- **"sam played from 14:02 to 14:20"** below Manage: each chat line has to know that it was said during a game.
+- **"A payout is waiting":** the job holds one back, by the bot's world.
+- **Asking before the app closes:** the window's close has to be stopped. Task Manager or a crash asks nothing.
 
 ## How this will be tested
 After the decision: acceptance criteria, and one task a friend must manage without help.
