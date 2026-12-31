@@ -9,6 +9,8 @@
 //! - the token is for this connection's key, so the key signs for it
 //! - it has not ended, and ends at a believable time
 //! - it names an Xbox ID, which the caller compares with the account's
+//! - its claims can be read whole, also the ones nothing here needs: whoever
+//!   reads the token next reads the same as we did, or it makes no login
 //!
 //! **The token's signature isn't checked.** It came over TLS from the service
 //! that signed it, and the Bedrock server it goes to checks it. Nothing here
@@ -25,6 +27,7 @@ use fleet_core::time::add;
 use fleet_core::value::{Gamertag, Xuid};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
+use serde_json::Value;
 use zeroize::Zeroizing;
 
 use super::LoginPair;
@@ -46,7 +49,8 @@ pub enum LoginTokenError {
     /// Not three parts, each with something in it.
     #[error("the multiplayer token doesn't have three parts")]
     Parts,
-    /// The middle part isn't the JSON object the claims are.
+    /// The middle part isn't the JSON object the claims are, or it can't be
+    /// read whole.
     #[error("the multiplayer token's claims can't be read")]
     Claims,
     /// A claim the login needs is missing.
@@ -104,10 +108,11 @@ struct Claims {
     cpk: Option<String>,
     /// The account's Xbox ID.
     xid: Option<String>,
-    /// The account's name. It's any JSON at all, because a name nobody can
-    /// read never refuses a login ([`BedrockLogin::gamertag`]).
+    /// The account's name. It's any JSON at all, because a value that is no
+    /// name never refuses a login ([`BedrockLogin::gamertag`]). Bytes that
+    /// are no JSON do, here as anywhere in the claims.
     #[serde(default)]
-    xname: serde_json::Value,
+    xname: Value,
     /// When it ends, in seconds since 1970.
     exp: Option<i64>,
 }
@@ -183,18 +188,25 @@ impl Claims {
         let length = URL_SAFE_NO_PAD
             .decode_slice(claims, json.as_mut_slice())
             .map_err(|_| LoginTokenError::Claims)?;
-        json.get(..length)
-            .and_then(|json| serde_json::from_slice(json).ok())
-            .ok_or(LoginTokenError::Claims)
+        let json = json.get(..length).ok_or(LoginTokenError::Claims)?;
+        // Read whole first. serde skips a claim it has no field for without
+        // reading it, so a byte that is no text, half a character or a number
+        // nobody can hold would pass unseen there; and it takes a list for an
+        // object. The second reading refuses a claim that's there twice.
+        if !serde_json::from_slice::<Value>(json).is_ok_and(|whole| whole.is_object()) {
+            return Err(LoginTokenError::Claims);
+        }
+        serde_json::from_slice(json).map_err(|_| LoginTokenError::Claims)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use fleet_core::mc::LoginKey;
+    use proptest::collection::vec;
     use proptest::prelude::*;
     use rstest::rstest;
-    use serde_json::{Value, json};
+    use serde_json::json;
     use uuid::Uuid;
 
     use super::super::LoginPublicKey;
@@ -406,6 +418,90 @@ mod tests {
         assert_eq!(made.xuid.to_string(), XID);
     }
 
+    /// What `claims`, as the bytes of the middle part, make at the moment
+    /// they're good for: the fuzz target's.
+    fn read_in_1970(claims: &[u8]) -> Result<MadeLogin, LoginTokenError> {
+        let now = DateTime::UNIX_EPOCH;
+        SignedToken {
+            token: SecretString::from(format!("e30.{}.c2ln", URL_SAFE_NO_PAD.encode(claims))),
+            valid_until: add(now, Duration::from_secs(FOUR_HOURS)),
+        }
+        .into_login(pair(), device(), now)
+    }
+
+    /// Good claims with `behind` as the bytes behind the last of them.
+    fn claims_and(behind: &[u8]) -> Vec<u8> {
+        let good = format!(
+            r#"{{"cpk":"{}","xid":"{XID}","exp":7200"#,
+            STANDARD.encode(PUBLIC)
+        );
+        [good.as_bytes(), behind].concat()
+    }
+
+    /// The input CI's fuzz job failed on (2026-12-31): the right key, and in
+    /// a claim nobody knows a byte that is no text.
+    #[test]
+    fn claims_with_a_byte_that_is_no_text_are_refused() {
+        let claims = [
+            br#"{"cpk":""#,
+            STANDARD.encode(PUBLIC).as_bytes(),
+            br#"","xid":"2535400000000001","xna-me":"A{"#,
+            b"\xf4{{{{{{{{{{*{{{{{{{{{{{{{{fkBot1",
+            br#"","exp":7200}"#,
+        ]
+        .concat();
+        assert_eq!((claims.len(), claims.get(207)), (252, Some(&0xf4)));
+
+        assert_eq!(read_in_1970(&claims).err(), Some(LoginTokenError::Claims));
+    }
+
+    #[test]
+    fn a_claim_nobody_knows_is_no_reason_to_refuse() {
+        for behind in [
+            &b"}"[..],
+            r#","mid":"AF1EE7B3D50C4A21","more":{"a":[1.5,null,"\ud83d\ude00 Ä"]}}"#.as_bytes(),
+        ] {
+            assert!(read_in_1970(&claims_and(behind)).is_ok());
+        }
+    }
+
+    /// serde skips a claim it has no field for without reading it, and takes
+    /// a list for an object. Whoever reads the token next may not.
+    #[rstest]
+    #[case::a_byte_that_is_no_text(b",\"more\":\"\xf4\"}")]
+    #[case::in_a_name(b",\"mo\xf4re\":1}")]
+    #[case::deeper_in(b",\"more\":{\"a\":[\"\xc3\"]}}")]
+    #[case::half_a_character(br#","more":"\ud800"}"#)]
+    #[case::a_claim_that_is_there_twice(br#","cpk":"AAAA"}"#)]
+    #[case::a_number_nobody_can_hold(b",\"more\":1e999}")]
+    fn claims_nobody_can_read_whole_are_refused(#[case] behind: &[u8]) {
+        assert_eq!(
+            read_in_1970(&claims_and(behind)).err(),
+            Some(LoginTokenError::Claims)
+        );
+    }
+
+    #[test]
+    fn claims_nested_without_an_end_are_refused() {
+        let nested = |depth: usize| {
+            let more = format!(r#","more":{}{}}}"#, "[".repeat(depth), "]".repeat(depth));
+            read_in_1970(&claims_and(more.as_bytes()))
+        };
+
+        assert!(nested(100).is_ok());
+        assert_eq!(nested(1_000).err(), Some(LoginTokenError::Claims));
+    }
+
+    #[test]
+    fn a_list_isnt_claims() {
+        let list = json!([STANDARD.encode(PUBLIC), XID, "Afk Bot1", 7_200]);
+
+        assert_eq!(
+            read_in_1970(list.to_string().as_bytes()).err(),
+            Some(LoginTokenError::Claims)
+        );
+    }
+
     #[test]
     fn no_debug_and_no_error_holds_a_value_of_the_token() {
         let token = SignedToken {
@@ -457,6 +553,21 @@ mod tests {
         #[test]
         fn any_text_is_read_or_refused_without_a_panic(text in any::<String>()) {
             prop_assert!(read(&text).is_err());
+        }
+
+        /// Whatever stands in a claim nobody knows: a login is made only from
+        /// claims that can be read whole.
+        #[test]
+        fn a_login_comes_only_from_claims_that_can_be_read_whole(
+            name in vec(any::<u8>(), 0..4),
+            text in vec(any::<u8>(), 0..8),
+        ) {
+            let behind = [&b",\""[..], &name, b"\":\"", &text, b"\"}"].concat();
+            let claims = claims_and(&behind);
+
+            if read_in_1970(&claims).is_ok() {
+                prop_assert!(serde_json::from_slice::<Value>(&claims).is_ok());
+            }
         }
 
         #[test]

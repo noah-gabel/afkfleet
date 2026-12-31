@@ -668,6 +668,8 @@ struct Scripted {
     token: Answers<Result<(), MultiplayerError>>,
     /// Claims that stand in the token in place of the good ones.
     claims: Value,
+    /// Bytes behind the last claim, instead of the end of the object.
+    behind_the_claims: Option<&'static [u8]>,
     /// How long each call behind the sign-in takes.
     delay: Duration,
     /// How often the sign-in was polled.
@@ -708,6 +710,7 @@ impl Default for Scripted {
             session: Box::new(|_| Ok(session())),
             token: Box::new(|_| Ok(())),
             claims: json!({}),
+            behind_the_claims: None,
             delay: Duration::ZERO,
             polls: AtomicUsize::new(0),
             sessions: AtomicUsize::new(0),
@@ -766,10 +769,15 @@ impl BedrockAuthProvider for Scripted {
             claims[name] = value.clone();
         }
         asked.push(key);
+        let mut claims = claims.to_string().into_bytes();
+        if let Some(behind) = self.behind_the_claims {
+            claims.pop();
+            claims.extend_from_slice(behind);
+        }
         Ok(SignedToken {
             token: secret(&format!(
                 "eyJhbGciOiJSUzI1NiJ9.{}.c2lnbmF0dXJl",
-                URL_SAFE_NO_PAD.encode(claims.to_string())
+                URL_SAFE_NO_PAD.encode(claims)
             )),
             valid_until: after(240),
         })
@@ -1196,6 +1204,27 @@ async fn a_token_our_own_check_refuses_is_no_services_refusal() {
         result(&scripted, BedrockClient::Android).await,
         RUN_IT_AGAIN
     );
+}
+
+/// The check reads the token itself, to print what's in it. What it can't
+/// read, the server's own check mustn't take either: the name in it would be
+/// looked for in no log line, and the run would be a pass.
+#[rstest]
+#[case::a_byte_that_is_no_text(b",\"more\":\"\xf4\"}")]
+#[case::half_a_character(br#","more":"\ud800"}"#)]
+#[tokio::test(start_paused = true)]
+async fn a_token_the_check_cant_read_is_no_pass(#[case] behind: &'static [u8]) {
+    let scripted = Scripted {
+        behind_the_claims: Some(behind),
+        ..Scripted::default()
+    };
+
+    let lines = run_whole(&scripted, BedrockClient::Android).await.lines;
+
+    let refused =
+        "our check of the whole token: FAIL (the multiplayer token's claims can't be read)";
+    assert!(lines.iter().any(|line| line == refused), "{lines:#?}");
+    assert_eq!(lines[lines.len() - 2..], RUN_IT_AGAIN);
 }
 
 // --- The search of the logs -------------------------------------------------
