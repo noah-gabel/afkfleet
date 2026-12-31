@@ -20,19 +20,19 @@ use fleet_core::resilience::{CircuitPolicy, CircuitPolicyError, RetryPolicy, Ret
 use fleet_core::script::{
     LeashRadius, Script, ScriptApiLevel, ScriptDraft, ScriptSource, ToolGuard,
 };
-use fleet_core::value::{AgentName, McUsername, ServerAddress};
+use fleet_core::value::{AgentName, Host, McUsername, ServerAddress};
 use fleet_mc::McConfig;
 use fleet_runtime::RuntimeConfig;
 use tonic::transport::Uri;
 
 use super::raw::{
     RawBot, RawConfig, RawControlPlane, RawLog, RawMetrics, RawRetry, RawRuntime, RawScript,
-    RawStandalone,
+    RawStandalone, RawTranslator,
 };
 use super::{
     AgentConfig, AgentMode, ConfigError, ControlPlaneConfig, DEFAULT_HEARTBEAT_FILE_NAME, KeyPath,
     LogConfig, LogFilter, LogFormat, ProblemKind, Problems, ScriptFileError, StandaloneBot,
-    StandaloneMode,
+    StandaloneMode, TranslatorConfig,
 };
 
 /// Validates `raw`: garde's ranges first, then fleet-core's constructors and
@@ -63,6 +63,7 @@ pub(crate) fn validate(raw: &RawConfig) -> Result<AgentConfig, ConfigError> {
     let log = log_config(&raw.log, &mut problems);
     let mode = mode(raw, &mut problems);
     let metrics = metrics(raw.metrics.as_ref(), &mut problems);
+    let translator = translator(raw, &mut problems);
 
     let (
         true,
@@ -72,6 +73,7 @@ pub(crate) fn validate(raw: &RawConfig) -> Result<AgentConfig, ConfigError> {
         Some(log),
         Some(mode),
         Ok(metrics),
+        Ok(translator),
     ) = (
         problems.is_empty(),
         name,
@@ -80,6 +82,7 @@ pub(crate) fn validate(raw: &RawConfig) -> Result<AgentConfig, ConfigError> {
         log,
         mode,
         metrics,
+        translator,
     )
     else {
         return Err(ConfigError::Invalid(problems.sorted()));
@@ -94,6 +97,7 @@ pub(crate) fn validate(raw: &RawConfig) -> Result<AgentConfig, ConfigError> {
         log,
         mode,
         metrics,
+        translator,
     })
 }
 
@@ -126,6 +130,48 @@ fn metrics(
             Err(Invalid)
         }
     }
+}
+
+/// `[translator]`: absent is `Ok(None)`, no Bedrock bots. [`Invalid`] when
+/// anything is wrong.
+fn translator(
+    raw: &RawConfig,
+    problems: &mut Problems,
+) -> Result<Option<TranslatorConfig>, Invalid> {
+    let Some(translator) = raw.translator.as_ref() else {
+        return Ok(None);
+    };
+    let section = KeyPath::root().key("translator");
+    // Both modes, or none, is a problem of its own.
+    if raw.standalone.is_some() && raw.control_plane.is_none() {
+        problems.push(section, ProblemKind::TranslatorAlone);
+        return Err(Invalid);
+    }
+    translator_address(translator, &section.key("address"), problems)
+        .map(|(host, port)| {
+            Some(TranslatorConfig {
+                host,
+                port,
+                require_https: translator.require_https,
+            })
+        })
+        .ok_or(Invalid)
+}
+
+fn translator_address(
+    raw: &RawTranslator,
+    key: &KeyPath,
+    problems: &mut Problems,
+) -> Option<(Host, u16)> {
+    let text = required(raw.address.as_deref(), key, problems)?;
+    let address = ServerAddress::try_from(text)
+        .map_err(|error| problems.push(key.clone(), ProblemKind::Server(error)))
+        .ok()?;
+    let Some(port) = address.explicit_port() else {
+        problems.push(key.clone(), ProblemKind::NoPort);
+        return None;
+    };
+    Some((address.host().clone(), port))
 }
 
 /// `[log]`: a missing key takes its default.

@@ -33,8 +33,6 @@
 
 mod steps;
 
-use core::time::Duration;
-
 use fleet_api_types::accounts::CreateOfflineAccountRequest;
 use fleet_api_types::agents::{AgentResponse, AgentStatus};
 use fleet_api_types::{PageQuery, SecretText};
@@ -43,6 +41,7 @@ use fleet_testkit::docker::Compose;
 use tempfile::TempDir;
 
 use self::steps::KeysCopy;
+use super::chaos::until;
 use super::checks::{agents, tar_files};
 use super::stack::{
     AGENT_CONFIG, AGENT_IMAGE, ProxyPath, QUICK, Root, SERVER_CONFIG, SLOW, Setup, Spec, Stack,
@@ -63,6 +62,7 @@ async fn slow_ops_restore_after_a_crash() {
         make_backups: false,
         ops: true,
         grpc: None,
+        translator: false,
         extra: None,
     });
     stack.set_up_as(Root::Sudo);
@@ -250,6 +250,7 @@ async fn slow_ops_new_host_from_the_keys_copy() {
         make_backups: true,
         ops: true,
         grpc,
+        translator: false,
         extra: None,
     });
     old.set_up_with(Root::No, names);
@@ -286,6 +287,7 @@ async fn slow_ops_new_host_from_the_keys_copy() {
         make_backups: false,
         ops: true,
         grpc,
+        translator: false,
         extra: None,
     });
     forbid_the_keys(&mut new, &copy);
@@ -365,12 +367,13 @@ async fn account_names(owner: &Owner) -> Vec<String> {
         .collect()
 }
 
-/// The agent `name`, once the Owner sees it online: woken at each of the
-/// server's log lines, within [`SLOW`].
+/// The agent `name`, once the Owner sees it online. Each question writes a line
+/// of the server's log, which would wake the next one at once, so the wait keeps
+/// its questions apart: an agent that takes its time would spend the user's rate
+/// limit otherwise.
 async fn until_online(stack: &mut Stack, owner: &Owner, name: &str) -> AgentResponse {
-    let follower = stack.compose.follow("server").unwrap();
-    let started = std::time::Instant::now();
-    loop {
+    let what = format!("the agent {name} online");
+    until(&stack.compose, "server", &what, async || {
         let page = owner
             .client
             .agents(&PageQuery {
@@ -379,14 +382,11 @@ async fn until_online(stack: &mut Stack, owner: &Owner, name: &str) -> AgentResp
             })
             .await
             .unwrap();
-        if let Some(found) = page.items.into_iter().find(|agent| {
+        page.items.into_iter().find(|agent| {
             agent.name.as_str() == name && agent.status.known() == Some(AgentStatus::Online)
-        }) {
-            return found;
-        }
-        assert!(started.elapsed() < SLOW, "{name} never came online");
-        follower.wait(Duration::from_secs(2));
-    }
+        })
+    })
+    .await
 }
 
 /// The backup `name`'s SHA-256, read through the `probe` service.

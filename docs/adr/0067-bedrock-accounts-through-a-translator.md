@@ -159,6 +159,7 @@ The user's two real runs held back 258 and 504 lines of the translator in 120 se
 ## The login through the vault
 As S7 has it ("The login, without a Microsoft token on the agent"), unchanged:
 - **fleet-server does every Microsoft step.** The refresh token, the Xbox and PlayFab tokens and the "Minecraft session" never leave it. They're stored through the vault, bound to the account as the Java tokens are.
+  > **Changed by [ADR-0072](0072-a-bedrock-accounts-sign-in.md), L4** (the user's decision, 2026-12-30): only the refresh token and the device's identity are stored. Every other token stays in memory.
 - **The agent gets one login for one connection:** the multiplayer token and the private key of a pair made for that connection. With both, someone could join a Bedrock server as that player until the token ends, and nothing more. That's the same kind of thing as the Java session token an agent gets today, so rule 6 ("agents never receive Microsoft tokens") holds; ADR-0018 gets the Bedrock steps and ADR-0019 the new message.
 - **How long the token is good for isn't in any source we read.** Your check with a real account measures it. If it's long, the agent drops the login as soon as the bot is in the world.
 - **Open until that check:** whether an account linked today is enough, or has to be linked once more for Bedrock.
@@ -181,9 +182,20 @@ A Bedrock server tells the bot nothing when its player tries to join: it turns t
 ## The checks only you run
 None of these is run by a session, and none before you say so. Each is due when the build track tells you.
 1. **After D:** the Bedrock steps with a real account (as `just test-ms-account` is for Java): does a linked account get a multiplayer token, how long is it good for.
-2. **The early version, after G1:** your one bot through the product itself onto a server that allows it: join, stand AFK, the sell menu with its button.
+2. **The early version, after G1:** your one bot through the product itself onto a server that allows it: join, stand AFK, the sell menu with its button. And, added by the user on 2026-12-31: **cross a quadrant once, and once by `/tpa`,** to see which kind of move the server uses for Bedrock players.
 3. **After F and G2:** your own login while the bot is on, and the bot's start while you're on; a drop and a minecart, if part 0 says they work.
 4. **Before the release for friends:** the stay of several hours on that server.
+
+## The user's decisions of 2026-12-31
+Given while the parts were built; each is taken into the part it names.
+- **Part 0 counts as passed.** Part A turns the translator's log files off or bounds them (ADR-0070, A4a).
+- **The sign-in (part D):** it signs in as the game's Android app, "stay with what's measured"; the Switch's is compared only if the user's check fails. It never creates a Bedrock player on an account; if there is none, the app says: "Open Minecraft Bedrock once with this account, then try again." If the user's check shows that an account that has played doesn't get through, the work stops. Less is stored than this ADR said: the refresh token and the device's identity alone go through the vault (ADR-0072).
+- **A packet the translator can't read (part B):** for a closed list of kinds whose loss a bot survives, the packet is dropped instead of ending the connection. **They're counted by kind, and the count shows in the agent's log,** "so we notice if a server sends many of them".
+- **A server that sends the bot elsewhere (parts B, G1, E):** only a real transfer to another address counts. It's handled like a kick: the bot stops with that reason and doesn't join again by itself. The app shows the admin alone that it was a transfer and which address it named. **A move behind the same proxy (quadrants, world borders, `/tpa`) must keep working:** the bot stays online and its script goes on, tested in the rig with the real plugin (a move while standing, by `/tpa`, and with a menu open). Following a transfer to an address on the list, with a new login for each, may come later; it isn't built now and mustn't be made impossible.
+- **A question the plugin holds back while a menu keeps the bot's items (part B)** is asked as soon as the menu is closed; until then a script is told "not confirmed", never "ok".
+- **A hostile server and the translator:** fine for the early version, with only the user's servers and their bot. **The translator's memory limit must hold: if it runs out, only the translator dies, never the agent, the Java bots or the host,** proven by a test (ADR-0070, A4). **Before any friend gets Bedrock it's a must, in C2 and G2: the agent remembers which server a bot had just joined when the translator died, and stops that server's bots after the second time.**
+- **A third coder** may build beside the two where it shares no files and needs no container.
+- **P18.50** (the walk after a minecart ride) comes only after the early version, and first only the test that finds the cause.
 
 ## Consequences
 - **A third image and a second language.** Java comes into what ships, for the plugin alone, built offline in the image's Dockerfile. A host with a Bedrock bot needs about 740 MiB more for one bot and 900 MiB for ten (S7, measured on amd64).

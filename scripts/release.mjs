@@ -7,14 +7,14 @@
 //   node scripts/release.mjs load <arm64|amd64> <dir>               (each push job, before its login)
 //   node scripts/release.mjs push <arm64|amd64> <dir> <digests>     (each push job, logged in)
 //   node scripts/release.mjs merge <dir>                            (the merge job, logged in)
-//   node scripts/release.mjs notes <X.Y.Z> <server digest> <agent digest>
+//   node scripts/release.mjs notes <X.Y.Z> <server digest> <agent digest> <translator digest>
 //
 // guard: the tag is `vX.Y.Z`, X.Y.Z is the workspace's version, the tag's commit is the run's
 // own (GITHUB_SHA) and on main, and CI's own workflow succeeded on a push of exactly that commit
 // (never Stack's: each build job runs `just test-stack` itself, U31). It writes `version`,
 // `revision` and one UTC `created` to GITHUB_OUTPUT, and nothing when it refuses.
 //
-// save: the two images `just images` and `just test-stack` left as `afkfleet-*:dev`, which are
+// save: the three images `just images` and `just test-stack` left as `afkfleet-*:dev`, which are
 // the tested ones, must be linux/<arch> and carry this release's labels (AFKFLEET_IMAGE_*). Each
 // is saved by its image ID into `<dir>/afkfleet-*.tar`, and the IDs into `<dir>/images-<arch>.txt`.
 //
@@ -34,7 +34,7 @@
 // at it, and the index's tag must not exist; afterwards the index must hold exactly those two
 // digests, linux/arm64 and linux/amd64. The index carries no annotations: `docker push` pushed
 // Docker manifests, whose list can't hold any, and Buildx 0.39 refuses them instead of dropping
-// them; the images' configs carry the release's labels (ADR-0047). It writes both index digests
+// them; the images' configs carry the release's labels (ADR-0047). It writes every index digest
 // to GITHUB_OUTPUT, then tries an anonymous pull of each and warns while the packages still need
 // a login. scripts/release-images-check.mjs runs push and merge against a local registry in CI.
 //
@@ -52,7 +52,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 /** The repository's own URL, as the Dockerfiles' source label has it. */
 export const SOURCE = "https://github.com/noah-gabel/afkfleet";
 /** The images a release pushes, in order. */
-export const IMAGES = ["afkfleet-server", "afkfleet-agent"];
+export const IMAGES = ["afkfleet-server", "afkfleet-agent", "afkfleet-translator"];
 /** The architectures, in the order each index lists them. */
 export const ARCHITECTURES = ["arm64", "amd64"];
 /** The registry the images go to. */
@@ -106,7 +106,7 @@ export function parseTag(ref) {
  * The draft release's body (ADR-0022, U33; the host's files and the runbook at the release's
  * tag, U38).
  */
-export function notes({ version, owner, server, agent }) {
+export function notes({ version, owner, server, agent, translator }) {
   return [
     `afkfleet ${version}`,
     "",
@@ -117,6 +117,7 @@ export function notes({ version, owner, server, agent }) {
     "Server images:",
     `  ${REGISTRY}/${owner}/afkfleet-server:${version}@${server}`,
     `  ${REGISTRY}/${owner}/afkfleet-agent:${version}@${agent}`,
+    `  ${REGISTRY}/${owner}/afkfleet-translator:${version}@${translator}`,
     "SHA-256 of every file: SHA256SUMS",
     "",
   ].join("\n");
@@ -502,7 +503,7 @@ function readRecorded(file, what, from) {
     values.size === IMAGES.length &&
     IMAGES.every((image) => DIGEST.test(values.get(image) ?? ""));
   if (!wellFormed) {
-    throw new Refusal(`${file} isn't one ${what} for each of ${IMAGES.join(" and ")}`);
+    throw new Refusal(`${file} isn't one ${what} for each of ${IMAGES.join(", ")}`);
   }
   return values;
 }
@@ -606,11 +607,18 @@ function merge(ctx, args) {
 }
 
 function printNotes(ctx, args) {
-  const [version, server, agent] = args;
-  if (args.length !== 3 || !VERSION.test(version) || !DIGEST.test(server) || !DIGEST.test(agent)) {
-    throw new Usage("notes takes X.Y.Z and the server's and the agent's index digests");
+  const [version, ...digests] = args;
+  if (
+    !VERSION.test(version) ||
+    digests.length !== IMAGES.length ||
+    !digests.every((digest) => DIGEST.test(digest))
+  ) {
+    throw new Usage(
+      "notes takes X.Y.Z and the server's, the agent's and the translator's index digests",
+    );
   }
-  ctx.out.write(notes({ version, owner: owner(ctx.env), server, agent }));
+  const [server, agent, translator] = digests;
+  ctx.out.write(notes({ version, owner: owner(ctx.env), server, agent, translator }));
 }
 
 const COMMANDS = { guard, save, load, push, merge, notes: printNotes };

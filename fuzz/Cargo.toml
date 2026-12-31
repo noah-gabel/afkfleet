@@ -104,6 +104,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "bedrock_answer"
+path = "fuzz_targets/bedrock_answer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bedrock_token"
+path = "fuzz_targets/bedrock_token.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "agent_metrics"
 path = "fuzz_targets/agent_metrics.rs"
 test = false

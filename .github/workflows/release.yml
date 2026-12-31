@@ -5,7 +5,7 @@
 #
 # - guard: the tag is vX.Y.Z, equal to the workspace's version, on main, and CI succeeded on that
 #   exact commit (scripts/release.mjs guard). Every other job needs it.
-# - build (arm64 and amd64, each on its native runner, no package permission): both images built
+# - build (arm64 and amd64, each on its native runner, no package permission): the three images built
 #   and tested exactly as the Stack workflow does, then saved by their image IDs and handed on.
 #   Every dependency's build code runs here, where no registry token exists.
 # - push (each architecture, on a fresh runner): it checks out release.mjs alone, runs no build
@@ -220,6 +220,7 @@ jobs:
     outputs:
       server_digest: ${{ steps.merge.outputs.server_digest }}
       agent_digest: ${{ steps.merge.outputs.agent_digest }}
+      translator_digest: ${{ steps.merge.outputs.translator_digest }}
     env:
       AFKFLEET_IMAGE_VERSION: ${{ needs.guard.outputs.version }}
       AFKFLEET_IMAGE_REVISION: ${{ needs.guard.outputs.revision }}
@@ -255,9 +256,10 @@ jobs:
         env:
           SERVER_DIGEST: ${{ steps.merge.outputs.server_digest }}
           AGENT_DIGEST: ${{ steps.merge.outputs.agent_digest }}
+          TRANSLATOR_DIGEST: ${{ steps.merge.outputs.translator_digest }}
         run: |
           mkdir "$RUNNER_TEMP/notes"
-          node scripts/release.mjs notes "$AFKFLEET_IMAGE_VERSION" "$SERVER_DIGEST" "$AGENT_DIGEST" > "$RUNNER_TEMP/notes/notes.md"
+          node scripts/release.mjs notes "$AFKFLEET_IMAGE_VERSION" "$SERVER_DIGEST" "$AGENT_DIGEST" "$TRANSLATOR_DIGEST" > "$RUNNER_TEMP/notes/notes.md"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: notes
@@ -281,6 +283,7 @@ jobs:
       CREATED: ${{ needs.guard.outputs.created }}
       SERVER_DIGEST: ${{ needs.merge.outputs.server_digest }}
       AGENT_DIGEST: ${{ needs.merge.outputs.agent_digest }}
+      TRANSLATOR_DIGEST: ${{ needs.merge.outputs.translator_digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -297,7 +300,7 @@ jobs:
       - name: The host's release files
         run: |
           mkdir "$RUNNER_TEMP/bundle"
-          node scripts/deploy-bundle.mjs "$VERSION" "$CREATED" "$SERVER_DIGEST" "$AGENT_DIGEST" "$RUNNER_TEMP/bundle"
+          node scripts/deploy-bundle.mjs "$VERSION" "$CREATED" "$SERVER_DIGEST" "$AGENT_DIGEST" "$TRANSLATOR_DIGEST" "$RUNNER_TEMP/bundle"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundle

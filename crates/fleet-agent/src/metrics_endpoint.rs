@@ -29,12 +29,14 @@ use std::io;
 use std::sync::Arc;
 
 use metrics_exporter_prometheus::PrometheusHandle;
-use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument as _, error, info};
+
+use crate::http_head::{Head, read_head};
 
 /// The one path answered with the metrics.
 pub const PATH: &str = "/metrics";
@@ -187,7 +189,7 @@ where
 
 /// Whether `error` is one connection's, which the next accept doesn't
 /// share: the gRPC port's rule (ADR-0019).
-fn is_one_connections(error: &io::Error) -> bool {
+pub(crate) fn is_one_connections(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         io::ErrorKind::ConnectionRefused
@@ -215,51 +217,6 @@ where
     })
     .await;
     drop(slot);
-}
-
-/// A request head as read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Head {
-    /// Everything before the blank line that ends it.
-    Complete(Vec<u8>),
-    /// Longer than the limit before it ended.
-    TooLarge,
-    /// The client closed before it ended.
-    Cut,
-}
-
-/// The blank line that ends a request head.
-const HEAD_END: &[u8] = b"\r\n\r\n";
-
-/// Reads `stream` until the blank line that ends a request head, at most
-/// `limit` bytes of it. However the blank line's bytes are split across
-/// reads, a head of `limit` bytes is complete: the reading stops only once
-/// no blank line can end the head within the limit any more.
-async fn read_head<S: AsyncRead + Unpin>(stream: &mut S, limit: usize) -> io::Result<Head> {
-    let mut head = Vec::with_capacity(limit.min(512));
-    let mut chunk = [0_u8; 512];
-    loop {
-        let read = stream.read(&mut chunk).await?;
-        if read == 0 {
-            return Ok(Head::Cut);
-        }
-        head.extend_from_slice(chunk.get(..read).unwrap_or_default());
-        if let Some(end) = head
-            .windows(HEAD_END.len())
-            .position(|window| window == HEAD_END)
-        {
-            if end > limit {
-                return Ok(Head::TooLarge);
-            }
-            head.truncate(end);
-            return Ok(Head::Complete(head));
-        }
-        // A blank line still to come would start at the last three bytes at
-        // the earliest, so past the limit once those lie beyond it.
-        if head.len() > limit.saturating_add(HEAD_END.len() - 1) {
-            return Ok(Head::TooLarge);
-        }
-    }
 }
 
 /// What a request head asks for.
@@ -317,7 +274,7 @@ fn reply<R: Render>(head: &Head, render: &R) -> Option<Vec<u8>> {
     let route = match head {
         Head::Cut => return None,
         Head::TooLarge => Route::BadRequest,
-        Head::Complete(head) => route(head),
+        Head::Complete { head, .. } => route(head),
     };
     Some(match route {
         Route::Metrics => response("200 OK", TEXT_FORMAT, &[], &render.render()),
@@ -358,7 +315,7 @@ fn response(status: &str, content_type: &str, extra: &[(&str, &str)], body: &str
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
-    use tokio::io::{DuplexStream, duplex};
+    use tokio::io::{AsyncReadExt as _, DuplexStream, duplex};
     use tokio::sync::mpsc;
 
     use super::*;

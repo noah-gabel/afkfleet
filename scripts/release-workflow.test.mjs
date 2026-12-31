@@ -244,9 +244,10 @@ const MERGE_STEPS = [
     "        env:",
     `          SERVER_DIGEST: \${{ steps.merge.outputs.server_digest }}`,
     `          AGENT_DIGEST: \${{ steps.merge.outputs.agent_digest }}`,
+    `          TRANSLATOR_DIGEST: \${{ steps.merge.outputs.translator_digest }}`,
     "        run: |",
     '          mkdir "$RUNNER_TEMP/notes"',
-    '          node scripts/release.mjs notes "$AFKFLEET_IMAGE_VERSION" "$SERVER_DIGEST" "$AGENT_DIGEST" > "$RUNNER_TEMP/notes/notes.md"',
+    '          node scripts/release.mjs notes "$AFKFLEET_IMAGE_VERSION" "$SERVER_DIGEST" "$AGENT_DIGEST" "$TRANSLATOR_DIGEST" > "$RUNNER_TEMP/notes/notes.md"',
   ),
   step(
     UPLOAD,
@@ -276,7 +277,7 @@ const BUNDLE_STEPS = [
     "      - name: The host's release files",
     "        run: |",
     '          mkdir "$RUNNER_TEMP/bundle"',
-    '          node scripts/deploy-bundle.mjs "$VERSION" "$CREATED" "$SERVER_DIGEST" "$AGENT_DIGEST" "$RUNNER_TEMP/bundle"',
+    '          node scripts/deploy-bundle.mjs "$VERSION" "$CREATED" "$SERVER_DIGEST" "$AGENT_DIGEST" "$TRANSLATOR_DIGEST" "$RUNNER_TEMP/bundle"',
   ),
   step(
     UPLOAD,
@@ -579,6 +580,7 @@ describe("the merge job", () => {
         "    outputs:",
         `      server_digest: \${{ steps.merge.outputs.server_digest }}`,
         `      agent_digest: \${{ steps.merge.outputs.agent_digest }}`,
+        `      translator_digest: \${{ steps.merge.outputs.translator_digest }}`,
       ),
     );
     assert.deepEqual(steps(merge), MERGE_STEPS);
@@ -644,6 +646,7 @@ describe("the bundle job", () => {
         `      CREATED: \${{ needs.guard.outputs.created }}`,
         `      SERVER_DIGEST: \${{ needs.merge.outputs.server_digest }}`,
         `      AGENT_DIGEST: \${{ needs.merge.outputs.agent_digest }}`,
+        `      TRANSLATOR_DIGEST: \${{ needs.merge.outputs.translator_digest }}`,
       ),
     );
     assert.deepEqual(steps(bundle), BUNDLE_STEPS);

@@ -35,10 +35,20 @@ default:
     @just --list
 
 # Formatting, lints, docs, tests, frontend checks and the e2e suite: run before a task is done.
-check: fmt-check clippy docs test doctest db-check gen-check testkit-check tauri-check scripts-test ui-check e2e
+check: fmt-check clippy docs test doctest db-check gen-check testkit-check tauri-check translator-check scripts-test ui-check e2e
 
 # Everything CI runs.
-ci: fmt-check clippy docs test-ci db-check migrations-check gen-check testkit-check tauri-check scripts-test sh-check release-images-check cov cov-desktop deny stable-check gate ui-check ui-audit e2e
+ci: fmt-check clippy docs test-ci db-check migrations-check gen-check testkit-check tauri-check translator-check scripts-test sh-check release-images-check cov cov-desktop deny stable-check gate ui-check ui-audit e2e
+
+# scripts/quick.mjs looks at what changed against origin/main (committed or not) and runs fmt's
+# lines, biome (or ui-check, when the frontend changed), the scripts' tests, and clippy and
+# nextest, with `clippy`'s flags and `test`'s profile, for the crates that changed and those
+# that depend on them (the graph from `cargo metadata`). A manifest, lockfile, toolchain, lint
+# or nextest file means every crate. `just quick --plan` prints the crates and the commands and
+# runs nothing. CI and `check` do the rest; the slow tests run on GitHub.
+# The fast check while you work: format, then clippy and the tests of the crates a change reaches.
+quick *args:
+    node scripts/quick.mjs {{ linux_exclude }} {{ args }}
 
 # Run nextest for the workspace, or for one crate: `just test fleet-core`.
 test crate="":
@@ -47,7 +57,7 @@ test crate="":
 # They need fleet-mc's test-only `fault-injection` feature (ADR-0011). The server
 # image is pulled and the agent's image built first, so neither eats into a timed
 # test; AFKFLEET_E2E_IMAGE_BUILT tells the compose e2e test that the image is
-# this source's (ADR-0014). `images` builds both production images for the stack's
+# this source's (ADR-0014). `images` builds the three production images for the stack's
 # smoke tests, which AFKFLEET_SMOKE_IMAGES_BUILT tells (ADR-0022, S19), and `paper-image`
 # the Paper harness the menu tests start (ADR-0049). A failure doesn't end the run:
 # every test has its own containers, and one fault shouldn't hide the others.
@@ -73,9 +83,20 @@ test-real-account:
 # then pass or FAIL per step, never a token, a name or a UUID. It needs the user's
 # real account, so only the user runs it; the AI never does. `filter` picks one of
 # its three tests (`account_check`, `declined_link` or `link_flow`); without it, all
-# run in turn.
+# run in turn. A Bedrock account's check has a recipe of its own.
 test-ms-account *filter:
-    cargo nextest run -p fleet-server --profile manual --no-capture {{ filter }}
+    cargo nextest run -p fleet-server --profile manual --no-capture -E "not test(manual_bedrock_)" {{ filter }}
+
+# The user's Bedrock account check (P18.54): one sign-in at Microsoft with the user's
+# own account, then Xbox Live, PlayFab and Minecraft's services up to the token a bot
+# would log in to a Bedrock server with. Everything stays in memory, and it joins no
+# server. It prints a link and a code to enter, then fixed texts: pass or FAIL, yes or
+# no, a range or a rounded time, never a token, a key, the name or the Xbox ID; its last
+# lines are the RESULT. It needs the user's real account, so only the user runs it; the
+# AI never does. It signs in as the game's Android app. Only if that run says FAILED,
+# `nintendo` signs in once as the Switch's, to compare.
+test-ms-account-bedrock $AFKFLEET_BEDROCK_CLIENT="android":
+    cargo nextest run -p fleet-server --profile manual --no-capture manual_bedrock_sign_in
 
 # The user's Phase 10 check (ADR-0019, S73): in managed mode, a bot with the user's
 # own Microsoft account goes Online on a local online-mode Minecraft container
@@ -138,6 +159,7 @@ deny:
 # Format Rust and frontend code.
 fmt:
     cargo fmt --all
+    cargo fmt --manifest-path translator/keeper/Cargo.toml
     pnpm exec biome format --write .
 
 # Each run exports into a fresh folder in target/gen/, and only files ts-rs generated
@@ -213,12 +235,14 @@ paper-down:
 paper-clicks:
     node scripts/paper-clicks.mjs
 
-# Both Dockerfiles build natively for this machine and share their chef and planner
-# stages, so the second build reuses those layers (ADR-0022, S13). Nothing is pushed.
-# Build the server's and the agent's images as afkfleet-server:dev and afkfleet-agent:dev (needs Docker).
+# The Dockerfiles build natively for this machine. The server's and the agent's share their
+# chef and planner stages, so the second build reuses those layers (ADR-0022, S13); the
+# translator's context is translator/ alone (ADR-0067). Nothing is pushed.
+# Build the server's, the agent's and the translator's images as afkfleet-server:dev, afkfleet-agent:dev and afkfleet-translator:dev (needs Docker).
 images:
     docker build --file deploy/docker/server.Dockerfile --tag afkfleet-server:dev --build-arg "VERSION={{ release_version }}" --build-arg "REVISION={{ release_revision }}" --build-arg "CREATED={{ release_created }}" .
     docker build --file deploy/docker/agent.Dockerfile --tag afkfleet-agent:dev --build-arg "VERSION={{ release_version }}" --build-arg "REVISION={{ release_revision }}" --build-arg "CREATED={{ release_created }}" .
+    docker build --file deploy/docker/translator.Dockerfile --tag afkfleet-translator:dev --build-arg "VERSION={{ release_version }}" --build-arg "REVISION={{ release_revision }}" --build-arg "CREATED={{ release_created }}" translator
 
 # The images are built first, so no build eats into a timed test, and
 # AFKFLEET_SMOKE_IMAGES_BUILT tells the tests they're this source's. Every project
@@ -229,24 +253,27 @@ test-stack $AFKFLEET_SMOKE_IMAGES_BUILT="1": images
     cargo nextest run -p fleet-integration --profile slow -E "test(/slow_(smoke|sftp|ops)_/)"
 
 # The weekly audit's image scan (ADR-0022, U12, U13): each image saved to a file Grype reads,
-# so Grype never talks to Docker: afkfleet's two, and Caddy's pinned one, which
+# so Grype never talks to Docker: afkfleet's three, and Caddy's pinned one, which
 # deploy/compose.caddy.yaml and the probe run (fleet-server's tests/compose.rs keeps this
 # pin equal to theirs). The first pass lists every finding into target/image-scan/, for the
 # job's summary; the second fails on a HIGH or CRITICAL one that a newer package fixes,
 # which a digest bump can take in. Needs `just images` first and Grype on PATH (CI
 # installs v0.121.0 by its SHA-256).
-# Scan both images and Caddy's with Grype (needs Docker and Grype).
+# Scan the three images and Caddy's with Grype (needs Docker and Grype).
 image-scan:
     node -e "require('node:fs').mkdirSync('target/image-scan', { recursive: true })"
     docker pull caddy:2.11.9-alpine@sha256:0bbb055bda6793c999bde78b1b5ce3e89f829fb031af2cf50056ea1246559fee
     docker save --output target/image-scan/server.tar afkfleet-server:dev
     docker save --output target/image-scan/agent.tar afkfleet-agent:dev
+    docker save --output target/image-scan/translator.tar afkfleet-translator:dev
     docker save --output target/image-scan/caddy.tar caddy:2.11.9-alpine@sha256:0bbb055bda6793c999bde78b1b5ce3e89f829fb031af2cf50056ea1246559fee
     grype docker-archive:target/image-scan/server.tar --output table --file target/image-scan/server.txt
     grype docker-archive:target/image-scan/agent.tar --output table --file target/image-scan/agent.txt
+    grype docker-archive:target/image-scan/translator.tar --output table --file target/image-scan/translator.txt
     grype docker-archive:target/image-scan/caddy.tar --output table --file target/image-scan/caddy.txt
     grype docker-archive:target/image-scan/server.tar --only-fixed --fail-on high
     grype docker-archive:target/image-scan/agent.tar --only-fixed --fail-on high
+    grype docker-archive:target/image-scan/translator.tar --only-fixed --fail-on high
     grype docker-archive:target/image-scan/caddy.tar --only-fixed --fail-on high
 
 # The release workflow's push and merge (scripts/release.mjs), run unchanged on tiny stand-in
@@ -262,7 +289,7 @@ release-images-check:
 # 0.11.0 by its SHA-256; not of `check`, since this PC has no ShellCheck.
 # Check the host's shell scripts with ShellCheck (needs ShellCheck).
 sh-check:
-    shellcheck --shell=sh deploy/setup.sh deploy/files.sh deploy/host/sftp-backups.sh
+    shellcheck --shell=sh deploy/setup.sh deploy/files.sh deploy/host/sftp-backups.sh translator/planted/check.sh
 
 # The database path, the vault key's path and the PKI's four paths must be absolute, which
 # a committed config can't hold for every machine, so the recipe passes them:
@@ -646,6 +673,15 @@ test-ci:
     cargo nextest run --workspace {{ linux_exclude }} --profile ci
     cargo test --workspace --exclude {{ desktop }} --doc
 
+# CI runs the Windows tests in three parts, side by side (ci.yml's test-windows job). nextest's
+# `slice:` takes every third test of the whole list, after the profile's filter, so parts 1, 2
+# and 3 together run each test of test-ci's first line exactly once. The doctests aren't
+# nextest's: the first part runs `doctest` beside its own. scripts/ci-windows-parts.test.mjs
+# holds this line, the parts and the required check together.
+# One of the three parts of test-ci's tests: `just test-ci-part 2`.
+test-ci-part part:
+    cargo nextest run --workspace {{ linux_exclude }} --profile ci --partition slice:{{ part }}/3
+
 # `spikes/toolchain-check` is no member of the workspace, so nothing else builds it. A
 # pin that fails here isn't merged (ADR-0055, Z3). The second line runs the unit tests of
 # the crate's fetch-token, the real-account check's token step: they reach no network.
@@ -663,6 +699,16 @@ stable-check:
 # graph; the script fails on any other dependent and on output it can't read.
 testkit-check:
     node scripts/testkit-check.mjs
+
+# translator/keeper is no member of the workspace: it has no dependency, so the translator's
+# image builds and tests it offline from translator/ alone (ADR-0067). The image's build runs
+# its tests too, on Linux; the plugin's and the whole translator's run nowhere else.
+# The translator's keeper: formatting, clippy, docs and its tests.
+translator-check:
+    cargo fmt --manifest-path translator/keeper/Cargo.toml --check
+    cargo clippy --locked --manifest-path translator/keeper/Cargo.toml --all-targets -- -D warnings
+    cargo doc --locked --manifest-path translator/keeper/Cargo.toml --no-deps
+    cargo test --locked --manifest-path translator/keeper/Cargo.toml
 
 # The desktop app's hardening (Plan.md P8.3, ADR-0017): the CSP, withGlobalTauri, the
 # capabilities, the command manifest and tauri's features (through `cargo tree`, which
@@ -702,14 +748,15 @@ long-run: paper-image
     cargo nextest run -p fleet-integration --profile long --no-capture
 
 # fleet-integration's `chaos_` tests (P13.5, ADR-0033): the production compose project from
-# both images, with a Minecraft server and real bots in it, and Docker's own faults: kills
+# the images, with a Minecraft server and real bots in it, and Docker's own faults: kills
 # and stops of the server, the agent and the Minecraft server, a partition between the agent
 # and the server, the database's and the backups' volumes filled (capped tmpfs volumes,
-# never Docker's disk), and a lost data volume. One stack at a time, each under a project
-# name of its own (`afkfleet-chaos-*`), removed with its volumes at its end. No other profile
-# runs them. The exact kill points (a renewal, a backup, a retention run, an ingest batch, a
-# refresh) need no Docker and run in `check`: fleet-integration's `crash` module.
-# The chaos tests (P13.5): kills, a partition and a full disk on the real images (needs Docker).
+# never Docker's disk), a lost data volume, and the translator out of memory inside its own
+# limit (ADR-0067). One stack at a time, each under a project name of its own
+# (`afkfleet-chaos-*`), removed with its volumes at its end. No other profile runs them. The
+# exact kill points (a renewal, a backup, a retention run, an ingest batch, a refresh) need
+# no Docker and run in `check`: fleet-integration's `crash` module.
+# The chaos tests (P13.5): kills, a partition, a full disk or memory on the real images (needs Docker).
 chaos $AFKFLEET_SMOKE_IMAGES_BUILT="1": images
     docker compose --file deploy/compose.dev.yaml pull minecraft
     cargo nextest run -p fleet-integration --profile chaos --no-fail-fast

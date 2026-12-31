@@ -116,6 +116,7 @@ pub(super) async fn read(
         },
     };
     let status = response.status().as_u16();
+    let xerr = xerr(response.headers());
     // The whole size up front, so the buffer never moves (see the module
     // docs); hyper never delivers more than an announced length.
     let mut body = Zeroizing::new(Vec::with_capacity(announced.unwrap_or(MAX_ANSWER_BYTES)));
@@ -127,7 +128,13 @@ pub(super) async fn read(
         }
         body.extend_from_slice(&chunk);
     }
-    Ok(Answer { status, body })
+    Ok(Answer { status, xerr, body })
+}
+
+/// Xbox Live's code for a refusal, from the header it's sent in at some of
+/// its endpoints.
+fn xerr(headers: &reqwest::header::HeaderMap) -> Option<u32> {
+    headers.get("x-err")?.to_str().ok()?.parse().ok()
 }
 
 /// What a reqwest error means: a timeout, a refused certificate (rustls's

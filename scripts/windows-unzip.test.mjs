@@ -37,7 +37,7 @@ const STEP = [
 
 /** The jobs that can run on Windows and install a tool, by workflow. */
 const WINDOWS_JOBS = {
-  "ci.yml": ["clippy", "test", "tauri-build", "e2e"],
+  "ci.yml": ["clippy", "test-windows", "tauri-build", "e2e"],
   "release.yml": ["installer"],
 };
 

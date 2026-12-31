@@ -1,7 +1,7 @@
 //! P12.7's smoke tests (Plan.md P12.7; ADR-0022, S19, U5, U18, U19, U21):
 //! the production compose project, built from this source's images, on
 //! each proxy path (U5), set up as an operator sets it up, then checked from
-//! the outside in. `just test-stack` builds both images and runs them; CI's
+//! the outside in. `just test-stack` builds the images and runs them; CI's
 //! Stack workflow runs them nightly on arm64 and amd64.
 //!
 //! Each test brings up its own project (`afkfleet-smoke-caddy`,
@@ -36,6 +36,7 @@ mod checks;
 mod holders;
 mod ops;
 mod stack;
+mod translator;
 
 use core::fmt::Write as _;
 use core::time::Duration;
@@ -83,6 +84,7 @@ async fn slow_smoke_with_caddy() {
     check_settings_reach_the_server(&mut stack);
     check_survival(&mut stack, &owner).await;
     check_limits(&mut stack, &url, &ca).await;
+    translator::check_its_absent(&mut stack);
     check_the_image_alone_refuses_to_start(&mut stack);
     check_the_stop(&mut stack);
 

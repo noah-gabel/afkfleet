@@ -40,6 +40,7 @@ const VERSION = readFileSync(join(ROOT, "Cargo.toml"), "utf8").match(
 const CREATED = "2026-11-07T12:00:00Z";
 const SERVER = `sha256:${"a".repeat(64)}`;
 const AGENT = `sha256:${"b".repeat(64)}`;
+const TRANSLATOR = `sha256:${"c".repeat(64)}`;
 const OWNER = "noah-gabel";
 
 /** The temporary folders made so far, removed after each test. */
@@ -76,6 +77,7 @@ function inputs(root = ROOT, version = VERSION) {
     created: CREATED,
     serverDigest: SERVER,
     agentDigest: AGENT,
+    translatorDigest: TRANSLATOR,
     owner: OWNER,
   };
 }
@@ -262,22 +264,23 @@ describe("what it ships", () => {
     }
   });
 
-  it("RELEASE lists version, updates_from, both images and each file's SHA-256", () => {
+  it("RELEASE lists version, updates_from, the three images and each file's SHA-256", () => {
     const bundle = buildBundle(inputs());
     const listed = entries(gunzipSync(bundle.bytes));
     const release = listed.find((entry) => entry.name === "RELEASE").data.toString("utf8");
     const lines = release.split("\n");
 
     assert.match(lines[0], /^# afkfleet's release files/);
-    assert.deepEqual(lines.slice(1, 5), [
+    assert.deepEqual(lines.slice(1, 6), [
       `version=${VERSION}`,
       `updates_from=${updatesFrom(readFileSync(join(ROOT, "Cargo.toml"), "utf8"))}`,
       `server_image=ghcr.io/${OWNER}/afkfleet-server:${VERSION}@${SERVER}`,
       `agent_image=ghcr.io/${OWNER}/afkfleet-agent:${VERSION}@${AGENT}`,
+      `translator_image=ghcr.io/${OWNER}/afkfleet-translator:${VERSION}@${TRANSLATOR}`,
     ]);
     const files = listed.filter((entry) => !entry.name.endsWith("/") && entry.name !== "RELEASE");
     assert.deepEqual(
-      lines.slice(5).filter((line) => line !== ""),
+      lines.slice(6).filter((line) => line !== ""),
       files.map((entry) => `file=${sha256(entry.data)}  ${entry.name}`),
     );
     assert.ok(release.endsWith("\n"));
@@ -290,14 +293,16 @@ describe("the image lines", () => {
   const refs = {
     server: "ghcr.io/o/afkfleet-server:1.2.3@sha256:1",
     agent: "ghcr.io/o/afkfleet-agent:1.2.3@sha256:2",
+    translator: "ghcr.io/o/afkfleet-translator:1.2.3@sha256:3",
   };
 
-  it("every server and agent image line gets the release's digest as its default", () => {
+  it("every image line of ours gets the release's digest as its default", () => {
     const bundle = buildBundle(inputs());
     const listed = entries(gunzipSync(bundle.bytes));
     const text = (name) => listed.find((entry) => entry.name === name).data.toString("utf8");
     const server = `\${AFKFLEET_SERVER_IMAGE:-ghcr.io/${OWNER}/afkfleet-server:${VERSION}@${SERVER}}`;
     const agent = `\${AFKFLEET_AGENT_IMAGE:-ghcr.io/${OWNER}/afkfleet-agent:${VERSION}@${AGENT}}`;
+    const translator = `\${AFKFLEET_TRANSLATOR_IMAGE:-ghcr.io/${OWNER}/afkfleet-translator:${VERSION}@${TRANSLATOR}}`;
 
     const images = (name) =>
       text(name)
@@ -309,7 +314,8 @@ describe("the image lines", () => {
       [`image: ${server}`, `image: ${agent}`, `image: ${server}`, `image: ${server}`],
     );
     assert.deepEqual(images("compose.agent.yaml"), [`image: ${agent}`]);
-    for (const name of ["compose.yaml", "compose.agent.yaml"]) {
+    assert.deepEqual(images("compose.bedrock.yaml"), [`image: ${translator}`]);
+    for (const name of ["compose.yaml", "compose.agent.yaml", "compose.bedrock.yaml"]) {
       assert.ok(!text(name).includes(":?set AFKFLEET_"), name);
     }
   });
@@ -327,6 +333,7 @@ describe("the image lines", () => {
       `    image: \${AFKFLEET_SERVER_IMAGE:-afkfleet-server:dev}`,
       `    image: \${AFKFLEET_AGENT_IMAGE:?set AFKFLEET_SERVER_IMAGE in .env}`,
       "      AFKFLEET_AGENT_IMAGE: x",
+      `    image: \${AFKFLEET_TRANSLATOR_IMAGE}`,
     ]) {
       assert.throws(() => rewriteImages(`${line}\n`, "compose.yaml", refs), /AFKFLEET_/, line);
     }
@@ -339,9 +346,15 @@ describe("the image lines", () => {
   it("refuses an env.example that sets an image", () => {
     const root = copyRoot();
     const file = join(root, "deploy", "env.example");
-    writeFileSync(file, `${readFileSync(file, "utf8")}AFKFLEET_AGENT_IMAGE=afkfleet-agent:dev\n`);
+    const example = readFileSync(file, "utf8");
+    for (const name of ["AGENT", "TRANSLATOR"]) {
+      writeFileSync(file, `${example}AFKFLEET_${name}_IMAGE=afkfleet:dev\n`);
 
-    assert.throws(() => buildBundle(inputs(root)), /env\.example sets AFKFLEET_AGENT_IMAGE/);
+      assert.throws(
+        () => buildBundle(inputs(root)),
+        new RegExp(`env\\.example sets AFKFLEET_${name}_IMAGE`),
+      );
+    }
   });
 });
 
@@ -451,7 +464,7 @@ describe("the command", () => {
   it("writes the bundle into the folder and prints its SHA-256 and name alone", () => {
     const dir = temporary();
 
-    const { code, out, err } = run([VERSION, CREATED, SERVER, AGENT, dir]);
+    const { code, out, err } = run([VERSION, CREATED, SERVER, AGENT, TRANSLATOR, dir]);
 
     assert.equal(code, 0, err);
     const bytes = readFileSync(join(dir, bundleName(VERSION)));
@@ -464,7 +477,7 @@ describe("the command", () => {
     const dir = temporary();
     writeFileSync(join(dir, bundleName(VERSION)), "old");
 
-    const { code, err } = run([VERSION, CREATED, SERVER, AGENT, dir]);
+    const { code, err } = run([VERSION, CREATED, SERVER, AGENT, TRANSLATOR, dir]);
 
     assert.equal(code, 1);
     assert.match(err, /exists already/);
@@ -474,11 +487,12 @@ describe("the command", () => {
   it("refuses wrong arguments as a usage error", () => {
     const dir = temporary();
     for (const [label, args, owner] of [
-      ["too few", [VERSION, CREATED, SERVER, AGENT], undefined],
-      ["a version", ["1.0", CREATED, SERVER, AGENT, dir], undefined],
-      ["a created time", [VERSION, "2026-11-07", SERVER, AGENT, dir], undefined],
-      ["a digest", [VERSION, CREATED, "sha256:abc", AGENT, dir], undefined],
-      ["an owner", [VERSION, CREATED, SERVER, AGENT, dir], "-bad"],
+      ["too few", [VERSION, CREATED, SERVER, AGENT, dir], undefined],
+      ["a version", ["1.0", CREATED, SERVER, AGENT, TRANSLATOR, dir], undefined],
+      ["a created time", [VERSION, "2026-11-07", SERVER, AGENT, TRANSLATOR, dir], undefined],
+      ["a digest", [VERSION, CREATED, "sha256:abc", AGENT, TRANSLATOR, dir], undefined],
+      ["the translator's digest", [VERSION, CREATED, SERVER, AGENT, "sha256:abc", dir], undefined],
+      ["an owner", [VERSION, CREATED, SERVER, AGENT, TRANSLATOR, dir], "-bad"],
     ]) {
       const { code, err } = run(args, owner);
       assert.equal(code, 2, `${label}: ${err}`);

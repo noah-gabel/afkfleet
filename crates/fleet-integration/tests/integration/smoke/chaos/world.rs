@@ -93,7 +93,7 @@ const HOLDER: &str = "holder";
 /// The image the holder runs: Caddy's pinned one, which the project uses
 /// already for its `probe` and `files` services, read from
 /// `deploy/compose.yaml`.
-fn busybox_image() -> String {
+pub(crate) fn busybox_image() -> String {
     let compose =
         std::fs::read_to_string(super::super::stack::repo().join("deploy/compose.yaml")).unwrap();
     compose
@@ -433,7 +433,13 @@ impl Chaos {
     /// on the local agent.
     pub(crate) async fn start(project: &'static str, net: u8, capped: bool) -> Self {
         let extra = if capped { capped_additions } else { additions };
-        Self::start_with(project, net, capped, extra, &SERVERS).await
+        Self::start_with(project, net, capped, extra, &SERVERS, false).await
+    }
+
+    /// [`start`](Self::start), with the translator beside the agent
+    /// (`compose.bedrock.yaml`; ADR-0067), which no bot of these uses.
+    pub(crate) async fn start_with_translator(project: &'static str, net: u8) -> Self {
+        Self::start_with(project, net, false, additions, &SERVERS, true).await
     }
 
     /// [`start`](Self::start), with the second agent `released`'s (Plan.md
@@ -450,17 +456,18 @@ impl Chaos {
             );
             last_release_additions
         };
-        Self::start_with(project, net, false, extra, &OLDER_SERVERS).await
+        Self::start_with(project, net, false, extra, &OLDER_SERVERS, false).await
     }
 
-    /// [`start`](Self::start), with `extra` as the compose file it adds and
-    /// `servers` its Minecraft servers.
+    /// [`start`](Self::start), with `extra` as the compose file it adds,
+    /// `servers` its Minecraft servers, and the translator or not.
     async fn start_with(
         project: &'static str,
         net: u8,
         capped: bool,
         extra: fn(Net) -> String,
         servers: &[&str],
+        translator: bool,
     ) -> Self {
         let mut stack = Stack::prepare_as(Spec {
             path: ProxyPath::Host,
@@ -469,6 +476,7 @@ impl Chaos {
             make_backups: true,
             ops: true,
             grpc: None,
+            translator,
             extra: Some(extra),
         });
         if capped {
@@ -515,6 +523,16 @@ impl Chaos {
         let mut full = vec!["--profile", SECOND_PROFILE];
         full.extend_from_slice(args);
         full
+    }
+
+    /// The second agent's container ID.
+    pub(crate) fn second_container(&mut self) -> String {
+        let id = self
+            .stack
+            .ok(&Self::second(&["ps", "--quiet", SECOND_SERVICE]), QUICK);
+        let id = id.trim().to_owned();
+        assert!(!id.is_empty(), "the second agent has no container");
+        id
     }
 
     /// The second agent, enrolled as the local one is and started.

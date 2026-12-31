@@ -1,6 +1,6 @@
 //! P13.5's chaos tests on the real images (Plan.md P13.5; ADR-0033): the
 //! production compose project with a Minecraft server and real bots
-//! ([`world`]), and Docker's own faults. `just chaos` builds both images and
+//! ([`world`]), and Docker's own faults. `just chaos` builds the images and
 //! runs them, one stack at a time; the Stack workflow runs it nightly.
 //!
 //! - **Kills and stops:** the server's, the agent's and the Minecraft
@@ -20,6 +20,9 @@
 //!   room again everything goes on with nothing restarted or repaired.
 //! - **A lost volume:** without its database the server refuses to start,
 //!   and a restored backup brings the fleet back.
+//! - **The translator out of memory** ([`memory`]): its container filled to
+//!   its limit from the inside. The kernel ends it alone, Docker starts it
+//!   anew, and no bot, no service and no neighbour notices (P18.51).
 //!
 //! After every fault ([`Chaos::after_the_fault`]): every bot back at its
 //! desired state, no account ever logged in twice, every acknowledged write
@@ -33,6 +36,7 @@
 //! Every wait is bounded and wakes on a service's next log line.
 
 mod last_release;
+mod memory;
 mod world;
 
 use core::time::Duration;
@@ -43,7 +47,8 @@ use fleet_api_types::bots::BotStatusKind;
 use fleet_client::ClientError;
 use fleet_proto::control::{KEEPALIVE_INTERVAL, KEEPALIVE_TIMEOUT};
 
-use self::world::{BOTS, Chaos, LOCAL, SECOND, until};
+pub(super) use self::world::until;
+use self::world::{BOTS, Chaos, LOCAL, SECOND};
 use super::stack::{QUICK, SLOW};
 
 /// The sum of every sample of the series `name` in `render`.
