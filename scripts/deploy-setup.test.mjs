@@ -2354,7 +2354,10 @@ describe("setup.sh in a remote agent's folder (PR #99's review), against stubs",
       responses: AGENT_RUNS(),
     });
     const wrong = run(["check"], {
-      envText: WITH_TRANSLATOR().replace("AFKFLEET_AGENT_NETWORK=default", "AFKFLEET_AGENT_NETWORK=fleet"),
+      envText: WITH_TRANSLATOR().replace(
+        "AFKFLEET_AGENT_NETWORK=default",
+        "AFKFLEET_AGENT_NETWORK=fleet",
+      ),
       prepare: agentFolder,
       responses: AGENT_RUNS(),
     });
@@ -2369,7 +2372,10 @@ describe("setup.sh in a remote agent's folder (PR #99's review), against stubs",
       assert.match(result.stderr, /needs AFKFLEET_AGENT_NETWORK=default in \.env: add that line/);
     }
     assert.equal(alone.code, 1, alone.stdout);
-    assert.match(alone.stderr, /AFKFLEET_AGENT_NETWORK in \.env is only for a remote agent's folder with/);
+    assert.match(
+      alone.stderr,
+      /AFKFLEET_AGENT_NETWORK in \.env is only for a remote agent's folder with/,
+    );
   });
 
   it("a remote agent's folder takes the translator's file, and its image from RELEASE", () => {

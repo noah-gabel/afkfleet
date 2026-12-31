@@ -88,7 +88,7 @@ describe("the translator's cage", () => {
       `    cpus: \${AFKFLEET_TRANSLATOR_CPUS:-1.0}`,
       `    pids_limit: \${AFKFLEET_TRANSLATOR_PIDS:-256}`,
       "  agent:",
-      '    networks: ["${AFKFLEET_AGENT_NETWORK:-fleet}", bedrock]',
+      `    networks: ["\${AFKFLEET_AGENT_NETWORK:-fleet}", bedrock]`,
       "    depends_on:",
       "      translator:",
       "        condition: service_started",
