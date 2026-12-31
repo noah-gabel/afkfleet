@@ -21,7 +21,7 @@ use fleet_core::bot::{FailReason, LastReport, LastState};
 use fleet_core::id::{AccountId, AgentId, BotId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::placement::{DetachReason, UnassignReason, Unplaced};
-use fleet_core::value::{AgentName, Username};
+use fleet_core::value::{AgentName, McUsername, Username};
 use fleet_server::app::agents::{AgentService, AssignmentService, ReleaseAgentError, Releaser};
 use fleet_server::grpc::registry::AgentRegistry;
 use fleet_server::infra::sqlite::{Database, DatabaseOptions};
@@ -192,7 +192,7 @@ impl Setup {
             .insert(&McAccount {
                 id: account,
                 owner: self.owner,
-                name: format!("AfkBot{n}").parse().unwrap(),
+                name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
                 created_at: at(T0),
                 credential: AccountCredential::Offline,
             })

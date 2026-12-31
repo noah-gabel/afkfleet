@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO releasing_bots\n             (bot_id, agent_id, account_id, kind, edition, mc_uuid, mc_name, created_at)\n         SELECT b.id, b.agent_id, a.id, a.kind, a.edition, a.mc_uuid, a.mc_name, ?\n         FROM bots b JOIN mc_accounts a ON a.id = b.account_id\n         WHERE a.id = ? AND b.agent_id IS NOT NULL\n         ON CONFLICT (bot_id, agent_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "6ce19c001bc1a8944ceaa384dcd24dbb25a84850912db0fac357a9b104814b08"
+}

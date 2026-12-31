@@ -16,7 +16,7 @@ use fleet_core::account::AccountStatus;
 use fleet_core::audit::{AuditAction, AuditOutcome};
 use fleet_core::authz::Role;
 use fleet_core::id::{AccountId, UserId};
-use fleet_core::value::Username;
+use fleet_core::value::{Gamertag, McUsername, Username, Xuid};
 use fleet_server::infra::sqlite::{Database, DatabaseOptions};
 use fleet_server::ports::accounts::{AccountCredential, McAccount};
 use fleet_server::ports::audit::NewAuditEntry;
@@ -109,9 +109,34 @@ async fn add_account(db: &Database, owner: UserId, n: u8, sealed: Option<Vec<u8>
         .insert(&McAccount {
             id,
             owner,
-            name: format!("Bot{n}").parse().unwrap(),
+            name: format!("Bot{n}").parse::<McUsername>().unwrap().into(),
             created_at: at(T0),
             credential,
+        })
+        .await
+        .unwrap();
+    tx.commit(setup_entry()).await.unwrap();
+    id
+}
+
+/// Adds account `n` of `owner`, which plays Bedrock and whose sign-in is
+/// `sealed`.
+async fn add_bedrock_account(db: &Database, owner: UserId, n: u8, sealed: Vec<u8>) -> AccountId {
+    let id = AccountId::new_v7(at(T0), [n; 10]).unwrap();
+    let mut tx = db.write().await.unwrap();
+    tx.accounts()
+        .insert(&McAccount {
+            id,
+            owner,
+            name: Gamertag::try_from(format!("Afk Bot#{n}").as_str())
+                .unwrap()
+                .into(),
+            created_at: at(T0),
+            credential: AccountCredential::Bedrock {
+                xuid: Xuid::try_from(2_535_285_000_000_000 + u64::from(n)).unwrap(),
+                sign_in_envelope: sealed,
+                status: AccountStatus::Active,
+            },
         })
         .await
         .unwrap();
@@ -230,6 +255,57 @@ async fn a_swap_replaces_an_envelope_only_while_the_row_holds_the_old_one(
     );
 }
 
+/// The two kinds of an account's envelope lie in one column, and the row's
+/// edition says which one it is: a Java token's record never names, and never
+/// overwrites, a Bedrock sign-in.
+#[sqlx::test(migrations = false)]
+async fn a_bedrock_sign_in_is_listed_and_swapped_as_what_it_is(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let db = database(options).await;
+    let (owner, totp) = user_with_totp(&db, 1, 1).await;
+    let token = envelope(1, 0x33, 80);
+    let sign_in = envelope(1, 0x44, 300);
+    let java = add_account(&db, owner, 2, Some(token.clone())).await;
+    let bedrock = add_bedrock_account(&db, owner, 3, sign_in.clone()).await;
+    let new = envelope(2, 0x55, 300);
+    let listed = all(&db).await;
+
+    let as_a_token = swap(&db, SealedRecord::RefreshToken(bedrock), &sign_in, &new).await;
+    let java_as_a_sign_in = swap(&db, SealedRecord::BedrockSignIn(java), &token, &new).await;
+    let stale = swap(&db, SealedRecord::BedrockSignIn(bedrock), &new, &new).await;
+    let unchanged = all(&db).await;
+    let as_a_sign_in = swap(&db, SealedRecord::BedrockSignIn(bedrock), &sign_in, &new).await;
+
+    let mut expected = vec![
+        SealedEnvelope {
+            record: SealedRecord::TotpSecret(owner),
+            envelope: totp,
+        },
+        SealedEnvelope {
+            record: SealedRecord::RefreshToken(java),
+            envelope: token,
+        },
+        SealedEnvelope {
+            record: SealedRecord::BedrockSignIn(bedrock),
+            envelope: sign_in,
+        },
+    ];
+    expected.sort_by_key(|sealed| sealed.record);
+    assert_eq!(listed, expected);
+    assert!(!as_a_token);
+    assert!(!java_as_a_sign_in);
+    assert!(!stale);
+    assert_eq!(unchanged, expected);
+    assert!(as_a_sign_in);
+    let stored = all(&db)
+        .await
+        .into_iter()
+        .find(|sealed| sealed.record == SealedRecord::BedrockSignIn(bedrock));
+    assert_eq!(stored.map(|sealed| sealed.envelope), Some(new));
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_swap_of_a_row_that_doesnt_exist_changes_nothing(
     _pool: SqlitePoolOptions,
@@ -258,8 +334,9 @@ async fn the_count_covers_both_tables_and_malformed_envelopes(
     version_2[0] = 2;
     add_account(&db, user, 4, Some(version_2)).await;
     add_account(&db, user, 5, None).await;
+    add_bedrock_account(&db, user, 6, envelope(3, 6, 300)).await;
 
-    assert_eq!(count_not_under(&db, 1).await, 3);
-    assert_eq!(count_not_under(&db, 2).await, 2);
+    assert_eq!(count_not_under(&db, 1).await, 4);
+    assert_eq!(count_not_under(&db, 2).await, 3);
     assert_eq!(count_not_under(&db, 3).await, 4);
 }

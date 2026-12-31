@@ -99,7 +99,7 @@ impl AccountService {
         let account = McAccount {
             id,
             owner: creator,
-            name,
+            name: name.into(),
             created_at: now,
             credential: AccountCredential::Offline,
         };

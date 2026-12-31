@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT rowid AS \"rowid!: i64\", id AS \"id!\",\n                  refresh_envelope AS \"envelope!: Vec<u8>\"\n           FROM mc_accounts WHERE refresh_envelope IS NOT NULL ORDER BY id",
+  "query": "SELECT rowid AS \"rowid!: i64\", id AS \"id!\", edition AS \"edition!\",\n                  refresh_envelope AS \"envelope!: Vec<u8>\"\n           FROM mc_accounts WHERE refresh_envelope IS NOT NULL ORDER BY id",
   "describe": {
     "columns": [
       {
@@ -26,8 +26,19 @@
         }
       },
       {
-        "name": "envelope!: Vec<u8>",
+        "name": "edition!",
         "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mc_accounts",
+            "name": "edition"
+          }
+        }
+      },
+      {
+        "name": "envelope!: Vec<u8>",
+        "ordinal": 3,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -43,8 +54,9 @@
     "nullable": [
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "6294101342dd32d6e433f3fcc7fa329bfa6e2b1a412ebaf88d6bd862a740263d"
+  "hash": "a677a60e0c79cf671193ba712c3673acc63c64bdd7edb53a25383d5a07aafddc"
 }

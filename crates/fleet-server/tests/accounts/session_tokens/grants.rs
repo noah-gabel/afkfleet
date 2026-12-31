@@ -360,18 +360,9 @@ async fn a_bedrock_bot_is_never_granted_a_java_session(
 ) {
     let setup = Setup::new(options).await;
     let account = setup
-        .link(1, "AfkOnline1", PROFILE, AccountStatus::Active, "refresh-0")
+        .link_bedrock(1, "Afk Bot#1234", AccountStatus::Active)
         .await;
     let mut rig = rig(&setup, account).await;
-    setup
-        .fake
-        .script_refresh(Script::Answer(Ok(ms_tokens("access-1", "refresh-1"))));
-    setup.fake.script_session(Script::Answer(Ok(mc_session(
-        "token-1",
-        PROFILE,
-        "AfkOnline1",
-    ))));
-    setup.store.read_accounts_as_bedrock();
     let (logs, _guard) = json_logs();
 
     bounded(rig.grant(1, false)).await;

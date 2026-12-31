@@ -137,6 +137,78 @@ async fn each_viewer_sees_an_account_with_their_level_and_the_owner_only_from_ma
     });
 }
 
+/// Which game an account plays is its row's, on every answer that has an
+/// account, and an answer carries a gamertag as long as Xbox gives one. An
+/// Xbox ID is in none, as a Java profile's UUID isn't.
+#[sqlx::test(migrations = false)]
+async fn an_answer_says_the_edition_of_its_accounts_row_and_never_an_xbox_id(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = HttpSetup::new(options).await;
+    let owner = setup.person(1, Role::Owner).await;
+    let member = setup.person(2, Role::Member).await;
+    let friend = setup.person(3, Role::Member).await;
+    let longest = "A234567890123456789012345678901Z";
+    let pending = AccountStatus::Pending;
+    let java = setup.add_account(member.id, 4, Some(pending)).await;
+    let bedrock = setup
+        .add_bedrock_account(member.id, 5, longest, pending)
+        .await;
+    let offline = setup.add_account(member.id, 6, None).await;
+    for id in [java, bedrock, offline] {
+        setup
+            .add_grant(id, friend.id, GrantLevel::View, member.id)
+            .await;
+    }
+
+    let of_member = |path: &str| format!("/users/{}/{path}", member.id);
+    let one = get(&setup, &friend, bedrock).await;
+    let mine = list(&setup, &member, "").await;
+    let review = awaiting(&setup, &owner, "").await;
+    let shared = setup
+        .api(Method::GET, &of_member("shared-accounts"), &owner, None)
+        .await;
+    let held = setup
+        .api(
+            Method::GET,
+            &format!("/users/{}/grants", friend.id),
+            &owner,
+            None,
+        )
+        .await;
+
+    let said = |account: &Value| (account["edition"].clone(), account["name"].clone());
+    let java = (json!("java"), json!("AfkBot4"));
+    let bedrock = (json!("bedrock"), json!(longest));
+    let offline = (json!("java"), json!("AfkBot6"));
+    let all = [offline, bedrock.clone(), java.clone()];
+    let items = |seen: &Seen| {
+        assert_eq!(seen.status, 200, "{}", seen.text);
+        seen.body["items"].as_array().unwrap().clone()
+    };
+    assert_eq!(one.status, 200, "{}", one.text);
+    assert_eq!(said(&one.body), bedrock);
+    assert_eq!(items(&mine).iter().map(said).collect::<Vec<_>>(), all);
+    assert_eq!(items(&shared).iter().map(said).collect::<Vec<_>>(), all);
+    assert_eq!(
+        items(&review).iter().map(said).collect::<Vec<_>>(),
+        [bedrock, java]
+    );
+    assert_eq!(
+        items(&held)
+            .iter()
+            .map(|grant| said(&grant["account"]))
+            .collect::<Vec<_>>(),
+        all
+    );
+    let xuid = crate::support::service::xuid(5);
+    for seen in [one, mine, review, shared, held] {
+        assert!(!seen.text.contains(&xuid.to_string()), "{}", seen.text);
+        assert!(!seen.text.contains("00000000-0000"), "{}", seen.text);
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn each_viewer_lists_what_they_may_see_newest_first(
     _pool: SqlitePoolOptions,

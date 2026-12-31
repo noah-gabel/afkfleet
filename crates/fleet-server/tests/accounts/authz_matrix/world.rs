@@ -32,7 +32,7 @@ use fleet_core::disconnect::ConflictTexts;
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, ServerSettingsId, SessionId, UserId};
 use fleet_core::mode::{ModeDefinition, ModeName};
 use fleet_core::system::Clock as _;
-use fleet_core::value::{AgentName, ServerAddress, ServerKey, Username};
+use fleet_core::value::{AgentName, McUsername, ServerAddress, ServerKey, Username};
 use fleet_server::cli::serve::ServerPorts;
 use fleet_server::config::{AccountsConfig, Argon2Params, RateLimitConfig};
 use fleet_server::grpc::reconciler::ReconcileTimings;
@@ -738,7 +738,7 @@ fn microsoft_account(id: AccountId, owner: UserId, n: u8, status: AccountStatus)
     McAccount {
         id,
         owner,
-        name: format!("AfkBot{n}").parse().unwrap(),
+        name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
         created_at: at(T0),
         credential: AccountCredential::Microsoft {
             uuid: profile(n).parse().unwrap(),

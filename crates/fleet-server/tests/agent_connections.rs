@@ -24,7 +24,7 @@ use fleet_core::disconnect::ConflictKind;
 use fleet_core::id::{AccountId, AgentId, BotId, RequestId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
-use fleet_core::value::{AgentCapacity, AgentName, AgentVersion, Username};
+use fleet_core::value::{AgentCapacity, AgentName, AgentVersion, McUsername, Username};
 use fleet_server::app::agents::{AgentConnectionService, AgentService, Disabler};
 use fleet_server::grpc::registry::AgentRegistry;
 use fleet_server::infra::pki::{CertificateAuthority, Ed25519Key, X509AgentNames, fingerprint};
@@ -262,7 +262,7 @@ impl Setup {
             .insert(&McAccount {
                 id: account,
                 owner,
-                name: format!("AfkBot{n}").parse().unwrap(),
+                name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
                 created_at: at(T0),
                 credential: AccountCredential::Offline,
             })

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT rowid AS \"rowid!: i64\", bot_id AS \"bot_id!\", agent_id AS \"agent_id!\",\n                  kind AS \"kind!\", mc_uuid AS \"mc_uuid?\", mc_name AS \"mc_name!\"\n           FROM releasing_bots\n           ORDER BY bot_id, agent_id",
+  "query": "SELECT rowid AS \"rowid!: i64\", bot_id AS \"bot_id!\", agent_id AS \"agent_id!\",\n                  kind AS \"kind!\", edition AS \"edition!\", mc_uuid AS \"mc_uuid?\",\n                  mc_name AS \"mc_name!\"\n           FROM releasing_bots\n           ORDER BY bot_id, agent_id",
   "describe": {
     "columns": [
       {
@@ -48,8 +48,19 @@
         }
       },
       {
-        "name": "mc_uuid?",
+        "name": "edition!",
         "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releasing_bots",
+            "name": "edition"
+          }
+        }
+      },
+      {
+        "name": "mc_uuid?",
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "mc_name!",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -78,9 +89,10 @@
       false,
       false,
       false,
+      false,
       true,
       false
     ]
   },
-  "hash": "e29a19323ff09049521159964d8acb56c5e59a020167c2d8a6ed3091c5d4134b"
+  "hash": "ccdfe7f2d054b297d42bc42d08f3012bac83f311c119bff3bca4f267a689268a"
 }

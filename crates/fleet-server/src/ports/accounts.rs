@@ -4,9 +4,11 @@
 //! An account is a Microsoft account, whose refresh token is stored only as
 //! a vault envelope bound to the account's ID (security rule 6), or an
 //! offline account, a name for offline-mode servers in development (P9.7).
-//! A Minecraft account is linked at most once, whoever linked it: a
-//! Microsoft account is unique by its profile's UUID, pending ones included,
-//! and an offline account by its name, whatever its case.
+//! A Microsoft account plays Java or Bedrock (ADR-0067, ADR-0074), and one
+//! person's two are two accounts here. A Minecraft account is linked at most
+//! once, whoever linked it: a Java one is unique by its profile's UUID, a
+//! Bedrock one by its Xbox ID, pending ones included, and an offline account
+//! by its name, whatever its case.
 //!
 //! Group A added what it uses: inserting an account and finding one by its
 //! ID. Group C (P9.5) adds what the session-token service writes: an
@@ -24,10 +26,10 @@ use core::fmt;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use fleet_core::account::{AccountKind, AccountStatus};
+use fleet_core::account::{AccountKind, AccountStatus, Edition};
 use fleet_core::authz::{Actor, GrantLevel, ResourceContext, UserRef};
 use fleet_core::id::{AccountId, AgentId, BotId, UserId};
-use fleet_core::value::{McUsername, McUuid, Username};
+use fleet_core::value::{AccountName, McUuid, Username, Xuid};
 
 use super::page::Page;
 use super::store::StoreError;
@@ -39,9 +41,11 @@ pub struct McAccount {
     pub id: AccountId,
     /// Who linked it, and so owns it with implicit Manage (ADR-0010).
     pub owner: UserId,
-    /// The Minecraft name, in the case Minecraft shows it. Names compare
-    /// without case; a Microsoft account is identified by its UUID.
-    pub name: McUsername,
+    /// The name its edition shows, a Java name or a gamertag. It's of the
+    /// edition [`Self::credential`] signs in to; a store refuses an account
+    /// whose two disagree. Java names compare without case; a Microsoft
+    /// account is identified by its UUID or its Xbox ID.
+    pub name: AccountName,
     /// When it was linked.
     pub created_at: DateTime<Utc>,
     /// How it signs in, with what that needs.
@@ -54,24 +58,39 @@ impl McAccount {
     #[must_use]
     pub const fn status(&self) -> AccountStatus {
         match &self.credential {
-            AccountCredential::Microsoft { status, .. } => *status,
+            AccountCredential::Microsoft { status, .. }
+            | AccountCredential::Bedrock { status, .. } => *status,
             AccountCredential::Offline => AccountStatus::Active,
         }
     }
 }
 
-/// How an account signs in. Only a Microsoft account has a UUID, a refresh
-/// token and a status other than active, so an offline account that waits
-/// for approval can't be built.
+/// How an account signs in. Only one that signs in at Microsoft has an
+/// identity, a sealed secret and a status other than active, so an offline
+/// account that waits for approval can't be built.
+///
+/// A Bedrock account is a case of its own, never a mark on
+/// [`Self::Microsoft`]: what takes that case apart to refresh a Java session
+/// finds no refresh token in a Bedrock one (ADR-0074).
 #[derive(Clone, PartialEq, Eq)]
 pub enum AccountCredential {
-    /// Through Microsoft.
+    /// Through Microsoft, to play Java.
     Microsoft {
         /// The Minecraft profile's UUID, unique among the accounts.
         uuid: McUuid,
         /// The Microsoft refresh token, sealed by the vault: a version 1
         /// envelope bound to the account's ID and the purpose `ms_refresh`.
         refresh_envelope: Vec<u8>,
+        /// Where it stands, with the reason of a refusal.
+        status: AccountStatus,
+    },
+    /// Through Microsoft, to play Bedrock.
+    Bedrock {
+        /// The Xbox account's ID, unique among the accounts.
+        xuid: Xuid,
+        /// What signs it in again, sealed by the vault: a version 1 envelope
+        /// bound to the account's ID and the purpose `ms_bedrock`.
+        sign_in_envelope: Vec<u8>,
         /// Where it stands, with the reason of a refusal.
         status: AccountStatus,
     },
@@ -83,14 +102,58 @@ impl AccountCredential {
     /// Its kind, as `mc_accounts.kind` stores it.
     #[must_use]
     pub const fn kind(&self) -> AccountKind {
+        self.player().kind()
+    }
+
+    /// Which game it signs in to, as `mc_accounts.edition` stores it.
+    #[must_use]
+    pub const fn edition(&self) -> Edition {
+        self.player().edition()
+    }
+
+    /// Who it is on Minecraft's servers.
+    #[must_use]
+    pub const fn player(&self) -> Player {
         match self {
-            Self::Microsoft { .. } => AccountKind::Microsoft,
-            Self::Offline => AccountKind::Offline,
+            Self::Microsoft { uuid, .. } => Player::Java(*uuid),
+            Self::Bedrock { xuid, .. } => Player::Bedrock(*xuid),
+            Self::Offline => Player::Offline,
         }
     }
 }
 
-/// Shows the envelope's length, not its bytes.
+/// Who an account is on Minecraft's servers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Player {
+    /// A Java profile, by its UUID.
+    Java(McUuid),
+    /// An Xbox account, which plays Bedrock.
+    Bedrock(Xuid),
+    /// Nobody but its name: an offline account, which plays Java.
+    Offline,
+}
+
+impl Player {
+    /// The kind of account that plays as it.
+    #[must_use]
+    pub const fn kind(self) -> AccountKind {
+        match self {
+            Self::Java(_) | Self::Bedrock(_) => AccountKind::Microsoft,
+            Self::Offline => AccountKind::Offline,
+        }
+    }
+
+    /// Which game it plays.
+    #[must_use]
+    pub const fn edition(self) -> Edition {
+        match self {
+            Self::Java(_) | Self::Offline => Edition::Java,
+            Self::Bedrock(_) => Edition::Bedrock,
+        }
+    }
+}
+
+/// Shows an envelope's length, not its bytes.
 impl fmt::Debug for AccountCredential {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -107,12 +170,25 @@ impl fmt::Debug for AccountCredential {
                 )
                 .field("status", status)
                 .finish(),
+            Self::Bedrock {
+                xuid,
+                sign_in_envelope,
+                status,
+            } => f
+                .debug_struct("Bedrock")
+                .field("xuid", xuid)
+                .field(
+                    "sign_in_envelope",
+                    &format_args!("{} bytes", sign_in_envelope.len()),
+                )
+                .field("status", status)
+                .finish(),
             Self::Offline => f.write_str("Offline"),
         }
     }
 }
 
-/// An account as one viewer sees it: its facts without its refresh token,
+/// An account as one viewer sees it: its facts without its sealed secret,
 /// its owner with their current role and name, and the viewer's own grant
 /// on it. It's what `authorize()` needs to decide, and what the API shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,12 +199,11 @@ pub struct ListedAccount {
     pub owner: UserRef,
     /// The owner's username.
     pub owner_name: Username,
-    /// The Minecraft name, in the case Minecraft shows it.
-    pub name: McUsername,
-    /// The profile's UUID: a Microsoft account's only.
-    pub uuid: Option<McUuid>,
-    /// How it signs in.
-    pub kind: AccountKind,
+    /// The name its edition shows, a Java name or a gamertag.
+    pub name: AccountName,
+    /// Who it is on Minecraft's servers, and so how it signs in and which
+    /// game it plays.
+    pub player: Player,
     /// Where it stands.
     pub status: AccountStatus,
     /// When it was linked.
@@ -152,7 +227,8 @@ impl ListedAccount {
 #[derive(Debug, thiserror::Error)]
 pub enum InsertAccountError {
     /// The Minecraft account is linked already: a Microsoft account with the
-    /// same UUID, or an offline account with the same name in any case.
+    /// same UUID or the same Xbox ID, or an offline account with the same
+    /// name in any case.
     #[error("the Minecraft account is already linked")]
     Taken,
     /// The database failed.
@@ -266,7 +342,9 @@ pub trait AccountWrites: Send {
     /// # Errors
     /// [`InsertAccountError::Taken`] when the Minecraft account is linked
     /// already, or [`InsertAccountError::Store`]; an owner that doesn't exist
-    /// or an ID that does is [`StoreError::Backend`].
+    /// or an ID that does is [`StoreError::Backend`]. A name of the other
+    /// edition than the credential's, or a Java UUID of an Xbox ID's form
+    /// (ADR-0074), is [`StoreError::Unstorable`].
     async fn insert(&mut self, account: &McAccount) -> Result<(), InsertAccountError>;
 
     /// Sets the Microsoft account `id`'s status to `status`, and its reason
@@ -283,15 +361,16 @@ pub trait AccountWrites: Send {
     ) -> Result<bool, StoreError>;
 
     /// Renames the account `id` from `from` to `to`, but only while its name
-    /// is exactly `from` (case included). Whether a row changed.
+    /// is exactly `from` (case included) and it plays the edition `to` is a
+    /// name of. Whether a row changed.
     ///
     /// # Errors
     /// [`StoreError`].
     async fn rename(
         &mut self,
         id: AccountId,
-        from: &McUsername,
-        to: &McUsername,
+        from: &AccountName,
+        to: &AccountName,
     ) -> Result<bool, StoreError>;
 
     /// The account `id` as `viewer` sees it, read in this transaction.
@@ -321,8 +400,8 @@ pub trait AccountWrites: Send {
 
     /// Stores a new link of the Microsoft account `id`: the envelope `to`
     /// in place of `from`, the status `active` without a reason, and the
-    /// Minecraft name `name`, but only while it holds exactly `from` and
-    /// isn't pending. Whether a row changed.
+    /// name `name`, but only while it holds exactly `from`, isn't pending and
+    /// plays the edition `name` is a name of. Whether a row changed.
     ///
     /// # Errors
     /// [`StoreError`].
@@ -331,12 +410,14 @@ pub trait AccountWrites: Send {
         id: AccountId,
         from: &[u8],
         to: &[u8],
-        name: &McUsername,
+        name: &AccountName,
     ) -> Result<bool, StoreError>;
 }
 
 #[cfg(test)]
 mod tests {
+    use fleet_core::value::McUsername;
+
     use super::*;
 
     fn account(credential: AccountCredential) -> McAccount {
@@ -344,7 +425,7 @@ mod tests {
         McAccount {
             id: AccountId::new_v7(at, [1; 10]).unwrap(),
             owner: UserId::new_v7(at, [2; 10]).unwrap(),
-            name: "AfkBot1".parse().unwrap(),
+            name: McUsername::try_from("AfkBot1").unwrap().into(),
             created_at: at,
             credential,
         }
@@ -358,23 +439,42 @@ mod tests {
         }
     }
 
-    #[test]
-    fn debug_shows_the_envelopes_length_not_its_bytes() {
-        let debug = format!("{:?}", account(microsoft(AccountStatus::Active)));
-
-        assert!(debug.contains("61 bytes"), "{debug}");
-        assert!(!debug.contains("171"), "{debug}");
-        assert!(!debug.to_lowercase().contains("ab, "), "{debug}");
+    fn bedrock(status: AccountStatus) -> AccountCredential {
+        AccountCredential::Bedrock {
+            xuid: Xuid::try_from(2_535_285_000_000_001).unwrap(),
+            sign_in_envelope: vec![0xAB; 61],
+            status,
+        }
     }
 
     #[test]
-    fn a_microsoft_account_has_its_status_and_an_offline_one_is_active() {
+    fn debug_shows_the_envelopes_length_not_its_bytes() {
+        for credential in [
+            microsoft(AccountStatus::Active),
+            bedrock(AccountStatus::Active),
+        ] {
+            let debug = format!("{:?}", account(credential));
+
+            assert!(debug.contains("61 bytes"), "{debug}");
+            assert!(!debug.contains("171"), "{debug}");
+            assert!(!debug.to_lowercase().contains("ab, "), "{debug}");
+        }
+    }
+
+    #[test]
+    fn an_account_that_signs_in_has_its_status_and_an_offline_one_is_active() {
         let pending = account(microsoft(AccountStatus::Pending));
+        let bedrock = account(bedrock(AccountStatus::Pending));
         let offline = account(AccountCredential::Offline);
 
         assert_eq!(pending.status(), AccountStatus::Pending);
         assert_eq!(pending.credential.kind(), AccountKind::Microsoft);
+        assert_eq!(pending.credential.edition(), Edition::Java);
+        assert_eq!(bedrock.status(), AccountStatus::Pending);
+        assert_eq!(bedrock.credential.kind(), AccountKind::Microsoft);
+        assert_eq!(bedrock.credential.edition(), Edition::Bedrock);
         assert_eq!(offline.status(), AccountStatus::Active);
         assert_eq!(offline.credential.kind(), AccountKind::Offline);
+        assert_eq!(offline.credential.edition(), Edition::Java);
     }
 }

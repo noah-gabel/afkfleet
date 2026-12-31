@@ -43,7 +43,7 @@ use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
 use fleet_core::placement::{Runs, Unplaced};
 use fleet_core::system::RandomError;
-use fleet_core::value::{AgentName, ServerAddress, Username};
+use fleet_core::value::{AgentName, McUsername, ServerAddress, Username};
 use fleet_proto::control::{ChatFailedReason, ScreenOutcome, ScreenUnseen, Seen};
 use fleet_server::app::bots::{
     BotAction, BotService, BotSight, BotWriteError, ChatHistory, ChatHistoryError, ChatOutcome,
@@ -697,7 +697,7 @@ impl Setup {
             .insert(&McAccount {
                 id: account,
                 owner: owner(),
-                name: format!("AfkBot{n}").parse().unwrap(),
+                name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
                 created_at: at(T0),
                 credential: AccountCredential::Offline,
             })

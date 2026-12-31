@@ -31,7 +31,7 @@ use fleet_core::id::{AccountId, AgentId, BotId, ChatRequestId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
 use fleet_core::placement::Runs;
-use fleet_core::value::AgentCapacity;
+use fleet_core::value::{AgentCapacity, McUsername};
 use fleet_core::value::{AgentName, Username};
 use fleet_proto::control::{AgentMessage, ChatFailedReason, ServerMessage, Welcome};
 use fleet_proto::generated as wire;
@@ -178,7 +178,7 @@ impl World {
         let account = McAccount {
             id: AccountId::new_v7(at(T0 + i64::from(n)), [n; 10]).unwrap(),
             owner: self.owner,
-            name: format!("AfkBot{n}").parse().unwrap(),
+            name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
             created_at: at(T0 + i64::from(n)),
             credential: AccountCredential::Offline,
         };

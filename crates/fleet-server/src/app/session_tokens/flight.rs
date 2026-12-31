@@ -19,7 +19,7 @@ use std::sync::Arc;
 use fleet_core::account::{AccountStatus, RefusalReason};
 use fleet_core::audit::{AuditAction, AuditMetadata, AuditOutcome, AuditTarget};
 use fleet_core::id::AccountId;
-use fleet_core::value::McUsername;
+use fleet_core::value::AccountName;
 use secrecy::{ExposeSecret as _, SecretString};
 use subtle::ConstantTimeEq as _;
 use tokio::sync::OwnedMutexGuard;
@@ -147,8 +147,9 @@ pub(super) async fn fly(
     if session.uuid != account.uuid {
         return Err(mismatch(&inner, &slot, id, &envelope).await?);
     }
-    if session.name != account.name {
-        rename(&inner, id, &account.name, &session.name).await;
+    let name = AccountName::from(session.name.clone());
+    if name != account.name {
+        rename(&inner, id, &account.name, &name).await;
     }
     slot.cache(&session, mint);
     inner.record_success(&slot);
@@ -305,8 +306,8 @@ async fn store_rotation(
         .target(AuditTarget::Account(id))
         .metadata(AuditMetadata::new().flag("rotated", unsaved.rotated)?);
     let mut tx = inner.ports.store.write().await?;
-    // An ID never changes its kind: a row that isn't a Microsoft account's is
-    // as gone as a missing one.
+    // An ID never changes its kind or its edition: a row that isn't a Java
+    // one's is as gone as a missing one.
     let Some(AccountCredential::Microsoft {
         refresh_envelope,
         status,
@@ -437,7 +438,7 @@ async fn mismatch(
 /// Stores `to` as `id`'s name, while it's still `from`, with its
 /// `account.rename` entry. A failure only logs a `warn`: the session is
 /// handed out with the new name anyway, and its next session tries again.
-async fn rename(inner: &Inner, id: AccountId, from: &McUsername, to: &McUsername) {
+async fn rename(inner: &Inner, id: AccountId, from: &AccountName, to: &AccountName) {
     if let Err(failed) = try_rename(inner, id, from, to).await {
         warn!(account_id = %id, error = %failed, "{RENAME_FAILED}");
     }
@@ -446,8 +447,8 @@ async fn rename(inner: &Inner, id: AccountId, from: &McUsername, to: &McUsername
 async fn try_rename(
     inner: &Inner,
     id: AccountId,
-    from: &McUsername,
-    to: &McUsername,
+    from: &AccountName,
+    to: &AccountName,
 ) -> Result<(), SessionTokenError> {
     let entry = inner
         .audit

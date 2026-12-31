@@ -1,8 +1,8 @@
 //! Tests for the linked Minecraft accounts' repository (Plan.md P9.1, P9.5,
 //! ADR-0018): an account is found on the read pool and in a transaction, a
 //! Minecraft account is linked at most once (a Microsoft account by its
-//! UUID, pending ones included; an offline account by its name in any
-//! case), the table refuses what its CHECKs and foreign key forbid, a
+//! UUID or its Xbox ID, pending ones included; an offline account by its name
+//! in any case), one person may link both editions (ADR-0074), the table refuses what its CHECKs and foreign key forbid, a
 //! status is written and read with its reason, and a rename is a
 //! compare-and-set on the old name. The Member quota counts an owner's
 //! accounts, and a refused insert leaves its transaction usable.
@@ -20,7 +20,7 @@ use fleet_core::account::{AccountStatus, RefusalReason};
 use fleet_core::audit::{AuditAction, AuditOutcome};
 use fleet_core::authz::Role;
 use fleet_core::id::{AccountId, UserId};
-use fleet_core::value::{McUsername, Username};
+use fleet_core::value::{AccountName, Gamertag, McUsername, Username, Xuid};
 use fleet_server::infra::sqlite::{Database, DatabaseOptions};
 use fleet_server::ports::accounts::{AccountCredential, InsertAccountError, McAccount};
 use fleet_server::ports::audit::{AuditLimit, AuditPage, NewAuditEntry};
@@ -42,6 +42,9 @@ const PROFILE: &str = "069a79f4-44e9-4726-a5be-fca90e38aaf5";
 const OTHER_PROFILE: &str = "853c80ef-3c37-49fd-aa49-938b674adae6";
 /// A third one.
 const THIRD_PROFILE: &str = "6f5a3c2e-8d1b-4c7a-9e2f-0a1b2c3d4e5f";
+/// An Xbox account's ID, and the text its account's `mc_uuid` stores.
+const XUID: u64 = 2_535_285_000_000_001;
+const STORED_XUID: &str = "00000000-0000-0000-0009-01d409d45201";
 /// The length of a version 1 envelope around a 16-byte token: the shortest
 /// envelope the table takes is 46 bytes, one byte of token.
 const ENVELOPE_LEN: usize = 61;
@@ -87,7 +90,7 @@ fn account(owner: UserId, n: u8, name: &str, credential: AccountCredential) -> M
     McAccount {
         id: AccountId::new_v7(at(T0 + i64::from(n)), [n; 10]).unwrap(),
         owner,
-        name: name.parse().unwrap(),
+        name: name.parse::<McUsername>().unwrap().into(),
         created_at: at(T0 + i64::from(n)),
         credential,
     }
@@ -99,6 +102,28 @@ fn microsoft(profile: &str, byte: u8, status: AccountStatus) -> AccountCredentia
         uuid: profile.parse().unwrap(),
         refresh_envelope: vec![byte; ENVELOPE_LEN],
         status,
+    }
+}
+
+/// A Bedrock account's credential for `xuid`, its envelope all `byte`.
+fn bedrock(xuid: u64, byte: u8, status: AccountStatus) -> AccountCredential {
+    AccountCredential::Bedrock {
+        xuid: Xuid::try_from(xuid).unwrap(),
+        sign_in_envelope: vec![byte; ENVELOPE_LEN],
+        status,
+    }
+}
+
+/// Account `n` of `owner`, which plays Bedrock as `gamertag`.
+fn bedrock_account(
+    owner: UserId,
+    n: u8,
+    gamertag: &str,
+    credential: AccountCredential,
+) -> McAccount {
+    McAccount {
+        name: self::gamertag(gamertag),
+        ..account(owner, n, "Replaced", credential)
     }
 }
 
@@ -127,8 +152,26 @@ async fn status_columns(pool: &SqlitePool, id: AccountId) -> (String, Option<Str
     (row.status, row.status_reason)
 }
 
-fn name(text: &str) -> McUsername {
-    text.parse().unwrap()
+fn name(text: &str) -> AccountName {
+    text.parse::<McUsername>().unwrap().into()
+}
+
+fn gamertag(text: &str) -> AccountName {
+    Gamertag::try_from(text).unwrap().into()
+}
+
+/// The raw `kind`, `edition` and `mc_uuid` of the account `id`.
+async fn identity_columns(pool: &SqlitePool, id: AccountId) -> (String, String, Option<String>) {
+    let id = id.to_string();
+    let row = sqlx::query!(
+        r#"SELECT kind AS "kind!", edition AS "edition!", mc_uuid
+           FROM mc_accounts WHERE id = ?"#,
+        id
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    (row.kind, row.edition, row.mc_uuid)
 }
 
 async fn rows(pool: &SqlitePool) -> i64 {
@@ -163,6 +206,147 @@ async fn a_microsoft_and_an_offline_account_are_found_on_the_read_pool_and_in_a_
     let mut tx = db.write().await.unwrap();
     assert_eq!(tx.accounts().find(online.id).await.unwrap(), Some(online));
     assert_eq!(tx.accounts().find(offline.id).await.unwrap(), Some(offline));
+}
+
+/// What the columns hold is fixed by the migration, so it's written out here
+/// (ADR-0074).
+#[sqlx::test(migrations = false)]
+async fn a_bedrock_account_is_stored_with_its_xbox_id_and_reads_back(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let db = database(options).await;
+    let owner = add_user(&db, 1).await;
+    let refused = AccountStatus::Refused(RefusalReason::XboxBanned);
+    let stored = bedrock_account(owner, 1, "Afk Bot#1234", bedrock(XUID, 0x11, refused));
+    let longest = "A234567890123456789012345678901Z";
+    let other = bedrock_account(
+        owner,
+        2,
+        longest,
+        bedrock(u64::MAX, 0x22, AccountStatus::Pending),
+    );
+
+    insert(&db, &stored).await.unwrap();
+    insert(&db, &other).await.unwrap();
+
+    assert_eq!(found(&db, stored.id).await.as_ref(), Some(&stored));
+    assert_eq!(found(&db, other.id).await.as_ref(), Some(&other));
+    assert_eq!(
+        identity_columns(db.read_pool(), stored.id).await,
+        (
+            "microsoft".to_owned(),
+            "bedrock".to_owned(),
+            Some(STORED_XUID.to_owned())
+        )
+    );
+    let mut tx = db.write().await.unwrap();
+    assert_eq!(tx.accounts().find(stored.id).await.unwrap(), Some(stored));
+}
+
+/// One Microsoft account is two players: its Java profile and its Xbox
+/// account (the user's wish; ADR-0067).
+#[sqlx::test(migrations = false)]
+async fn one_person_links_java_and_bedrock(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let db = database(options).await;
+    let owner = add_user(&db, 1).await;
+    let java = account(
+        owner,
+        1,
+        "AfkBot1",
+        microsoft(PROFILE, 1, AccountStatus::Active),
+    );
+    let bedrock = bedrock_account(owner, 2, "AfkBot1", bedrock(XUID, 2, AccountStatus::Active));
+
+    insert(&db, &java).await.unwrap();
+    insert(&db, &bedrock).await.unwrap();
+
+    assert_eq!(found(&db, java.id).await, Some(java));
+    assert_eq!(found(&db, bedrock.id).await, Some(bedrock));
+    assert_eq!(db.accounts().count_owned_by(owner).await.unwrap(), 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_same_bedrock_account_links_once(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let db = database(options).await;
+    let first = add_user(&db, 1).await;
+    let second = add_user(&db, 2).await;
+    insert(
+        &db,
+        &bedrock_account(
+            first,
+            1,
+            "Afk Bot",
+            bedrock(XUID, 1, AccountStatus::Pending),
+        ),
+    )
+    .await
+    .unwrap();
+
+    let again = insert(
+        &db,
+        &bedrock_account(
+            second,
+            2,
+            "Renamed",
+            bedrock(XUID, 2, AccountStatus::Active),
+        ),
+    )
+    .await;
+
+    assert!(matches!(again, Err(InsertAccountError::Taken)), "{again:?}");
+    assert_eq!(rows(db.read_pool()).await, 1);
+}
+
+/// What would read back as another account, or not at all, isn't stored.
+#[sqlx::test(migrations = false)]
+async fn an_account_whose_parts_are_of_two_editions_isnt_stored(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let db = database(options).await;
+    let owner = add_user(&db, 1).await;
+    let active = AccountStatus::Active;
+    let cases = [
+        (
+            "mc_name",
+            account(owner, 1, "AfkBot1", bedrock(XUID, 1, active)),
+        ),
+        (
+            "mc_name",
+            bedrock_account(owner, 2, "AfkBot1", microsoft(PROFILE, 1, active)),
+        ),
+        (
+            "mc_name",
+            bedrock_account(owner, 3, "AfkBot1", AccountCredential::Offline),
+        ),
+        (
+            "mc_uuid",
+            account(owner, 4, "AfkBot1", microsoft(STORED_XUID, 1, active)),
+        ),
+    ];
+
+    for (column, account) in cases {
+        let refused = insert(&db, &account).await;
+
+        assert!(
+            matches!(
+                refused,
+                Err(InsertAccountError::Store(StoreError::Unstorable {
+                    table: "mc_accounts",
+                    column: c
+                })) if c == column
+            ),
+            "{column}: {refused:?}"
+        );
+    }
+    assert_eq!(rows(db.read_pool()).await, 0);
 }
 
 #[sqlx::test(migrations = false)]
@@ -317,7 +501,7 @@ async fn a_second_account_with_the_same_id_is_a_database_error(
     let again = insert(
         &db,
         &McAccount {
-            name: "OtherBot".parse().unwrap(),
+            name: "OtherBot".parse::<McUsername>().unwrap().into(),
             ..stored
         },
     )
@@ -644,6 +828,65 @@ async fn a_rename_happens_only_while_the_name_is_exactly_the_old_one(
     assert_eq!(read.credential, stored.credential);
 }
 
+/// A gamertag changes too, and a name of the other game never lands in the
+/// row: it couldn't be read back.
+#[sqlx::test(migrations = false)]
+async fn an_account_is_renamed_only_to_a_name_of_its_edition(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let db = database(options).await;
+    let owner = add_user(&db, 1).await;
+    let java = account(
+        owner,
+        1,
+        "AfkBot1",
+        microsoft(PROFILE, 1, AccountStatus::Active),
+    );
+    let bedrock = bedrock_account(owner, 2, "AfkBot1", bedrock(XUID, 2, AccountStatus::Active));
+    insert(&db, &java).await.unwrap();
+    insert(&db, &bedrock).await.unwrap();
+
+    let mut tx = db.write().await.unwrap();
+    let mut rename = async |id, from, to| tx.accounts().rename(id, &from, &to).await.unwrap();
+    let java_to_gamertag = rename(java.id, name("AfkBot1"), gamertag("Afk Bot")).await;
+    let bedrock_to_java = rename(bedrock.id, gamertag("AfkBot1"), name("AfkBot2")).await;
+    let renamed = rename(bedrock.id, gamertag("AfkBot1"), gamertag("Afk Bot#1")).await;
+    tx.commit(setup_entry()).await.unwrap();
+
+    assert!(!java_to_gamertag);
+    assert!(!bedrock_to_java);
+    assert!(renamed);
+    assert_eq!(found(&db, java.id).await, Some(java));
+    let read = found(&db, bedrock.id).await.unwrap();
+    assert_eq!(read.name, gamertag("Afk Bot#1"));
+    assert_eq!(read.credential, bedrock.credential);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_bedrock_accounts_status_is_set_as_a_java_ones(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let db = database(options).await;
+    let owner = add_user(&db, 1).await;
+    let stored = bedrock_account(
+        owner,
+        1,
+        "Afk Bot",
+        bedrock(XUID, 1, AccountStatus::Pending),
+    );
+    insert(&db, &stored).await.unwrap();
+    let refused = AccountStatus::Refused(RefusalReason::XboxBanned);
+
+    let mut tx = db.write().await.unwrap();
+    let changed = tx.accounts().set_status(stored.id, refused).await.unwrap();
+    tx.commit(setup_entry()).await.unwrap();
+
+    assert!(changed);
+    assert_eq!(found(&db, stored.id).await.unwrap().status(), refused);
+}
+
 // --- The table's own rules --------------------------------------------------------------
 
 /// An `mc_accounts` row as raw column values, for inserts that bypass the
@@ -653,6 +896,7 @@ struct RawAccount {
     id: String,
     owner_user_id: String,
     kind: String,
+    edition: String,
     mc_uuid: Option<String>,
     mc_name: String,
     refresh_envelope: Option<Vec<u8>>,
@@ -667,6 +911,7 @@ impl RawAccount {
             id: AccountId::new_v7(at(T0), [n; 10]).unwrap().to_string(),
             owner_user_id: owner.to_string(),
             kind: "microsoft".to_owned(),
+            edition: "java".to_owned(),
             mc_uuid: Some(PROFILE.to_owned()),
             mc_name: "AfkBot1".to_owned(),
             refresh_envelope: Some(vec![1; ENVELOPE_LEN]),
@@ -686,16 +931,26 @@ impl RawAccount {
         }
     }
 
+    fn bedrock(owner: UserId, n: u8) -> Self {
+        Self {
+            edition: "bedrock".to_owned(),
+            mc_uuid: Some(STORED_XUID.to_owned()),
+            mc_name: "Afk Bot#1234".to_owned(),
+            ..Self::microsoft(owner, n)
+        }
+    }
+
     async fn insert(&self, pool: &SqlitePool) -> Result<(), sqlx::Error> {
         let envelope = self.refresh_envelope.as_deref();
         sqlx::query!(
             "INSERT INTO mc_accounts
-                 (id, owner_user_id, kind, mc_uuid, mc_name, refresh_envelope, status,
+                 (id, owner_user_id, kind, edition, mc_uuid, mc_name, refresh_envelope, status,
                   status_reason, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             self.id,
             self.owner_user_id,
             self.kind,
+            self.edition,
             self.mc_uuid,
             self.mc_name,
             envelope,
@@ -740,6 +995,89 @@ async fn valid_raw_rows_are_accepted(_pool: SqlitePoolOptions, options: SqliteCo
     .insert(db.write_pool())
     .await
     .unwrap();
+    RawAccount {
+        mc_name: "é".repeat(32),
+        ..RawAccount::bedrock(owner, 4)
+    }
+    .insert(db.write_pool())
+    .await
+    .unwrap();
+}
+
+/// Migration 22's rule, one part at a time (ADR-0074).
+#[sqlx::test(migrations = false)]
+async fn a_bedrock_row_needs_an_xbox_id_and_a_kind(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let db = database(options).await;
+    let owner = add_user(&db, 1).await;
+    let bedrock = RawAccount::bedrock(owner, 1);
+    let cases = [
+        (
+            "a Java player's UUID",
+            RawAccount {
+                mc_uuid: Some(PROFILE.to_owned()),
+                ..bedrock.clone()
+            },
+        ),
+        (
+            "one bit above an Xbox ID",
+            RawAccount {
+                mc_uuid: Some("00000000-0000-0001-0009-01d409d45201".to_owned()),
+                ..bedrock.clone()
+            },
+        ),
+        (
+            "an Xbox ID and no envelope",
+            RawAccount {
+                refresh_envelope: None,
+                ..bedrock.clone()
+            },
+        ),
+        (
+            "no Xbox ID",
+            RawAccount {
+                mc_uuid: None,
+                ..bedrock.clone()
+            },
+        ),
+        (
+            "an offline account",
+            RawAccount {
+                edition: "bedrock".to_owned(),
+                ..RawAccount::offline(owner, 1)
+            },
+        ),
+        (
+            "an unknown edition",
+            RawAccount {
+                edition: "console".to_owned(),
+                ..bedrock.clone()
+            },
+        ),
+        (
+            "a name of 33 characters",
+            RawAccount {
+                mc_name: "a".repeat(33),
+                ..bedrock.clone()
+            },
+        ),
+        (
+            "no name",
+            RawAccount {
+                mc_name: String::new(),
+                ..bedrock.clone()
+            },
+        ),
+    ];
+
+    for (case, row) in cases {
+        let result = row.insert(db.write_pool()).await;
+
+        assert!(check_failed(&result), "{case}: {result:?}");
+    }
+    assert_eq!(rows(db.read_pool()).await, 0);
 }
 
 #[sqlx::test(migrations = false)]
@@ -889,6 +1227,30 @@ async fn a_stored_value_that_doesnt_read_back_is_corrupt(
                 ..RawAccount::microsoft(owner, 3)
             },
         ),
+        // The table can't tell these two: a Java account with an Xbox ID's
+        // form, which would be a Bedrock one's twin, and the Xbox ID 0.
+        (
+            "mc_uuid",
+            RawAccount {
+                mc_uuid: Some(STORED_XUID.to_owned()),
+                ..RawAccount::microsoft(owner, 4)
+            },
+        ),
+        (
+            "mc_uuid",
+            RawAccount {
+                mc_uuid: Some("00000000-0000-0000-0000-000000000000".to_owned()),
+                ..RawAccount::bedrock(owner, 5)
+            },
+        ),
+        (
+            "mc_name",
+            RawAccount {
+                mc_name: "AfkBot ".to_owned(),
+                mc_uuid: Some("00000000-0000-0000-0000-000000000007".to_owned()),
+                ..RawAccount::bedrock(owner, 6)
+            },
+        ),
     ];
 
     for (column, row) in cases {
@@ -896,11 +1258,21 @@ async fn a_stored_value_that_doesnt_read_back_is_corrupt(
         let id: AccountId = row.id.parse().unwrap();
 
         let read = db.accounts().find(id).await;
+        let listed = db.accounts().listed(id, owner).await;
 
         assert!(
             matches!(read, Err(StoreError::Corrupt { table: "mc_accounts", column: c, .. }) if c == column),
             "{column}: {read:?}"
         );
+        assert!(
+            matches!(listed, Err(StoreError::Corrupt { table: "mc_accounts", column: c, .. }) if c == column),
+            "{column}: {listed:?}"
+        );
+        // Out of the way of the next one's.
+        sqlx::query!("DELETE FROM mc_accounts WHERE id = ?", row.id)
+            .execute(db.write_pool())
+            .await
+            .unwrap();
     }
 }
 

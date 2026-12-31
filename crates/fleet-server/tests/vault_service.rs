@@ -24,7 +24,7 @@ use fleet_core::audit::{
 use fleet_core::authz::Role;
 use fleet_core::id::{AccountId, UserId};
 use fleet_core::system::RandomError;
-use fleet_core::value::Username;
+use fleet_core::value::{Gamertag, McUsername, Username, Xuid};
 use fleet_server::app::vault::{
     BadEnvelope, BadReason, KeyUsage, PurposeCounts, RotateError, Rotation, VaultService,
 };
@@ -311,9 +311,46 @@ async fn account_sealed_by(
         .insert(&McAccount {
             id,
             owner,
-            name: format!("Bot{n}").parse().unwrap(),
+            name: format!("Bot{n}").parse::<McUsername>().unwrap().into(),
             created_at: at(T0),
             credential,
+        })
+        .await
+        .unwrap();
+    tx.commit(setup_entry()).await.unwrap();
+    id
+}
+
+/// What Bedrock account `n` stores: longer than a token, since it holds a key
+/// beside one (ADR-0072).
+fn sign_in(n: u8) -> Vec<u8> {
+    vec![n; 1500]
+}
+
+/// Adds Bedrock account `n` of `owner`, whose sign-in `sealer` sealed.
+async fn bedrock_sealed_by(
+    db: &Database,
+    owner: UserId,
+    n: u8,
+    sealer: &XChaChaVault,
+) -> AccountId {
+    let id = account_id(n);
+    let mut tx = db.write().await.unwrap();
+    tx.accounts()
+        .insert(&McAccount {
+            id,
+            owner,
+            name: Gamertag::try_from(format!("Afk Bot#{n}").as_str())
+                .unwrap()
+                .into(),
+            created_at: at(T0),
+            credential: AccountCredential::Bedrock {
+                xuid: Xuid::try_from(2_535_285_000_000_000 + u64::from(n)).unwrap(),
+                sign_in_envelope: sealer
+                    .seal(VaultPurpose::MsBedrockSignIn, id.into(), &sign_in(n))
+                    .unwrap(),
+                status: AccountStatus::Active,
+            },
         })
         .await
         .unwrap();
@@ -440,8 +477,11 @@ async fn a_rotation_re_encrypts_the_secrets_under_other_keys_and_records_it(
         rotation,
         Rotation::Rotated {
             key_id: 2,
-            totp_secrets: 2,
-            refresh_tokens: 1,
+            counts: PurposeCounts {
+                totp_secrets: 2,
+                refresh_tokens: 1,
+                bedrock_sign_ins: 0,
+            },
         }
     );
     assert_eq!(opened_with(&setup.db, &vault(&[2], 2)).await, plaintexts);
@@ -462,6 +502,87 @@ async fn a_rotation_re_encrypts_the_secrets_under_other_keys_and_records_it(
             ("sealed_with", RecordedValue::Int(2)),
             ("totp", RecordedValue::Int(2)),
         ])
+    );
+}
+
+/// A rotation goes over all three kinds of secret, each still opening as what
+/// it is, and its entry says how many Bedrock sign-ins there were.
+#[sqlx::test(migrations = false)]
+async fn a_rotation_re_encrypts_a_bedrock_sign_in_with_the_others(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let old = vault(&[1], 1);
+    let owner = user_sealed_by(&setup.db, 1, &old).await;
+    let java = account_sealed_by(&setup.db, owner, 2, Some(&old)).await;
+    let bedrock = bedrock_sealed_by(&setup.db, owner, 3, &old).await;
+
+    let rotation = setup.service.rotate(&vault(&[1, 2], 2)).await.unwrap();
+
+    assert_eq!(
+        rotation,
+        Rotation::Rotated {
+            key_id: 2,
+            counts: PurposeCounts {
+                totp_secrets: 1,
+                refresh_tokens: 1,
+                bedrock_sign_ins: 1,
+            },
+        }
+    );
+    assert_eq!(
+        opened_with(&setup.db, &vault(&[2], 2)).await,
+        BTreeMap::from([
+            (SealedRecord::TotpSecret(owner), totp_secret(1).to_vec()),
+            (SealedRecord::RefreshToken(java), refresh_token(2)),
+            (SealedRecord::BedrockSignIn(bedrock), sign_in(3)),
+        ])
+    );
+    let entries = rotate_entries(&setup.db).await;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries[0].metadata,
+        metadata(&[
+            ("ms_bedrock", RecordedValue::Int(1)),
+            ("ms_refresh", RecordedValue::Int(1)),
+            ("sealed_with", RecordedValue::Int(2)),
+            ("totp", RecordedValue::Int(1)),
+        ])
+    );
+}
+
+/// A Java token's envelope put into a Bedrock account's row, even the
+/// account's own, doesn't open there: the purpose is part of what's sealed.
+#[sqlx::test(migrations = false)]
+async fn rotation_refuses_a_java_token_in_a_bedrock_accounts_row(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let old = vault(&[1], 1);
+    let owner = user_sealed_by(&setup.db, 1, &old).await;
+    let bedrock = bedrock_sealed_by(&setup.db, owner, 2, &old).await;
+    let token = old
+        .seal(VaultPurpose::MsRefreshToken, bedrock.into(), &sign_in(2))
+        .unwrap();
+    overwrite(&setup.db, SealedRecord::BedrockSignIn(bedrock), &token).await;
+
+    let rotation = setup.service.rotate(&vault(&[1, 2], 2)).await.unwrap();
+
+    assert_eq!(
+        rotation,
+        Rotation::Refused(vec![BadEnvelope {
+            record: SealedRecord::BedrockSignIn(bedrock),
+            reason: BadReason::Rejected,
+            key_id: Some(1),
+        }])
+    );
+    let entries = rotate_entries(&setup.db).await;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries[0].target,
+        Some(RecordedTarget::Known(AuditTarget::Account(bedrock)))
     );
 }
 
@@ -675,6 +796,8 @@ async fn the_status_counts_each_key_and_purpose_configured_or_not(
     version_2[0] = 2;
     overwrite(&setup.db, SealedRecord::RefreshToken(malformed), &version_2).await;
     account_sealed_by(&setup.db, first, 7, None).await;
+    bedrock_sealed_by(&setup.db, first, 8, &vault(&[2], 2)).await;
+    bedrock_sealed_by(&setup.db, first, 9, &vault(&[2], 2)).await;
 
     let status = setup
         .service
@@ -682,21 +805,22 @@ async fn the_status_counts_each_key_and_purpose_configured_or_not(
         .await
         .unwrap();
 
-    let usage = |configured, totp_secrets, refresh_tokens| KeyUsage {
+    let usage = |configured, totp_secrets, refresh_tokens, bedrock_sign_ins| KeyUsage {
         configured,
         counts: PurposeCounts {
             totp_secrets,
             refresh_tokens,
+            bedrock_sign_ins,
         },
     };
     assert_eq!(status.active, 2);
     assert_eq!(
         status.keys,
         BTreeMap::from([
-            (1, usage(true, 2, 1)),
-            (2, usage(true, 1, 0)),
-            (3, usage(true, 0, 0)),
-            (4, usage(false, 0, 1)),
+            (1, usage(true, 2, 1, 0)),
+            (2, usage(true, 1, 0, 2)),
+            (3, usage(true, 0, 0, 0)),
+            (4, usage(false, 0, 1, 0)),
         ])
     );
     assert_eq!(
@@ -704,6 +828,7 @@ async fn the_status_counts_each_key_and_purpose_configured_or_not(
         PurposeCounts {
             totp_secrets: 0,
             refresh_tokens: 1,
+            bedrock_sign_ins: 0,
         }
     );
     assert!(!status.healthy());

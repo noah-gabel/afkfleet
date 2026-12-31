@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT a.rowid AS \"rowid!: i64\", a.id AS \"id!\", a.owner_user_id AS \"owner_user_id!\",\n                  o.role AS \"owner_role!\", o.username AS \"owner_name!\",\n                  o.rowid AS \"owner_rowid!: i64\", a.kind AS \"kind!\", a.mc_uuid AS \"mc_uuid?\",\n                  a.mc_name AS \"mc_name!\", a.status AS \"status!\",\n                  a.status_reason AS \"status_reason?\", a.created_at AS \"created_at!\",\n                  g.level AS \"grant_level?\", g.rowid AS \"grant_rowid?: i64\"\n           FROM mc_accounts AS a\n           JOIN users AS o ON o.id = a.owner_user_id\n           LEFT JOIN account_grants AS g ON g.account_id = a.id AND g.user_id = ?\n           WHERE a.id = ?",
+  "query": "SELECT a.rowid AS \"rowid!: i64\", a.id AS \"id!\", a.owner_user_id AS \"owner_user_id!\",\n                  o.role AS \"owner_role!\", o.username AS \"owner_name!\",\n                  o.rowid AS \"owner_rowid!: i64\", a.kind AS \"kind!\", a.edition AS \"edition!\",\n                  a.mc_uuid AS \"mc_uuid?\", a.mc_name AS \"mc_name!\", a.status AS \"status!\",\n                  a.status_reason AS \"status_reason?\", a.created_at AS \"created_at!\",\n                  g.level AS \"grant_level?\", g.rowid AS \"grant_rowid?: i64\"\n           FROM mc_accounts AS a\n           JOIN users AS o ON o.id = a.owner_user_id\n           LEFT JOIN account_grants AS g ON g.account_id = a.id AND g.user_id = ?\n           WHERE a.id = ?",
   "describe": {
     "columns": [
       {
@@ -81,8 +81,19 @@
         }
       },
       {
-        "name": "mc_uuid?",
+        "name": "edition!",
         "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mc_accounts",
+            "name": "edition"
+          }
+        }
+      },
+      {
+        "name": "mc_uuid?",
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -93,7 +104,7 @@
       },
       {
         "name": "mc_name!",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       },
       {
         "name": "status!",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +126,7 @@
       },
       {
         "name": "status_reason?",
-        "ordinal": 10,
+        "ordinal": 11,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -126,7 +137,7 @@
       },
       {
         "name": "created_at!",
-        "ordinal": 11,
+        "ordinal": 12,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -137,7 +148,7 @@
       },
       {
         "name": "grant_level?",
-        "ordinal": 12,
+        "ordinal": 13,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -148,7 +159,7 @@
       },
       {
         "name": "grant_rowid?: i64",
-        "ordinal": 13,
+        "ordinal": 14,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -169,6 +180,7 @@
       false,
       false,
       false,
+      false,
       true,
       false,
       false,
@@ -178,5 +190,5 @@
       false
     ]
   },
-  "hash": "a1d74f6de3aa0d61c639db8d7802f680c53d3906e9c9cf203646cfa93aa031ca"
+  "hash": "9bda13f1870ee9e42e993d5322e380859971902b62254fcbea43e04050ae315a"
 }

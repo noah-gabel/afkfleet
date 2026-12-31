@@ -26,7 +26,7 @@ use fleet_core::authz::{Actor, GrantLevel, Role};
 use fleet_core::id::{AccountId, AgentId, BotId, SessionId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::system::{Clock, SecureRandom};
-use fleet_core::value::Username;
+use fleet_core::value::{Gamertag, McUsername, Username};
 use fleet_server::app::auth::TokenService;
 use fleet_server::app::link_flows::LinkFlowService;
 use fleet_server::app::users::ActingUser;
@@ -59,7 +59,7 @@ use tower::ServiceExt as _;
 use super::link::IP;
 use super::msauth::FakeMicrosoftAuth;
 use super::pace::FakePace;
-use super::service::{T0, at, profile, setup_entry};
+use super::service::{T0, at, profile, setup_entry, xuid};
 
 /// A valid Argon2id PHC string (not a real hash).
 const PHC: &str = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2g";
@@ -436,9 +436,39 @@ impl Server {
             .insert(&McAccount {
                 id,
                 owner,
-                name: format!("AfkBot{n}").parse().unwrap(),
+                name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
                 created_at: at(T0),
                 credential,
+            })
+            .await
+            .unwrap();
+        tx.commit(setup_entry()).await.unwrap();
+        id
+    }
+
+    /// Adds account `n` of `owner` directly, which plays Bedrock as
+    /// `gamertag` and is `xuid(n)`, in `status`, its envelope all `n`: no
+    /// route links one yet.
+    pub(crate) async fn add_bedrock_account(
+        &self,
+        owner: UserId,
+        n: u8,
+        gamertag: &str,
+        status: AccountStatus,
+    ) -> AccountId {
+        let id = AccountId::new_v7(at(T0 + i64::from(n)), [n; 10]).unwrap();
+        let mut tx = self.db.write().await.unwrap();
+        tx.accounts()
+            .insert(&McAccount {
+                id,
+                owner,
+                name: Gamertag::try_from(gamertag).unwrap().into(),
+                created_at: at(T0),
+                credential: AccountCredential::Bedrock {
+                    xuid: xuid(n),
+                    sign_in_envelope: vec![n; 61],
+                    status,
+                },
             })
             .await
             .unwrap();

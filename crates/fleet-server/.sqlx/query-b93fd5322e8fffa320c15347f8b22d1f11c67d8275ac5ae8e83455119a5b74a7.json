@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO mc_accounts\n             (id, owner_user_id, kind, edition, mc_uuid, mc_name, refresh_envelope, status,\n              status_reason, created_at)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "b93fd5322e8fffa320c15347f8b22d1f11c67d8275ac5ae8e83455119a5b74a7"
+}

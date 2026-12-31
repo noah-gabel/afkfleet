@@ -16,6 +16,7 @@ use fleet_core::audit::{AuditAction, AuditOutcome, AuditTarget, RecordedTarget};
 use fleet_core::authz::{GrantLevel, Role};
 use fleet_core::id::{AccountId, BotId, LinkFlowId};
 use fleet_core::mode::ModePreset;
+use fleet_core::value::McUsername;
 use fleet_server::app::link_flows::LinkFlowStatus;
 use fleet_server::config::{AccountsConfig, LinkFlowLimits, RateLimitConfig};
 use fleet_server::infra::crypto::vault::{VaultKeys, XChaChaVault};
@@ -126,7 +127,7 @@ async fn a_relink_replaces_the_token_and_takes_the_profiles_current_name(
         LinkFlowStatus::Linked {
             account: id,
             status: AccountStatus::Active,
-            name: "Renamed_3".parse().unwrap(),
+            name: "Renamed_3".parse::<McUsername>().unwrap().into(),
         }
     );
     assert_eq!(read.body["status"], "linked");
@@ -273,7 +274,7 @@ async fn another_profile_changes_nothing_and_is_recorded_without_a_uuid(
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_pending_or_offline_account_is_409_before_microsoft_is_asked(
+async fn a_pending_an_offline_or_a_bedrock_account_is_409_before_microsoft_is_asked(
     _pool: SqlitePoolOptions,
     options: SqliteConnectOptions,
 ) {
@@ -283,8 +284,13 @@ async fn a_pending_or_offline_account_is_409_before_microsoft_is_asked(
         .add_account(alice.id, 2, Some(AccountStatus::Pending))
         .await;
     let offline = setup.add_account(alice.id, 3, None).await;
+    // This flow ends at a Java profile, which a Bedrock account isn't one of
+    // (ADR-0074).
+    let bedrock = setup
+        .add_bedrock_account(alice.id, 4, "Afk Bot#1234", AccountStatus::ReauthRequired)
+        .await;
 
-    for id in [pending, offline] {
+    for id in [pending, offline, bedrock] {
         let seen = relink(&setup, &alice, id).await;
 
         assert_eq!(seen.status, 409, "{}", seen.text);

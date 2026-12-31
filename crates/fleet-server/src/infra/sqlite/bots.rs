@@ -15,17 +15,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use fleet_core::account::{AccountKind, AccountStatus};
+use fleet_core::account::AccountStatus;
 use fleet_core::authz::{Actor, GrantLevel, Role};
 use fleet_core::bot::{BotAccount, DesiredRunState, LastReport, LastState};
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, UserId};
 use fleet_core::placement::McIdentity;
-use fleet_core::value::{McUsername, McUuid, ServerAddress, ServerKey};
+use fleet_core::value::{McUsername, ServerAddress, ServerKey};
 use sqlx::SqliteConnection;
 
 use super::convert::{id_text, parse_id, parse_time, stored_mode, time_text};
 use super::error::store_error;
+use super::player::{read_name, read_player};
 use super::{accounts, server_settings};
+use crate::ports::accounts::Player;
 use crate::ports::bots::{
     Access, Bot, BotAccess, BotFormats, BotRecord, Fleet, GrantAccess, ListedBot, NewBot,
     ReleaseRecord, UnreadableBot, UserAccess,
@@ -53,6 +55,7 @@ struct RecordRow {
     last_state_at: Option<String>,
     account_rowid: i64,
     kind: String,
+    edition: String,
     mc_uuid: Option<String>,
     mc_name: String,
     status: String,
@@ -78,6 +81,7 @@ struct ListedBotRow {
     last_state_at: Option<String>,
     account_rowid: i64,
     kind: String,
+    edition: String,
     mc_uuid: Option<String>,
     mc_name: String,
     status: String,
@@ -100,6 +104,7 @@ struct ReleaseRow {
     bot_id: String,
     agent_id: String,
     kind: String,
+    edition: String,
     mc_uuid: Option<String>,
     mc_name: String,
 }
@@ -295,8 +300,8 @@ where
                   b.desired_state AS "desired_state!", b.agent_id AS "agent_id?",
                   b.last_state AS "last_state?", b.last_state_reason AS "last_state_reason?",
                   b.last_state_at AS "last_state_at?",
-                  a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.mc_uuid AS "mc_uuid?",
-                  a.mc_name AS "mc_name!", a.status AS "status!",
+                  a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.edition AS "edition!",
+                  a.mc_uuid AS "mc_uuid?", a.mc_name AS "mc_name!", a.status AS "status!",
                   a.status_reason AS "status_reason?",
                   u.rowid AS "owner_rowid!: i64", u.disabled AS "owner_disabled!: i64",
                   m.rowid AS "mode_rowid!: i64", m.definition_json AS "definition_json!"
@@ -332,8 +337,8 @@ where
                   b.desired_state AS "desired_state!", b.agent_id AS "agent_id?",
                   b.last_state AS "last_state?", b.last_state_reason AS "last_state_reason?",
                   b.last_state_at AS "last_state_at?",
-                  a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.mc_uuid AS "mc_uuid?",
-                  a.mc_name AS "mc_name!", a.status AS "status!",
+                  a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.edition AS "edition!",
+                  a.mc_uuid AS "mc_uuid?", a.mc_name AS "mc_name!", a.status AS "status!",
                   a.status_reason AS "status_reason?",
                   u.rowid AS "owner_rowid!: i64", u.disabled AS "owner_disabled!: i64",
                   m.rowid AS "mode_rowid!: i64", m.definition_json AS "definition_json!"
@@ -374,8 +379,8 @@ where
                   b.desired_state AS "desired_state!", b.agent_id AS "agent_id?",
                   b.last_state AS "last_state?", b.last_state_reason AS "last_state_reason?",
                   b.last_state_at AS "last_state_at?",
-                  a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.mc_uuid AS "mc_uuid?",
-                  a.mc_name AS "mc_name!", a.status AS "status!",
+                  a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.edition AS "edition!",
+                  a.mc_uuid AS "mc_uuid?", a.mc_name AS "mc_name!", a.status AS "status!",
                   a.status_reason AS "status_reason?", a.created_at AS "created_at!",
                   a.owner_user_id AS "owner_user_id!", u.role AS "owner_role!",
                   u.username AS "owner_name!", u.rowid AS "owner_rowid!: i64",
@@ -422,8 +427,8 @@ pub(super) async fn listed_in(
                   b.desired_state AS "desired_state!", b.agent_id AS "agent_id?",
                   b.last_state AS "last_state?", b.last_state_reason AS "last_state_reason?",
                   b.last_state_at AS "last_state_at?",
-                  a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.mc_uuid AS "mc_uuid?",
-                  a.mc_name AS "mc_name!", a.status AS "status!",
+                  a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.edition AS "edition!",
+                  a.mc_uuid AS "mc_uuid?", a.mc_name AS "mc_name!", a.status AS "status!",
                   a.status_reason AS "status_reason?", a.created_at AS "created_at!",
                   a.owner_user_id AS "owner_user_id!", u.role AS "owner_role!",
                   u.username AS "owner_name!", u.rowid AS "owner_rowid!: i64",
@@ -470,8 +475,8 @@ where
                   b.desired_state AS "desired_state!", b.agent_id AS "agent_id?",
                   b.last_state AS "last_state?", b.last_state_reason AS "last_state_reason?",
                   b.last_state_at AS "last_state_at?",
-                  a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.mc_uuid AS "mc_uuid?",
-                  a.mc_name AS "mc_name!", a.status AS "status!",
+                  a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.edition AS "edition!",
+                  a.mc_uuid AS "mc_uuid?", a.mc_name AS "mc_name!", a.status AS "status!",
                   a.status_reason AS "status_reason?", a.created_at AS "created_at!",
                   a.owner_user_id AS "owner_user_id!", u.role AS "owner_role!",
                   u.username AS "owner_name!", u.rowid AS "owner_rowid!: i64",
@@ -519,8 +524,8 @@ pub(super) async fn fleet(pool: &sqlx::SqlitePool) -> Result<Fleet, StoreError> 
                   b.desired_state AS "desired_state!", b.agent_id AS "agent_id?",
                   b.last_state AS "last_state?", b.last_state_reason AS "last_state_reason?",
                   b.last_state_at AS "last_state_at?",
-                  a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.mc_uuid AS "mc_uuid?",
-                  a.mc_name AS "mc_name!", a.status AS "status!",
+                  a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.edition AS "edition!",
+                  a.mc_uuid AS "mc_uuid?", a.mc_name AS "mc_name!", a.status AS "status!",
                   a.status_reason AS "status_reason?",
                   u.rowid AS "owner_rowid!: i64", u.disabled AS "owner_disabled!: i64",
                   m.rowid AS "mode_rowid!: i64", m.definition_json AS "definition_json!"
@@ -537,7 +542,8 @@ pub(super) async fn fleet(pool: &sqlx::SqlitePool) -> Result<Fleet, StoreError> 
     let release_rows = sqlx::query_as!(
         ReleaseRow,
         r#"SELECT rowid AS "rowid!: i64", bot_id AS "bot_id!", agent_id AS "agent_id!",
-                  kind AS "kind!", mc_uuid AS "mc_uuid?", mc_name AS "mc_name!"
+                  kind AS "kind!", edition AS "edition!", mc_uuid AS "mc_uuid?",
+                  mc_name AS "mc_name!"
            FROM releasing_bots
            ORDER BY bot_id, agent_id"#
     )
@@ -856,8 +862,9 @@ pub(super) async fn stray(
         column: "created_at",
     })?;
     let from_row = sqlx::query!(
-        "INSERT INTO releasing_bots (bot_id, agent_id, account_id, kind, mc_uuid, mc_name, created_at)
-         SELECT b.id, ?, b.account_id, a.kind, a.mc_uuid, a.mc_name, ?
+        "INSERT INTO releasing_bots
+             (bot_id, agent_id, account_id, kind, edition, mc_uuid, mc_name, created_at)
+         SELECT b.id, ?, b.account_id, a.kind, a.edition, a.mc_uuid, a.mc_name, ?
          FROM bots b JOIN mc_accounts a ON a.id = b.account_id
          WHERE b.id = ?
          ON CONFLICT (bot_id, agent_id) DO NOTHING",
@@ -872,8 +879,9 @@ pub(super) async fn stray(
         return Ok(true);
     }
     let from_record = sqlx::query!(
-        "INSERT INTO releasing_bots (bot_id, agent_id, account_id, kind, mc_uuid, mc_name, created_at)
-         SELECT r.bot_id, ?, r.account_id, r.kind, r.mc_uuid, r.mc_name, ?
+        "INSERT INTO releasing_bots
+             (bot_id, agent_id, account_id, kind, edition, mc_uuid, mc_name, created_at)
+         SELECT r.bot_id, ?, r.account_id, r.kind, r.edition, r.mc_uuid, r.mc_name, ?
          FROM releasing_bots r
          WHERE r.bot_id = ? AND r.agent_id <> ?
            AND NOT EXISTS (SELECT 1 FROM bots WHERE bots.id = r.bot_id)
@@ -1100,6 +1108,7 @@ fn listed_bot_from_row(row: &ListedBotRow) -> Result<ListedBot, StoreError> {
         last_state_at: row.last_state_at.clone(),
         account_rowid: row.account_rowid,
         kind: row.kind.clone(),
+        edition: row.edition.clone(),
         mc_uuid: row.mc_uuid.clone(),
         mc_name: row.mc_name.clone(),
         status: row.status.clone(),
@@ -1117,6 +1126,7 @@ fn listed_bot_from_row(row: &ListedBotRow) -> Result<ListedBot, StoreError> {
         owner_name: row.owner_name.clone(),
         owner_rowid: row.owner_rowid,
         kind: row.kind.clone(),
+        edition: row.edition.clone(),
         mc_uuid: row.mc_uuid.clone(),
         mc_name: row.mc_name.clone(),
         status: row.status.clone(),
@@ -1148,23 +1158,15 @@ fn record_from_row(row: &RecordRow) -> Result<BotRecord, StoreError> {
         column,
         rowid: row.account_rowid,
     };
-    let kind: AccountKind = row.kind.parse().map_err(|_| account("kind"))?;
+    let player = read_player(&row.kind, &row.edition, row.mc_uuid.as_deref()).map_err(account)?;
     let status = AccountStatus::from_columns(&row.status, row.status_reason.as_deref())
         .map_err(|_| account("status"))?;
-    let name = McUsername::try_from(row.mc_name.as_str()).map_err(|_| account("mc_name"))?;
-    let (spec_account, identity) = match kind {
-        AccountKind::Microsoft => {
-            let uuid: McUuid = row
-                .mc_uuid
-                .as_deref()
-                .and_then(|uuid| uuid.parse().ok())
-                .ok_or_else(|| account("mc_uuid"))?;
-            (BotAccount::Online(bot.account), McIdentity::Microsoft(uuid))
-        }
-        AccountKind::Offline => (
-            BotAccount::Offline(name.clone()),
-            McIdentity::offline(&name),
-        ),
+    read_name(player.edition(), &row.mc_name).map_err(account)?;
+    let identity = identity(player, &row.mc_name).map_err(account)?;
+    let spec_account = match player {
+        Player::Java(_) => BotAccount::Online(bot.account),
+        Player::Bedrock(_) => BotAccount::Bedrock(bot.account),
+        Player::Offline => BotAccount::Offline(offline_name(&row.mc_name).map_err(account)?),
     };
     let owner_enabled = match row.owner_disabled {
         0 => true,
@@ -1186,7 +1188,7 @@ fn record_from_row(row: &RecordRow) -> Result<BotRecord, StoreError> {
         bot,
         account: spec_account,
         identity,
-        kind,
+        kind: player.kind(),
         status,
         owner_enabled,
         mode,
@@ -1214,7 +1216,12 @@ fn unreadable_bot(
             .as_deref()
             .map(|agent| parse_id(agent).ok_or_else(|| corrupt("agent_id")))
             .transpose()?,
-        identity: identity_of(&row.kind, row.mc_uuid.as_deref(), &row.mc_name),
+        identity: identity_of(
+            &row.kind,
+            &row.edition,
+            row.mc_uuid.as_deref(),
+            &row.mc_name,
+        ),
         table,
         column,
         rowid,
@@ -1238,7 +1245,12 @@ fn unreadable_record(
     Ok(UnreadableBot {
         bot: parse_id(&row.bot_id).ok_or_else(|| corrupt("bot_id"))?,
         agent: Some(parse_id(&row.agent_id).ok_or_else(|| corrupt("agent_id"))?),
-        identity: identity_of(&row.kind, row.mc_uuid.as_deref(), &row.mc_name),
+        identity: identity_of(
+            &row.kind,
+            &row.edition,
+            row.mc_uuid.as_deref(),
+            &row.mc_name,
+        ),
         table,
         column,
         rowid,
@@ -1246,12 +1258,26 @@ fn unreadable_record(
     })
 }
 
-/// The Minecraft account `kind`, `uuid` and `name` describe, if they read.
-fn identity_of(kind: &str, uuid: Option<&str>, name: &str) -> Option<McIdentity> {
-    match kind.parse::<AccountKind>().ok()? {
-        AccountKind::Microsoft => Some(McIdentity::Microsoft(uuid?.parse().ok()?)),
-        AccountKind::Offline => Some(McIdentity::offline(&McUsername::try_from(name).ok()?)),
-    }
+/// The Minecraft account `kind`, `edition`, `uuid` and `name` describe, if
+/// they read.
+fn identity_of(kind: &str, edition: &str, uuid: Option<&str>, name: &str) -> Option<McIdentity> {
+    identity(read_player(kind, edition, uuid).ok()?, name).ok()
+}
+
+/// Which Minecraft account may be online only once `player`, stored with
+/// `name`, is. Only an offline one's name is read: a signed-in account's bot
+/// stays fenced though its name doesn't read back.
+fn identity(player: Player, name: &str) -> Result<McIdentity, &'static str> {
+    Ok(match player {
+        Player::Java(uuid) => McIdentity::Microsoft(uuid),
+        Player::Bedrock(xuid) => McIdentity::Bedrock(xuid),
+        Player::Offline => McIdentity::offline(&offline_name(name)?),
+    })
+}
+
+/// An offline account's name, as `mc_name` stores it, or the column's name.
+fn offline_name(name: &str) -> Result<McUsername, &'static str> {
+    McUsername::try_from(name).map_err(|_| "mc_name")
 }
 
 /// Reads a `releasing_bots` row back, or [`StoreError::Corrupt`] naming the
@@ -1262,21 +1288,9 @@ fn release_from_row(row: &ReleaseRow) -> Result<ReleaseRecord, StoreError> {
         column,
         rowid: row.rowid,
     };
-    let identity = match row
-        .kind
-        .parse::<AccountKind>()
-        .map_err(|_| corrupt("kind"))?
-    {
-        AccountKind::Microsoft => McIdentity::Microsoft(
-            row.mc_uuid
-                .as_deref()
-                .and_then(|uuid| uuid.parse().ok())
-                .ok_or_else(|| corrupt("mc_uuid"))?,
-        ),
-        AccountKind::Offline => McIdentity::offline(
-            &McUsername::try_from(row.mc_name.as_str()).map_err(|_| corrupt("mc_name"))?,
-        ),
-    };
+    let identity = read_player(&row.kind, &row.edition, row.mc_uuid.as_deref())
+        .and_then(|player| identity(player, &row.mc_name))
+        .map_err(corrupt)?;
     Ok(ReleaseRecord {
         bot: parse_id(&row.bot_id).ok_or_else(|| corrupt("bot_id"))?,
         agent: parse_id(&row.agent_id).ok_or_else(|| corrupt("agent_id"))?,

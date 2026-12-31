@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT rowid AS \"rowid!: i64\", id AS \"id!\", owner_user_id AS \"owner_user_id!\",\n                  kind AS \"kind!\", mc_uuid, mc_name AS \"mc_name!\",\n                  refresh_envelope AS \"refresh_envelope: Vec<u8>\", status AS \"status!\",\n                  status_reason, created_at AS \"created_at!\"\n           FROM mc_accounts WHERE id = ?",
+  "query": "SELECT rowid AS \"rowid!: i64\", id AS \"id!\", owner_user_id AS \"owner_user_id!\",\n                  kind AS \"kind!\", edition AS \"edition!\", mc_uuid, mc_name AS \"mc_name!\",\n                  refresh_envelope AS \"refresh_envelope: Vec<u8>\", status AS \"status!\",\n                  status_reason, created_at AS \"created_at!\"\n           FROM mc_accounts WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -48,8 +48,19 @@
         }
       },
       {
-        "name": "mc_uuid",
+        "name": "edition!",
         "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mc_accounts",
+            "name": "edition"
+          }
+        }
+      },
+      {
+        "name": "mc_uuid",
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "mc_name!",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "refresh_envelope: Vec<u8>",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -82,7 +93,7 @@
       },
       {
         "name": "status!",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -93,7 +104,7 @@
       },
       {
         "name": "status_reason",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       },
       {
         "name": "created_at!",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -122,6 +133,7 @@
       false,
       false,
       false,
+      false,
       true,
       false,
       true,
@@ -130,5 +142,5 @@
       false
     ]
   },
-  "hash": "3e643ff03c61d1d60eb6be227ffdec8eba85a7581ca61389e9227e8e8212ec90"
+  "hash": "7563dbd5aebfd74291daf8cdf552dd730aa9783d824434076fec296cf9149fc3"
 }
