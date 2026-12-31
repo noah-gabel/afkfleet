@@ -144,10 +144,8 @@ fn holds_a_login(text: &str, token: &str, expires_at: DateTime<Utc>) {
         .and_then(|part| URL_SAFE_NO_PAD.decode(part).ok())
         .and_then(|json| serde_json::from_slice::<serde_json::Value>(&json).ok())
         .unwrap_or_default();
-    // serde reads the claims from a list too, in their order.
-    let named = claims.get("cpk").or_else(|| claims.get(0));
     assert!(
-        named.and_then(serde_json::Value::as_str) == Some(&STANDARD.encode(PUBLIC_KEY)),
+        claims.get("cpk").and_then(serde_json::Value::as_str) == Some(&STANDARD.encode(PUBLIC_KEY)),
         "a login was made from a token for another key"
     );
     let left = add(now(), LEAST_LEFT)..=add(now(), Duration::from_hours(4));
@@ -155,6 +153,20 @@ fn holds_a_login(text: &str, token: &str, expires_at: DateTime<Utc>) {
         left.contains(&expires_at),
         "a login's end isn't between a minute and the service's own end"
     );
+}
+
+/// The input CI's fuzz job failed on (2026-12-31): claims for our key, with a
+/// byte that is no text in one the server has no field for. The server skipped
+/// it unseen and made a login of claims that nobody can read whole.
+fn a_byte_that_is_no_text() -> Vec<u8> {
+    [
+        br#"{"cpk":""#,
+        STANDARD.encode(PUBLIC_KEY).as_bytes(),
+        br#"","xid":"2535400000000001","xna-me":"A{"#,
+        b"\xf4{{{{{{{{{{*{{{{{{{{{{{{{{fkBot1",
+        br#"","exp":7200}"#,
+    ]
+    .concat()
 }
 
 /// The seeds of this module's targets; none for another name.
@@ -195,6 +207,12 @@ pub(crate) fn seeds(name: &str) -> Option<Vec<Vec<u8>>> {
                 )
             };
             let good = claims(&PUBLIC_KEY, 7_200);
+            let key = STANDARD.encode(PUBLIC_KEY);
+            // Good claims with one more that the server has no field for.
+            let with = |more: &str| {
+                format!(r#"{{"cpk":"{key}","xid":"2535400000000001","exp":7200,"more":{more}}}"#)
+                    .into_bytes()
+            };
             Some(vec![
                 format!("e30.{}.c2ln", URL_SAFE_NO_PAD.encode(&good)).into_bytes(),
                 good.into_bytes(),
@@ -203,6 +221,16 @@ pub(crate) fn seeds(name: &str) -> Option<Vec<Vec<u8>>> {
                 claims(&PUBLIC_KEY, 30).into_bytes(),
                 b"a.b.c.d".to_vec(),
                 br#"{"cpk":1}"#.to_vec(),
+                a_byte_that_is_no_text(),
+                // One that a real token has too, long enough to be changed
+                // in the middle, and more that only a reader of the whole
+                // sees: half a character, a number nobody can hold, and
+                // nesting without an end.
+                with(r#""https://authorization.franchise.minecraft-services.net/ PlayFab""#),
+                with(r#""\ud800""#),
+                with("1e999"),
+                with(&format!("{}{}", "[".repeat(200), "]".repeat(200))),
+                format!(r#"["{key}","2535400000000001","AfkBot1",7200]"#).into_bytes(),
             ])
         }
         _ => None,
@@ -284,6 +312,31 @@ mod tests {
     fn a_login_that_ends_behind_the_services_end_fails() {
         let text = good_token();
         holds_a_login(&text, &text, add(now(), Duration::from_hours(5)));
+    }
+
+    #[test]
+    fn claims_nobody_can_read_whole_make_no_login() {
+        let input = a_byte_that_is_no_text();
+        assert_eq!((input.len(), input[207]), (252, 0xf4));
+        let seeds = seeds("bedrock_token").unwrap();
+        let from = seeds.iter().position(|seed| *seed == input).unwrap();
+        let made: Vec<bool> = seeds[from..]
+            .iter()
+            .map(|seed| login_from(&format!("e30.{}.c2ln", URL_SAFE_NO_PAD.encode(seed))))
+            .collect();
+
+        // Only the one whose further claim is a text like a real token's.
+        assert_eq!(made, [false, true, false, false, false, false]);
+    }
+
+    #[test]
+    #[should_panic(expected = "a login was made from a token for another key")]
+    fn a_login_from_claims_nobody_can_read_whole_fails() {
+        let text = format!(
+            "e30.{}.c2ln",
+            URL_SAFE_NO_PAD.encode(a_byte_that_is_no_text())
+        );
+        holds_a_login(&text, &text, in_an_hour());
     }
 
     #[test]
