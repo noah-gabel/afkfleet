@@ -25,7 +25,7 @@ export function MapAndWindow({ bot }: { bot: Bot }) {
   const look = useRef(LOOK);
   const [isEyes, setEyes] = useState(false);
   const [off, setOff] = useState<{ side: string; blocks: number } | null>(null);
-  if (stream.refusal === "needs") {
+  if (stream.isShut) {
     return <NoView stream={stream} />;
   }
   const isOn = stream.refusal === null;

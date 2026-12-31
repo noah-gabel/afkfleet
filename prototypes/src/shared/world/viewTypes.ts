@@ -105,6 +105,8 @@ export interface ViewRules {
   remindsAfterAnHour: boolean;
   /** What changed in its balance and its items while somebody else played is written down. */
   tellsChanges: boolean;
+  /** A Bedrock bot has no live view and can't be played as. */
+  isBedrockOut: boolean;
 }
 
 export interface ViewWorld {

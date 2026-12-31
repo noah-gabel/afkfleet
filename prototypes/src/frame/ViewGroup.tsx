@@ -11,6 +11,10 @@ const QUESTIONS: {
   readonly [K in Exclude<ViewSwitchId, "whose">]: { title: string; names: Record<string, string> };
 } = {
   edition: { title: "BerryBot's edition", names: { java: "Java", bedrock: "Bedrock" } },
+  offers: {
+    title: "A Bedrock bot's view and playing",
+    names: { not: "Not in this version", built: "As built" },
+  },
   pc: {
     title: "This PC",
     names: { well: "Draws well", slowly: "Draws slowly", not: "Can't draw it" },
@@ -147,21 +151,25 @@ export function ViewGroup({
         }
         const only = ONLY_IN[id];
         const isMissing = id === "pictures" && !HAS_TEXTURES;
+        // There's no first press on a Bedrock bot that can't be played as.
+        const isPointless = id === "bedrock" && view.offers === "not";
         return (
           <Switch
             key={id}
             title={
               isMissing
                 ? `${QUESTIONS[id].title} (textures only in the user's own file)`
-                : only === undefined
-                  ? QUESTIONS[id].title
-                  : `${QUESTIONS[id].title} (${only.map((one) => one.toUpperCase()).join(" and ")})`
+                : isPointless
+                  ? `${QUESTIONS[id].title} (as built)`
+                  : only === undefined
+                    ? QUESTIONS[id].title
+                    : `${QUESTIONS[id].title} (${only.map((one) => one.toUpperCase()).join(" and ")})`
             }
             names={QUESTIONS[id].names}
             values={sorted(id)}
             // Without textures it's drawn flat, whatever the switch says.
             value={isMissing ? "flat" : view[id]}
-            disabled={isMissing || only?.includes(option) === false}
+            disabled={isMissing || isPointless || only?.includes(option) === false}
             onChange={(value) => onChange({ ...view, [id]: value })}
           />
         );

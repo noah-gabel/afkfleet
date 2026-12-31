@@ -142,7 +142,7 @@ const SHARED: Partial<Activity> = {
 /** What the tuning panel sets of the made-up world itself, and not only of what's shown of it. */
 function useRules() {
   const { world, act } = useWorld();
-  const { after, asks, spot, payout, reminder, changes, edition } = useViewSwitches();
+  const { after, asks, spot, payout, reminder, changes, edition, offers } = useViewSwitches();
   const now = world.bots.find(({ name }) => name === PLAYED)?.edition;
   // The same bot as it would be on the other edition.
   useLayoutEffect(() => {
@@ -159,8 +159,9 @@ function useRules() {
       paysAnywhere: payout === "at-once",
       remindsAfterAnHour: reminder === "hour",
       tellsChanges: changes === "told",
+      isBedrockOut: offers === "not",
     }),
-    [after, asks, spot, payout, reminder, changes],
+    [after, asks, spot, payout, reminder, changes, offers],
   );
   const isSet = is === undefined || JSON.stringify(is) === JSON.stringify(rules);
   useLayoutEffect(() => {

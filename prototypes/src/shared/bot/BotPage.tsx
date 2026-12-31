@@ -23,6 +23,7 @@ import { isLost } from "../world/facts";
 import { ACTION_IDS, serverNameOf, serverOf } from "../world/jobs";
 import { nameOfPreset } from "../world/known";
 import type { Bot, FleetEvent } from "../world/types";
+import { isNotYet } from "../world/viewing";
 import { useWorld } from "../world/world";
 import { Chat } from "./Chat";
 import { useShowsEdition } from "./edition";
@@ -203,7 +204,8 @@ export function BotHeader({
               <GamepadIcon aria-hidden />
               Take over
             </Button>
-          ) : manages ? (
+          ) : manages || isNotYet(bot, world.view) ? (
+            // Where nobody can play as it, it's said there: "Manage" wouldn't help.
             <setup.PlayAs bot={bot} />
           ) : bot.state === "taken" ? null : (
             <p

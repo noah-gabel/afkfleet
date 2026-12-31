@@ -24,7 +24,7 @@ import { type Stream, useStream } from "../stream";
 
 export function ThroughItsEyes({ bot }: { bot: Bot }) {
   const stream = useStream(bot);
-  if (stream.refusal === "needs") {
+  if (stream.isShut) {
     return <NoView stream={stream} />;
   }
   return <Fills bot={bot}>{(fill) => <Room bot={bot} stream={stream} fill={fill} />}</Fills>;

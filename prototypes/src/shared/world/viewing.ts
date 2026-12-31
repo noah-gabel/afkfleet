@@ -54,7 +54,31 @@ export const RULES: ViewRules = {
   paysAnywhere: false,
   remindsAfterAnHour: false,
   tellsChanges: false,
+  isBedrockOut: true,
 };
+
+/** Whether `bot` is one that has no live view in this version and can't be played as (T-9). */
+export const isNotYet = ({ edition }: Pick<Bot, "edition">, view: ViewWorld | null): boolean =>
+  view?.rules.isBedrockOut === true && edition === "bedrock";
+export const NOT_PLAYED = "A Bedrock bot can't be played as in this version";
+/** What happens to a bot whether it has them or not; the rest is about a picture or a game. */
+const HAPPENS_ANYWAY: ReadonlySet<string> = new Set<MadeView>([
+  "changes",
+  "no-place",
+  "a-place",
+  "passing",
+  "login",
+  "ban",
+  "payout-due",
+  "right-view",
+  "right-gone",
+  "right-back",
+]);
+/** Whether `what` ever happens to the bot as it is; what it waits for now is `cannotMakeView`'s. */
+export function comesUp(world: World, what: string): boolean {
+  const bot = botOf(world) ?? world.view?.unshared;
+  return bot == null || !isNotYet(bot, world.view) || HAPPENS_ANYWAY.has(what);
+}
 
 export const freshView = (): ViewWorld => ({
   behindUntil: null,
@@ -224,6 +248,9 @@ export function cannotPlay(world: World, what: GameStep): string | null {
   if (bot === undefined) {
     return `Nobody shares ${PLAYED} with you now`;
   }
+  if (isNotYet(bot, view)) {
+    return NOT_PLAYED;
+  }
   if (view.kept !== null) {
     return `It's ${view.kept.whose}'s game. Set “Your right” back to go on with it`;
   }
@@ -285,6 +312,9 @@ export function cannotMakeView(world: World, what: MadeView): string | null {
   const bot = botOf(world);
   if (view === null || setup === null) {
     return "Only in D7";
+  }
+  if (!comesUp(world, what)) {
+    return "A Bedrock bot has neither in this version";
   }
   if (what === "right-back") {
     return view.unshared === null ? `${PLAYED} is shared with you` : null;

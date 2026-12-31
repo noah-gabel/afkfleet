@@ -27,7 +27,7 @@ const FRIEND = "Manage (a friend)";
 const SHARED = "whose:shared";
 
 /** All that can be read in the app now. */
-const allWords = (page) =>
+export const allWords = (page) =>
   app(page).evaluate((frame) => {
     const said = [];
     const walk = document.createTreeWalker(frame, NodeFilter.SHOW_TEXT);

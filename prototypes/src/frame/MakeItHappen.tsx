@@ -9,7 +9,7 @@ import { cannotMake, type Made } from "../shared/world/make";
 import { cannotMakeToServer, type MadeToServer } from "../shared/world/makeServer";
 import { cannotMakeSetup, type MadeSetup, makeSetup } from "../shared/world/makeSetup";
 import { cannotMakeChat, type MadeChat } from "../shared/world/room";
-import { cannotMakeView, type MadeView, PLAYED } from "../shared/world/viewing";
+import { cannotMakeView, comesUp, type MadeView, PLAYED } from "../shared/world/viewing";
 import { useWorld } from "../shared/world/world";
 import { BarButton } from "./BarButton";
 import { asViewer, type Choices } from "./choices";
@@ -249,10 +249,12 @@ export function MakeItHappen({
           {world.view === null ? null : (
             <>
               <span className="px-2 py-1 text-frame-muted">
-                To the live view, and to who plays as {PLAYED}
+                {comesUp(world, "held")
+                  ? `To the live view, and to who plays as ${PLAYED}`
+                  : `To ${PLAYED}: in this version a Bedrock bot has no live view, and nobody plays as it`}
               </span>
               <Entries
-                all={TO_VIEW}
+                all={TO_VIEW.filter(({ what }) => comesUp(world, what))}
                 why={(what) =>
                   !isOfThisPc(what)
                     ? cannotMakeView(world, what)

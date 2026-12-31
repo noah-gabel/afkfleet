@@ -2,8 +2,8 @@
 // fleet's Owner. BerryBot stands on its spot and sells, and Fieldmouse stands six blocks behind it.
 import { startPage } from "../d4/start";
 import { HAS_TEXTURES } from "../shared/pictures/Pixels";
-import type { World } from "../shared/world/types";
-import { freshView } from "../shared/world/viewing";
+import type { Edition, World } from "../shared/world/types";
+import { freshView, PLAYED } from "../shared/world/viewing";
 
 /** The Admin of the other topics' data whose Member's bot isn't needed here. */
 const NOT_HERE = "KelpBot";
@@ -11,7 +11,8 @@ const NOT_HERE = "KelpBot";
 const MACHINE_GONE =
   "The computer in the fleet that keeps it online went offline at 09:41. The bot goes on by itself when that's back.";
 
-export function startView(): World {
+/** `edition`: BerryBot's, and its account's. */
+export function startView(edition: Edition = "java"): World {
   const page = startPage("admin", "member");
   return {
     ...page,
@@ -20,6 +21,7 @@ export function startView(): World {
       .map((bot) => ({
         ...bot,
         gives: true,
+        ...(bot.name === PLAYED ? { edition } : {}),
         ...(bot.agent === "agent-2" && bot.problem !== null ? { problem: MACHINE_GONE } : {}),
       })),
     people: page.people.map((one) =>
@@ -29,6 +31,7 @@ export function startView(): World {
           ? { ...one, role: "Admin", bots: "Owns Miner_2" }
           : one,
     ),
+    accounts: page.accounts.map((one) => (one.name === PLAYED ? { ...one, edition } : one)),
     events: page.events.filter(({ bot }) => bot !== NOT_HERE),
     setup:
       page.setup === null

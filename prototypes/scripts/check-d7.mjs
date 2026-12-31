@@ -11,6 +11,7 @@
 // it, so rather in pieces.
 import { resolve } from "node:path";
 import process from "node:process";
+import { BEDROCK } from "./check-d7-bedrock.mjs";
 import { SAID } from "./check-d7-said.mjs";
 import {
   bar,
@@ -1058,7 +1059,7 @@ const words = process.argv.slice(2);
 const other = words.find((one) => one.startsWith("--file="));
 const file = other === undefined ? FILE : resolve(other.slice("--file=".length));
 const given = words.filter((one) => !one.startsWith("--"));
-Object.assign(CHECKS, SAID);
+Object.assign(CHECKS, SAID, BEDROCK);
 const OPTIONS = ["a", "b", "c"];
 const EDITIONS = ["java", "bedrock"];
 const all = [...OPTIONS, ...EDITIONS, ...Object.keys(CHECKS)];
@@ -1076,7 +1077,7 @@ let done = 0;
 for (const name of only(Object.keys(CHECKS))) {
   for (const edition of only(EDITIONS)) {
     for (const option of only(OPTIONS)) {
-      const { says, does, choices = {} } = CHECKS[name];
+      const { says, does, choices = {}, isBuilt = true } = CHECKS[name];
       const called = `${name}, ${option.toUpperCase()} on ${edition}: ${says}`;
       const page = await browser.newPage({ viewport: { width: 1500, height: 1050 } });
       await watchDrawing(page);
@@ -1088,7 +1089,9 @@ for (const name of only(Object.keys(CHECKS))) {
         }
       });
       const open = (at, more) => {
-        const view = [edition === "bedrock" ? "edition:bedrock" : "", choices.view, more.view];
+        // In the first version a Bedrock bot has neither the view nor playing: the checks look at both as built.
+        const bedrock = isBuilt ? "edition:bedrock,offers:built" : "edition:bedrock";
+        const view = [edition === "bedrock" ? bedrock : "", choices.view, more.view];
         return load(at, file, {
           topic: "d7",
           o: option,

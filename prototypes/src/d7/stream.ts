@@ -11,13 +11,14 @@ import { isOnline } from "../shared/bot/state";
 import { useTextures } from "../shared/pictures/Pixels";
 import { isLost } from "../shared/world/facts";
 import type { Bot } from "../shared/world/types";
-import { LAGS_FOR } from "../shared/world/viewing";
+import { isNotYet, LAGS_FOR } from "../shared/world/viewing";
 import { useWorld } from "../shared/world/world";
 import { type Scene, sceneAt } from "./land/beings";
 import { MACHINE } from "./words";
 
 /** Why there's no view now. */
 export type Refusal =
+  | "not-yet"
   | "needs"
   | "fleet"
   | "offline"
@@ -44,6 +45,8 @@ export interface Again {
 
 export interface Stream {
   refusal: Refusal | null;
+  /** Nobody asks for it at all: the room has a sentence, and no place for a picture. */
+  isShut: boolean;
   words: Words | null;
   /** Asks for it once more; null where that's no help. */
   again: Again | null;
@@ -91,6 +94,10 @@ function useRefusal(bot: Bot): Refusal | null {
   const manages = useManages()(bot);
   const { full, watch } = useViewSwitches();
   const { view } = world;
+  if (isNotYet(bot, view)) {
+    // Before the right: "Manage" wouldn't help.
+    return "not-yet";
+  }
   if (!manages) {
     return "needs";
   }
@@ -128,6 +135,8 @@ function useRefusal(bot: Bot): Refusal | null {
 function wordsOf(refusal: Refusal, bot: Bot, starts: boolean): Words {
   const { name, playedBy: by = "Somebody" } = bot;
   switch (refusal) {
+    case "not-yet":
+      return { says: "A Bedrock bot has no live view in this version." };
     case "needs":
       return {
         says: "The live view shows where a bot stands and who's near it, so it takes the right “Manage”.",
@@ -232,15 +241,15 @@ export function useStream(bot: Bot): Stream {
   }
   step.current.world = world;
   const isRefused = refusal !== null;
-  const isAllowed = refusal !== "needs";
+  const isShut = refusal === "needs" || refusal === "not-yet";
   // It's open for as long as its room is, and only for who may see it.
   useEffect(() => {
-    if (!isAllowed) {
+    if (isShut) {
       return;
     }
     act({ type: "view", step: { do: "open", is: true } });
     return () => act({ type: "view", step: { do: "open", is: false } });
-  }, [isAllowed, act]);
+  }, [isShut, act]);
   useTouched(refusal === null);
   // What was used up before this room was opened, or before the switch said that it waits in a line.
   const isFreeAgain = view?.fullUntil != null && life.now >= view.fullUntil && starts;
@@ -257,6 +266,7 @@ export function useStream(bot: Bot): Stream {
     isRefused || view?.silentSince == null ? 0 : Math.floor(life.now - view.silentSince);
   return {
     refusal,
+    isShut,
     words: refusal === null ? null : wordsOf(refusal, bot, starts),
     again:
       refusal === "elsewhere"

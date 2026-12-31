@@ -47,7 +47,7 @@ import { TaskStrip } from "./TaskStrip";
 import { TuningPanel } from "./TuningPanel";
 import { ThemeContext } from "./theme";
 import { changedFrom } from "./tuning";
-import { PlayingContext, ViewSwitchesContext } from "./view";
+import { isBedrockOut, PlayingContext, ViewSwitchesContext } from "./view";
 
 /** D4, D5 and D7 open on the page they're about. */
 const AT_ITS_PAGE = { bot: OPENS, nth: 0 };
@@ -112,9 +112,14 @@ export function Prototype() {
   // D5's as well. Another right isn't another start: the Owner has to see what the Member suggested.
   // biome-ignore lint/correctness/useExhaustiveDependencies: as for D4
   const startD5 = useCallback(() => startChat(chatOption(option)), [run, topic, option]);
-  // D7's as well: each option starts with nobody but Fieldmouse near.
+  // D7's as well: each option starts with nobody but Fieldmouse near. So does BerryBot once it's a Bedrock bot
+  // that can't be played as: no game it had until then can be left, nor what came of one.
+  const isOut = isBedrockOut(choices.view);
   // biome-ignore lint/correctness/useExhaustiveDependencies: as for D4
-  const startD7 = useCallback(() => startView(), [run, topic, option]);
+  const startD7 = useCallback(
+    () => startView(isOut ? "bedrock" : "java"),
+    [run, topic, option, isOut],
+  );
   return (
     <ThemeContext
       value={{

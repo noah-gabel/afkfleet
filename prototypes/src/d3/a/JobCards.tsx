@@ -16,6 +16,7 @@ import { Button, Panel } from "../../shared/ui";
 import { isLost, isPlaceKnown } from "../../shared/world/facts";
 import { isOnSpot, postHere } from "../../shared/world/post";
 import type { Bot, JobId } from "../../shared/world/types";
+import { isNotYet, NOT_PLAYED } from "../../shared/world/viewing";
 import { useWorld } from "../../shared/world/world";
 import type { JobSetup } from "../own";
 import { CardActions } from "../shared/CardActions";
@@ -260,7 +261,9 @@ function OffItsSpot({ bot }: { bot: Bot }) {
             : `${bot.name} isn't ${inWorld ? "on its spot" : "in the world its job belongs to"}, so its job waits. ${
                 comes
                   ? "It comes back by itself."
-                  : `Somebody has to bring it back: whoever has Manage can play as it.`
+                  : isNotYet(bot, view)
+                    ? `${NOT_PLAYED}, so nobody can walk it back.`
+                    : `Somebody has to bring it back: whoever has Manage can play as it.`
               }`}
         </p>
         {hasHere ? (

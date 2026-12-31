@@ -31,7 +31,7 @@ import { cannotPut, cannotTake, isLost } from "../shared/world/facts";
 import { botsVersion } from "../shared/world/jobs";
 import { failureOf, isAwaited, isDirect } from "../shared/world/setup";
 import type { Bot } from "../shared/world/types";
-import { GAME_NAME, PLAYED, type Play } from "../shared/world/viewing";
+import { GAME_NAME, isNotYet, NOT_PLAYED, PLAYED, type Play } from "../shared/world/viewing";
 import { useWorld } from "../shared/world/world";
 import { useTooSoon } from "./useTooSoon";
 import {
@@ -265,7 +265,23 @@ function GiveBack() {
 
 /** In the page's head: nothing while the picture has the button. */
 export function HeadPlay({ bot }: { bot: Bot }) {
-  return useIsOnPicture() ? null : <PlayButton bot={bot} />;
+  const { view } = useWorld().world;
+  const isOnPicture = useIsOnPicture();
+  // Such a bot has no picture that could have the button.
+  return isNotYet(bot, view) ? (
+    <NotYet className="max-w-52 self-center" />
+  ) : isOnPicture ? null : (
+    <PlayButton bot={bot} />
+  );
+}
+
+/** Where the button stands on a bot that can be played as. */
+function NotYet({ className }: { className?: string }) {
+  return (
+    <p data-name="play-not-yet" className={cx("text-note text-muted-foreground", className)}>
+      {NOT_PLAYED}.
+    </p>
+  );
 }
 
 /** The same on its card. Its row is there whatever the bot does, so no card changes its height by itself. */
@@ -285,6 +301,7 @@ export function CardPlay({ bot }: { bot: Bot }) {
     }
   };
   const theirs = bot.state === "taken" && !mine;
+  const isOut = isNotYet(bot, world.view);
   const button = (name: string, label: ReactNode, onClick: () => void, said?: string) => (
     <Button
       key={name}
@@ -301,40 +318,41 @@ export function CardPlay({ bot }: { bot: Bot }) {
   );
   return (
     <div data-name="card-play" className="flex min-h-7 flex-wrap items-center gap-2">
-      {mine
-        ? button(
-            "give-back",
-            "Give it back",
-            () => {
-              act({ type: "view", step: { do: "give-back" } });
-              // What came of it is said on its page.
-              openBot(bot.name);
-            },
-            `Give ${bot.name} back`,
-          )
-        : !manages
-          ? null
-          : theirs
-            ? button("take-back", "Take it back", () => setSure(!sure), `Take ${bot.name} back`)
-            : awaited !== null || failed
-              ? button(
-                  "see-game",
-                  awaited !== null
-                    ? "Your Minecraft is on its way"
-                    : "Your Minecraft didn't arrive",
-                  () => openBot(bot.name),
-                )
-              : bot.state === "online"
-                ? button(
-                    "play-as",
-                    <>
-                      <GamepadIcon aria-hidden />
-                      Play as this bot
-                    </>,
-                    bot.edition === "bedrock" && bedrock === "asks" ? () => setSure(!sure) : begin,
-                    `Play as ${bot.name}`,
-                  )
-                : null}
+      {isOut ? (
+        // Whoever has less than Manage has no button here either.
+        manages ? (
+          <NotYet />
+        ) : null
+      ) : mine ? (
+        button(
+          "give-back",
+          "Give it back",
+          () => {
+            act({ type: "view", step: { do: "give-back" } });
+            // What came of it is said on its page.
+            openBot(bot.name);
+          },
+          `Give ${bot.name} back`,
+        )
+      ) : !manages ? null : theirs ? (
+        button("take-back", "Take it back", () => setSure(!sure), `Take ${bot.name} back`)
+      ) : awaited !== null || failed ? (
+        button(
+          "see-game",
+          awaited !== null ? "Your Minecraft is on its way" : "Your Minecraft didn't arrive",
+          () => openBot(bot.name),
+        )
+      ) : bot.state === "online" ? (
+        button(
+          "play-as",
+          <>
+            <GamepadIcon aria-hidden />
+            Play as this bot
+          </>,
+          bot.edition === "bedrock" && bedrock === "asks" ? () => setSure(!sure) : begin,
+          `Play as ${bot.name}`,
+        )
+      ) : null}
       {theirs && sure ? (
         <TakeBack bot={bot} by={bot.playedBy ?? null} onDone={() => setSure(false)} />
       ) : sure && bot.state === "online" ? (
@@ -427,7 +445,8 @@ export function useIsScreen(bot: Bot): boolean {
 
 /** Under the page's head; nothing while the picture says it (option A, in a large window). */
 export function Game({ bot }: { bot: Bot }) {
-  return useSaysOnPicture() ? null : <GameWords bot={bot} />;
+  const { view } = useWorld().world;
+  return useSaysOnPicture() || isNotYet(bot, view) ? null : <GameWords bot={bot} />;
 }
 
 /** All that's said about a game, in one place that's as high all the time. */

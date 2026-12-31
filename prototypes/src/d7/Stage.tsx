@@ -25,12 +25,16 @@ import { type Near, type Scene, whoIsNear } from "./land/beings";
 import type { Again, Stream } from "./stream";
 import { leftOut } from "./words";
 
-/** The room below Manage: no picture, and who can give the right. */
+/** The room without a picture: below Manage it says who can give the right, and on Bedrock that there's none yet. */
 export function NoView({ stream }: { stream: Stream }) {
   return (
     <section data-name="live-view" aria-label="Live view" className="surface-card pad-card">
-      <p data-name="view-needs" className="text-muted-foreground">
-        {stream.words?.says} {stream.words?.helps}
+      <p
+        data-name={stream.refusal === "needs" ? "view-needs" : "view-not-yet"}
+        className="text-muted-foreground"
+      >
+        {stream.words?.says}
+        {stream.words?.helps === undefined ? null : ` ${stream.words.helps}`}
       </p>
     </section>
   );

@@ -43,7 +43,7 @@ export function FromOutside({ bot }: { bot: Bot }) {
   const hand = useHand(TURNS);
   const look = useHand(LOOKS);
   const [isEyes, setEyes] = useState(false);
-  if (stream.refusal === "needs") {
+  if (stream.isShut) {
     return <NoView stream={stream} />;
   }
   const isOn = stream.refusal === null && !stream.isUndrawable;
