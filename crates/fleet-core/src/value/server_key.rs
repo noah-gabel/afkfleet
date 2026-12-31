@@ -8,12 +8,17 @@
 //! IPv4-mapped IPv6 address is its IPv4, as the agent's target check judges
 //! it. A host name and an IP address are always different servers: nothing
 //! here resolves a name.
+//!
+//! The default port is the edition's: a bot of a Bedrock account finds its
+//! server through [`ServerKey::on`] (ADR-0067). A stored key always has its
+//! port, so it's one server whatever plays there.
 
 use core::fmt;
 use core::net::IpAddr;
 use core::str::FromStr;
 
 use super::{Host, ServerAddress, ServerAddressError};
+use crate::account::Edition;
 
 /// Why text isn't a [`ServerKey`]'s stored form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -40,6 +45,21 @@ pub struct ServerKey {
 }
 
 impl ServerKey {
+    /// The server a bot of an account of this `edition` reaches at
+    /// `address`: without a port in it, the one on the edition's default
+    /// port.
+    #[must_use]
+    pub fn on(address: &ServerAddress, edition: Edition) -> Self {
+        let host = match address.host() {
+            Host::Domain(name) => Host::Domain(name.clone()),
+            Host::Ip(ip) => Host::Ip(canonical(*ip)),
+        };
+        Self {
+            host,
+            port: address.port_on(edition),
+        }
+    }
+
     /// Returns the host: a lowercase domain name, or an IP address that's
     /// never IPv4-mapped.
     #[must_use]
@@ -64,16 +84,12 @@ impl ServerKey {
     }
 }
 
+/// A Java server's key: what an admin types for a server's settings, where a
+/// Bedrock server's port is always written. A bot's own server is
+/// [`ServerKey::on`] its account's edition.
 impl From<&ServerAddress> for ServerKey {
     fn from(address: &ServerAddress) -> Self {
-        let host = match address.host() {
-            Host::Domain(name) => Host::Domain(name.clone()),
-            Host::Ip(ip) => Host::Ip(canonical(*ip)),
-        };
-        Self {
-            host,
-            port: address.port(),
-        }
+        Self::on(address, Edition::Java)
     }
 }
 
@@ -172,6 +188,23 @@ mod tests {
         let key = key(address);
 
         assert_eq!((key.host_text().as_str(), key.port()), (host, port));
+    }
+
+    #[rstest]
+    #[case::java("mc.example.com", Edition::Java, "mc.example.com:25565")]
+    #[case::bedrock("mc.example.com", Edition::Bedrock, "mc.example.com:19132")]
+    #[case::bedrock_ipv6("[2001:db8::1]", Edition::Bedrock, "[2001:db8::1]:19132")]
+    #[case::bedrock_given("mc.example.com:19133", Edition::Bedrock, "mc.example.com:19133")]
+    #[case::bedrock_on_javas_port("192.0.2.10:25565", Edition::Bedrock, "192.0.2.10:25565")]
+    fn a_missing_port_is_the_editions_default(
+        #[case] address: &str,
+        #[case] edition: Edition,
+        #[case] text: &str,
+    ) {
+        let key = ServerKey::on(&address.parse().unwrap(), edition);
+
+        assert_eq!(key.to_string(), text);
+        assert_eq!(ServerKey::try_from(text), Ok(key), "a stored key names it");
     }
 
     #[test]
