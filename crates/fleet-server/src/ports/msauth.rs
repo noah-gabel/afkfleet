@@ -338,24 +338,43 @@ impl fmt::Display for OAuthCode {
 pub struct ServiceCode(&'static str);
 
 impl ServiceCode {
-    /// The codes that are told by name: the ones in `PlayFab`'s own SDK that
-    /// this sign-in could meet. No source names Minecraft's.
-    const KNOWN: [&'static str; 19] = [
+    /// The codes that are told by name, all of them `PlayFab`'s; no source
+    /// names Minecraft's. They are the nine its API specification has for
+    /// `LoginWithXbox`, those its documentation has for every method
+    /// (`AccountNotFound` is a case of its own), and five more of its SDK's
+    /// that this sign-in could meet.
+    const KNOWN: [&'static str; 35] = [
         "APIClientRequestRateLimitExceeded",
+        "APIConcurrentRequestLimitExceeded",
+        "APIRequestsDisabledForTitle",
         "AccountBanned",
         "AccountDeleted",
+        "ConcurrentEditError",
+        "DataUpdateRateExceeded",
         "DownstreamServiceUnavailable",
+        "EncryptionKeyMissing",
+        "EvaluationModePlayerCountExceeded",
         "ExpiredXboxLiveToken",
         "FailedLoginAttemptRateLimitExceeded",
+        "InvalidAPIEndpoint",
+        "InvalidContentType",
+        "InvalidEntityType",
         "InvalidIdentityProviderId",
         "InvalidParams",
         "InvalidRequest",
         "InvalidTitleId",
         "InvalidXboxLiveToken",
+        "NotAuthenticated",
         "NotAuthorized",
+        "NotAuthorizedByTitle",
+        "OverLimit",
         "PlayerCreationDisabled",
+        "ProfileDoesNotExist",
+        "RequestViewConstraintParamsNotAllowed",
         "ServiceUnavailable",
+        "SignedRequestNotAllowed",
         "TitleDeleted",
+        "UnknownError",
         "XboxInaccessible",
         "XboxRejectedXSTSExchangeRequest",
         "XboxServiceTooManyRequests",
@@ -481,6 +500,9 @@ pub enum Rule {
     AnotherCode {
         /// The HTTP status it came with.
         status: u16,
+        /// `PlayFab`'s own number for it, ten digits at most; never secret.
+        /// Minecraft's services give none.
+        number: Option<u32>,
     },
 }
 
@@ -499,7 +521,14 @@ impl fmt::Display for Rule {
             Self::UnreadableXboxError => f.write_str("unreadable Xbox error"),
             Self::XboxCode(code) => write!(f, "Xbox error {code}"),
             Self::ServiceCode(code) => write!(f, "service code {code}"),
-            Self::AnotherCode { status } => write!(f, "another code, status {status}"),
+            Self::AnotherCode {
+                status,
+                number: None,
+            } => write!(f, "another code, status {status}"),
+            Self::AnotherCode {
+                status,
+                number: Some(number),
+            } => write!(f, "another code {number}, status {status}"),
         }
     }
 }
@@ -535,6 +564,18 @@ pub enum Failure {
         /// The rule it broke.
         rule: Rule,
     },
+}
+
+impl Failure {
+    /// The failure behind the name of the request it happened at, which only
+    /// [`Self::Unexpected`] has by itself.
+    #[must_use]
+    pub fn at(&self, endpoint: Endpoint) -> String {
+        match self {
+            Self::Unexpected { .. } => self.to_string(),
+            _ => format!("{endpoint}: {self}"),
+        }
+    }
 }
 
 /// Why a refresh failed.
@@ -1101,7 +1142,14 @@ mod tests {
         Rule::ServiceCode(ServiceCode("AccountBanned")),
         "service code AccountBanned"
     )]
-    #[case::another_code(Rule::AnotherCode { status: 403 }, "another code, status 403")]
+    #[case::another_code(
+        Rule::AnotherCode { status: 403, number: None },
+        "another code, status 403"
+    )]
+    #[case::another_codes_number(
+        Rule::AnotherCode { status: 400, number: Some(1_499) },
+        "another code 1499, status 400"
+    )]
     fn each_rule_names_what_it_checks(#[case] rule: Rule, #[case] text: &str) {
         assert_eq!(rule.to_string(), text);
     }

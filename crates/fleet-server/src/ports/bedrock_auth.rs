@@ -38,8 +38,8 @@ use fleet_core::system::RandomError;
 use secrecy::{ExposeSecret as _, SecretBox, SecretString};
 
 use super::msauth::{
-    DeviceCode, DeviceFlow, Failure, MicrosoftTokens, MsAccessToken, PollOutcome, RefreshError,
-    RefreshToken, XboxRefusal, check_token,
+    DeviceCode, DeviceFlow, Endpoint, Failure, MicrosoftTokens, MsAccessToken, PollOutcome,
+    RefreshError, RefreshToken, XboxRefusal, check_token,
 };
 
 pub use self::signed_token::{LoginTokenError, MadeLogin, SignedToken};
@@ -272,6 +272,38 @@ pub struct BedrockSession {
     /// When it ends, as the service says it: at least a minute ahead. It
     /// isn't bounded, so whoever keeps a session bounds how long.
     pub expires_at: DateTime<Utc>,
+    /// Whether `PlayFab`'s login made the account's player just then, if its
+    /// answer says so. It's asked never to.
+    pub new_player: Option<bool>,
+}
+
+/// A Bedrock session that couldn't be started: at which request, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BedrockSessionFailure {
+    /// The request it ended at. A [`Failure`] names it only where an answer
+    /// came that can't be used.
+    pub endpoint: Endpoint,
+    /// Why it ended there.
+    pub error: BedrockSessionError,
+    /// What [`BedrockSession::new_player`] would say: a request behind
+    /// `PlayFab`'s login can fail when the player is made.
+    pub new_player: Option<bool>,
+}
+
+/// The request's name, once, and why.
+impl fmt::Display for BedrockSessionFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.error {
+            BedrockSessionError::Failed(failure) => f.write_str(&failure.at(self.endpoint)),
+            error => write!(f, "{}: {error}", self.endpoint),
+        }
+    }
+}
+
+impl core::error::Error for BedrockSessionFailure {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        Some(&self.error)
+    }
 }
 
 /// Why a Bedrock session couldn't be started.
@@ -338,13 +370,14 @@ pub trait BedrockAuthProvider: Send + Sync + fmt::Debug {
     /// hasn't.
     ///
     /// # Errors
+    /// A [`BedrockSessionFailure`], which names the request it ended at:
     /// [`BedrockSessionError::Xbox`], [`BedrockSessionError::NoPlayer`],
     /// [`BedrockSessionError::Key`], or a [`Failure`].
     async fn bedrock_session(
         &self,
         access: &MsAccessToken,
         device: &BedrockDevice,
-    ) -> Result<BedrockSession, BedrockSessionError>;
+    ) -> Result<BedrockSession, BedrockSessionFailure>;
 
     /// Asks with `session` for a token signed for `key`, one connection's.
     /// What comes back isn't checked: [`SignedToken::into_login`] is.
@@ -364,7 +397,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::ports::msauth::MAX_TOKEN_BYTES;
+    use crate::ports::msauth::{MAX_TOKEN_BYTES, Rule};
 
     /// P-256's order (`n` in SP 800-186), the first number that's no private
     /// key.
@@ -488,11 +521,14 @@ mod tests {
             header: SessionHeader::try_from(secret("MCToken afkfleet-port-session-marker"))
                 .unwrap(),
             expires_at: at,
+            new_player: Some(false),
         };
 
         assert_eq!(
             format!("{session:?}"),
-            format!("BedrockSession {{ header: SessionHeader(..), expires_at: {at:?} }}")
+            format!(
+                "BedrockSession {{ header: SessionHeader(..), expires_at: {at:?}, new_player: Some(false) }}"
+            )
         );
     }
 
@@ -514,6 +550,48 @@ mod tests {
     )]
     fn each_session_error_has_its_text(#[case] error: BedrockSessionError, #[case] text: &str) {
         assert_eq!(error.to_string(), text);
+    }
+
+    /// Five requests, each to a host of its own, can end a session: the text says
+    /// which.
+    #[rstest]
+    #[case::xbox(
+        Endpoint::XstsPlayFab,
+        BedrockSessionError::Xbox(XboxRefusal::Banned),
+        "xsts playfab: Xbox Live refused the account: banned from Xbox Live"
+    )]
+    #[case::no_player(
+        Endpoint::PlayFabLogin,
+        BedrockSessionError::NoPlayer,
+        "playfab login: the account has no Bedrock player"
+    )]
+    #[case::failed(
+        Endpoint::PlayFabLogin,
+        BedrockSessionError::Failed(Failure::Unreachable),
+        "playfab login: Microsoft's servers can't be reached"
+    )]
+    #[case::named_already(
+        Endpoint::PlayFabLogin,
+        BedrockSessionError::Failed(Failure::Unexpected {
+            endpoint: Endpoint::PlayFabLogin,
+            rule: Rule::Status(403),
+        }),
+        "playfab login: status 403"
+    )]
+    fn a_session_failures_text_names_its_request_once(
+        #[case] endpoint: Endpoint,
+        #[case] error: BedrockSessionError,
+        #[case] text: &str,
+    ) {
+        let failure = BedrockSessionFailure {
+            endpoint,
+            error,
+            new_player: None,
+        };
+
+        assert_eq!(failure.to_string(), text);
+        let source = core::error::Error::source(&failure).unwrap();
+        assert!(text.ends_with(&source.to_string()));
     }
 
     #[rstest]

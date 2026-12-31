@@ -91,8 +91,16 @@ pub(in super::super) fn xsts(answer: &Answer) -> Result<XboxUser, BedrockSession
     })
 }
 
-/// `PlayFab`'s session ticket, or that the account has no player.
-pub(in super::super) fn playfab(answer: &Answer) -> Result<SecretString, BedrockSessionError> {
+/// What the login at `PlayFab` gives.
+pub(in super::super) struct PlayFabLogin {
+    /// The session ticket.
+    pub(super) ticket: SecretString,
+    /// Whether it made the account's player, if it says so.
+    pub(super) new_player: Option<bool>,
+}
+
+/// `PlayFab`'s login, or that the account has no player.
+pub(in super::super) fn playfab(answer: &Answer) -> Result<PlayFabLogin, BedrockSessionError> {
     let endpoint = Endpoint::PlayFabLogin;
     if answer.status != 200 {
         let error =
@@ -103,14 +111,21 @@ pub(in super::super) fn playfab(answer: &Answer) -> Result<SecretString, Bedrock
         if error.error_code == Some(NO_PLAYER_CODE) || error.error.as_deref() == Some(NO_PLAYER) {
             return Err(BedrockSessionError::NoPlayer);
         }
-        return Err(service_failure(endpoint, answer.status, error.error.as_deref()).into());
+        let code = error.error.as_deref();
+        return Err(service_failure(endpoint, answer.status, code, error.error_code).into());
     }
     let wire: PlayFabAnswer = parse(endpoint, &answer.body)?;
-    let ticket = wire.data.and_then(|data| data.session_ticket);
-    Ok(checked(endpoint, "SessionTicket", ticket)?)
+    let (ticket, new_player) = wire.data.map_or((None, None), |data| {
+        (data.session_ticket, data.newly_created.as_bool())
+    });
+    Ok(PlayFabLogin {
+        ticket: checked(endpoint, "SessionTicket", ticket)?,
+        new_player,
+    })
 }
 
-/// A session at Minecraft's services.
+/// A session at Minecraft's services. What `PlayFab` said of a new player isn't
+/// in its answer.
 pub(in super::super) fn session(
     answer: &Answer,
     now: DateTime<Utc>,
@@ -132,7 +147,11 @@ pub(in super::super) fn session(
     if expires_at < add(now, LEAST_LEFT) {
         return Err(unexpected(endpoint, Rule::OutOfRange("validUntil")));
     }
-    Ok(BedrockSession { header, expires_at })
+    Ok(BedrockSession {
+        header,
+        expires_at,
+        new_player: None,
+    })
 }
 
 /// A multiplayer token, unchecked, or that the session is no longer taken.
@@ -183,16 +202,22 @@ fn service_refusal(endpoint: Endpoint, answer: &Answer) -> Failure {
         endpoint,
         answer.status,
         error.as_ref().and_then(|error| error.code.as_deref()),
+        None,
     )
 }
 
 /// The failure a service's own `code` names if it's a known one, or else its
-/// status. A code nobody knows is never kept.
-fn service_failure(endpoint: Endpoint, status: u16, code: Option<&str>) -> Failure {
+/// `number`, or else its status. A code nobody knows is never kept.
+fn service_failure(
+    endpoint: Endpoint,
+    status: u16,
+    code: Option<&str>,
+    number: Option<u32>,
+) -> Failure {
     match code.map(ServiceCode::known) {
         Some(Some(code)) => unexpected(endpoint, Rule::ServiceCode(code)),
-        Some(None) => unexpected(endpoint, Rule::AnotherCode { status }),
-        None => status_failure(endpoint, status),
+        None if number.is_none() => status_failure(endpoint, status),
+        _ => unexpected(endpoint, Rule::AnotherCode { status, number }),
     }
 }
 

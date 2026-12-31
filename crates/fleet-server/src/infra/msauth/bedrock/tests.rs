@@ -151,7 +151,7 @@ impl Step {
 /// Why the chain ended, whichever call it ended in.
 #[derive(Debug, PartialEq, Eq)]
 enum ChainError {
-    Session(BedrockSessionError),
+    Session(BedrockSessionFailure),
     Multiplayer(MultiplayerError),
 }
 
@@ -159,9 +159,28 @@ impl ChainError {
     /// The failure behind it, which most tests look at.
     fn failure(self) -> Failure {
         match self {
-            Self::Session(BedrockSessionError::Failed(failure))
+            Self::Session(BedrockSessionFailure {
+                error: BedrockSessionError::Failed(failure),
+                ..
+            })
             | Self::Multiplayer(MultiplayerError::Failed(failure)) => failure,
             other => panic!("not a failure: {other:?}"),
+        }
+    }
+
+    /// Why no session was started.
+    fn session(self) -> BedrockSessionError {
+        match self {
+            Self::Session(failure) => failure.error,
+            Self::Multiplayer(error) => panic!("there was a session: {error:?}"),
+        }
+    }
+
+    /// The request it names.
+    const fn endpoint(&self) -> Endpoint {
+        match self {
+            Self::Session(failure) => failure.endpoint,
+            Self::Multiplayer(_) => Endpoint::MultiplayerToken,
         }
     }
 }
@@ -213,7 +232,7 @@ fn script_until(fake: &Fake, step: Step) {
 }
 
 /// Runs the chain with good answers up to `step`, which gets `reply`; the
-/// error it ends in, and the paths that were asked.
+/// error it ends in, which must name `step`, and the paths that were asked.
 async fn ending_at(step: Step, reply: Reply) -> (ChainError, Vec<String>) {
     ending_at_within(step, reply, quick()).await
 }
@@ -230,6 +249,7 @@ async fn ending_at_within(
     let error = within(chain(&adapter(&fake, timeouts, &clock)))
         .await
         .unwrap_err();
+    assert_eq!(error.endpoint(), step.endpoint(), "{error:?}");
     (error, fake.paths())
 }
 
@@ -848,15 +868,15 @@ async fn an_xbox_refusal_is_read_from_the_header_and_from_the_body(
     #[case] refusal: XboxRefusal,
     #[values(Step::Sisu, Step::Xsts)] step: Step,
 ) {
-    let expected = ChainError::Session(BedrockSessionError::Xbox(refusal));
+    let expected = BedrockSessionError::Xbox(refusal);
 
     let (error, paths) = ending_at(step, Reply::Refuse(401, code, String::new())).await;
-    assert_eq!(error, expected);
+    assert_eq!(error.session(), expected);
     assert_eq!(paths, paths_through(step));
 
     let body = format!(r#"{{"Identity":"0","XErr":{code},"Message":""}}"#);
     let (error, _) = ending_at(step, Reply::Answer(403, body)).await;
-    assert_eq!(error, expected);
+    assert_eq!(error.session(), expected);
 }
 
 #[rstest]
@@ -922,7 +942,7 @@ async fn an_xbox_code_that_isnt_one_leaves_the_status(#[case] code: &'static str
 async fn an_account_without_a_player_is_told_apart(#[case] body: &str) {
     let (error, paths) = ending_at(Step::PlayFab, Reply::Answer(400, body.to_owned())).await;
 
-    assert_eq!(error, ChainError::Session(BedrockSessionError::NoPlayer));
+    assert_eq!(error.session(), BedrockSessionError::NoPlayer);
     assert_eq!(paths, paths_through(Step::PlayFab));
 }
 
@@ -964,27 +984,34 @@ async fn a_known_error_of_a_service_is_a_failure_that_names_it(
 #[rstest]
 #[case::playfabs(
     Step::PlayFab,
-    r#"{"error":"someone@example.com isn't known","errorCode":1002}"#
+    r#"{"error":"someone@example.com isn't known","errorCode":1499}"#,
+    Some(1499)
 )]
-#[case::playfabs_with_a_codes_form(Step::PlayFab, r#"{"error":"AF1EE7B3D50C4A21"}"#)]
-#[case::the_sessions(Step::Session, r#"{"code":"a token: abc.def.ghi"}"#)]
-#[case::the_tokens(Step::Multiplayer, r#"{"code":"Forbidden"}"#)]
-#[case::an_empty_one(Step::Multiplayer, r#"{"code":""}"#)]
+#[case::playfabs_by_its_number_alone(Step::PlayFab, r#"{"errorCode":4294967295}"#, Some(u32::MAX))]
+#[case::playfabs_with_a_codes_form(Step::PlayFab, r#"{"error":"AF1EE7B3D50C4A21"}"#, None)]
+#[case::the_sessions(Step::Session, r#"{"code":"a token: abc.def.ghi"}"#, None)]
+#[case::the_tokens(Step::Multiplayer, r#"{"code":"Forbidden","errorCode":7}"#, None)]
+#[case::an_empty_one(Step::Multiplayer, r#"{"code":""}"#, None)]
 #[tokio::test]
-async fn a_service_code_nobody_knows_leaves_only_that_it_was_one(
+async fn a_service_code_nobody_knows_leaves_only_its_number(
     #[case] step: Step,
     #[case] body: &str,
+    #[case] number: Option<u32>,
 ) {
     let (error, _) = ending_at(step, Reply::Answer(403, body.to_owned())).await;
 
-    assert_eq!(
-        error.failure(),
-        unexpected(step, Rule::AnotherCode { status: 403 })
-    );
+    let rule = Rule::AnotherCode {
+        status: 403,
+        number,
+    };
+    assert_eq!(error.failure(), unexpected(step, rule));
 }
 
 #[rstest]
 #[case::playfabs_number(Step::PlayFab, r#"{"error":7,"errorCode":"x"}"#)]
+// An Xbox ID's length: no code has it.
+#[case::a_number_too_long(Step::PlayFab, r#"{"errorCode":2535498765432101}"#)]
+#[case::just_too_long(Step::PlayFab, r#"{"errorCode":4294967296}"#)]
 #[case::the_sessions_number(Step::Session, r#"{"code":7}"#)]
 #[case::the_tokens_answer_without_one(Step::Multiplayer, r#"{"message":"text"}"#)]
 #[tokio::test]
@@ -1056,6 +1083,69 @@ async fn the_whole_session_and_the_tokens_call_have_bounds_of_their_own(
     assert_eq!(error.failure(), Failure::TimedOut);
 }
 
+// --- A new player ------------------------------------------------------------
+
+/// `PlayFab`'s good answer with `said` as its `NewlyCreated`; without one for
+/// `None`.
+fn playfab_saying(said: Option<Value>) -> String {
+    let mut answer = Step::PlayFab.good();
+    let data = answer["data"].as_object_mut().unwrap();
+    data.remove("NewlyCreated");
+    if let Some(said) = said {
+        data.insert("NewlyCreated".to_owned(), said);
+    }
+    answer.to_string()
+}
+
+/// The login never asks for one; only the answer can tell that none was made.
+/// Whatever it says, it ends no login that went through.
+#[rstest]
+#[case::none(Some(json!(false)), Some(false))]
+#[case::one(Some(json!(true)), Some(true))]
+#[case::nothing_said(None, None)]
+#[case::null(Some(json!(null)), None)]
+#[case::another_shape(Some(json!("true")), None)]
+#[tokio::test]
+async fn what_playfab_says_of_a_new_player_comes_with_the_session_and_with_its_failure(
+    #[case] said: Option<Value>,
+    #[case] new_player: Option<bool>,
+) {
+    let fake = Fake::start().await;
+    for (status, body) in [
+        (200, Step::Session.good().to_string()),
+        (503, String::new()),
+    ] {
+        script_until(&fake, Step::PlayFab);
+        fake.answer(PLAYFAB_PATH, 200, &playfab_saying(said.clone()));
+        fake.answer(SESSION_PATH, status, &body);
+    }
+    let adapter = adapter(&fake, quick(), &ManualClock::new(start()));
+    let access = MsAccessToken::try_from(secret(ACCESS)).unwrap();
+
+    let session = adapter.bedrock_session(&access, &device()).await.unwrap();
+    assert_eq!(session.new_player, new_player);
+
+    let failure = adapter
+        .bedrock_session(&access, &device())
+        .await
+        .unwrap_err();
+    assert_eq!(failure.new_player, new_player);
+    assert_eq!(failure.endpoint, Endpoint::BedrockSession);
+}
+
+#[rstest]
+#[tokio::test]
+async fn a_failure_up_to_playfab_says_nothing_of_a_new_player(
+    #[values(Step::Device, Step::Xsts, Step::PlayFab)] step: Step,
+) {
+    let (error, _) = ending_at(step, Reply::Answer(400, step.good().to_string())).await;
+
+    let ChainError::Session(failure) = error else {
+        panic!("there was a session: {error:?}");
+    };
+    assert_eq!(failure.new_player, None);
+}
+
 // --- Redaction -------------------------------------------------------------
 
 #[test]
@@ -1105,6 +1195,10 @@ async fn no_value_of_the_chain_reaches_a_log_at_any_level() {
             (
                 404,
                 json!({ "error": GAMERTAG, "code": GAMERTAG }).to_string(),
+            ),
+            (
+                400,
+                json!({ "errorCode": XBOX_ID.parse::<u64>().unwrap() }).to_string(),
             ),
             (503, step.good().to_string()),
         ] {

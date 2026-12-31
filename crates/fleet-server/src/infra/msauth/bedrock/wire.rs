@@ -7,6 +7,7 @@
 //! never reach a log.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::super::wire::{DisplayClaims, WireSecret};
 use super::signing::ProofKey;
@@ -162,6 +163,10 @@ pub(super) struct PlayFabAnswer {
 #[serde(rename_all = "PascalCase")]
 pub(super) struct PlayFabData {
     pub(super) session_ticket: Option<WireSecret>,
+    /// Yes or no. Any JSON at all, since a login that went through doesn't
+    /// end over it.
+    #[serde(default)]
+    pub(super) newly_created: Value,
 }
 
 /// `PlayFab`'s error: its name and its number say the same.

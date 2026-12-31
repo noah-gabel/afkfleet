@@ -12,19 +12,23 @@
 //!
 //! - **It keeps everything in memory:** no database, no file, no folder.
 //! - **It prints fixed texts,** with yes or no, a range, a rounded time or a
-//!   label of our own. An error code of a service is printed only if it's a
-//!   known one, any other as "another code" with the answer's status. Never a
-//!   token, a key, the name or the Xbox ID.
+//!   label of our own. A failure is behind the name of its request. An error
+//!   code of a service is printed only if it's a known one, any other as
+//!   "another code" with the answer's status; a code that is a number, Xbox
+//!   Live's and `PlayFab`'s, as that number. Never a token, a key, the name
+//!   or the Xbox ID.
 //! - Every log line, at every level and from every target, is captured in
 //!   memory and searched for every value the run saw.
 //! - **Its last lines are the result** ([`conclude`]), which goes by the
 //!   gravest of the run's failures ([`Says`]). An account that `PlayFab`
 //!   doesn't let in is never a pass: if it has played, the user stops the
-//!   work there. So only an answer about the account says that, and a fault
-//!   that may pass only says to run the check again.
+//!   work there. So only an answer about the account says that. A refusal
+//!   that doesn't tell whether it's the account says so, and a fault that may
+//!   pass only says to run the check again.
 //!
-//! It signs in as the game's Android app. The Switch's is only for a second
-//! run, to compare, where the first one failed.
+//! It signs in as the game's Android app, as the server does. The Switch's is
+//! only for a second run, to compare, where the first one failed, so getting
+//! through as that one is no pass.
 //!
 //! [`whole`] is all of it, over the port. So the tests below run the code
 //! the user runs, against [`Scripted`], and look for its values in what was
@@ -51,7 +55,7 @@ use fleet_server::infra::msauth::{BedrockClient, BedrockKeySource, ReqwestBedroc
 use fleet_server::infra::system::{OsRandom, SystemClock};
 use fleet_server::ports::bedrock_auth::{
     BedrockAuthProvider, BedrockDevice, BedrockKeys, BedrockSession, BedrockSessionError,
-    LoginPublicKey, MultiplayerError, SessionHeader, SignedToken,
+    BedrockSessionFailure, LoginPublicKey, MultiplayerError, SessionHeader, SignedToken,
 };
 use fleet_server::ports::msauth::{
     DeviceCode, DeviceFlow, Endpoint, Failure, MicrosoftTokens, MsAccessToken, PollInterval,
@@ -87,9 +91,17 @@ const KNOWN_OAUTH: [&str; 6] = [
 /// test, so that the slowest one still says its result.
 const BOUND: Duration = Duration::from_secs(570);
 
-/// `PlayFab`'s codes for a fault that may pass.
-const MAY_PASS: [&str; 7] = [
+/// `PlayFab`'s codes about the account's player there: with these it isn't let
+/// in, whatever the request.
+const THE_ACCOUNT: [&str; 2] = ["AccountBanned", "AccountDeleted"];
+
+/// `PlayFab`'s codes for a fault that may pass: the six its documentation
+/// calls safe to retry, and those of Xbox Live's faults and of rate limits.
+const MAY_PASS: [&str; 10] = [
     "APIClientRequestRateLimitExceeded",
+    "APIConcurrentRequestLimitExceeded",
+    "ConcurrentEditError",
+    "DataUpdateRateExceeded",
     "DownstreamServiceUnavailable",
     "ExpiredXboxLiveToken",
     "FailedLoginAttemptRateLimitExceeded",
@@ -98,14 +110,26 @@ const MAY_PASS: [&str; 7] = [
     "XboxServiceTooManyRequests",
 ];
 
-/// `PlayFab`'s codes for a fault of the request, or of what `PlayFab` and
-/// Xbox Live have set up between them: they don't judge the account.
-const NOT_THE_ACCOUNT: [&str; 8] = [
+/// `PlayFab`'s codes for a fault of the request or of the title, or of what
+/// `PlayFab` and Xbox Live have set up between them: they don't judge the
+/// account. Whatever is in none of the three lists doesn't say.
+const NOT_THE_ACCOUNT: [&str; 19] = [
+    "APIRequestsDisabledForTitle",
+    "EncryptionKeyMissing",
+    "EvaluationModePlayerCountExceeded",
+    "InvalidAPIEndpoint",
+    "InvalidContentType",
+    "InvalidEntityType",
     "InvalidIdentityProviderId",
     "InvalidParams",
     "InvalidRequest",
     "InvalidTitleId",
     "InvalidXboxLiveToken",
+    "NotAuthenticated",
+    "NotAuthorizedByTitle",
+    "OverLimit",
+    "RequestViewConstraintParamsNotAllowed",
+    "SignedRequestNotAllowed",
     "TitleDeleted",
     "XboxRejectedXSTSExchangeRequest",
     "XboxXASSExchangeFailure",
@@ -119,11 +143,19 @@ enum Says {
     RunAgain,
     /// A service refused a step.
     Refused,
+    /// Xbox Live refused the device, the first request that's signed with
+    /// this PC's time: a wrong clock comes first.
+    DeviceRefused,
+    /// `PlayFab` refused the login, and its answer doesn't say whether it's
+    /// the account.
+    Unclear,
     /// `PlayFab` refused the account, for another reason than a missing
     /// player.
     NotLetIn,
     /// `PlayFab` knows no player of the account.
     NoPlayer,
+    /// `PlayFab` made the account a new player, which it's asked never to.
+    PlayerMade,
 }
 
 /// A value the run saw, as it's looked for in the logs.
@@ -171,6 +203,8 @@ struct Report {
     lines: Vec<String>,
     /// What the gravest failure says; without one, the run is a pass.
     gravest: Option<Says>,
+    /// What `PlayFab` said at the first login of whether the player is new.
+    new_player: Option<bool>,
     /// Every value the run saw.
     seen: Vec<Seen>,
 }
@@ -185,6 +219,24 @@ impl Report {
     fn fail(&mut self, step: &str, says: Says, why: impl fmt::Display) {
         self.gravest = self.gravest.max(Some(says));
         self.say(format!("{step}: FAIL ({why})"));
+    }
+
+    /// Says that `PlayFab` knows a player of the account, by whether it
+    /// `is_new`.
+    fn player(&mut self, is_new: Option<bool>) {
+        let step = "player at PlayFab";
+        self.new_player = is_new;
+        match is_new {
+            Some(false) => self.say(format!("{step}: yes, and not a new one")),
+            Some(true) => self.fail(
+                step,
+                Says::PlayerMade,
+                "PlayFab made a new one, although it was asked for none",
+            ),
+            None => self.say(format!(
+                "{step}: yes; its answer doesn't say whether it's a new one"
+            )),
+        }
     }
 
     /// Notes a value to look for in the logs. An empty one is in every line.
@@ -276,35 +328,42 @@ async fn check(
         Ok(session) => session,
         // The fact alone: what it means depends on whether the account has
         // played, which only the user knows ([`conclude`]). It's no pass.
-        Err(BedrockSessionError::NoPlayer) => {
+        Err(failure) if failure.error == BedrockSessionError::NoPlayer => {
             report.gravest = Some(Says::NoPlayer);
             return report.say("player at PlayFab: NONE (PlayFab answered AccountNotFound)");
         }
-        Err(error) => {
-            if let BedrockSessionError::Failed(Failure::Unexpected { endpoint, .. }) = &error
-                && *endpoint == Endpoint::BedrockSession
-            {
-                report.say("player at PlayFab: yes");
+        Err(failure) => {
+            // The one request behind `PlayFab`'s login.
+            if failure.endpoint == Endpoint::BedrockSession {
+                report.player(failure.new_player);
             }
-            return report.fail(step, session_says(&error), session_label(&error));
+            return report.fail(step, session_says(&failure), failure);
         }
     };
     report.saw(session.header.expose_secret());
-    report.say("player at PlayFab: yes");
+    report.player(session.new_player);
     let left = about(elapsed(clock.now(), session.expires_at));
     report.say(format!("{step}: pass, good for {left}"));
 
     // The fleet will sign in from an account's one device again and again. The
     // account got in a moment ago, so nothing here says that it doesn't.
     let step = "the same device once more";
+    let made = "PlayFab made a new player, although it was asked for none";
     match provider.bedrock_session(&tokens.access, &device).await {
         Ok(again) => {
             report.saw(again.header.expose_secret());
-            report.say(format!("{step}: pass"));
+            if again.new_player == Some(true) {
+                report.fail(step, Says::PlayerMade, made);
+            } else {
+                report.say(format!("{step}: pass"));
+            }
         }
-        Err(error) => {
-            let says = session_says(&error).min(Says::Refused);
-            report.fail(step, says, session_label(&error));
+        Err(failure) => {
+            if failure.new_player == Some(true) {
+                report.fail(step, Says::PlayerMade, made);
+            }
+            let says = session_says(&failure).min(Says::Refused);
+            report.fail(step, says, failure);
         }
     }
 
@@ -321,7 +380,7 @@ async fn sign_in(
     let flow = match provider.start_device_flow().await {
         Ok(flow) => flow,
         Err(failure) => {
-            report.fail(step, says(&failure), label(&failure));
+            report.fail(step, says(&failure), label(Endpoint::DeviceCode, &failure));
             return None;
         }
     };
@@ -342,7 +401,7 @@ async fn sign_in(
     let first = match wait_for_answer(poll, &flow, Instant::now() + wait).await.0 {
         Waited::Outcome(PollOutcome::Authorized(tokens)) => tokens,
         Waited::Failed(failure) => {
-            report.fail(step, says(&failure), label(&failure));
+            report.fail(step, says(&failure), label(Endpoint::Poll, &failure));
             return None;
         }
         other => {
@@ -362,7 +421,7 @@ async fn sign_in(
             Some(second)
         }
         Err(RefreshError::Failed(failure)) => {
-            report.fail(step, says(&failure), label(&failure));
+            report.fail(step, says(&failure), label(Endpoint::Refresh, &failure));
             None
         }
         Err(refused @ RefreshError::InvalidGrant) => {
@@ -461,8 +520,25 @@ fn conclude(report: &mut Report, app: BedrockClient) {
     const HAS_PLAYED: &str = "  If this account HAS played Minecraft Bedrock: it DOES NOT GET \
                               THROUGH this way. Stop here: nothing more is built until you have \
                               decided.";
+    const THE_CLOCK: &str = "  First look at this PC's clock. If it's wrong, set it right and run \
+                             `just test-ms-account-bedrock` again.";
     let lines: &[&str] = match (report.gravest, app) {
-        (None, _) => &["RESULT: PASS. This account gets through, and no player was made for it."],
+        (None, BedrockClient::Android) if report.new_player == Some(false) => {
+            &["RESULT: PASS. This account gets through, and no player was made for it."]
+        }
+        (None, BedrockClient::Android) => &[
+            "RESULT: PASS. This account gets through. PlayFab's answer doesn't say whether it \
+             made a player; the check asked for none.",
+        ],
+        (None, BedrockClient::Nintendo) => &[
+            "RESULT: ONLY AS THE SWITCH'S APP. This account gets through that way, but it isn't \
+             how the server signs in. Show both reports.",
+        ],
+        (Some(Says::PlayerMade), _) => &[
+            "RESULT: A PLAYER WAS MADE. PlayFab made a new one for this account, although the \
+             check asked for none (see the FAIL line).",
+            "  Stop here and show this report: nothing more is built until you have decided.",
+        ],
         (Some(Says::NoPlayer), _) => &[
             "RESULT: NO PLAYER. PlayFab knows none of this account, and the check made none.",
             HAS_PLAYED,
@@ -474,9 +550,27 @@ fn conclude(report: &mut Report, app: BedrockClient) {
              player (see the FAIL line).",
             HAS_PLAYED,
         ],
+        (Some(Says::Unclear), _) => &[
+            "RESULT: PLAYFAB REFUSED, and its answer doesn't say whether it's the account (see \
+             the FAIL line).",
+            "  Show this report before you decide anything.",
+        ],
         (Some(Says::RunAgain), _) => &[
             "RESULT: RUN IT AGAIN. What failed says nothing about the account (see the FAIL line).",
             "  Run the same check again later. If the same line fails again, show both reports.",
+        ],
+        (Some(Says::DeviceRefused), BedrockClient::Android) => &[
+            "RESULT: FAILED. Xbox Live refused a request that is signed with this PC's time (see \
+             the FAIL line).",
+            THE_CLOCK,
+            "  Only if it was right, to compare: run `just test-ms-account-bedrock nintendo` \
+             once, and show both reports.",
+        ],
+        (Some(Says::DeviceRefused), BedrockClient::Nintendo) => &[
+            "RESULT: FAILED as the Switch's app. Xbox Live refused a request that is signed with \
+             this PC's time (see the FAIL line).",
+            THE_CLOCK,
+            "  If it was right: show both reports.",
         ],
         (Some(Says::Refused), BedrockClient::Android) => &[
             "RESULT: FAILED. A service refused a step (see the FAIL line).",
@@ -538,15 +632,16 @@ fn length(name: &str) -> &'static str {
     }
 }
 
-/// `failure` as a fixed text, with the status it came with where no code says
-/// more. An OAuth code is named only if it's a known one.
-fn label(failure: &Failure) -> String {
+/// `failure` at `endpoint` as a fixed text, with the request's name and the
+/// status it came with where no code says more. An OAuth code is named only if
+/// it's a known one.
+fn label(endpoint: Endpoint, failure: &Failure) -> String {
     match failure {
         Failure::Unexpected {
-            endpoint,
             rule: Rule::OAuthCode(code),
+            ..
         } if !KNOWN_OAUTH.contains(&code.as_str()) => format!("{endpoint}: another code"),
-        _ => failure.to_string(),
+        _ => failure.at(endpoint),
     }
 }
 
@@ -557,7 +652,7 @@ fn says(failure: &Failure) -> Says {
         return Says::RunAgain;
     };
     let refused = match rule {
-        Rule::Status(status) | Rule::AnotherCode { status } => {
+        Rule::Status(status) | Rule::AnotherCode { status, .. } => {
             matches!(*status, 400..=499) && !matches!(*status, 408 | 409 | 429)
         }
         Rule::ServiceCode(code) if NOT_THE_ACCOUNT.contains(&code.as_str()) => {
@@ -576,15 +671,18 @@ fn says(failure: &Failure) -> Says {
         | Rule::Malformed(_)
         | Rule::LinkNotAllowed => false,
     };
+    let judged = matches!(rule, Rule::ServiceCode(code) if THE_ACCOUNT.contains(&code.as_str()));
     match endpoint {
         _ if !refused => Says::RunAgain,
-        Endpoint::PlayFabLogin => Says::NotLetIn,
+        Endpoint::PlayFabLogin if judged => Says::NotLetIn,
+        Endpoint::PlayFabLogin => Says::Unclear,
+        Endpoint::XboxDevice => Says::DeviceRefused,
         _ => Says::Refused,
     }
 }
 
-fn session_says(error: &BedrockSessionError) -> Says {
-    match error {
+fn session_says(failure: &BedrockSessionFailure) -> Says {
+    match &failure.error {
         BedrockSessionError::NoPlayer => Says::NoPlayer,
         BedrockSessionError::Xbox(_) => Says::Refused,
         BedrockSessionError::Key(_) => Says::RunAgain,
@@ -599,16 +697,9 @@ fn token_says(error: &MultiplayerError) -> Says {
     }
 }
 
-fn session_label(error: &BedrockSessionError) -> String {
-    match error {
-        BedrockSessionError::Failed(failure) => label(failure),
-        other => other.to_string(),
-    }
-}
-
 fn token_label(error: &MultiplayerError) -> String {
     match error {
-        MultiplayerError::Failed(failure) => label(failure),
+        MultiplayerError::Failed(failure) => label(Endpoint::MultiplayerToken, failure),
         MultiplayerError::SessionRefused => error.to_string(),
     }
 }
@@ -626,7 +717,12 @@ async fn manual_bedrock_sign_in() {
     let mut report = Report::default();
 
     whole(&provider, &keys, clock.as_ref(), app, &mut report).await;
-    assert!(report.gravest.is_none(), "not a pass: see RESULT above");
+    assert!(is_pass(&report, app), "not a pass: see RESULT above");
+}
+
+/// Whether the run ends green: only as the app the server signs in as.
+fn is_pass(report: &Report, app: BedrockClient) -> bool {
+    report.gravest.is_none() && app == BedrockClient::Android
 }
 
 // --- The tests of what it prints -----------------------------------------------
@@ -662,9 +758,10 @@ type Answers<T> = Box<dyn Fn(usize) -> T + Send + Sync>;
 /// A provider that answers what it's told, and signs a token for whichever
 /// key it's asked for.
 struct Scripted {
+    start: Answers<Result<(), Failure>>,
     poll: Answers<Result<PollOutcome, Failure>>,
     refresh: Answers<Result<MicrosoftTokens, RefreshError>>,
-    session: Answers<Result<BedrockSession, BedrockSessionError>>,
+    session: Answers<Result<BedrockSession, BedrockSessionFailure>>,
     token: Answers<Result<(), MultiplayerError>>,
     /// Claims that stand in the token in place of the good ones.
     claims: Value,
@@ -698,13 +795,37 @@ fn session() -> BedrockSession {
     BedrockSession {
         header: SessionHeader::try_from(secret(&format!("MCToken {SESSION}"))).unwrap(),
         expires_at: after(23 * 60 + 10),
+        new_player: Some(false),
     }
+}
+
+/// A session whose login said `new_player`.
+fn session_with(new_player: Option<bool>) -> BedrockSession {
+    BedrockSession {
+        new_player,
+        ..session()
+    }
+}
+
+/// A session that wasn't started: it ended at `endpoint`.
+fn ended(endpoint: Endpoint, error: impl Into<BedrockSessionError>) -> BedrockSessionFailure {
+    BedrockSessionFailure {
+        endpoint,
+        error: error.into(),
+        new_player: (endpoint == Endpoint::BedrockSession).then_some(false),
+    }
+}
+
+/// An account that `PlayFab` knows no player of.
+fn no_player() -> BedrockSessionFailure {
+    ended(Endpoint::PlayFabLogin, BedrockSessionError::NoPlayer)
 }
 
 impl Default for Scripted {
     /// An account that plays Bedrock.
     fn default() -> Self {
         Self {
+            start: Box::new(|_| Ok(())),
             poll: Box::new(|_| Ok(PollOutcome::Authorized(tokens(ACCESS, REFRESH)))),
             refresh: Box::new(|_| Ok(tokens(NEW_ACCESS, NEW_REFRESH))),
             session: Box::new(|_| Ok(session())),
@@ -722,6 +843,7 @@ impl Default for Scripted {
 #[async_trait]
 impl BedrockAuthProvider for Scripted {
     async fn start_device_flow(&self) -> Result<DeviceFlow, Failure> {
+        (self.start)(0)?;
         Ok(DeviceFlow {
             code: DeviceCode::try_from(secret(FLOW_CODE)).unwrap(),
             user_code: UserCode::try_from(USER_CODE).unwrap(),
@@ -744,7 +866,7 @@ impl BedrockAuthProvider for Scripted {
         &self,
         _access: &MsAccessToken,
         _device: &BedrockDevice,
-    ) -> Result<BedrockSession, BedrockSessionError> {
+    ) -> Result<BedrockSession, BedrockSessionFailure> {
         tokio::time::sleep(self.delay).await;
         (self.session)(self.sessions.fetch_add(1, Ordering::Relaxed))
     }
@@ -876,7 +998,7 @@ async fn an_account_with_a_player_goes_through_the_whole_check() {
         [
             "sign-in: pass",
             "refresh: pass (a new refresh token: yes)",
-            "player at PlayFab: yes",
+            "player at PlayFab: yes, and not a new one",
             "Minecraft session: pass, good for about 23 h",
             "the same device once more: pass",
             "multiplayer token: pass, good for about 4 h; its own end: the same",
@@ -926,7 +1048,7 @@ async fn the_checks_report_never_holds_a_value_it_read() {
 #[tokio::test(start_paused = true)]
 async fn an_account_without_a_player_ends_the_check_with_an_answer() {
     let report = run(&Scripted {
-        session: Box::new(|_| Err(BedrockSessionError::NoPlayer)),
+        session: Box::new(|_| Err(no_player())),
         ..Scripted::default()
     })
     .await;
@@ -953,9 +1075,9 @@ async fn result(scripted: &Scripted, app: BedrockClient) -> Vec<String> {
 }
 
 /// A provider whose every session is refused with `error`.
-fn refusing(error: impl Fn() -> BedrockSessionError + Send + Sync + 'static) -> Scripted {
+fn refusing(failure: impl Fn() -> BedrockSessionFailure + Send + Sync + 'static) -> Scripted {
     Scripted {
-        session: Box::new(move |_| Err(error())),
+        session: Box::new(move |_| Err(failure())),
         ..Scripted::default()
     }
 }
@@ -983,7 +1105,7 @@ async fn the_result_without_a_player_says_what_it_means_for_an_account_that_has_
     #[case] app: BedrockClient,
 ) {
     let scripted = Scripted {
-        session: Box::new(|_| Err(BedrockSessionError::NoPlayer)),
+        session: Box::new(|_| Err(no_player())),
         ..Scripted::default()
     };
 
@@ -998,15 +1120,11 @@ async fn the_result_without_a_player_says_what_it_means_for_an_account_that_has_
 }
 
 #[rstest]
-#[case::banned(known("AccountBanned"))]
-#[case::deleted(known("AccountDeleted"))]
-#[case::no_new_player(known("PlayerCreationDisabled"))]
-#[case::not_authorized(known("NotAuthorized"))]
-#[case::a_code_nobody_knows(Rule::AnotherCode { status: 400 })]
-#[case::a_status(Rule::Status(403))]
 #[tokio::test(start_paused = true)]
-async fn the_result_of_a_refusal_at_playfab_says_it_too(#[case] rule: Rule) {
-    let scripted = refusing(move || failure(Endpoint::PlayFabLogin, rule.clone()).into());
+async fn the_result_of_a_refusal_that_is_about_the_account_says_it_too(
+    #[values("AccountBanned", "AccountDeleted")] code: &'static str,
+) {
+    let scripted = refusing(move || at_playfab(known(code)));
 
     assert_eq!(
         result(&scripted, BedrockClient::Android).await,
@@ -1017,34 +1135,69 @@ async fn the_result_of_a_refusal_at_playfab_says_it_too(#[case] rule: Rule) {
     );
 }
 
+/// The user stops the work for an account that isn't let in, so no answer may
+/// say so that could be about anything else.
+#[rstest]
+#[case::a_code_nobody_knows(|| Rule::AnotherCode { status: 400, number: Some(1499) })]
+#[case::one_without_a_number(|| Rule::AnotherCode { status: 401, number: None })]
+#[case::forbidden(|| Rule::Status(403))]
+#[case::no_such_page(|| Rule::Status(404))]
+#[case::too_large(|| Rule::Status(413))]
+#[case::too_long_an_address(|| Rule::Status(414))]
+#[case::no_new_players(|| known("PlayerCreationDisabled"))]
+#[case::a_bad_login(|| known("NotAuthorized"))]
+#[case::nothing_of_that_name(|| known("ProfileDoesNotExist"))]
+#[case::playfab_doesnt_know(|| known("UnknownError"))]
+#[tokio::test(start_paused = true)]
+async fn a_refusal_that_doesnt_say_whether_its_the_account_has_a_result_of_its_own(
+    #[case] rule: fn() -> Rule,
+) {
+    for app in [BedrockClient::Android, BedrockClient::Nintendo] {
+        let scripted = refusing(move || at_playfab(rule()));
+
+        assert_eq!(
+            result(&scripted, app).await,
+            [
+                "RESULT: PLAYFAB REFUSED, and its answer doesn't say whether it's the account (see the FAIL line).",
+                "  Show this report before you decide anything.",
+            ]
+        );
+    }
+}
+
 /// What may pass, or is no refusal at all, wherever it happens: the user
 /// must neither stop the work for it nor sign in a second time as another
 /// app.
 #[rstest]
-#[case::rate_limited(|| Failure::RateLimited)]
-#[case::a_server_error(|| Failure::Unavailable { status: 503 })]
-#[case::no_answer_in_time(|| Failure::TimedOut)]
-#[case::no_connection(|| Failure::Unreachable)]
-#[case::a_certificate(|| Failure::Certificate)]
+#[case::rate_limited(|| ended(Endpoint::XboxSisu, Failure::RateLimited))]
+#[case::a_server_error(|| ended(Endpoint::PlayFabLogin, Failure::Unavailable { status: 503 }))]
+#[case::no_answer_in_time(|| ended(Endpoint::XstsPlayFab, Failure::TimedOut))]
+#[case::no_connection(|| ended(Endpoint::PlayFabLogin, Failure::Unreachable))]
+#[case::the_device_without_one(|| ended(Endpoint::XboxDevice, Failure::Unreachable))]
+#[case::a_busy_device(|| at(Endpoint::XboxDevice, Rule::Status(408)))]
+#[case::a_certificate(|| ended(Endpoint::BedrockSession, Failure::Certificate))]
 #[case::playfabs_rate_limit(|| at_playfab(known("APIClientRequestRateLimitExceeded")))]
+#[case::playfabs_other_limit(|| at_playfab(known("APIConcurrentRequestLimitExceeded")))]
 #[case::playfabs_login_limit(|| at_playfab(known("FailedLoginAttemptRateLimitExceeded")))]
+#[case::two_edits_at_once(|| at_playfab(known("ConcurrentEditError")))]
+#[case::too_many_updates(|| at_playfab(known("DataUpdateRateExceeded")))]
 #[case::xboxs_rate_limit(|| at_playfab(known("XboxServiceTooManyRequests")))]
 #[case::playfab_unavailable(|| at_playfab(known("ServiceUnavailable")))]
 #[case::a_service_behind_playfab(|| at_playfab(known("DownstreamServiceUnavailable")))]
 #[case::playfab_without_xbox(|| at_playfab(known("XboxInaccessible")))]
 #[case::a_token_that_ran_out(|| at_playfab(known("ExpiredXboxLiveToken")))]
 #[case::a_request_timeout(|| at_playfab(Rule::Status(408)))]
-#[case::a_conflict(|| at_playfab(Rule::AnotherCode { status: 409 }))]
+#[case::a_conflict(|| at_playfab(Rule::AnotherCode { status: 409, number: Some(1499) }))]
 #[case::a_redirect(|| at_playfab(Rule::Status(302)))]
 #[case::an_answer_without_a_ticket(|| at_playfab(Rule::Missing("SessionTicket")))]
 #[case::an_answer_nobody_can_read(|| at_playfab(Rule::NotJson))]
-#[case::the_session_unread(|| failure(Endpoint::BedrockSession, Rule::Malformed("validUntil")))]
+#[case::the_session_unread(|| at(Endpoint::BedrockSession, Rule::Malformed("validUntil")))]
 #[tokio::test(start_paused = true)]
-async fn the_result_of_a_fault_that_may_pass_is_to_run_it_again(#[case] error: fn() -> Failure) {
+async fn the_result_of_a_fault_that_may_pass_is_to_run_it_again(
+    #[case] error: fn() -> BedrockSessionFailure,
+) {
     for app in [BedrockClient::Android, BedrockClient::Nintendo] {
-        let scripted = refusing(move || error().into());
-
-        assert_eq!(result(&scripted, app).await, RUN_IT_AGAIN);
+        assert_eq!(result(&refusing(error), app).await, RUN_IT_AGAIN);
     }
 }
 
@@ -1075,24 +1228,40 @@ async fn the_result_of_a_sign_in_that_wasnt_finished_is_to_run_it_again(
 }
 
 #[rstest]
-#[case::xbox(|| BedrockSessionError::Xbox(XboxRefusal::ChildAccount))]
-#[case::an_xbox_code(|| failure(Endpoint::XstsPlayFab, Rule::XboxCode(2_148_916_262)).into())]
-#[case::before_playfab(|| failure(Endpoint::XboxSisu, Rule::Status(400)).into())]
-#[case::the_request_at_playfab(|| at_playfab(known("InvalidParams")).into())]
-#[case::the_provider_at_playfab(|| at_playfab(known("InvalidIdentityProviderId")).into())]
-#[case::the_form_at_playfab(|| at_playfab(known("InvalidRequest")).into())]
-#[case::the_title_at_playfab(|| at_playfab(known("InvalidTitleId")).into())]
-#[case::the_token_at_playfab(|| at_playfab(known("InvalidXboxLiveToken")).into())]
-#[case::no_such_title(|| at_playfab(known("TitleDeleted")).into())]
-#[case::a_refused_exchange(|| at_playfab(known("XboxRejectedXSTSExchangeRequest")).into())]
-#[case::a_failed_exchange(|| at_playfab(known("XboxXASSExchangeFailure")).into())]
-#[case::behind_playfab(|| failure(Endpoint::BedrockSession, Rule::Status(403)).into())]
+#[case::xbox(|| {
+    ended(Endpoint::XstsPlayFab, BedrockSessionError::Xbox(XboxRefusal::ChildAccount))
+})]
+#[case::an_xbox_code(|| at(Endpoint::XstsPlayFab, Rule::XboxCode(2_148_916_262)))]
+#[case::before_playfab(|| at(Endpoint::XboxSisu, Rule::Status(400)))]
+#[case::the_request_at_playfab(|| at_playfab(known("InvalidParams")))]
+#[case::the_provider_at_playfab(|| at_playfab(known("InvalidIdentityProviderId")))]
+#[case::the_form_at_playfab(|| at_playfab(known("InvalidRequest")))]
+#[case::the_title_at_playfab(|| at_playfab(known("InvalidTitleId")))]
+#[case::the_token_at_playfab(|| at_playfab(known("InvalidXboxLiveToken")))]
+#[case::no_such_title(|| at_playfab(known("TitleDeleted")))]
+#[case::a_refused_exchange(|| at_playfab(known("XboxRejectedXSTSExchangeRequest")))]
+#[case::a_failed_exchange(|| at_playfab(known("XboxXASSExchangeFailure")))]
+#[case::a_key_of_the_titles(|| at_playfab(known("EncryptionKeyMissing")))]
+#[case::a_title_on_trial(|| at_playfab(known("EvaluationModePlayerCountExceeded")))]
+#[case::a_view_we_may_not_ask(|| at_playfab(known("RequestViewConstraintParamsNotAllowed")))]
+#[case::a_signature_it_doesnt_take(|| at_playfab(known("SignedRequestNotAllowed")))]
+#[case::a_title_without_requests(|| at_playfab(known("APIRequestsDisabledForTitle")))]
+#[case::another_address(|| at_playfab(known("InvalidAPIEndpoint")))]
+#[case::the_content_type(|| at_playfab(known("InvalidContentType")))]
+#[case::the_entity_type(|| at_playfab(known("InvalidEntityType")))]
+#[case::no_ticket(|| at_playfab(known("NotAuthenticated")))]
+#[case::the_titles_policy(|| at_playfab(known("NotAuthorizedByTitle")))]
+#[case::the_titles_limits(|| at_playfab(known("OverLimit")))]
+#[case::behind_playfab(|| at(Endpoint::BedrockSession, Rule::Status(403)))]
+#[case::playfabs_word_from_another_service(
+    || at(Endpoint::BedrockSession, known("AccountBanned"))
+)]
 #[case::a_code_behind_playfab(
-    || failure(Endpoint::BedrockSession, Rule::AnotherCode { status: 400 }).into()
+    || at(Endpoint::BedrockSession, Rule::AnotherCode { status: 400, number: None })
 )]
 #[tokio::test(start_paused = true)]
 async fn only_the_result_of_a_services_refusal_names_the_switchs_app(
-    #[case] error: fn() -> BedrockSessionError,
+    #[case] error: fn() -> BedrockSessionFailure,
 ) {
     assert_eq!(
         result(&refusing(error), BedrockClient::Android).await,
@@ -1107,6 +1276,181 @@ async fn only_the_result_of_a_services_refusal_names_the_switchs_app(
             "RESULT: FAILED as the Switch's app. A service refused a step (see the FAIL line). Show both reports."
         ]
     );
+}
+
+/// A wrong clock fails there, and as the Switch's app just the same: a second
+/// sign-in would tell nothing.
+#[rstest]
+#[case::by_a_status(|| at(Endpoint::XboxDevice, Rule::Status(400)))]
+#[case::by_a_code(|| at(Endpoint::XboxDevice, Rule::XboxCode(2_148_916_227)))]
+#[tokio::test(start_paused = true)]
+async fn the_result_of_a_refused_device_names_the_clock_first(
+    #[case] error: fn() -> BedrockSessionFailure,
+) {
+    assert_eq!(
+        result(&refusing(error), BedrockClient::Android).await,
+        [
+            "RESULT: FAILED. Xbox Live refused a request that is signed with this PC's time (see the FAIL line).",
+            "  First look at this PC's clock. If it's wrong, set it right and run `just test-ms-account-bedrock` again.",
+            "  Only if it was right, to compare: run `just test-ms-account-bedrock nintendo` once, and show both reports.",
+        ]
+    );
+    assert_eq!(
+        result(&refusing(error), BedrockClient::Nintendo).await,
+        [
+            "RESULT: FAILED as the Switch's app. Xbox Live refused a request that is signed with this PC's time (see the FAIL line).",
+            "  First look at this PC's clock. If it's wrong, set it right and run `just test-ms-account-bedrock` again.",
+            "  If it was right: show both reports.",
+        ]
+    );
+}
+
+/// The server signs in as Android's app, so this is no pass, and the run
+/// doesn't end green either.
+#[tokio::test(start_paused = true)]
+async fn the_result_of_getting_through_as_the_switchs_app_is_no_pass() {
+    let scripted = Scripted::default();
+
+    assert_eq!(
+        result(&scripted, BedrockClient::Nintendo).await,
+        [
+            "RESULT: ONLY AS THE SWITCH'S APP. This account gets through that way, but it isn't how the server signs in. Show both reports."
+        ]
+    );
+    let report = run_whole(&scripted, BedrockClient::Nintendo).await;
+    assert!(!is_pass(&report, BedrockClient::Nintendo));
+    assert!(is_pass(&report, BedrockClient::Android));
+}
+
+// --- A new player --------------------------------------------------------------
+
+const A_PLAYER_WAS_MADE: [&str; 2] = [
+    "RESULT: A PLAYER WAS MADE. PlayFab made a new one for this account, although the check asked for none (see the FAIL line).",
+    "  Stop here and show this report: nothing more is built until you have decided.",
+];
+
+/// The check goes on: it sends what it always sends.
+#[tokio::test(start_paused = true)]
+async fn a_player_that_was_made_is_a_stop_for_either_app() {
+    for app in [BedrockClient::Android, BedrockClient::Nintendo] {
+        let scripted = Scripted {
+            session: Box::new(|_| Ok(session_with(Some(true)))),
+            ..Scripted::default()
+        };
+
+        let report = run_whole(&scripted, app).await;
+
+        let lines = lines(&report);
+        assert_eq!(
+            lines[2..5],
+            [
+                "player at PlayFab: FAIL (PlayFab made a new one, although it was asked for none)",
+                "Minecraft session: pass, good for about 23 h",
+                "the same device once more: FAIL (PlayFab made a new player, although it was asked for none)",
+            ]
+        );
+        assert_eq!(lines[lines.len() - 2..], A_PLAYER_WAS_MADE);
+        assert_eq!(scripted.asked.lock().unwrap().len(), 2);
+        assert!(!is_pass(&report, app));
+    }
+}
+
+#[rstest]
+#[case::behind_a_refusal(
+    |_| Err(BedrockSessionFailure {
+        new_player: Some(true),
+        ..at(Endpoint::BedrockSession, Rule::Status(403))
+    })
+)]
+#[case::the_second_time(
+    |before| Ok(session_with(Some(before == 1)))
+)]
+#[case::the_second_time_behind_a_fault(
+    |before| if before == 0 {
+        Ok(session())
+    } else {
+        Err(BedrockSessionFailure {
+            new_player: Some(true),
+            ..ended(Endpoint::BedrockSession, Failure::TimedOut)
+        })
+    }
+)]
+#[tokio::test(start_paused = true)]
+async fn a_player_that_was_made_is_the_result_whatever_fails_behind_it(
+    #[case] session: fn(usize) -> Result<BedrockSession, BedrockSessionFailure>,
+) {
+    let scripted = Scripted {
+        session: Box::new(session),
+        ..Scripted::default()
+    };
+
+    assert_eq!(
+        result(&scripted, BedrockClient::Android).await,
+        A_PLAYER_WAS_MADE
+    );
+}
+
+/// The second session's own token is looked for in the logs, and its own
+/// failure is said, as if no player had been made.
+#[tokio::test(start_paused = true)]
+async fn a_player_made_the_second_time_hides_nothing_else() {
+    const SECOND: &str = "afkfleet-check-second-session";
+    let started = run(&Scripted {
+        session: Box::new(|before| {
+            let header = [SESSION, SECOND][before];
+            Ok(BedrockSession {
+                header: SessionHeader::try_from(secret(&format!("MCToken {header}"))).unwrap(),
+                ..session_with(Some(before == 1))
+            })
+        }),
+        ..Scripted::default()
+    })
+    .await;
+    let failed = run(&Scripted {
+        session: Box::new(|before| {
+            if before == 0 {
+                Ok(session())
+            } else {
+                Err(BedrockSessionFailure {
+                    new_player: Some(true),
+                    ..at(Endpoint::BedrockSession, Rule::Status(403))
+                })
+            }
+        }),
+        ..Scripted::default()
+    })
+    .await;
+
+    assert!(started.seen.iter().any(|seen| seen.text().contains(SECOND)));
+    assert_eq!(
+        lines(&failed)[4..6],
+        [
+            "the same device once more: FAIL (PlayFab made a new player, although it was asked for none)",
+            "the same device once more: FAIL (bedrock session: status 403)",
+        ]
+    );
+}
+
+/// "No player was made" is measured, or it isn't said.
+#[tokio::test(start_paused = true)]
+async fn a_pass_says_so_where_playfab_didnt_tell_whether_a_player_is_new() {
+    let scripted = Scripted {
+        session: Box::new(|_| Ok(session_with(None))),
+        ..Scripted::default()
+    };
+
+    let report = run_whole(&scripted, BedrockClient::Android).await;
+
+    let lines = lines(&report);
+    assert_eq!(
+        lines[2],
+        "player at PlayFab: yes; its answer doesn't say whether it's a new one"
+    );
+    assert_eq!(
+        lines[lines.len() - 1],
+        "RESULT: PASS. This account gets through. PlayFab's answer doesn't say whether it made a player; the check asked for none."
+    );
+    assert!(is_pass(&report, BedrockClient::Android));
 }
 
 #[rstest]
@@ -1137,11 +1481,13 @@ async fn a_refusal_at_any_other_step_is_one_too(#[case] scripted: Scripted) {
 /// The account got in a moment before, so the second time can't say that it
 /// doesn't.
 #[rstest]
-#[case::banned(|| at_playfab(known("AccountBanned")).into())]
-#[case::no_player(|| BedrockSessionError::NoPlayer)]
+#[case::banned(|| at_playfab(known("AccountBanned")))]
+#[case::no_player(no_player)]
+#[case::unclear(|| at_playfab(Rule::Status(403)))]
+#[case::the_device(|| at(Endpoint::XboxDevice, Rule::Status(400)))]
 #[tokio::test(start_paused = true)]
 async fn a_second_session_never_says_that_the_account_isnt_let_in(
-    #[case] error: fn() -> BedrockSessionError,
+    #[case] error: fn() -> BedrockSessionFailure,
 ) {
     let scripted = Scripted {
         session: Box::new(move |before| {
@@ -1165,7 +1511,7 @@ async fn a_second_session_never_says_that_the_account_isnt_let_in(
 #[tokio::test(start_paused = true)]
 async fn the_gravest_failure_makes_the_result() {
     let scripted =
-        |session_fails: fn() -> BedrockSessionError, token_fails: fn() -> Failure| Scripted {
+        |session_fails: fn() -> BedrockSessionFailure, token_fails: fn() -> Failure| Scripted {
             session: Box::new(move |before| {
                 if before == 0 {
                     Ok(session())
@@ -1179,9 +1525,9 @@ async fn the_gravest_failure_makes_the_result() {
     let refused = || failure(Endpoint::MultiplayerToken, Rule::Status(403));
 
     for scripted in [
-        scripted(|| Failure::TimedOut.into(), refused),
+        scripted(|| ended(Endpoint::XboxSisu, Failure::TimedOut), refused),
         scripted(
-            || failure(Endpoint::XboxSisu, Rule::Status(403)).into(),
+            || at(Endpoint::XboxSisu, Rule::Status(403)),
             || Failure::TimedOut,
         ),
     ] {
@@ -1358,38 +1704,41 @@ async fn an_approval_in_the_last_seconds_still_gets_through() {
 
 #[rstest]
 #[case::xbox(
-    || BedrockSessionError::Xbox(XboxRefusal::ChildAccount),
-    &["Minecraft session: FAIL (Xbox Live refused the account: a child's account must be added to a Microsoft family)"]
+    || ended(Endpoint::XstsPlayFab, BedrockSessionError::Xbox(XboxRefusal::ChildAccount)),
+    &["Minecraft session: FAIL (xsts playfab: Xbox Live refused the account: a child's account must be added to a Microsoft family)"]
 )]
 #[case::a_known_code(
-    || failure(Endpoint::PlayFabLogin, known("PlayerCreationDisabled")).into(),
+    || at_playfab(known("PlayerCreationDisabled")),
     &["Minecraft session: FAIL (playfab login: service code PlayerCreationDisabled)"]
 )]
 #[case::another_code(
-    || failure(Endpoint::PlayFabLogin, Rule::AnotherCode { status: 400 }).into(),
+    || at_playfab(Rule::AnotherCode { status: 400, number: Some(1499) }),
+    &["Minecraft session: FAIL (playfab login: another code 1499, status 400)"]
+)]
+#[case::another_code_without_a_number(
+    || at_playfab(Rule::AnotherCode { status: 400, number: None }),
     &["Minecraft session: FAIL (playfab login: another code, status 400)"]
 )]
 #[case::behind_playfab(
-    || failure(Endpoint::BedrockSession, Rule::Status(403)).into(),
+    || at(Endpoint::BedrockSession, Rule::Status(403)),
     &[
-        "player at PlayFab: yes",
+        "player at PlayFab: yes, and not a new one",
         "Minecraft session: FAIL (bedrock session: status 403)",
     ]
 )]
-#[case::no_connection(
-    || Failure::Unreachable.into(),
-    &["Minecraft session: FAIL (Microsoft's servers can't be reached)"]
+#[case::no_answer_behind_playfab(
+    || ended(Endpoint::BedrockSession, Failure::TimedOut),
+    &[
+        "player at PlayFab: yes, and not a new one",
+        "Minecraft session: FAIL (bedrock session: Microsoft didn't answer in time)",
+    ]
 )]
 #[tokio::test(start_paused = true)]
 async fn a_refused_session_is_named_by_a_fixed_text(
-    #[case] error: fn() -> BedrockSessionError,
+    #[case] error: fn() -> BedrockSessionFailure,
     #[case] expected: &[&str],
 ) {
-    let report = run(&Scripted {
-        session: Box::new(move |_| Err(error())),
-        ..Scripted::default()
-    })
-    .await;
+    let report = run(&refusing(error)).await;
 
     assert!(report.gravest.is_some());
     let lines = lines(&report);
@@ -1397,12 +1746,77 @@ async fn a_refused_session_is_named_by_a_fixed_text(
     assert_eq!(lines[2..], *expected);
 }
 
+/// Five requests are behind the line of a session, and none of these failures
+/// says by itself which one it was.
+#[rstest]
+#[tokio::test(start_paused = true)]
+async fn a_failure_that_could_be_any_requests_is_said_with_its_name(
+    #[values(
+        (Endpoint::XboxDevice, "xbox device"),
+        (Endpoint::XboxSisu, "xbox sisu"),
+        (Endpoint::XstsPlayFab, "xsts playfab"),
+        (Endpoint::PlayFabLogin, "playfab login"),
+        (Endpoint::BedrockSession, "bedrock session")
+    )]
+    request: (Endpoint, &str),
+    #[values(
+        (Failure::Unreachable, "Microsoft's servers can't be reached"),
+        (Failure::Certificate, "Microsoft's TLS certificate was refused"),
+        (Failure::TimedOut, "Microsoft didn't answer in time"),
+        (Failure::RateLimited, "Microsoft is rate limiting the server"),
+        (Failure::Unavailable { status: 503 }, "Microsoft answered with server error 503")
+    )]
+    failure: (Failure, &str),
+) {
+    let ((endpoint, name), (failure, text)) = (request, failure);
+
+    let report = run(&refusing(move || ended(endpoint, failure.clone()))).await;
+
+    assert_eq!(
+        *lines(&report).last().unwrap(),
+        format!("Minecraft session: FAIL ({name}: {text})")
+    );
+}
+
+#[rstest]
+#[case::the_start(
+    Scripted { start: Box::new(|_| Err(Failure::Unreachable)), ..Scripted::default() },
+    "sign-in: FAIL (device code: Microsoft's servers can't be reached)"
+)]
+#[case::a_poll(
+    Scripted { poll: Box::new(|_| Err(Failure::Certificate)), ..Scripted::default() },
+    "sign-in: FAIL (poll: Microsoft's TLS certificate was refused)"
+)]
+#[case::the_refresh(
+    Scripted { refresh: Box::new(|_| Err(Failure::TimedOut.into())), ..Scripted::default() },
+    "refresh: FAIL (refresh: Microsoft didn't answer in time)"
+)]
+#[case::a_token(
+    Scripted { token: Box::new(|_| Err(Failure::RateLimited.into())), ..Scripted::default() },
+    "multiplayer token: FAIL (multiplayer token: Microsoft is rate limiting the server)"
+)]
+#[tokio::test(start_paused = true)]
+async fn so_does_a_failure_at_every_other_step(#[case] scripted: Scripted, #[case] line: &str) {
+    let report = run_whole(&scripted, BedrockClient::Android).await;
+
+    assert!(
+        report.lines.iter().any(|said| said == line),
+        "{:#?}",
+        report.lines
+    );
+}
+
 const fn failure(endpoint: Endpoint, rule: Rule) -> Failure {
     Failure::Unexpected { endpoint, rule }
 }
 
-const fn at_playfab(rule: Rule) -> Failure {
-    failure(Endpoint::PlayFabLogin, rule)
+/// A session that ended with an answer that breaks `rule`.
+fn at(endpoint: Endpoint, rule: Rule) -> BedrockSessionFailure {
+    ended(endpoint, failure(endpoint, rule))
+}
+
+fn at_playfab(rule: Rule) -> BedrockSessionFailure {
+    at(Endpoint::PlayFabLogin, rule)
 }
 
 /// A service's known code.
@@ -1417,7 +1831,10 @@ async fn each_failure_is_printed_with_its_own_status() {
             if before == 0 {
                 Ok(session())
             } else {
-                Err(Failure::Unavailable { status: 503 }.into())
+                Err(ended(
+                    Endpoint::XboxSisu,
+                    Failure::Unavailable { status: 503 },
+                ))
             }
         }),
         token: Box::new(|before| {
@@ -1426,7 +1843,10 @@ async fn each_failure_is_printed_with_its_own_status() {
             } else {
                 Err(failure(
                     Endpoint::MultiplayerToken,
-                    Rule::AnotherCode { status: 403 },
+                    Rule::AnotherCode {
+                        status: 403,
+                        number: None,
+                    },
                 )
                 .into())
             }
@@ -1438,7 +1858,7 @@ async fn each_failure_is_printed_with_its_own_status() {
     let lines = lines(&report);
     assert_eq!(
         lines[4],
-        "the same device once more: FAIL (Microsoft answered with server error 503)"
+        "the same device once more: FAIL (xbox sisu: Microsoft answered with server error 503)"
     );
     assert_eq!(
         lines[10],
@@ -1481,7 +1901,10 @@ async fn a_sign_in_that_wasnt_approved_ends_the_check(
     || RefreshError::InvalidGrant,
     "refresh: FAIL (Microsoft refused the refresh token: the account must be linked again)"
 )]
-#[case::failed(|| Failure::RateLimited.into(), "refresh: FAIL (Microsoft is rate limiting the server)")]
+#[case::failed(
+    || Failure::RateLimited.into(),
+    "refresh: FAIL (refresh: Microsoft is rate limiting the server)"
+)]
 #[tokio::test(start_paused = true)]
 async fn a_failed_refresh_ends_the_check(#[case] error: fn() -> RefreshError, #[case] line: &str) {
     let report = run(&Scripted {
@@ -1501,7 +1924,7 @@ async fn what_fails_the_second_time_is_said_and_the_check_goes_on() {
             if before == 0 {
                 Ok(session())
             } else {
-                Err(Failure::TimedOut.into())
+                Err(ended(Endpoint::XstsPlayFab, Failure::TimedOut))
             }
         }),
         token: Box::new(|before| {
@@ -1519,7 +1942,7 @@ async fn what_fails_the_second_time_is_said_and_the_check_goes_on() {
     let lines = lines(&report);
     assert_eq!(
         lines[4],
-        "the same device once more: FAIL (Microsoft didn't answer in time)"
+        "the same device once more: FAIL (xsts playfab: Microsoft didn't answer in time)"
     );
     assert_eq!(lines[9], "our check of the whole token: pass");
     assert_eq!(
@@ -1534,7 +1957,10 @@ async fn a_first_token_that_isnt_given_ends_the_check() {
         token: Box::new(|_| {
             Err(failure(
                 Endpoint::MultiplayerToken,
-                Rule::AnotherCode { status: 403 },
+                Rule::AnotherCode {
+                    status: 403,
+                    number: None,
+                },
             )
             .into())
         }),

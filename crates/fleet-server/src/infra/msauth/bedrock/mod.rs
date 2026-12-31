@@ -32,6 +32,7 @@ mod signing;
 mod wire;
 
 use core::fmt;
+use core::future::Future;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -43,9 +44,10 @@ use fleet_core::system::Clock;
 use reqwest::RequestBuilder;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 use secrecy::{ExposeSecret as _, SecretString};
+use tokio::time::Instant;
 use zeroize::Zeroizing;
 
-use self::answers::SignIn;
+use self::answers::{PlayFabLogin, SignIn};
 pub use self::keys::BedrockKeySource;
 use self::signing::Signer;
 use self::wire::{
@@ -57,8 +59,8 @@ use super::client::{self, BuildError, HttpClient, Timeouts};
 use super::oauth::OAuth;
 use super::{JSON, bounded, exchange, failed, json_body};
 use crate::ports::bedrock_auth::{
-    BedrockAuthProvider, BedrockDevice, BedrockSession, BedrockSessionError, KeyError,
-    LoginPublicKey, MultiplayerError, SessionHeader, SignedToken,
+    BedrockAuthProvider, BedrockDevice, BedrockSession, BedrockSessionError, BedrockSessionFailure,
+    KeyError, LoginPublicKey, MultiplayerError, SessionHeader, SignedToken,
 };
 use crate::ports::msauth::{
     DeviceCode, DeviceFlow, Endpoint, Failure, MicrosoftTokens, MsAccessToken, PollOutcome,
@@ -334,7 +336,7 @@ impl ReqwestBedrockAuth {
     }
 
     /// Request 4: the login at `PlayFab`, which never makes a new player.
-    async fn playfab_login(&self, xbox: &XboxUser) -> Result<SecretString, BedrockSessionError> {
+    async fn playfab_login(&self, xbox: &XboxUser) -> Result<PlayFabLogin, BedrockSessionError> {
         let endpoint = Endpoint::PlayFabLogin;
         let identity = Zeroizing::new(format!(
             "XBL3.0 x={};{}",
@@ -394,6 +396,30 @@ impl ReqwestBedrockAuth {
     }
 }
 
+/// Runs `step`, a session's request to `endpoint`, until the whole session's
+/// bound `ends`. Running out of time drops the request in flight and logs its
+/// one line.
+async fn one_of<T>(
+    endpoint: Endpoint,
+    ends: Instant,
+    step: impl Future<Output = Result<T, BedrockSessionError>> + Send,
+) -> Result<T, BedrockSessionFailure> {
+    tokio::time::timeout_at(ends, step)
+        .await
+        .unwrap_or_else(|_| Err(failed(endpoint, None, Failure::TimedOut.into())))
+        .map_err(|error| ended(endpoint, error))
+}
+
+/// A session that ended at `endpoint`, before anything was said of a new
+/// player.
+const fn ended(endpoint: Endpoint, error: BedrockSessionError) -> BedrockSessionFailure {
+    BedrockSessionFailure {
+        endpoint,
+        error,
+        new_player: None,
+    }
+}
+
 /// Logs that the device's key couldn't sign a request, and returns why.
 fn unsigned(endpoint: Endpoint, error: KeyError) -> BedrockSessionError {
     failed(endpoint, None, error.into())
@@ -428,17 +454,32 @@ impl BedrockAuthProvider for ReqwestBedrockAuth {
         &self,
         access: &MsAccessToken,
         device: &BedrockDevice,
-    ) -> Result<BedrockSession, BedrockSessionError> {
-        bounded("bedrock_session", self.timeouts.session, async {
-            let signer =
-                Signer::new(&device.key).map_err(|error| unsigned(Endpoint::XboxDevice, error))?;
-            let device_token = self.device_token(&signer, device.id).await?;
-            let sign_in = self.sign_in(&signer, access, &device_token).await?;
-            let xbox = self.authorized_for_playfab(&device_token, &sign_in).await?;
-            let ticket = self.playfab_login(&xbox).await?;
-            Ok(self.start_session(&ticket, device.id).await?)
-        })
-        .await
+    ) -> Result<BedrockSession, BedrockSessionFailure> {
+        let ends = Instant::now() + self.timeouts.session;
+        let signer = Signer::new(&device.key).map_err(|error| {
+            let endpoint = Endpoint::XboxDevice;
+            ended(endpoint, unsigned(endpoint, error))
+        })?;
+        let step = self.device_token(&signer, device.id);
+        let device_token = one_of(Endpoint::XboxDevice, ends, step).await?;
+        let step = self.sign_in(&signer, access, &device_token);
+        let sign_in = one_of(Endpoint::XboxSisu, ends, step).await?;
+        let step = self.authorized_for_playfab(&device_token, &sign_in);
+        let xbox = one_of(Endpoint::XstsPlayFab, ends, step).await?;
+        let step = self.playfab_login(&xbox);
+        let PlayFabLogin { ticket, new_player } =
+            one_of(Endpoint::PlayFabLogin, ends, step).await?;
+        let step = async { Ok(self.start_session(&ticket, device.id).await?) };
+        match one_of(Endpoint::BedrockSession, ends, step).await {
+            Ok(session) => Ok(BedrockSession {
+                new_player,
+                ..session
+            }),
+            Err(failure) => Err(BedrockSessionFailure {
+                new_player,
+                ..failure
+            }),
+        }
     }
 
     async fn multiplayer_token(
