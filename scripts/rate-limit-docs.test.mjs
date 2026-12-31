@@ -45,7 +45,7 @@ describe("the rate limits' docs", () => {
   });
 
   it("Plan.md's sample config sets every key", () => {
-    const sample = sampleKeys(read("Plan.md"));
+    const sample = sampleKeys(read("docs/archive/Plan-2026-12-31.md"));
     assert.deepEqual(
       keys.filter((key) => !sample.includes(key)),
       [],
