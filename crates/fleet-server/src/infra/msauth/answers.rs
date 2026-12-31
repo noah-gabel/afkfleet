@@ -24,8 +24,8 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::wire::{
-    DeviceAnswer, EntitlementsAnswer, MinecraftLoginAnswer, NotFoundAnswer, OAuthErrorAnswer,
-    ProfileAnswer, TokenAnswer, WireSecret, XboxAnswer, XstsRefusal,
+    DeviceAnswer, DisplayClaims, EntitlementsAnswer, MinecraftLoginAnswer, NotFoundAnswer,
+    OAuthErrorAnswer, ProfileAnswer, TokenAnswer, WireSecret, XboxAnswer, XstsRefusal,
 };
 use crate::ports::msauth::{
     DeviceCode, DeviceFlow, Endpoint, Failure, McToken, MicrosoftTokens, MsAccessToken, OAuthCode,
@@ -47,6 +47,8 @@ const MAX_USER_HASH: usize = 64;
 pub(super) struct Answer {
     /// The HTTP status.
     pub(super) status: u16,
+    /// Xbox Live's code for a refusal, if a header says it.
+    pub(super) xerr: Option<u32>,
     /// The whole body, at most [`MAX_ANSWER_BYTES`](crate::ports::msauth::MAX_ANSWER_BYTES).
     pub(super) body: Zeroizing<Vec<u8>>,
 }
@@ -145,8 +147,16 @@ pub(super) fn xbox_user(answer: &Answer) -> Result<XboxUser, Failure> {
     }
     let wire: XboxAnswer = parse(endpoint, &answer.body)?;
     let token = xbox_token(endpoint, wire.token)?;
-    let user_hash = wire
-        .display_claims
+    let user_hash = user_hash(endpoint, wire.display_claims)?;
+    Ok(XboxUser { token, user_hash })
+}
+
+/// The first user's hash in an Xbox answer's claims.
+pub(super) fn user_hash(
+    endpoint: Endpoint,
+    claims: Option<DisplayClaims>,
+) -> Result<String, Failure> {
+    let user_hash = claims
         .and_then(|claims| claims.xui)
         .and_then(|users| users.into_iter().next())
         .and_then(|user| user.uhs)
@@ -156,7 +166,7 @@ pub(super) fn xbox_user(answer: &Answer) -> Result<XboxUser, Failure> {
     if !shaped {
         return Err(unexpected(endpoint, Rule::Malformed("uhs")));
     }
-    Ok(XboxUser { token, user_hash })
+    Ok(user_hash)
 }
 
 /// XSTS's answer: its token, or why Xbox Live refused the account.
@@ -168,15 +178,20 @@ pub(super) fn xsts(answer: &Answer) -> Result<SecretString, SessionError> {
             Ok(xbox_token(endpoint, wire.token)?)
         }
         401 => {
-            let xerr = serde_json::from_slice::<XstsRefusal>(&answer.body)
-                .ok()
-                .and_then(|refusal| refusal.xerr)
-                .and_then(|xerr| u32::try_from(xerr).ok())
+            let xerr = xerr_in(&answer.body)
                 .ok_or_else(|| unexpected(endpoint, Rule::UnreadableXboxError))?;
             Err(SessionError::Xbox(XboxRefusal::from_xerr(xerr)))
         }
         status => Err(status_failure(endpoint, status).into()),
     }
+}
+
+/// The `XErr` in a refusal's body, if it has a readable one.
+pub(super) fn xerr_in(body: &[u8]) -> Option<u32> {
+    serde_json::from_slice::<XstsRefusal>(body)
+        .ok()
+        .and_then(|refusal| refusal.xerr)
+        .and_then(|xerr| u32::try_from(xerr).ok())
 }
 
 /// The Minecraft login's answer: the token and when it expires.
@@ -291,12 +306,12 @@ fn profile_uuid(id: &str) -> Option<McUuid> {
 }
 
 /// The body as `T`.
-fn parse<T: DeserializeOwned>(endpoint: Endpoint, body: &[u8]) -> Result<T, Failure> {
+pub(super) fn parse<T: DeserializeOwned>(endpoint: Endpoint, body: &[u8]) -> Result<T, Failure> {
     serde_json::from_slice(body).map_err(|_| unexpected(endpoint, Rule::NotJson))
 }
 
 /// A token field as the port's type `T`.
-fn token<T: TryFrom<SecretString, Error = TokenError>>(
+pub(super) fn token<T: TryFrom<SecretString, Error = TokenError>>(
     endpoint: Endpoint,
     field: &'static str,
     value: Option<WireSecret>,
@@ -306,7 +321,10 @@ fn token<T: TryFrom<SecretString, Error = TokenError>>(
 }
 
 /// Xbox Live's or XSTS's `Token`, checked like every token.
-fn xbox_token(endpoint: Endpoint, value: Option<WireSecret>) -> Result<SecretString, Failure> {
+pub(super) fn xbox_token(
+    endpoint: Endpoint,
+    value: Option<WireSecret>,
+) -> Result<SecretString, Failure> {
     let WireSecret(text) = value.ok_or_else(|| unexpected(endpoint, Rule::Missing("Token")))?;
     check_token(text.expose_secret())
         .map_err(|_| unexpected(endpoint, Rule::Malformed("Token")))?;
@@ -328,12 +346,12 @@ fn lifetime(
 }
 
 /// An answer the port can't use.
-const fn unexpected(endpoint: Endpoint, rule: Rule) -> Failure {
+pub(super) const fn unexpected(endpoint: Endpoint, rule: Rule) -> Failure {
     Failure::Unexpected { endpoint, rule }
 }
 
 /// A status a call doesn't handle itself: 429, 5xx, or anything else.
-const fn status_failure(endpoint: Endpoint, status: u16) -> Failure {
+pub(super) const fn status_failure(endpoint: Endpoint, status: u16) -> Failure {
     match status {
         429 => Failure::RateLimited,
         500..=599 => Failure::Unavailable { status },
@@ -350,6 +368,7 @@ mod tests {
     fn answer(status: u16, body: &str) -> Answer {
         Answer {
             status,
+            xerr: None,
             body: Zeroizing::new(body.as_bytes().to_vec()),
         }
     }

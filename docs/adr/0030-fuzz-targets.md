@@ -41,6 +41,8 @@ None may panic. Beyond that:
 
 **Since P18.21, two more that reach azalea,** in `fleet-fuzz`'s `minecraft` module: `minecraft_packet` and `minecraft_identifier`. Until then no target read a packet. What each reads and holds is in [ADR-0064](0064-azaleas-pin-at-the-shadow-colours-fix-and-ring.md), "The fuzz targets".
 
+**Since P18.54, two more over a Bedrock account's sign-in** ([ADR-0072](0072-a-bedrock-accounts-sign-in.md)), in `fleet-fuzz`'s `bedrock` module. `bedrock_answer` reads any body, with eight statuses and Xbox Live's codes, as the answer to each of the six requests: a session is one only with a header that can't end a line and with a minute left, and a refusal's text is plain ASCII of at most 160 characters. `bedrock_token` reads any text, and any claims in the middle of one, as a multiplayer token: a login is made only from that very text, for the key it was asked for, and with an end between a minute and the service's own. fleet-server's `fuzzing` feature, which only fleet-fuzz turns on, opens the adapter's readers.
+
 **Each property's check has a test that shows it failing** on a value built to break it (a type that writes what its parser refuses, a hello over the bound that was let through, an answer with another status), so a target that silently checks nothing fails the build.
 
 ### Seeds

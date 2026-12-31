@@ -27,6 +27,13 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **A server's port is `port_on(edition)`;** `port()` is Java's.
 - **The wire's form is fixed** once a release carries it: the field numbers, the key as 48 bytes with the highest first, and `Hello.translator` as yes or no.
 
+## A Bedrock account's sign-in (ADR-0072)
+- **No test and no session reaches Xbox Live, PlayFab or Minecraft's Bedrock services.** The chain's fakes are in `infra/msauth/bedrock/tests.rs`; the real services are for the user's check alone, `just test-ms-account-bedrock`.
+- **A host is written in `bedrock/mod.rs`,** never read from an answer.
+- **PlayFab's login never asks for a new player** (`CreateAccount: false`, the user's decision).
+- **A private number is drawn through `SecureRandom`,** never by `aws-lc-rs`'s own `generate`.
+- **A multiplayer token becomes a login only through `SignedToken::into_login`,** and its signature isn't checked there: whoever calls it compares the Xbox ID it hands out with the account's.
+
 ## The gate to a Bedrock server (ADR-0073)
 - **What a gate reads, decides and dials is `fleet_agent::gate`,** over fleet-core alone: nothing of azalea, fleet-mc or fleet-runtime. `client.rs` asks the server, `relay.rs` carries the game, `serving.rs` runs one gate.
 - **An address is judged in `gate/address.rs` and nowhere else.** Whoever dials takes a `Target`, or what `AddressRules::resolve` returns, looked up anew for each request; never an address it read or kept itself. The one exception is a `Way` over plain HTTP: the offer goes to the address that said yes to the question, which was judged at most 7 s before (K16). Whoever dials asks `route::from_here` first, which refuses the agent's own machine; for the addresses an answer names, `Judged::away_from_home` counts what it refuses.

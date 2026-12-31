@@ -331,6 +331,78 @@ impl fmt::Display for OAuthCode {
     }
 }
 
+/// A known error code of `PlayFab`'s or Minecraft's Bedrock services, as a
+/// text of our own. What a service itself writes there is never kept, logged
+/// or shown: a player's ID or a name can have a code's form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceCode(&'static str);
+
+impl ServiceCode {
+    /// The codes that are told by name, all of them `PlayFab`'s; no source
+    /// names Minecraft's. They are the nine its API specification has for
+    /// `LoginWithXbox`, those its documentation has for every method
+    /// (`AccountNotFound` is a case of its own), and five more of its SDK's
+    /// that this sign-in could meet.
+    const KNOWN: [&'static str; 35] = [
+        "APIClientRequestRateLimitExceeded",
+        "APIConcurrentRequestLimitExceeded",
+        "APIRequestsDisabledForTitle",
+        "AccountBanned",
+        "AccountDeleted",
+        "ConcurrentEditError",
+        "DataUpdateRateExceeded",
+        "DownstreamServiceUnavailable",
+        "EncryptionKeyMissing",
+        "EvaluationModePlayerCountExceeded",
+        "ExpiredXboxLiveToken",
+        "FailedLoginAttemptRateLimitExceeded",
+        "InvalidAPIEndpoint",
+        "InvalidContentType",
+        "InvalidEntityType",
+        "InvalidIdentityProviderId",
+        "InvalidParams",
+        "InvalidRequest",
+        "InvalidTitleId",
+        "InvalidXboxLiveToken",
+        "NotAuthenticated",
+        "NotAuthorized",
+        "NotAuthorizedByTitle",
+        "OverLimit",
+        "PlayerCreationDisabled",
+        "ProfileDoesNotExist",
+        "RequestViewConstraintParamsNotAllowed",
+        "ServiceUnavailable",
+        "SignedRequestNotAllowed",
+        "TitleDeleted",
+        "UnknownError",
+        "XboxInaccessible",
+        "XboxRejectedXSTSExchangeRequest",
+        "XboxServiceTooManyRequests",
+        "XboxXASSExchangeFailure",
+    ];
+
+    /// The known code that `text` is, letter for letter.
+    #[must_use]
+    pub fn known(text: &str) -> Option<Self> {
+        Self::KNOWN
+            .into_iter()
+            .find(|known| *known == text)
+            .map(Self)
+    }
+
+    /// The code's text.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+impl fmt::Display for ServiceCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
 /// The request an [`Failure::Unexpected`] answer came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Endpoint {
@@ -350,6 +422,19 @@ pub enum Endpoint {
     Entitlements,
     /// The account's Minecraft profile.
     Profile,
+    /// Xbox Live's device token, for a Bedrock account's device.
+    XboxDevice,
+    /// Xbox Live's sign-in for the game and the account at once (SISU), for
+    /// a Bedrock account.
+    XboxSisu,
+    /// Xbox Live's XSTS authorization for `PlayFab`, for a Bedrock account.
+    XstsPlayFab,
+    /// `PlayFab`'s login with the Xbox identity, for a Bedrock account.
+    PlayFabLogin,
+    /// Starting a session at Minecraft's Bedrock services.
+    BedrockSession,
+    /// Bedrock's multiplayer token for one connection's key.
+    MultiplayerToken,
 }
 
 impl Endpoint {
@@ -365,6 +450,12 @@ impl Endpoint {
             Self::MinecraftLogin => "minecraft login",
             Self::Entitlements => "entitlements",
             Self::Profile => "profile",
+            Self::XboxDevice => "xbox device",
+            Self::XboxSisu => "xbox sisu",
+            Self::XstsPlayFab => "xsts playfab",
+            Self::PlayFabLogin => "playfab login",
+            Self::BedrockSession => "bedrock session",
+            Self::MultiplayerToken => "multiplayer token",
         }
     }
 }
@@ -398,6 +489,21 @@ pub enum Rule {
     UnreadableOAuthError,
     /// An Xbox refusal without a readable `XErr`.
     UnreadableXboxError,
+    /// A refusal of Xbox Live's that says nothing about the account, by its
+    /// code; never secret.
+    XboxCode(u32),
+    /// A known error code of `PlayFab`'s or Minecraft's Bedrock services that
+    /// the call doesn't map.
+    ServiceCode(ServiceCode),
+    /// An error code of theirs that isn't a known one: the text itself is
+    /// never kept.
+    AnotherCode {
+        /// The HTTP status it came with.
+        status: u16,
+        /// `PlayFab`'s own number for it, ten digits at most; never secret.
+        /// Minecraft's services give none.
+        number: Option<u32>,
+    },
 }
 
 impl fmt::Display for Rule {
@@ -413,6 +519,16 @@ impl fmt::Display for Rule {
             Self::OAuthCode(code) => write!(f, "OAuth code {code}"),
             Self::UnreadableOAuthError => f.write_str("unreadable OAuth error"),
             Self::UnreadableXboxError => f.write_str("unreadable Xbox error"),
+            Self::XboxCode(code) => write!(f, "Xbox error {code}"),
+            Self::ServiceCode(code) => write!(f, "service code {code}"),
+            Self::AnotherCode {
+                status,
+                number: None,
+            } => write!(f, "another code, status {status}"),
+            Self::AnotherCode {
+                status,
+                number: Some(number),
+            } => write!(f, "another code {number}, status {status}"),
         }
     }
 }
@@ -448,6 +564,18 @@ pub enum Failure {
         /// The rule it broke.
         rule: Rule,
     },
+}
+
+impl Failure {
+    /// The failure behind the name of the request it happened at, which only
+    /// [`Self::Unexpected`] has by itself.
+    #[must_use]
+    pub fn at(&self, endpoint: Endpoint) -> String {
+        match self {
+            Self::Unexpected { .. } => self.to_string(),
+            _ => format!("{endpoint}: {self}"),
+        }
+    }
 }
 
 /// Why a refresh failed.
@@ -910,6 +1038,31 @@ mod tests {
         assert_eq!(OAuthCode::try_from(text), Err(OAuthCodeError));
     }
 
+    // --- Service codes -----------------------------------------------------
+
+    #[rstest]
+    #[case::the_first("APIClientRequestRateLimitExceeded")]
+    #[case::one_about_the_account("AccountBanned")]
+    #[case::the_last("XboxXASSExchangeFailure")]
+    fn a_known_service_code_is_told_by_name(#[case] text: &str) {
+        let code = ServiceCode::known(text);
+
+        assert_eq!(code.map(ServiceCode::as_str), Some(text));
+        assert_eq!(code.map(|code| code.to_string()).as_deref(), Some(text));
+    }
+
+    #[rstest]
+    #[case::empty("")]
+    #[case::a_players_id("AF1EE7B3D50C4A21")]
+    #[case::an_xbox_id("2535412345678901")]
+    #[case::a_name("AfkMarkerName")]
+    #[case::another_case("accountbanned")]
+    #[case::more_behind_it("AccountBanned ")]
+    #[case::a_part("Account")]
+    fn no_other_text_is_a_service_code(#[case] text: &str) {
+        assert_eq!(ServiceCode::known(text), None);
+    }
+
     // --- Xbox refusals -----------------------------------------------------
 
     #[rstest]
@@ -960,6 +1113,12 @@ mod tests {
     #[case::minecraft_login(Endpoint::MinecraftLogin, "minecraft login")]
     #[case::entitlements(Endpoint::Entitlements, "entitlements")]
     #[case::profile(Endpoint::Profile, "profile")]
+    #[case::xbox_device(Endpoint::XboxDevice, "xbox device")]
+    #[case::xbox_sisu(Endpoint::XboxSisu, "xbox sisu")]
+    #[case::xsts_playfab(Endpoint::XstsPlayFab, "xsts playfab")]
+    #[case::playfab_login(Endpoint::PlayFabLogin, "playfab login")]
+    #[case::bedrock_session(Endpoint::BedrockSession, "bedrock session")]
+    #[case::multiplayer_token(Endpoint::MultiplayerToken, "multiplayer token")]
     fn each_endpoint_has_its_name(#[case] endpoint: Endpoint, #[case] name: &str) {
         assert_eq!(endpoint.to_string(), name);
     }
@@ -978,6 +1137,19 @@ mod tests {
     )]
     #[case::unreadable_oauth(Rule::UnreadableOAuthError, "unreadable OAuth error")]
     #[case::unreadable_xbox(Rule::UnreadableXboxError, "unreadable Xbox error")]
+    #[case::xbox_code(Rule::XboxCode(2_148_916_262), "Xbox error 2148916262")]
+    #[case::service_code(
+        Rule::ServiceCode(ServiceCode("AccountBanned")),
+        "service code AccountBanned"
+    )]
+    #[case::another_code(
+        Rule::AnotherCode { status: 403, number: None },
+        "another code, status 403"
+    )]
+    #[case::another_codes_number(
+        Rule::AnotherCode { status: 400, number: Some(1_499) },
+        "another code 1499, status 400"
+    )]
     fn each_rule_names_what_it_checks(#[case] rule: Rule, #[case] text: &str) {
         assert_eq!(rule.to_string(), text);
     }
