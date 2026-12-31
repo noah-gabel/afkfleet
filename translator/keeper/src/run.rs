@@ -18,6 +18,9 @@ pub(crate) const FOLDER: &str = "/tmp/translator";
 
 /// How often what was held back is summed up.
 const REPORT_EVERY: Duration = Duration::from_hours(1);
+/// How often it's looked whether Java still runs. Its outputs close with it, unless a program it started
+/// holds one open.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// How much of one line is read. The rest of a longer one is let go, unread.
 const LINE: usize = 16 * 1024;
 /// How many lines wait to be counted before Java waits in turn.
@@ -78,13 +81,13 @@ pub(crate) fn run(command: &mut Command, out: &mut impl Write) -> io::Result<u8>
 
 /// How the reading came to its end.
 enum Outcome {
-    /// Java closed its output.
+    /// Java closed its outputs, or it ended.
     Ended,
     /// It goes on, and mustn't.
     Stopped(&'static str),
 }
 
-/// Reads both outputs until they close, and says what there is to say.
+/// Reads both outputs until they close or Java ends, and says what there is to say.
 fn follow(child: &mut Child, out: &mut impl Write) -> io::Result<Outcome> {
     let (sender, receiver) = sync_channel(WAITING);
     if let Some(output) = child.stdout.take() {
@@ -93,7 +96,8 @@ fn follow(child: &mut Child, out: &mut impl Write) -> io::Result<Outcome> {
     if let Some(output) = child.stderr.take() {
         read_apart(output, sender);
     }
-    listen(&receiver, REPORT_EVERY, out)
+    let ended = || child.try_wait().map(|status| status.is_some());
+    listen(&receiver, REPORT_EVERY, ended, out)
 }
 
 /// Reads one output on a thread of its own, which ends with it or with whoever listens.
@@ -112,13 +116,22 @@ fn read_apart(output: impl Read + Send + 'static, sender: SyncSender<Line>) {
     });
 }
 
-/// Counts what comes until nobody sends any more, with a report `every` so often and one at the end.
-fn listen(receiver: &Receiver<Line>, every: Duration, out: &mut impl Write) -> io::Result<Outcome> {
+/// Counts what comes until nobody sends any more, with a report `every` so often and one at the end. Once
+/// `ended` says that Java did, what's still on its way has until the next look to come.
+fn listen(
+    receiver: &Receiver<Line>,
+    every: Duration,
+    mut ended: impl FnMut() -> io::Result<bool>,
+    out: &mut impl Write,
+) -> io::Result<Outcome> {
     let mut tally = Tally::default();
     let mut plugin_on = false;
     let mut report = Instant::now() + every;
+    let mut look = Instant::now() + LOOK_EVERY;
+    let mut last_look = false;
     let outcome = loop {
-        match receiver.recv_timeout(report.saturating_duration_since(Instant::now())) {
+        let next = report.min(look);
+        match receiver.recv_timeout(next.saturating_duration_since(Instant::now())) {
             Ok(Line::PluginOn) => plugin_on = true,
             // ViaProxy goes on without a plugin it couldn't load, and a bot would then play without ours.
             Ok(Line::Listens) if !plugin_on => {
@@ -130,6 +143,13 @@ fn listen(receiver: &Receiver<Line>, every: Duration, out: &mut impl Write) -> i
             }
             Ok(Line::Held(held)) => tell(&mut tally, held, out)?,
             Ok(Line::Nothing) => {}
+            Err(RecvTimeoutError::Timeout) if next == look => {
+                if last_look {
+                    break Outcome::Ended;
+                }
+                last_look = ended()?;
+                look = Instant::now() + LOOK_EVERY;
+            }
             Err(RecvTimeoutError::Timeout) => {
                 for said in tally.report() {
                     said.to(out)?;
@@ -241,7 +261,7 @@ mod tests {
         }
         drop(sender);
         let mut out = Vec::new();
-        let outcome = listen(&receiver, every, &mut out).unwrap();
+        let outcome = listen(&receiver, every, || Ok(false), &mut out).unwrap();
         let said = String::from_utf8(out).unwrap();
         (outcome, said.lines().map(ToOwned::to_owned).collect())
     }
@@ -340,8 +360,14 @@ mod tests {
         });
         sender.send(held).unwrap();
         let (mut ours, mut theirs) = std::io::pipe().unwrap();
-        let listens =
-            thread::spawn(move || listen(&receiver, Duration::from_millis(1), &mut theirs));
+        let listens = thread::spawn(move || {
+            listen(
+                &receiver,
+                Duration::from_millis(1),
+                || Ok(false),
+                &mut theirs,
+            )
+        });
         let mut said = [0_u8; 56];
 
         // It says so while the sender is still there: the read ends with the report's bytes.
@@ -353,6 +379,22 @@ mod tests {
         );
         drop(sender);
         assert!(matches!(listens.join().unwrap().unwrap(), Outcome::Ended));
+    }
+
+    #[test]
+    fn an_output_somebody_holds_open_doesnt_outlive_the_translator() {
+        let (sender, receiver) = sync_channel(1);
+        sender.send(Line::PluginOn).unwrap();
+        let (_released, release) = sync_channel::<()>(0);
+        let holds = thread::spawn(move || {
+            let _ = release.recv_timeout(Duration::from_secs(10));
+            drop(sender);
+        });
+
+        let outcome = listen(&receiver, HOUR, || Ok(true), &mut Vec::new()).unwrap();
+
+        assert!(matches!(outcome, Outcome::Ended));
+        assert!(!holds.is_finished(), "it waited for the output to close");
     }
 
     #[test]
@@ -405,6 +447,24 @@ mod tests {
         for line in [
             "INFO the translator starts",
             "INFO the translator listens",
+            "WARN 1 times: line of the Java runtime's own",
+            "ERROR the translator ended with code 7",
+        ] {
+            assert!(said.lines().any(|said| said == line), "{line} in\n{said}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_the_translator_started_doesnt_keep_the_container_up() {
+        let started = Instant::now();
+
+        let (code, said) = script("sleep 20 & echo 'Marked_Player7'; exit 7");
+
+        assert_eq!(code, 7);
+        assert!(started.elapsed() < Duration::from_secs(10), "{said}");
+        // What was written before the end is counted all the same.
+        for line in [
             "WARN 1 times: line of the Java runtime's own",
             "ERROR the translator ended with code 7",
         ] {
