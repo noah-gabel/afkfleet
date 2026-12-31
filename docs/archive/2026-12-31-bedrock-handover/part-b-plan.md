@@ -1,11 +1,11 @@
-waiting for the go to build
-
 # P18.52, the translator's plugin (part B): the plan
 
 Read at `a237395a`, tree clean. The brief names no commit, so I couldn't compare it with one.
 "Read" below means read in source, not run. Nothing was built or run for this plan.
 
 **Section 3a is the protocol** between agent, gate and plugin. It stands alone, for G1's coder and the gate's coder. **The most urgent points are D13 and D14 in section 8,** since C1 is being built now.
+
+**The user's three additions of 2026-12-31 are in:** the counts (2.6), a transfer and a move (2.9), the held-back question (2.2). What the agent has to do for them is in section 3a, parts C, F and G. **New to decide: D15,** a gap in the agent that the move brought up, and D16.
 
 ## 1. The plugin as it stands
 
@@ -33,7 +33,7 @@ Read at `a237395a`, tree clean. The brief names no commit, so I couldn't compare
   - ViaVersion: `AbstractProtocol.clientboundMappings` and `.serverboundMappings`
   - the transport: `HttpSignalingSettings.http()` and its field `http`, `NetherNetClientChannel.signaling`, `NetherNetHTTPClientSignaling.secure`
   - ViaBedrock: `ServerBlacklist.BLACKLISTED_HOSTS`, for the rig only
-- **ViaProxy, all public:** `ViaProxyPlugin`, `EVENT_MANAGER`, `FillPlayerDataEvent`, `Proxy2ServerChannelInitializeEvent`.
+- **ViaProxy, all public:** `ViaProxyPlugin`, `EVENT_MANAGER`, `FillPlayerDataEvent`, `Proxy2ServerChannelInitializeEvent`. New: `ProtocolTranslatorInitEvent` (2.10).
 
 **What the product drops:**
 - All six switches: `S7_LOG`, `S7_LABEL`, `S7_SERVER_NAME` (with `listed`), `S7_SHIFT`, `S7_ASK`, `S7_WAIT`. The image's line `ENV S7_SHIFT=single S7_LABEL=0` goes too. The product reads no environment.
@@ -60,6 +60,19 @@ See sections 3 and 3a.
 - **It asks again later in the same world.** After 30 s of silence it falls back to `/geyser statistics`, as today. From then on it tries the distance again: after 30 s, 1 min, 2 min, then every 5 min, only while no menu is open. It also tries when the server changes the distance by itself.
 - **Where:** `Answers`, rewritten. The part that decides is a class without packets or clock (`Question`), so the tests drive it directly.
 - **The agent's side:** nothing changes. The bot still gets one reply for each question.
+- **A question that is held back** (D6, with the user's addition). It concerns one case: the server doesn't answer the distance, so only `/geyser statistics` is left, and the bot's items lie in a menu that keeps them. The click goes out, its question waits. **It's asked the moment the menu is closed,** whoever closes it, right behind the close.
+
+  | When | What the script reads, in fleet-mc's own words |
+  |---|---|
+  | the click is out, no answer yet | `menu.pending` is true. Another click is refused: `click_pending`. Closing is allowed |
+  | 5 s are over, the menu still open | `on_click`: not ok, `unanswered`. The menu takes no more clicks, only the close |
+  | the menu is closed within the 5 s, then the answer comes | `on_menu_close`, then `on_click`: not ok, `replaced` |
+  | the menu is closed after `unanswered`, then the answer comes | `on_menu_close`. The click has had its fate and gets no second one. The answer counts for the click and for the close, so the next menu opens as it should |
+
+  - **None of these is `ok`, and none can become it.** Once the menu is closed, fleet-core's gate gives the click `replaced`, whatever comes after (read: `ClickGate::gone`, `barrier_answered`). The user's "not confirmed" is these two words. The script guide already says of both: "the server may have done it".
+  - **The server's yes to the move itself isn't passed on as an answer.** It says the click was read, not what a plugin on the server did with it.
+  - **What it's good for:** one act for each opening. A script puts its items in, closes, and looks at its inventory.
+  - **Broken once:** answer the held question at the server's yes. Tests: `with items in a menu that keeps them no question goes out`, `closing the menu asks at once, and the answer counts for the click and the close`, `a held click never reads ok`.
 - **What stays open:** a server that sets by itself exactly the distance asked for, while it is still busy with the click. Then an answer comes early. S7 names it, and I know no way to tell.
 - **Broken once:** let a late reply answer the newest question. Test: `a reply that comes after the plugin gave up counts for its own click`.
 
@@ -109,8 +122,9 @@ ViaBedrock itself already drops 21 more kinds unread (camera, emotes, fog, the E
 **The harmless warnings by the hundred** (teams, floating texts) stay. They come from kinds the sidebar needs.
 
 - **Where:** `Unread`, in place of `Sounds`.
-- **The agent's side:** nothing.
-- **Broken once:** take one kind off the list. Test: `each kind on the list is dropped and nothing of it is read`.
+- **Counted by kind, and the agent is told** (the user's addition): a message at most once a minute, part F of section 3a. It holds for these seven kinds and for D7's nine.
+- **The container's own log** gets one line for each kind and connection, at the first one. Never a line for each packet: a server could fill the log with them.
+- **Broken once:** take one kind off the list. Test: `each kind on the list is dropped and nothing of it is read`. Count two kinds as one: `each kind has its own count`. Tell at every packet: `the counts are told once a minute at most, and at the end`.
 - **More than the list says:** see D7, a guard for one unreadable packet.
 
 ### 2.7 A drop from the hand, a click beside a menu (part 0)
@@ -126,6 +140,90 @@ ViaBedrock itself already drops 21 more kinds unread (camera, emotes, fog, the E
 - **Where:** `Carts`, new.
 - **The agent's side:** nothing.
 - **Broken once:** leave out `MOVE_ENTITY_DELTA`. Test: `a cart keeps its height through every kind of move`.
+
+### 2.9 A real transfer, and a move behind the same proxy
+
+**How to tell them apart**
+
+| | A real transfer | A move behind the same proxy |
+|---|---|---|
+| In one line | the server tells the client to dial another address | the connection stays, the world changes |
+| The packet | **`TRANSFER`, and only that one:** an address, a port, a flag "reload world" | **`CHANGE_DIMENSION`:** once into another kind of world, twice in a row into the same kind |
+| What comes with it | nothing. The connection is over for the server | `STOP_SOUND`, `PLAYER_ACTION` (the change is done), empty chunks, `SET_PLAYER_GAME_TYPE`, `GAME_RULES_CHANGED`, then the new chunks and `MOVE_PLAYER` |
+| How I know | the packet's own description by Mojang: it sends the client to another game, or makes it "quit the world and rejoin". ViaBedrock's handler, read | Geyser's `JavaLoginTranslator` and `DimensionUtils`, read. The move itself is measured in S7 behind Velocity |
+| Whose doing | a Bedrock server, a Bedrock proxy, or a Geyser with an add-on that sets the address (read) | Velocity's or BungeeCord's change of server, which Geyser turns into this |
+
+- **The flag "reload world" changes nothing for us.** The server expects the client to leave and dial again. ViaBedrock ignores a transfer with the flag today, so the bot would stay with a server that thinks it's gone. The plugin takes both as a transfer.
+- **A `/tpa` within one world** is `MOVE_PLAYER` alone. Into another world of the same server it looks like a move behind a proxy. **The two can't be told apart,** and don't have to be.
+- **A Bedrock server that sends its first game packet again** is ignored by ViaBedrock, as it says the real game does (read).
+
+**A third case, easily missed: a Java server's transfer.** When the server behind Geyser sends Java's own transfer, **Geyser without an add-on doesn't pass it on. It kicks,** with the game's text for `disconnect.transfer` and without the address (read: `JavaTransferPacketTranslator`). The bot then reads a kick, and by F's rule stops. The app can show that text, but no address, since none arrives.
+
+**What the plugin does with a real transfer**
+- It takes the place of ViaBedrock's handler, in every state. It reads the address and the port and nothing after them.
+- It ends the connection with a reason of its own that carries both (part C). Nothing is dialled, ever.
+- The address is put in lowercase and checked against the form of a server's host in part A. If it doesn't fit, it's left out, and the transfer still counts.
+- **Broken once:** let ViaBedrock's handler have the packet. Tests: `a transfer ends the connection and names its address`, `one with the reload flag too`, `an address that isn't one is left out`, `nothing is dialled after a transfer`.
+
+**What the plugin does at a move**
+- The open menu is closed, each click on its way still gets its answer, and the question starts anew. That is there since S7.
+- **New: what still waits in the plugin's own queue is thrown away.** Today it would go out to the next server.
+- **New: it tells the agent** (part F, message 4), just before the new world.
+- **What a script is told** of a menu that was open: `on_menu_close`, `on_click` with `replaced` for a click on its way, and `on_world_change` once. `on_menu_close` comes before `on_world_change` by the order of the packets. Where `on_click` falls I'd measure in the rig.
+
+**A gap in the agent that this brought up (D15).** For Java bots the rule since P18.37 is: what a hook asked for on one server is never done on the next. **Over the chain that rule doesn't work today** (read, not measured; S7 says it was never tried through the chain).
+- fleet-mc starts it at Java's new login or new configuration (`menu/mod.rs`). A move over the chain is a respawn to it, which does neither.
+- So with `chat.send("sell"); hotbar.select(3); keys.drop.tap();` and a move in the middle, a bot could drop an item on the next server.
+- The plugin can't close that alone, since the lines wait inside the agent. It can say when.
+- **What stays open in any case:** something the bot sent before it heard of the move can still arrive on the next server. The same happens to a person playing.
+
+**Following a transfer later: what it would need from the plugin.** Nothing new. The agent would take the address from the ending, hold it against the server list, fetch a new login, open a new gate and connect the bot again, and to the plugin that is an ordinary new connection with a new key. So three things have to stay true, and all three do: the ending names the address in full, a transfer can be told from a kick, and one login never serves two connections. Nothing in the plugin remembers the old server, so nothing stands in the way.
+
+**The rig**
+
+| | Can the rig make it? |
+|---|---|
+| A move behind Velocity | yes, by `/server` or by the server itself (`s7 connect`, which is there) |
+| The same behind BungeeCord | yes, but its variant has no Bedrock chain yet |
+| Java's transfer, which Geyser turns into a kick | yes, by the server's own `/transfer` command |
+| A real transfer | not yet: it needs an add-on for Geyser of about 30 lines, in the rig alone |
+
+**The user's three moves, with the real plugin (B2).** Each ten times, behind Velocity:
+1. **While standing:** the server moves the bot, which does nothing.
+2. **By `/tpa`:** a script sends the line, the rig's server waits 3 s and moves the bot to another player on the other server.
+3. **With a menu open:** one that cancels, and one that keeps items with a stack in it. With and without a click on its way.
+
+After each one: the proxy saw no second login; the bot is online; the same script goes on, with its variables; a menu opened afterwards takes a click and it reads `ok`; nothing was dropped or clicked on the new server.
+
+**For the user's own checks of the early version:** "Cross a quadrant once, and once by /tpa. After each, the bot should still be online without a new start, and its mode still running. If it stopped instead, the app names the reason. If that is a transfer, it names the address too."
+
+### 2.10 No look for a newer ViaVersion (B1)
+From part A's coder, who tried it on a copy. I read the rest in ViaVersion at `5.13.2` and ViaProxy at `v3.5.1`.
+- **What it does.** At each start ViaVersion asks its makers' server for a newer version. The plugin turns that off before it asks. ViaProxy's own look is off already, by `-DskipUpdateCheck=true`.
+- **Why no settings file can.** On ViaProxy, ViaVersion takes the line `check-for-updates` out of what it read, and then reads the missing value as "on" [read, and tried by part A].
+- **Where:** `Plugin`, a handler of `ProtocolTranslatorInitEvent`. It registers a step that calls `Via.getConfig().setCheckForUpdates(false)`.
+- **It has to be the step, not the handler itself.** The order at a start [read]:
+  1. the plugins are switched on
+  2. the event: ViaVersion isn't there yet, and `Via.getConfig()` would throw
+  3. ViaVersion reads its settings
+  4. the registered steps run: **here it's turned off**
+  5. ViaVersion looks, if it's on
+  6. `ViaLoadingEvent`, the next event a plugin gets: too late
+- **Nothing turns it on again.** Only a start looks. The console's `reload` would read the settings anew, but the keeper gives the console no input.
+- **The agent's side:** nothing. The keeper keeps its kind "failed look for a newer ViaVersion", so a look that comes back has a name in the log.
+
+**The test, in the image's build:** `the translator looks for no update`. Two real starts of ViaProxy with the image's own arguments, both without a network:
+
+| | Start | What must be so |
+|---|---|---|
+| 1 | without our plugin and without the keeper | ViaVersion's line "Could not check for updates, check your connection." comes, within 60 s |
+| 2 | the rehearsal of section 3: our plugin, the keeper | the keeper names no "failed look for a newer ViaVersion" |
+
+- **Why start 1:** the look runs on a thread of its own, so its line could simply be late, or have a new text after a bump. Start 1 shows that the test would see it, and how long it takes.
+- **Start 2 is judged at its end,** and never before twice the time that start 1 needed.
+- **Start 1 has no keeper,** because the keeper ends a ViaProxy without our plugin.
+- **Broken once, two ways:** leave the step out; do it in `ViaLoadingEvent`, which is too late. Both must turn start 2 red.
+- **Not measured:** how fast the look fails in a build without a network. In the cage it failed at once (part A).
 
 ## 3. The login socket
 
@@ -206,7 +304,7 @@ One thing I must try first when I build: whether the transport posts its offer w
 
 ## 3a. The protocol between agent, gate and plugin, version 1
 
-This section stands alone. **G1's coder** needs A, C and D, **the gate's coder** needs B and D, and the plugin (B1) keeps all of it.
+This section stands alone. **G1's coder** needs A, C, D, F and G, **the gate's coder** needs B and D, and the plugin (B1) keeps all of it.
 
 **The pairing in one line:** one attempt to connect has one login, one one-time key, one gate and one gate port, and none of them is used twice.
 
@@ -328,10 +426,12 @@ Content-Length: 2214
 | `… not ready` | our handlers couldn't be put in: another ViaProxy than ours |
 | `… no connection` | the gate refused, or the way to the server didn't come up. **G1 asks the gate for its reason.** If it has none, UDP didn't get through |
 | `… fault` | a fault in the translator, a packet it can't read among them |
-| `… moved` | the server sent the bot to another address (D8) |
+| **the key `afkfleet.moved`** with two texts, the address and the port, or with none | **a real transfer** (2.9). The address is a name, an IPv4 or an IPv6 address of at most 253 characters, the port 1 to 65535. With no texts, what the server named wasn't an address. **A server's text:** it's shown as text and never dialled |
 | **anything else** | the translator's own words: a lost connection. **Never shown, never logged** |
 
 A server can't write ours: its words always come inside `afkfleet.kick`.
+
+**A transfer counts like a kick:** the bot stops with that reason and doesn't join again by itself. The key carries reason and address in one piece, so neither can get lost without the other.
 
 ### D. The times
 
@@ -358,21 +458,56 @@ At the very worst 23 of the 30 s are gone when the server is reached. G1 connect
 
 **In git** it goes into `translator/protocol/`: this text as `README.md`, one login message as a file of hex digits, and B's four texts as files. All three sides' tests read the same files, so none can drift alone (D14).
 
-## 4. What the plugin tells the agent
+### F. The channel `afkfleet:translator`
 
-**By the game itself,** as today: a click's fate (the menu's content, then the reply to the statistics request), a closed menu, a kick.
-
-**By a small message inside the bot's own Java connection:** a plugin message on the channel `afkfleet:translator`. It comes in order with the game, needs no second socket, and belongs to one bot by itself.
+A plugin message inside the bot's own Java connection. It comes in order with the game, needs no second socket, and belongs to one bot by itself. Numbers are big-endian. The first byte says which message it is.
 
 | Direction | First byte | Then | When |
 |---|---|---|---|
 | to the agent | 1 | the window's kind, by ViaBedrock's name (`ANVIL`), at most 32 letters | the server opened a window that isn't a chest, and it was closed again |
 | to the agent | 2 | 0 not known yet, 1 yes, 2 no | whether the server answers the question, at each change |
-| to the plugin | 1 | clicks a tick, 1 to 36, or 0 for the default | before a batch |
+| to the agent | **3** | how many entries (1 byte, 1 to 32), then for each: the kind's number (1 byte), its count since the last such message (4 bytes, stops at the largest number) | packets were dropped: at most once a minute, only the kinds that had any, and once more before an ending the plugin writes |
+| to the agent | **4** | nothing | the bot is being put into another world, maybe on another server: right before the new world |
+| to the plugin | 1 | clicks a tick, 1 to 36, or 0 for the default. 1 counts as 2 | before a batch |
 
-- **A server can't forge it.** No Bedrock packet becomes a Java plugin message in ViaBedrock (read), and a test goes over the whole table to hold that.
+**The kinds' numbers.** They are fixed, and a number is never used for another kind later.
+
+| Dropped always, unread | | Dropped because it couldn't be read (D7) | |
+|---|---|---|---|
+| 1 | `PLAY_SOUND` | 33 | `ADD_ENTITY` |
+| 2 | `STOP_SOUND` | 34 | `ADD_PLAYER` |
+| 3 | `LEVEL_SOUND_EVENT` | 35 | `ADD_ITEM_ENTITY` |
+| 4 | `SPAWN_PARTICLE_EFFECT` | 36 | `SET_ENTITY_DATA` |
+| 5 | `LEVEL_EVENT_GENERIC` | 37 | `MOB_EQUIPMENT` |
+| 6 | `PLAYER_SKIN` | 38 | `MOB_ARMOR_EQUIPMENT` |
+| 7 | `ADD_PAINTING` | 39 | `ANIMATE` |
+| | | 40 | `BOSS_EVENT` |
+| | | 41 | `LEVEL_EVENT` |
+
+- **The largest message is 162 bytes.** The agent drops a longer one, and one it doesn't know, and counts them.
+- **No text of a server's is in any message.** The names above are ours, and only their numbers travel.
+- **A server can't forge one.** No Bedrock packet becomes a Java plugin message in ViaBedrock (read), and a test goes over the whole table to hold that.
+- **When a connection just breaks,** the counts of its last minute are lost.
 - **A refused request gets no message.** The bot reads `rejected`, which is what a script needs. The keeper counts them.
-- **An agent that doesn't read these messages loses nothing.** fleet-mc has no code for plugin messages today, so G1 adds it.
+- **An agent that doesn't read these messages loses nothing but them.** fleet-mc has no code for plugin messages today, so G1 adds it.
+
+### G. The list for G1
+
+1. **Read the channel** in fleet-mc, with the bound above.
+2. **Add up message 3** for each session, by kind.
+3. **Log it** (D16), in the agent's own names for the kinds, never a text from outside:
+   - `warn`, once for each kind and session, at the first packet that couldn't be read.
+   - `warn`, once for each kind and session, when one minute has more than 10,000 of a kind. The rig's lively stay had about 1,400 sounds a minute (331,500 in four hours, S7).
+   - `info`, the sums by kind: once an hour if there were any, and at the session's end.
+4. **At message 4 do what a new configuration does for waiting acts** (D15): whatever a hook asked for before it is refused with "the bot wasn't in a world". **Don't start the count of answers anew:** the plugin still answers each question that was out.
+5. **Read `afkfleet.moved`** as a reason of its own: the bot stops, doesn't join again by itself, and the address goes on as a server's text. Who sees it, the admin alone, is E1's.
+6. **Java's transfer, which Geyser turns into a kick,** stays a kick, and must not land on F's list of kicks that are tried again.
+
+## 4. What the plugin tells the agent
+
+**By the game itself,** as today: a click's fate (the menu's content, then the reply to the statistics request), a closed menu, a kick.
+
+**By a small message inside the bot's own Java connection.** All of them are in section 3a, part F.
 
 ## 5. What a new release breaks
 
@@ -386,6 +521,7 @@ Most likely first:
 | The names of Java's packets (`v26_3to26_4`) | each Minecraft version | the build |
 | `HttpSignalingSettings`, the transport | a snapshot version in ViaProxy 3.5.1 | the status request's tests, the rehearsal |
 | ViaProxy's events, session class and `kickClient` | its next release | the build, the rehearsal |
+| ViaVersion's look for an update: its setting, when it looks, the text of its failure | rarely | the build; the start without our plugin (2.10) |
 | ViaVersion's two private tables | rarely | a test that puts all handlers in on the pinned jar |
 | ViaBedrock leaves ViaProxy's jar | announced (ADR-0067) | the build |
 
@@ -410,17 +546,20 @@ Most likely first:
 **Endings**
 - `ViaProxy's own endings are our fixed texts`; `a server's words come inside our key`; `a server can't write one of our texts`
 - `each known kick has its Java key` (the closed list, new as a test); `a kick prints nothing of its words`
+- `a transfer ends the connection and names its address`; `one with the reload flag too`; `an address that isn't one is left out`; `nothing is dialled after a transfer`
 
 **Play**
 - the question: `a reply answers its own question`; `a late reply counts for its own click`; `silence asks again with another distance`; `no free distance waits`; `the server's own change is no answer`; `after the fallback the distance is tried again`; `a new world starts anew, and each question still gets its reply`
 - clicks: one test for each kind of click with the request it becomes, and the refused ones; `after a refused request every slot is as before it`; `a slot the server changed since isn't put back`
 - batches: `slot to slot, one request a stack`; `a batch keeps to the clicks a tick it was told`; `untold, one stack a tick`; `a refused putting down ends the batch and the stack goes back`; `with no slot free it stays on the cursor`; `a closed menu ends the batch`; `never two takes in one request` (no groups)
 - menus: `the filler rows are left out`; `a window that isn't a chest is told and closed`
-- `each kind on the list is dropped and nothing of it is read`; `every other kind keeps its handler`
+- `each kind on the list is dropped and nothing of it is read`; `every other kind keeps its handler`; `each kind has its own count`; `the counts are told once a minute at most, and at the end`; `each of the nine kinds that can't be read is dropped and counted`; `any other kind that can't be read ends the connection`
+- a held question: `with items in a menu that keeps them no question goes out`; `closing the menu asks at once, and the answer counts for the click and the close`; `a held click never reads ok`
+- a move: `what waits in the queue is thrown away at a move`; `each question that was out still gets its answer`; `the agent is told before the new world`
 - `a cart keeps its height through every kind of move`; `nothing but a cart is moved`; `a cart that is gone is forgotten`
 - the four tests for drops, plus `an empty hand drops nothing and says so`
 
-**The whole:** the rehearsal of section 3, and `every inside the plugin uses is where it was`.
+**The whole:** the rehearsal of section 3, `the translator looks for no update` (2.10), and `every inside the plugin uses is where it was`.
 
 The rules in section 2 and each refusal in section 3 are broken once. I'd record each red run.
 
@@ -429,7 +568,9 @@ The rig runs the product's image in place of its own translator. A small tool of
 - `gate.sh`: joining through the gate, four planted addresses refused, a listed server refused
 - `hands.sh`, `sell.sh`: drops, and the sell button with every item counted
 - `far.sh`: 50 and 150 ms away, a slow server, one that changes its distance, one that swaps the menu halfway
-- `kicks.sh`, `world.sh`, `cross.sh`: kicks by their keys, a new world, a move between two servers
+- `kicks.sh`, `world.sh`: kicks by their keys, a new world
+- **new, the user's three moves** (2.9): while standing, by `/tpa`, with a menu open. `cross.sh` has no Bedrock chain today, so this is a script of its own
+- **new, a real transfer** and Java's transfer, with a small add-on for the rig's Geyser
 - one ride in a minecart: the bot's height is the server's
 - one shortened stay with animals, instead of four hours
 
@@ -443,7 +584,7 @@ ADR-0067 says "the Java folder alone". That isn't quite enough: the image, the k
 | `translator/protocol/` | new: section 3a as its README, the example message, the four HTTP texts |
 | `deploy/docker/translator.Dockerfile` | the new names, no `ENV`, port 25569, the dead backend address, both ports in the health check, the rehearsal |
 | `translator/keeper/src/` (`lines.rs`, `run.rs`, `health.rs`) | the plugin's new name and sentences, a second port to knock at |
-| `translator/planted/` | the new sentences, the rehearsal |
+| `translator/planted/` | the new sentences, the rehearsal, the start without our plugin (2.10) |
 | `scripts/translator.test.mjs` | the start line it holds word for word; only `Say` prints |
 | `docs/threat-model.md`, a new ADR, `Plan.md`, `docs/development.md`, `translator/README.md` | records |
 | `spikes/s7-bedrock/` | the rig's tool for made-up logins, the switch to the product's image |
@@ -452,8 +593,8 @@ ADR-0067 says "the Java folder alone". That isn't quite enough: the image, the k
 
 | | Holds | About |
 |---|---|---|
-| **B1, the login** | the new names, the socket, failing closed, the endings and kicks, the messages' channel, the example message, the rehearsal, the keeper, the ADR, the threat model | 2,750 changed lines, half of them tests; 11 commits (with the gate's part) |
-| **B2, the play** | the question, taking back, batches and their pace, the dropped kinds, the cart, drops, groups out, then the rig | 2,100 changed lines, half of them tests; 9 commits |
+| **B1, the login** | the new names, the socket, failing closed, the endings and kicks, the messages' channel, the example message, the rehearsal, no look for an update (2.10), the keeper, the ADR, the threat model | 2,900 changed lines, half of them tests; 14 commits (with 2.10, the gate's part, a transfer's ending and the channel's format) |
+| **B2, the play** | the question, taking back, batches and their pace, the dropped kinds, the cart, drops, groups out, then the rig | 2,450 changed lines, half of them tests; 11 commits (with the counts, the held question, the moves) |
 
 - **B1 first.** It's what the security review needs whole, and G1 can start against it.
 - The new names are a commit of their own with moves alone, so the rest reads as a diff.
@@ -479,11 +620,18 @@ ADR-0067 says "the Java folder alone". That isn't quite enough: the image, the k
 
 **D5. The server's kicks are marked, and all else counts as the translator's own ending.** Recommended: yes. Today the two look the same to the agent: a fault in the translator would stop the bot as a kick does, by F's rule. F and G1 would build on it.
 
-**D6. No `/geyser statistics` while the bot's items lie in a menu that keeps them.** That question closes the menu, and the items can be gone (S7). Recommended: hold it back until the menu closes. The click then ends as `unanswered` after 5 s, and the items stay where they are. The price: on a server that never answers the distance, such a menu stays unusable, as ADR-0067 already says.
+**D6, decided, with the user's addition.** No `/geyser statistics` while the bot's items lie in a menu that keeps them. It's asked the moment the menu is closed (2.2).
 
-**D7. One packet that can't be read ends the connection today. Drop just that packet, for some kinds?** Recommended: yes, for a closed list whose loss a bot survives: entities that appear and their looks, equipment, animations, boss bars, `LEVEL_EVENT`. Counted under a fixed name. Not for chunks, slots, health, position or the login. The risk: a bot may not see an entity that is there. It goes beyond ADR-0067's list.
+**D7, decided, with the user's addition.** One packet of nine kinds that can't be read is dropped, and any other kind still ends the connection. Counted by kind, and told to the agent (3a, F).
 
-**D8. A server that sends the bot to another address** (`TRANSFER`). Recommended: end the connection with `moved` and don't follow. The login is for one server, and the other may not be on the list. fleet-mc has no code for a transfer.
+**D8, decided, with the user's additions.** A real transfer ends the connection, names its address, and is never followed (2.9).
+
+**D15. New: the agent's rule for a move doesn't work over the chain** (2.9, last part of "at a move"). Recommended: message 4 and point 4 of the list for G1.
+- It's small on both sides, and has to be there before a script that drops or sells runs on a network with several servers.
+- The other way: fleet-mc takes every respawn of a Bedrock bot that isn't after a death as a move. That needs no message, but fleet-mc would have to know the edition and guess.
+- The price of both: after an ordinary portal, too, an act that was still waiting is refused. It's the safe side.
+
+**D16. New: what the agent logs of the counts** (3a, G, point 3). Recommended: as written there. The 10,000 a minute is my number, and I'd check it in the rig.
 
 **D9. `per_tick` counts clicks, so two for each stack.** Recommended: yes, it's what the server sees. The other way, stacks, doubles what a script's number means there.
 
@@ -492,12 +640,3 @@ ADR-0067 says "the Java folder alone". That isn't quite enough: the image, the k
 **D11. The files outside the Java folder** in section 7. Recommended: yes. Without them the image doesn't build.
 
 **D12. Two pull requests,** as in section 7. Recommended: yes.
-
-
-None of these weakens a control.
-
-## What I ran, and what I didn't
-- Read the repository with `git show`, `grep` and `sed`, and compared nothing by running it. No cargo, Java, container or `just`. No file in git changed; this report is the only file I wrote in the worktree.
-- Downloaded sources from GitHub into this session's temporary folder, outside the repository: ViaProxy at `v3.5.1`, ViaBedrock at `a85ab109`, and the transport (CloudburstMC/Network) at `4a2b741e`. I took that last commit by the time in the jar's version. It isn't proven to be the exact one.
-- Nothing was refused. The user typed nothing to me in this pane.
-- Not read whole: ViaBedrock's chunk and resource pack code, and Geyser's side. For Geyser I rely on S7.

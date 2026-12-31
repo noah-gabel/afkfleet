@@ -196,6 +196,11 @@ Given while the parts were built; each is taken into the part it names.
 - **A hostile server and the translator:** fine for the early version, with only the user's servers and their bot. **The translator's memory limit must hold: if it runs out, only the translator dies, never the agent, the Java bots or the host,** proven by a test (ADR-0070, A4). **Before any friend gets Bedrock it's a must, in C2 and G2: the agent remembers which server a bot had just joined when the translator died, and stops that server's bots after the second time.**
 - **A third coder** may build beside the two where it shares no files and needs no container.
 - **P18.50** (the walk after a minecart ride) comes only after the early version, and first only the test that finds the cause.
+- **Their answers to four open questions,** later that day:
+  - **The edition's label** stands on every account: "Bedrock" and "Java" both.
+  - **A real transfer** is shown, with the address it named, to the Owner and Admins; Members don't see it. This replaces "the admin alone" above.
+  - **A translator that hangs at its memory limit** is ended by the keeper itself in part G2, not sooner.
+  - **What the runbook's uninstall leaves behind** on a host that changed its proxy path is a small task after the early version.
 
 ## Consequences
 - **A third image and a second language.** Java comes into what ships, for the plugin alone, built offline in the image's Dockerfile. A host with a Bedrock bot needs about 740 MiB more for one bot and 900 MiB for ten (S7, measured on amd64).
