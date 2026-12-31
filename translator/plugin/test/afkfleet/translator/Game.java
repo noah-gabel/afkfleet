@@ -27,6 +27,10 @@ final class Game {
     /** Where nothing listens, as in the image: no connection may ever go to ViaProxy's own idea of a server. */
     private static final String NOWHERE = "127.0.0.1:1";
 
+    /** Where the logins are handed over, and where the bots connect. */
+    static InetSocketAddress logins;
+    static InetSocketAddress bots;
+
     private Game() {
     }
 
@@ -35,8 +39,8 @@ final class Game {
         final Path folder = Files.createTempDirectory("afkfleet-game");
         System.setProperty("user.dir", folder.toString());
         System.setProperty("skipUpdateCheck", "true"); // as in the image
-        ViaProxy.EVENT_MANAGER.register(new Door(new InetSocketAddress("127.0.0.1", 0)));
-        ViaProxy.EVENT_MANAGER.register(new MadeUp());
+        final Door door = new Door(new Waiting(System::nanoTime), new InetSocketAddress("127.0.0.1", 0));
+        ViaProxy.EVENT_MANAGER.register(door);
         final Thread main = new Thread(() -> {
             try {
                 ViaProxy.injectedMain("the tests", new String[] {"cli", "--bind-address", "127.0.0.1:0",
@@ -55,6 +59,8 @@ final class Game {
             }
             Thread.sleep(20);
         }
+        logins = door.ready;
+        bots = (InetSocketAddress) ViaProxy.getCurrentProxyServer().getChannel().localAddress();
     }
 
     /** A connection to a made-up server, at this state of it. */

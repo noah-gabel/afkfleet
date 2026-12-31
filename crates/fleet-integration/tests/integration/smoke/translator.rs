@@ -16,8 +16,8 @@
 //! - **What it runs with:** no root, no capability, a read-only root, its limits,
 //!   none of `.env`, no mount and no published port.
 //! - **What it writes:** players log in with a made-up name through a made-up
-//!   address, the translator fails to reach a server for each, and neither is
-//!   in its log or in a file. (The image's build tries every way out Java has.)
+//!   address, the translator refuses each, since no login was handed over for
+//!   it, and neither is in its log or in a file. (The image's build tries every way out Java has.)
 //! - **What it could write, taken over:** code in it runs as the keeper's user
 //!   and among its processes. It writes to Java's own output, of which the
 //!   keeper lets nothing out, and can't open the keeper's. Docker's log stays
@@ -575,14 +575,14 @@ fn login() -> String {
 fn check_what_it_writes(stack: &mut Stack, ids: &Containers, holes: &mut Holes) {
     // Each waits for the translator's answer, which is the plugin's fixed text.
     let script = format!(
-        "for login in $(seq {LOGINS}); do ( ( printf '{}'; sleep 15 ) | nc -w 15 translator {PORT} | tr -cd ' -~' | grep -q 'afkfleet-translator: no connection' && echo answered ) & done; wait",
+        "for login in $(seq {LOGINS}); do ( ( printf '{}'; sleep 15 ) | nc -w 15 translator {PORT} | tr -cd ' -~' | grep -q 'afkfleet-translator: no login' && echo answered ) & done; wait",
         login()
     );
     let answers = shell(stack, ids, Joins::Network(&ids.agent), &script);
     assert_eq!(
         answers.lines().count(),
         LOGINS,
-        "each login fails for want of a server"
+        "a player without a login is refused"
     );
 
     let said = stack.ok(
@@ -591,8 +591,8 @@ fn check_what_it_writes(stack: &mut Stack, ids: &Containers, holes: &mut Holes) 
     );
     holes.unless(
         said.lines()
-            .any(|line| line.ends_with("server that couldn't be reached (ConnectException)")),
-        || format!("the translator didn't say what failed:\n{said}"),
+            .any(|line| line.ends_with("a connection without a login was refused")),
+        || format!("the translator didn't say whom it refused:\n{said}"),
     );
     let not_the_keepers: Vec<&str> = said
         .lines()

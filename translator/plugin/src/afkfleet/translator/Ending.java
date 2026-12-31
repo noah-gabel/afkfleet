@@ -5,6 +5,8 @@ package afkfleet.translator;
  * whole text, and nothing is ever added to one: ViaProxy's own words name addresses and faults.
  */
 enum Ending {
+    /** The one-time key is unknown, was used, or its time is over. */
+    NO_LOGIN("no login"),
     /** Our handlers aren't in their places, so a bot would play and log in without them. */
     NOT_READY("not ready"),
     /** The server was never reached. */

@@ -23,8 +23,6 @@ import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.libs.gson.JsonObject;
-import io.jsonwebtoken.JwtException;
-import io.jsonwebtoken.Jwts;
 import io.netty.channel.Channel;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ServerboundBedrockPackets;
@@ -207,13 +205,8 @@ final class Current {
         Via.getManager().getProviders().get(NettyPipelineProvider.class).enableCompression(wrapper.user(), algorithm, threshold);
         wrapper.read(Types.BYTE); // how the transport recovers, which it does by itself
 
-        AuthenticationType type = AuthenticationType.SelfSigned;
-        try {
-            Jwts.parser().clockSkewSeconds(60).verifyWith(account.getSessionKeyPair().getPublic()).build().parseSignedClaims(account.getMultiplayerToken());
-        } catch (final JwtException e) {
-            type = AuthenticationType.Full;
-        }
-        final String proof = proof(type, account.getMultiplayerToken());
+        final boolean selfSigned = BotConnection.of(wrapper.user().getChannel()).login.selfSigned;
+        final String proof = proof(selfSigned ? AuthenticationType.SelfSigned : AuthenticationType.Full, account.getMultiplayerToken());
         final PacketWrapper login = PacketWrapper.create(ServerboundBedrockPackets.LOGIN, wrapper.user());
         login.write(Types.INT, wrapper.user().get(HandshakeStorage.class).protocolVersion());
         login.write(BedrockTypes.UNSIGNED_VAR_INT, proof.length() + account.getSkinJwt().length() + Integer.BYTES * 2);

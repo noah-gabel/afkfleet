@@ -17,6 +17,7 @@ import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.libs.mcstructs.text.TextComponent;
 import com.viaversion.viaversion.libs.mcstructs.text.components.TranslationComponent;
 import com.viaversion.viaversion.libs.mcstructs.text.serializer.TextComponentCodec;
+import com.viaversion.viaversion.protocols.base.ServerboundLoginPackets;
 import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ServerboundPackets26_3;
 import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import io.netty.buffer.ByteBuf;
@@ -143,6 +144,7 @@ final class EndingTests {
                 ServerboundPackets26_3.CLIENT_COMMAND, ServerboundPackets26_3.PLAYER_ACTION)) {
                 ours(up, kind);
             }
+            ours(up, ServerboundLoginPackets.HELLO);
             ours(Via.getManager().getProviders().get(SkinProvider.class));
         });
         test("a place that is gone is a fault, never passed over", () -> {
@@ -157,14 +159,14 @@ final class EndingTests {
         test("without our handlers nothing is let through", () -> {
             final PreConnectEvent event = new PreConnectEvent(new InetSocketAddress("127.0.0.1", 1), ProtocolConstants.JAVA_VERSION, ProtocolConstants.JAVA_VERSION,
                 HostAndPort.fromParts("mc.example.com", 25568), IntendedState.LOGIN, new EmbeddedChannel());
-            new Door(null).onBot(event); // it never saw ViaProxy start
+            new Door(new Waiting(System::nanoTime), null).onBot(event); // it never saw ViaProxy start
             same(true, event.isCancelled());
             same("afkfleet-translator: not ready", event.getCancelMessage());
         });
     }
 
     private static void ours(final PacketMappings table, final PacketType kind) {
-        ours(table.mappedPacket(State.PLAY, kind.getId()).handler());
+        ours(table.mappedPacket(kind.state(), kind.getId()).handler());
     }
 
     private static void ours(final Object inside) {
@@ -211,7 +213,7 @@ final class EndingTests {
     /** The text the bot gets when ViaProxy ends its connection by a fault, before or after the server was reached. */
     private static String ended(final ConnectionState state, final boolean reached) throws Exception {
         final EmbeddedChannel bot = new EmbeddedChannel();
-        final BotConnection connection = new BotConnection(bot);
+        final BotConnection connection = new BotConnection(bot, null, null);
         connection.setClientVersion(ProtocolConstants.JAVA_VERSION);
         connection.setC2pConnectionState(state);
         connection.reached(reached);

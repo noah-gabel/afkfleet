@@ -15,18 +15,26 @@ import net.raphimc.viaproxy.proxy.session.BedrockProxyConnection;
 
 /** One bot's connection through ViaProxy, with our words at its end instead of ViaProxy's. */
 final class BotConnection extends BedrockProxyConnection {
+    final Login login;
+    private final Waiting waiting;
     private volatile boolean reached;
 
-    /** The same as ViaProxy makes for a Bedrock server (Client2ProxyHandler), but for the class. */
-    BotConnection(final Channel bot) {
+    /** The same as ViaProxy makes for a Bedrock server (Client2ProxyHandler), but for the class and the login. */
+    BotConnection(final Channel bot, final Login login, final Waiting waiting) {
         super(new Proxy2ServerChannelInitializer(() -> ViaProxy.EVENT_MANAGER.call(
                 new Proxy2ServerHandlerCreationEvent(new Proxy2ServerHandler(), false)).getHandler()), bot);
+        this.login = login;
+        this.waiting = waiting;
     }
 
+    /** Dials the login's own gate, whatever server ViaProxy names. */
     @Override
     public ChannelFuture connectToServer(final SocketAddress server, final ProtocolVersion version) {
         // It's told before ViaProxy's own listeners, which end the connection where this failed.
-        return super.connectToServer(server, version).addListener((ChannelFutureListener) connected -> this.reached(connected.isSuccess()));
+        return super.connectToServer(this.login.gate, version).addListener((ChannelFutureListener) connected -> {
+            this.reached(connected.isSuccess());
+            this.waiting.release(this.login);
+        });
     }
 
     void reached(final boolean reached) {

@@ -64,6 +64,7 @@ public final class Tests {
         drops();
         EndingTests.add();
         LoginTests.add(Path.of(args[0]));
+        DoorTests.add();
         test("no name of a server's was looked up, by any of the tests above", () ->
             same(List.of(), Lookups.NAMES.stream().filter(name -> name.contains("example") || ServerBlacklist.isBlacklisted(name)).toList()));
         Game.start();

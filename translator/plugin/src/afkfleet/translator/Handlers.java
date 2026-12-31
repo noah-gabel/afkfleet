@@ -11,10 +11,12 @@ import com.viaversion.viaversion.api.protocol.packet.PacketType;
 import com.viaversion.viaversion.api.protocol.packet.State;
 import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMappings;
 import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
+import com.viaversion.viaversion.protocols.base.ServerboundLoginPackets;
 import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ServerboundPackets26_3;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.provider.SkinProvider;
+import net.raphimc.viabedrock.protocol.storage.AuthData;
 
 /** The plugin's handlers, each in the place of ViaBedrock's own or in front of it. */
 final class Handlers {
@@ -23,7 +25,7 @@ final class Handlers {
 
     /** Puts all of them in. A place that isn't where it was throws: a bot without one of them would play or log in wrongly. */
     static void put(final BedrockProtocol protocol) throws ReflectiveOperationException {
-        // What comes from the server is always looked up as the game's, whatever the connection's state.
+        // Whatever comes from the server counts as the game's, in every state of the connection.
         final PacketMappings down = table(protocol, "clientboundMappings");
         wrap(down, ClientboundBedrockPackets.CONTAINER_OPEN, Screens::open);
         wrap(down, ClientboundBedrockPackets.CONTAINER_CLOSE, Screens::close);
@@ -43,6 +45,7 @@ final class Handlers {
         wrap(up, ServerboundPackets26_3.CONTAINER_CLOSE, Clicks::close);
         wrap(up, ServerboundPackets26_3.CLIENT_COMMAND, Answers::command);
         wrap(up, ServerboundPackets26_3.PLAYER_ACTION, Drops::action);
+        wrap(up, ServerboundLoginPackets.HELLO, Handlers::hello);
 
         Via.getManager().getProviders().use(SkinProvider.class, new SkinProvider() {
             @Override
@@ -50,6 +53,16 @@ final class Handlers {
                 return Current.claims(super.getClientPlayerSkin(user), user);
             }
         });
+    }
+
+    /** In front of ViaBedrock's handler of the bot's hello, which makes up a login where there's none. */
+    private static PacketHandler hello(final PacketHandler before) {
+        return wrapper -> {
+            if (!wrapper.user().has(AuthData.class)) {
+                throw new IllegalStateException("a hello without a login");
+            }
+            before.handle(wrapper);
+        };
     }
 
     /** ViaVersion lets a handler be replaced, but hands out none: the old one is read from its table. */
@@ -60,7 +73,7 @@ final class Handlers {
     }
 
     private static void wrap(final PacketMappings table, final PacketType type, final UnaryOperator<PacketHandler> with) {
-        final var mapping = table.mappedPacket(State.PLAY, type.getId());
+        final var mapping = table.mappedPacket(type.state(), type.getId());
         if (mapping == null) {
             throw new IllegalStateException("ViaBedrock has no handler for " + type.getName());
         }

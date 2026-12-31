@@ -10,6 +10,7 @@ enum Say {
     NOT_READY("the plugin can't get ready: nobody is let through"),
     REFUSED("a login was refused"),
     UNCLAIMED("nobody came for a login"),
+    STRANGER("a connection without a login was refused"),
     KICKED("a server put a bot off"),
     MOVED("a server sent a bot to another address");
 

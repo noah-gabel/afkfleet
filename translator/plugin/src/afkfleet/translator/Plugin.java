@@ -15,7 +15,6 @@ public final class Plugin extends ViaProxyPlugin {
 
     @Override
     public void onEnable() {
-        ViaProxy.EVENT_MANAGER.register(new Door(new InetSocketAddress("0.0.0.0", LOGINS)));
-        ViaProxy.EVENT_MANAGER.register(new MadeUp());
+        ViaProxy.EVENT_MANAGER.register(new Door(new Waiting(System::nanoTime), new InetSocketAddress("0.0.0.0", LOGINS)));
     }
 }
