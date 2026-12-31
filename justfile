@@ -40,6 +40,16 @@ check: fmt-check clippy docs test doctest db-check gen-check testkit-check tauri
 # Everything CI runs.
 ci: fmt-check clippy docs test-ci db-check migrations-check gen-check testkit-check tauri-check scripts-test sh-check release-images-check cov cov-desktop deny stable-check gate ui-check ui-audit e2e
 
+# scripts/quick.mjs looks at what changed against origin/main (committed or not) and runs fmt's
+# lines, biome (or ui-check, when the frontend changed), the scripts' tests, and clippy and
+# nextest, with `clippy`'s flags and `test`'s profile, for the crates that changed and those
+# that depend on them (the graph from `cargo metadata`). A manifest, lockfile, toolchain, lint
+# or nextest file means every crate. `just quick --plan` prints the crates and the commands and
+# runs nothing. CI and `check` do the rest; the slow tests run on GitHub.
+# The fast check while you work: format, then clippy and the tests of the crates a change reaches.
+quick *args:
+    node scripts/quick.mjs {{ linux_exclude }} {{ args }}
+
 # Run nextest for the workspace, or for one crate: `just test fleet-core`.
 test crate="":
     cargo nextest run {{ if crate == "" { "--workspace " + linux_exclude } else { "-p " + crate } }}
