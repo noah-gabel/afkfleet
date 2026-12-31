@@ -517,7 +517,7 @@ impl Shared {
     fn apply(&self, mapped: Mapped, now: Instant) -> Delivery {
         match mapped {
             Mapped::Tick => {
-                self.stamps.stamp_tick(now);
+                self.stamps.stamp_in_world();
                 return Delivery::Stamped;
             }
             Mapped::Packet => {
@@ -645,6 +645,12 @@ impl EventSink {
     /// Maps one azalea event and applies the delivery rules.
     pub(crate) fn forward(&self, event: &Event) -> Delivery {
         self.source.shared.apply(map_event(event), Instant::now())
+    }
+
+    /// Stamps a game tick, wherever the bot is. A bot that waits between two
+    /// worlds ticks on, so it hasn't hung (ADR-0069).
+    pub(crate) fn ticked(&self) {
+        self.source.shared.stamps.stamp_tick(Instant::now());
     }
 
     /// Ends the session with `terminal`, from a source other than azalea's
@@ -1566,12 +1572,14 @@ mod tests {
     #[test]
     fn forwarded_ticks_and_keep_alives_only_stamp_liveness() {
         let (sink, events, _, stamps) = start(8);
+        sink.ticked();
         let before = stamps.read();
 
         assert_eq!(sink.forward(&Event::Tick), Delivery::Stamped);
         assert_eq!(sink.forward(&Event::KeepAlive(7)), Delivery::Stamped);
 
-        assert!(stamps.read().last_tick > before.last_tick);
+        assert_eq!(stamps.read().last_tick, before.last_tick);
+        assert!(stamps.read().last_in_world > before.last_in_world);
         assert!(stamps.read().last_packet > before.last_packet);
         assert_eq!(queued(&events), []);
     }

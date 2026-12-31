@@ -34,6 +34,8 @@
 //! - A [`FactsWatch`] tells whoever asked for it a bot's live facts while
 //!   it's held; its bot's [`FactsSlot`], which the supervisor keeps, holds
 //!   what waits for it (the `facts` module's docs; ADR-0063).
+//! - [`HangNotes`] is what of the bots' hangs outlives the fleet, for an agent
+//!   that starts again; a [`HangKeeper`] writes it down (P18.49).
 //! - [`SnapshotOwner`] holds a bot's snapshot `watch`, and its actors
 //!   publish through a [`SnapshotPublisher`]. Together they keep the
 //!   `afkfleet_bots{state}` gauge, one of the runtime's four metrics (P4.9):
@@ -48,6 +50,7 @@ mod event;
 mod facts;
 mod failure_log;
 mod fleet;
+mod hangs;
 mod look;
 mod metrics;
 mod mode;
@@ -69,6 +72,7 @@ pub use fleet::{
     CapacitySetting, Fleet, FleetError, FleetParts, FleetSetupError, SendChatError, ShutdownReport,
     Supervisor,
 };
+pub use hangs::{HangKeeper, HangNotes, Unkept};
 pub use look::{LOOK_TIMEOUT, Look, LookError};
 pub use mode::ModeRunner;
 pub use script::{

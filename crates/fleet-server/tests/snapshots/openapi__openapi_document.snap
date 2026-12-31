@@ -879,7 +879,8 @@ expression: document
           "auth",
           "session_denied",
           "crash_loop",
-          "kick_unread"
+          "kick_unread",
+          "connection_hung"
         ],
         "type": "string"
       },

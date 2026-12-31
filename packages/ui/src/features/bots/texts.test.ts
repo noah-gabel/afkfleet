@@ -78,6 +78,7 @@ describe("a bot's reason", () => {
     ["session_denied", "Session refused: link the account again, then Reset"],
     ["crash_loop", "Crash loop"],
     ["kick_unread", "Kicked, the reason couldn't be read"],
+    ["connection_hung", "Stopped responding several times within an hour: Reset to try again"],
     ["a_newer_reason", "a_newer_reason"],
   ] as [BotStatus["reason"] & string, string][])(
     "paused or failed for %s reads %s",
@@ -356,6 +357,12 @@ describe("a reason inside a notice's sentence (R213)", () => {
   it("keeps a name's capital", () => {
     expect(failed("auth")).toBe(
       "AfkBot5 failed: Microsoft refused sign-in: link the account again.",
+    );
+  });
+
+  it("ends with what to do after a connection that kept hanging", () => {
+    expect(failed("connection_hung")).toBe(
+      "AfkBot5 failed: stopped responding several times within an hour: Reset to try again.",
     );
   });
 

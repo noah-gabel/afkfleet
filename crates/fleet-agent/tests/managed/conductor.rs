@@ -43,7 +43,7 @@ fn chat(n: u8, request_n: u8) -> Instruction {
     })
 }
 
-fn capture() -> (LogBuffer, DefaultGuard) {
+pub(crate) fn capture() -> (LogBuffer, DefaultGuard) {
     let logs = LogBuffer::default();
     let config = LogConfig {
         format: LogFormat::Json,

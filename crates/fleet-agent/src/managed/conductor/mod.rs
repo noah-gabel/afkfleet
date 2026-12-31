@@ -61,8 +61,8 @@ use fleet_proto::control::{
     SendChat, WatchFacts,
 };
 use fleet_runtime::{
-    ChatTicket, FactsSlot, Fleet, FleetError, FleetEvent, FleetEventKind, LOOK_TIMEOUT, LookError,
-    RuntimeClock, ScriptEvent,
+    ChatTicket, FactsSlot, Fleet, FleetError, FleetEvent, FleetEventKind, HangNotes, LOOK_TIMEOUT,
+    LookError, RuntimeClock, ScriptEvent,
 };
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -208,6 +208,9 @@ pub struct ConductorParts {
     pub outbox: Outbox,
     /// The managed credentials, whose kept grants it forgets.
     pub credentials: Arc<ManagedCredentials<Outbox>>,
+    /// What's noted of the bots' hangs: it forgets the ones of bots that
+    /// aren't this agent's any more.
+    pub hangs: HangNotes,
     /// Its FIFO.
     pub inbound: Instructions,
     /// The run's clock, for the `Removed`s it answers itself.
@@ -229,6 +232,7 @@ pub struct Conductor {
     events_open: bool,
     outbox: Outbox,
     credentials: Arc<ManagedCredentials<Outbox>>,
+    hangs: HangNotes,
     inbound: mpsc::Receiver<Inbound>,
     clock: RuntimeClock,
     event_buffer: usize,
@@ -253,6 +257,7 @@ impl Conductor {
             events_open: true,
             outbox: parts.outbox,
             credentials: parts.credentials,
+            hangs: parts.hangs,
             inbound: parts.inbound.0,
             clock: parts.clock,
             event_buffer: parts.event_buffer,
@@ -360,6 +365,8 @@ impl Conductor {
             .map(|assignment| assignment.spec.id)
             .collect();
         self.outbox.reconciled(generation, &given);
+        // Also the ones of bots that left while the agent was away.
+        self.hangs.retain(|bot| given.contains(&bot));
         for bot in self.book.reconcile(&given) {
             self.outbox.unwatch(bot);
             self.credentials.forget(bot);
@@ -439,6 +446,8 @@ impl Conductor {
         match self.fleet.remove(bot).await {
             Ok(()) => self.book.removing(bot),
             Err(FleetError::UnknownBot) => {
+                // The fleet forgets what's noted of the bots it removes.
+                self.hangs.forget(bot);
                 self.outbox.removed(bot, self.clock.now());
             }
             Err(error @ (FleetError::Busy | FleetError::TimedOut)) => {

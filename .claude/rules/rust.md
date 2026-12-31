@@ -125,6 +125,12 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **Work that looks at everything the board keeps is done once for a packet, never for each name in it:** a server chooses how many there are.
 - **A value read from a look is sent on, stored or acted on only once it stood for two looks some time apart** (a second, not a tick, for a value that's only shown): a look can fall between two packets that belong together, and a lost segment comes again only after 200 ms or more.
 
+## The watchdog and a bot's hangs (ADR-0069)
+- **A session is judged in `Watch`** (fleet-runtime's `actor/watchdog.rs`), which adds up look by look how long it stalled; one look adds 5 s at most, so a machine that stood still costs a session little, and no look is skipped. Only the time the session ticked counts against its server: a new stamp is counted there through `ticked_on`, never up to the look. A test that leaps over time is a machine that stood still; one that means a running machine steps a second at a time.
+- **The tick stamp comes from azalea's tick broadcast, the world stamp from its `Event::Tick`,** which comes only while the bot is in a world. Both are taken in the session's loop, and each moves once a game tick: the slow tests count ticks by the tick stamp (`ticks_pass`). Nothing of ours is added to the App's `GameTick`.
+- **Only a hung session counts as a hang** (`WatchdogTimeout`); a silent server, a dead link and a bot kept in no world are `LivenessTimeout` and never do (the user's rule, 2026-12-30). Only a deliberate start begins a bot's hangs anew, never anything a server can cause.
+- **What of a bot's hangs outlives its agent is `HangNote`'s to say** (fleet-core): when they were, and never what became of the bot. An actor notes it before it reports or does anything about a new state (`HangNotes`), and whether it stops a bot is worked out where the bot starts. A new way for a bot's run to begin or end asks `HangNote` too.
+
 ## Crate-local `clippy.toml` files
 **Crate-local `clippy.toml` files** (`fleet-core`, `fleet-mc`, …) must repeat every setting of the root `clippy.toml`: the test allowances and the `disallowed-methods` bans. Clippy reads only the nearest file and doesn't merge them. `just scripts-test` fails when one is missing (`scripts/clippy-config.mjs`, ADR-0011).
 

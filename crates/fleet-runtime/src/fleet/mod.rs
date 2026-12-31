@@ -45,6 +45,7 @@ use crate::chat::ChatTicket;
 use crate::config::RuntimeConfig;
 use crate::event::FleetEvent;
 use crate::facts::FactsWatch;
+use crate::hangs::HangNotes;
 use crate::look::Look;
 use crate::metrics;
 
@@ -72,6 +73,10 @@ pub struct FleetParts<C, P> {
     /// never reads a clock of the OS's itself, and there's no default: a
     /// fleet without one would bound no hook's time.
     pub stopwatch: Arc<dyn Stopwatch>,
+    /// What's noted of the bots' hangs: from the agent's last run, or empty
+    /// where nobody keeps it (P18.49). A bot that's added goes on from its
+    /// note.
+    pub hangs: HangNotes,
 }
 
 /// The runtime's API: a cheap handle on the fleet's [`Supervisor`]
@@ -394,6 +399,7 @@ mod tests {
             config,
             anchor: DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
             seed: 1,
+            hangs: HangNotes::default(),
             stopwatch: std::sync::Arc::new(fleet_testkit::stopwatch::ManualStopwatch::standing()),
         }
     }

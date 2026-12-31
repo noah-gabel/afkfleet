@@ -7,14 +7,16 @@ use core::num::NonZeroUsize;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 use core::time::Duration;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
 use fleet_agent::managed::conductor::{self, Conductor, ConductorParts, Inbox, Instruction};
 use fleet_agent::managed::credentials::{LinkGeneration, ManagedCredentials, SessionAnswer};
 use fleet_agent::managed::outbound::{Outbound, Outbox};
-use fleet_core::bot::{BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, StickyState};
+use fleet_core::bot::{
+    BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, HangNote, StickyState,
+};
 use fleet_core::disconnect::ConflictTexts;
 use fleet_core::id::BotId;
 use fleet_core::mc::{SessionCredentials, SessionEvent};
@@ -22,7 +24,7 @@ use fleet_core::mode::ModePreset;
 use fleet_core::resilience::{CircuitPolicy, RetryPolicy};
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion, McUsername};
 use fleet_proto::control::{AgentMessage, Assignment, BotEventKind, Hello, SessionGrant};
-use fleet_runtime::{Fleet, FleetParts, RuntimeClock, RuntimeConfig};
+use fleet_runtime::{Fleet, FleetParts, HangNotes, RuntimeClock, RuntimeConfig};
 use fleet_testkit::mc::{EmitOutcome, FakeConnector, SessionController};
 use tokio::task::JoinSet;
 use tokio_stream::StreamExt as _;
@@ -153,6 +155,8 @@ pub(crate) struct Rig {
     pub(crate) outbox: Outbox,
     pub(crate) credentials: Arc<ManagedCredentials<Outbox>>,
     pub(crate) inbox: Inbox,
+    /// What's noted of the bots' hangs.
+    pub(crate) hangs: HangNotes,
     /// Holds the supervisor back: every Fleet call waits, then times out.
     pub(crate) supervisor_gate: Gate,
     /// Holds the conductor back: it reads no instruction and no event.
@@ -179,6 +183,18 @@ impl Rig {
     /// The rig with `config`, its conductor held back until
     /// [`Rig::conduct`].
     pub(crate) fn parked(config: RuntimeConfig) -> Self {
+        Self::built(config, HangNotes::default())
+    }
+
+    /// The rig of an agent whose last run left `notes`, its conductor
+    /// running.
+    pub(crate) fn noted(notes: &BTreeMap<BotId, HangNote>) -> Self {
+        let mut rig = Self::built(runtime(), HangNotes::new(notes, anchor()));
+        rig.conduct();
+        rig
+    }
+
+    fn built(config: RuntimeConfig, hangs: HangNotes) -> Self {
         let fake = FakeConnector::new();
         let clock = RuntimeClock::new(anchor());
         let outbox = Outbox::new(config.max_bots, config.chat_queue);
@@ -198,6 +214,7 @@ impl Rig {
             anchor: anchor(),
             seed: 1,
             stopwatch: Arc::new(fleet_testkit::stopwatch::ManualStopwatch::standing()),
+            hangs: hangs.clone(),
         })
         .unwrap();
         let (inbox, instructions) = conductor::inbox();
@@ -206,6 +223,7 @@ impl Rig {
             events: fleet.subscribe(),
             outbox: outbox.clone(),
             credentials: Arc::clone(&credentials),
+            hangs: hangs.clone(),
             inbound: instructions,
             clock,
             max_bots: config.max_bots.get(),
@@ -222,6 +240,7 @@ impl Rig {
             outbox,
             credentials,
             inbox,
+            hangs,
             supervisor_gate,
             conductor_gate: Gate::default(),
             stop,

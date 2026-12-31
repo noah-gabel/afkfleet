@@ -9,6 +9,8 @@
 //! - `outbound` covers the outbox's request stream (P10.7, S66).
 //! - `facts` covers a watch of a bot's live facts (P18.7; ADR-0063): the
 //!   instruction, and the outbox's lane for what it tells.
+//! - `hangs` covers what's kept of the bots' hangs over the agent's restarts
+//!   (P18.49).
 //! - `conductor` covers the conductor (P10.7, S65) on `rig`: a real fleet on
 //!   the fake connector, the real outbox and credentials, the test playing
 //!   the link.
@@ -21,6 +23,7 @@ mod conductor;
 mod credentials;
 mod facts;
 mod fakes;
+mod hangs;
 mod identity;
 mod outbound;
 #[path = "../common/pki.rs"]

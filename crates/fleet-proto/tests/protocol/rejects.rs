@@ -5,7 +5,9 @@ use core::num::NonZeroU32;
 use core::time::Duration;
 
 use chrono::{DateTime, Utc};
-use fleet_core::bot::{BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, UnreadKicks};
+use fleet_core::bot::{
+    BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, Hangs, UnreadKicks,
+};
 use fleet_core::chat::{ChatMessageError, IncomingChatError};
 use fleet_core::disconnect::{ConflictTexts, ConflictTextsError, DisconnectReason};
 use fleet_core::mc::{LoginKeyError, MultiplayerTokenError, SessionCredentials};
@@ -69,6 +71,7 @@ fn snapshot(bot: &str) -> BotSnapshot {
             since: at(),
             attempt: NonZeroU32::MIN,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         },
         since: at(),
         last_disconnect: Some(DisconnectReason::kicked(
@@ -422,11 +425,12 @@ fn state(state: wire::bot_state::State) -> wire::BotState {
     wire::BotState {
         state: Some(state),
         kick_unread: false,
+        connection_hung: false,
     }
 }
 
 #[rstest]
-#[case::no_state(wire::BotState { state: None, kick_unread: false }, error("BotState.state", Problem::Missing))]
+#[case::no_state(wire::BotState { state: None, kick_unread: false, connection_hung: false }, error("BotState.state", Problem::Missing))]
 #[case::attempt_0_awaiting(
     state(wire::bot_state::State::AwaitingSession(wire::bot_state::AwaitingSession { attempt: 0, fresh: false })),
     error("BotState.AwaitingSession.attempt", Problem::Missing)
@@ -464,12 +468,24 @@ fn state(state: wire::bot_state::State) -> wire::BotState {
     error("BotState.failed", Problem::Unknown)
 )]
 #[case::an_unread_kick_that_didnt_fail(
-    wire::BotState { state: Some(wire::bot_state::State::Stopped(wire::Unit {})), kick_unread: true },
+    wire::BotState { state: Some(wire::bot_state::State::Stopped(wire::Unit {})), kick_unread: true, connection_hung: false },
     error("BotState.kick_unread", Problem::Unknown)
 )]
 #[case::an_unread_kick_with_another_reason(
-    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::Banned.into())), kick_unread: true },
+    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::Banned.into())), kick_unread: true, connection_hung: false },
     error("BotState.kick_unread", Problem::Unknown)
+)]
+#[case::a_hung_connection_that_didnt_fail(
+    wire::BotState { state: Some(wire::bot_state::State::Stopped(wire::Unit {})), kick_unread: false, connection_hung: true },
+    error("BotState.connection_hung", Problem::Unknown)
+)]
+#[case::a_hung_connection_with_another_reason(
+    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::Banned.into())), kick_unread: false, connection_hung: true },
+    error("BotState.connection_hung", Problem::Unknown)
+)]
+#[case::an_unread_kick_and_a_hung_connection(
+    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::CrashLoop.into())), kick_unread: true, connection_hung: true },
+    error("BotState.connection_hung", Problem::Unknown)
 )]
 fn a_bot_state_is_refused(#[case] wire: wire::BotState, #[case] expected: ConvertError) {
     assert_eq!(BotState::try_from(wire), Err(expected));
@@ -510,19 +526,20 @@ fn a_snapshot_is_refused(
 }
 
 #[rstest]
-#[case::no_state(wire::StickyState { state: None, kick_unread: false }, error("StickyState.state", Problem::Missing))]
+#[case::no_state(wire::StickyState { state: None, kick_unread: false, connection_hung: false }, error("StickyState.state", Problem::Missing))]
 #[case::paused_unspecified(
-    wire::StickyState { state: Some(wire::sticky_state::State::Paused(0)), kick_unread: false },
+    wire::StickyState { state: Some(wire::sticky_state::State::Paused(0)), kick_unread: false, connection_hung: false },
     error("StickyState.paused", Problem::Missing)
 )]
 #[case::failed_unknown(
-    wire::StickyState { state: Some(wire::sticky_state::State::Failed(100)), kick_unread: false },
+    wire::StickyState { state: Some(wire::sticky_state::State::Failed(100)), kick_unread: false, connection_hung: false },
     error("StickyState.failed", Problem::Unknown)
 )]
 #[case::an_unread_kick_that_paused(
     wire::StickyState {
         state: Some(wire::sticky_state::State::Paused(wire::PauseReason::DuplicateLogin.into())),
         kick_unread: true,
+        connection_hung: false,
     },
     error("StickyState.kick_unread", Problem::Unknown)
 )]
@@ -530,29 +547,55 @@ fn a_snapshot_is_refused(
     wire::StickyState {
         state: Some(wire::sticky_state::State::Failed(wire::FailReason::Auth.into())),
         kick_unread: true,
+        connection_hung: false,
     },
     error("StickyState.kick_unread", Problem::Unknown)
+)]
+#[case::a_hung_connection_that_paused(
+    wire::StickyState {
+        state: Some(wire::sticky_state::State::Paused(wire::PauseReason::DuplicateLogin.into())),
+        kick_unread: false,
+        connection_hung: true,
+    },
+    error("StickyState.connection_hung", Problem::Unknown)
+)]
+#[case::a_hung_connection_with_another_reason(
+    wire::StickyState {
+        state: Some(wire::sticky_state::State::Failed(wire::FailReason::Auth.into())),
+        kick_unread: false,
+        connection_hung: true,
+    },
+    error("StickyState.connection_hung", Problem::Unknown)
 )]
 fn a_sticky_state_is_refused(#[case] wire: wire::StickyState, #[case] expected: ConvertError) {
     assert_eq!(fleet_core::bot::StickyState::try_from(wire), Err(expected));
 }
 
 #[rstest]
-#[case::no_notification(wire::BotNotification { notification: None, kick_unread: false }, error("BotNotification.notification", Problem::Missing))]
+#[case::no_notification(wire::BotNotification { notification: None, kick_unread: false, connection_hung: false }, error("BotNotification.notification", Problem::Missing))]
 #[case::paused_unknown(
-    wire::BotNotification { notification: Some(wire::bot_notification::Notification::Paused(5)), kick_unread: false },
+    wire::BotNotification { notification: Some(wire::bot_notification::Notification::Paused(5)), kick_unread: false, connection_hung: false },
     error("BotNotification.paused", Problem::Unknown)
 )]
 #[case::failed_unspecified(
-    wire::BotNotification { notification: Some(wire::bot_notification::Notification::Failed(0)), kick_unread: false },
+    wire::BotNotification { notification: Some(wire::bot_notification::Notification::Failed(0)), kick_unread: false, connection_hung: false },
     error("BotNotification.failed", Problem::Missing)
 )]
 #[case::an_unread_kick_that_paused(
     wire::BotNotification {
         notification: Some(wire::bot_notification::Notification::Paused(wire::PauseReason::DuplicateLogin.into())),
         kick_unread: true,
+        connection_hung: false,
     },
     error("BotNotification.kick_unread", Problem::Unknown)
+)]
+#[case::a_hung_connection_that_paused(
+    wire::BotNotification {
+        notification: Some(wire::bot_notification::Notification::Paused(wire::PauseReason::DuplicateLogin.into())),
+        kick_unread: false,
+        connection_hung: true,
+    },
+    error("BotNotification.connection_hung", Problem::Unknown)
 )]
 fn an_alert_is_refused(#[case] wire: wire::BotNotification, #[case] expected: ConvertError) {
     assert_eq!(
@@ -688,7 +731,7 @@ fn received_chat_is_refused(#[case] wire: wire::IncomingChat, #[case] expected: 
     error("ModeChatSent.message", Problem::ChatMessage(ChatMessageError::ForbiddenChar { index: 1 }))
 )]
 #[case::alert_without_a_reason(
-    agent(wire::agent_message::Msg::Event(event(wire::bot_event::Kind::Alert(wire::BotNotification { notification: None, kick_unread: false })))),
+    agent(wire::agent_message::Msg::Event(event(wire::bot_event::Kind::Alert(wire::BotNotification { notification: None, kick_unread: false, connection_hung: false })))),
     error("BotNotification.notification", Problem::Missing)
 )]
 #[case::session_request_0(
@@ -753,7 +796,7 @@ fn other_spec() -> wire::BotSpec {
     error("AssignBot.spec", Problem::Missing)
 )]
 #[case::assign_with_a_bad_restore(
-    server(wire::server_message::Msg::Assign(wire::AssignBot { spec: Some(wire_spec()), restore: Some(wire::StickyState { state: None, kick_unread: false }) })),
+    server(wire::server_message::Msg::Assign(wire::AssignBot { spec: Some(wire_spec()), restore: Some(wire::StickyState { state: None, kick_unread: false, connection_hung: false }) })),
     error("StickyState.state", Problem::Missing)
 )]
 #[case::unassign_not_v7(
