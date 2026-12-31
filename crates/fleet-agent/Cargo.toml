@@ -28,6 +28,10 @@ fleet-runtime.workspace = true
 fleet-startup.workspace = true
 garde = { workspace = true, features = ["derive"] }
 getrandom.workspace = true
+# The gate's one HTTP client, which asks a Bedrock server for a bot (P18.55): `rustls` alone,
+# as the workspace fixes it. fleet-mc builds it already, for azalea. clippy.toml bans its
+# client types outside gate/client.rs, and its unbounded readers everywhere (ADR-0073, K12).
+reqwest.workspace = true
 # `enroll`'s key and CSR: an Ed25519 key from getrandom's 32 bytes, its CSR, and its PEM
 # (`pem`); `aws_lc_rs` signs, `zeroize` wipes the key pair's PKCS#8 copy. Never
 # `KeyPair::generate` (ADR-0019, S10).
