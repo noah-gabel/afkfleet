@@ -10,6 +10,8 @@
 # 3. The rehearsal: ViaProxy with our plugin, started as the image starts it, and bots with made-up logins that
 #    come and go (Rehearsal.java). Nothing of a login may be in what came out, nor in any file. Once without the
 #    keeper, beside a plugin that leaks on purpose (Leaks.java), so that a search that finds nothing can't pass.
+# 4. ViaVersion looks for no update of itself: without our plugin it does, soon after its start, and with it not in
+#    twice that time.
 set -eu
 java=$1
 classes=$2
@@ -74,18 +76,27 @@ as_the_image() {
 		--backend-version "Bedrock 1.26.70" \
 		--auth-method NONE
 }
-# Plays the bots and their logins beside a translator that's running, then ends it.
-#   rehearse <its process> <its output>
-rehearse() {
-	status=0
-	(cd "$out" && run_with bare -cp "/opt/translator/ViaProxy.jar:/out:/tests:$classes" \
-		afkfleet.translator.Rehearsal /protocol "$out/planted") >"$out/bots" 2>&1 || status=$?
+# Ends the translator that's running.
+#   end <its process>
+end() {
 	for process in /proc/[0-9]*; do
 		if [ "$(cat "$process/comm" 2>/dev/null)" = java ]; then
 			kill "${process#/proc/}"
 		fi
 	done
 	wait "$1" || true
+}
+# Plays the bots and their logins beside a translator that's running, then ends it.
+#   rehearse <its process> <its output>
+rehearse() {
+	began=$(date +%s)
+	status=0
+	(cd "$out" && run_with bare -cp "/opt/translator/ViaProxy.jar:/out:/tests:$classes" \
+		afkfleet.translator.Rehearsal /protocol "$out/planted") >"$out/bots" 2>&1 || status=$?
+	while [ $(($(date +%s) - began)) -lt $((2 * looked)) ]; do
+		sleep 1
+	done
+	end "$1"
 	if [ "$status" != 0 ]; then
 		cat "$out/bots" "$2" >&2
 		echo "the rehearsal failed" >&2
@@ -96,13 +107,32 @@ rehearse() {
 rm -rf /tmp/translator
 mkdir -p /tmp/translator/plugins
 cp /opt/translator/viabedrock.yml /tmp/translator/
-cp /opt/translator/plugins/* "$classes/leaks.jar" /tmp/translator/plugins/
 cd /tmp/translator
+looks='Could not check for updates, check your connection.'
+began=$(date +%s)
+as_the_image bare >"$out/alone" 2>&1 &
+until grep -a -q -F "$looks" "$out/alone"; do
+	if [ $(($(date +%s) - began)) -gt 60 ]; then
+		cat "$out/alone" >&2
+		echo "ViaVersion alone looked for no update" >&2
+		exit 1
+	fi
+	sleep 1
+done
+looked=$(($(date +%s) - began + 1))
+end $!
+
+cp /opt/translator/plugins/* "$classes/leaks.jar" /tmp/translator/plugins/
 as_the_image bare >"$out/leaky" 2>&1 &
 rehearse $! "$out/leaky"
 cd /
 grep -a -q -F -f "$out/planted" "$out/leaky" || { echo "a login that was printed wasn't found" >&2; exit 1; }
 grep -r -a -q -F -f "$out/planted" /tmp/translator || { echo "a login in a file wasn't found" >&2; exit 1; }
+
+if grep -a -F "$looks" "$out/leaky"; then
+	echo "ViaVersion looked for an update" >&2
+	exit 1
+fi
 
 as_the_image keeper >"$out/rehearsed" 2>&1 &
 rehearse $! "$out/rehearsed"

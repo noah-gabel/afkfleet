@@ -50,6 +50,8 @@ public final class Tests {
         TalkTests.add(Gate.protocol);
         test("no name of a server's was looked up, by any of the tests above", () ->
             same(List.of(), Lookups.NAMES.stream().filter(name -> name.contains("example") || ServerBlacklist.isBlacklisted(name)).toList()));
+        test("ViaVersion looked for no update of itself", () ->
+            same(List.of(), Lookups.NAMES.stream().filter(name -> name.contains("viaversion")).toList()));
         Game.start();
         int failed = 0;
         for (final Map.Entry<String, Test> test : ALL.entrySet()) {

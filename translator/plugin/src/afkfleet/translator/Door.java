@@ -15,6 +15,7 @@ import net.raphimc.viabedrock.protocol.storage.AuthData;
 import net.raphimc.viabedrock.protocol.storage.HandshakeStorage;
 import net.raphimc.viaproxy.plugins.events.FillPlayerDataEvent;
 import net.raphimc.viaproxy.plugins.events.PreConnectEvent;
+import net.raphimc.viaproxy.plugins.events.ProtocolTranslatorInitEvent;
 import net.raphimc.viaproxy.plugins.events.Proxy2ServerChannelInitializeEvent;
 import net.raphimc.viaproxy.plugins.events.ProxySessionCreationEvent;
 import net.raphimc.viaproxy.plugins.events.ProxyStartEvent;
@@ -47,6 +48,15 @@ public final class Door {
     Door(final Waiting waiting, final InetSocketAddress logins) {
         this.waiting = waiting;
         this.logins = logins;
+    }
+
+    /** ViaVersion starts next, and would look on the web for an update of itself. It asks its settings right after this. */
+    @EventHandler
+    public void onViaVersion(final ProtocolTranslatorInitEvent event) {
+        event.registerPlatform(() -> {
+            Via.getConfig().setCheckForUpdates(false);
+            return null;
+        });
     }
 
     /** Before ViaProxy listens. ViaVersion's own start is over by then; ViaBedrock's tables may still be filling, which is waited for. */
