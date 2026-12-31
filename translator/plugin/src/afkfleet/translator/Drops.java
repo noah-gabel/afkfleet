@@ -85,7 +85,6 @@ final class Drops {
 
     /** The server says nothing to a drop it allows, so ViaBedrock's own copy changes with it. */
     private static void send(final Session session, final InventoryContainer own, final int slot, final BedrockItem held, final int count) {
-        Plugin.log("drops " + count + " of " + held.amount() + " from slot " + slot);
         final PacketWrapper out = PacketWrapper.create(ServerboundBedrockPackets.INVENTORY_TRANSACTION, session.user);
         out.write(session.user.get(InventoryTransactionRewriter.class).getInventoryTransactionType(), new BedrockInventoryTransaction(0, null,
                 hand(slot, held, count), ComplexInventoryTransaction_Type.NormalTransaction, new InventoryTransactionData.NormalTransactionData()));

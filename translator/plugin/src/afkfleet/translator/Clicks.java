@@ -76,7 +76,6 @@ final class Clicks {
                 }
                 session.expected.putAll(expected);
                 session.expected.put(Screens.CURSOR, carried);
-                Plugin.log("click slot=" + slot + " mode=" + mode + " button=" + button);
                 final Place cursor = Screens.cursor(menu);
                 final int beside = Drops.beside(slot, mode, button, cursor.item().isEmpty() ? 0 : cursor.item().amount());
                 final boolean sent = beside > 0 ? drop(session, beside, cursor)
@@ -98,7 +97,7 @@ final class Clicks {
                     session.inventory().markPendingClose(container);
                     session.answers.sent(0, false);
                     PacketFactory.sendBedrockContainerClose(session.user, container.containerId(), ContainerType.NONE);
-                    session.answers.closed();
+                    session.answers.ask();
                 }
                 done.run();
             });
@@ -206,7 +205,6 @@ final class Clicks {
 
     private static PacketWrapper request(final Session session, final int actions) {
         session.request -= 2;
-        Plugin.log("request " + session.request + " of " + actions);
         final PacketWrapper out = PacketWrapper.create(ServerboundBedrockPackets.ITEM_STACK_REQUEST, session.user);
         out.write(BedrockTypes.UNSIGNED_VAR_INT, 1); // requests
         out.write(BedrockTypes.VAR_INT, session.request);
@@ -257,9 +255,6 @@ final class Clicks {
                 answer.read(BedrockTypes.VAR_INT); // how worn it is
                 final BedrockItem item = container == null || slot >= container.size() ? BedrockItem.empty() : container.getItem(slot);
                 if (!item.isEmpty() && item.netId() != null && item.netId() == request) {
-                    if (count != item.amount()) {
-                        session.answers.no();
-                    }
                     container.setItem(slot, with(item, count, number));
                 }
             }
@@ -283,7 +278,6 @@ final class Clicks {
         }
         if (result != 0) {
             session.refused = true;
-            Plugin.log("Geyser refused a request, result " + result);
         }
         session.answers.taken(result != 0);
     }

@@ -36,7 +36,7 @@ import net.raphimc.viabedrock.protocol.storage.HandshakeStorage;
 import org.cloudburstmc.netty.channel.nethernet.signaling.HttpSignalingSettings;
 import org.cloudburstmc.netty.channel.nethernet.signaling.NetherNetHTTPClientSignaling;
 
-/** The tests of Current, Login's label, Sounds and Drops, run while the image is built (../../Dockerfile). They need no container and no network but the PC's own. */
+/** The tests of Current, Sounds and Drops, run while the image is built (../../Dockerfile). They need no container and no network but the PC's own. */
 public final class Tests {
     private interface Test {
         void run() throws Exception;
@@ -49,7 +49,6 @@ public final class Tests {
 
     public static void main(final String[] args) {
         claims();
-        label();
         requests();
         sounds();
         drops();
@@ -89,15 +88,6 @@ public final class Tests {
             same("{\"AuthenticationType\":0,\"Token\":\"a.b.c\"}", Current.proof(AuthenticationType.Full, "a.b.c"));
             same("{\"AuthenticationType\":" + AuthenticationType.SelfSigned.ordinal() + ",\"Token\":\"a.b.c\"}", Current.proof(AuthenticationType.SelfSigned, "a.b.c"));
         });
-    }
-
-    private static void label() {
-        ALL.put("the device's name says that it's the bot, unless it's left out", () -> {
-            for (final String said : new String[] {null, "", "1", "no"}) {
-                same("afkfleet bot", Login.device(old(), said).get("DeviceModel"));
-            }
-        });
-        ALL.put("left out, the device's name is ViaBedrock's own, and nothing else is another", () -> same(old(), Login.device(old(), "0")));
     }
 
     /** What ViaBedrock's claims have, as far as it matters here. */

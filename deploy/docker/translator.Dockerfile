@@ -102,10 +102,6 @@ COPY --from=rehearsed /opt/translator /opt/translator
 COPY --from=rehearsed --chmod=0111 /usr/local/bin/afkfleet-translator /usr/local/bin/afkfleet-translator
 USER 65532:65532
 EXPOSE 25568
-# How the plugin plays (ADR-0067's decisions): stacks go one by one, never
-# several in one request, also in a menu that puts them back; and the device's
-# name is ViaBedrock's own.
-ENV S7_SHIFT=single S7_LABEL=0
 # The keeper is the first process, so it can't be ended by a signal it doesn't
 # catch, and it catches none: nothing is kept here that a stop could lose.
 STOPSIGNAL SIGKILL

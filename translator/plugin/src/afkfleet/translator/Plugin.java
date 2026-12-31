@@ -30,18 +30,7 @@ import org.cloudburstmc.netty.channel.nethernet.signaling.HttpSignalingSettings;
  * its own in their place, or in front of them.
  */
 public final class Plugin extends ViaProxyPlugin {
-    private static final boolean LOGS = "1".equals(System.getenv("S7_LOG"));
-    /** "0" leaves the device's name out ({@link Login#device}). */
-    private static final String LABEL = System.getenv("S7_LABEL");
-
     private final AtomicBoolean on = new AtomicBoolean();
-
-    static void log(final String line) {
-        if (LOGS) {
-            // The same clock as the server's log: all of the rig runs on one kernel.
-            System.out.println("afkfleet: " + line + " nanos=" + System.nanoTime());
-        }
-    }
 
     @Override
     public void onEnable() {
@@ -86,7 +75,7 @@ public final class Plugin extends ViaProxyPlugin {
         Via.getManager().getProviders().use(SkinProvider.class, new SkinProvider() {
             @Override
             public Map<String, Object> getClientPlayerSkin(final UserConnection user) {
-                return Login.device(Current.claims(super.getClientPlayerSkin(user), user), LABEL);
+                return Current.claims(super.getClientPlayerSkin(user), user);
             }
         });
         System.out.println("afkfleet: the plugin is on");

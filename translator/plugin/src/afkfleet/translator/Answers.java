@@ -39,10 +39,6 @@ import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 final class Answers {
     private static final String COMMAND = "/geyser statistics";
     private static final int STATISTICS = 1;
-    /** `S7_ASK=statistics` plays a server that doesn't answer the first question. */
-    private static final boolean BY_DISTANCE = !"statistics".equals(System.getenv("S7_ASK"));
-    /** `S7_WAIT=none`: a click goes out though those before it have no answer yet ({@link #own}). */
-    private static final boolean WAITS = !"none".equals(System.getenv("S7_WAIT"));
     /** How long the server may say nothing about a click before it's asked for the statistics. */
     private static final long SILENCE_MS = 1000;
     /** After the join: when the distance is tried, and how long the server may take. */
@@ -57,18 +53,7 @@ final class Answers {
     private record Waiting(int behind, Runnable then) {
     }
 
-    /** One of several questions that are out: the distance it asks for, and whether the bot waits for it. */
-    private record Question(int distance, int behind, boolean bots) {
-    }
-
     private final Session session;
-    private final Deque<Question> out = new ArrayDeque<>();
-    /** The clicks up to this one went out on a menu that a "no" has changed since: they read "no" too. */
-    private int spoilt;
-    private long heard;
-    private boolean watched;
-    /** What goes on when a distance is free for another question. */
-    private Runnable held;
     /** How many clicks and closes went out, and for how many of them the server has answered. */
     private int sent;
     private int through;
@@ -112,14 +97,6 @@ final class Answers {
             }
             wrapper.cancel();
             final Session session = Session.of(wrapper.user());
-            if (!WAITS && session.answers.answers == Boolean.TRUE) {
-                session.act(done -> {
-                    session.answers.own(true);
-                    session.answers.held = done;
-                    session.answers.room();
-                });
-                return;
-            }
             session.act(done -> session.answers.await(() -> Shifts.tidy(session, () -> {
                 final boolean more = Screens.settle(session);
                 answer(session);
@@ -135,117 +112,11 @@ final class Answers {
         final PacketWrapper statistics = PacketWrapper.create(ClientboundPackets26_4.AWARD_STATS, session.user);
         statistics.write(Types.VAR_INT, 0); // none: the bot reads none of them
         statistics.send(BedrockProtocol.class);
-        Plugin.log("the bot has its answer");
-    }
-
-    /**
-     * A question behind this click alone, while others are out. A Paper server answers once a tick
-     * and names only the last distance it was asked for. So each question that is out asks for a
-     * distance of its own, none of them the one the bot has: then each answer belongs to one
-     * question, and to all before it. When no distance is left, the next click waits. Where two
-     * clicks share a tick of the server's, it can't be told which of them a "no" was for: both
-     * read it.
-     */
-    private void own(final boolean bots) {
-        if (this.session.refused) {
-            this.spoilt = this.sent;
-            this.session.refused = false;
-        }
-        final int free = this.free();
-        final int next = free > 0 ? free : this.distance > 2 ? this.distance - 1 : this.most;
-        this.out.add(new Question(next, this.sent, bots));
-        this.askForDistance(next);
-        this.heard = System.currentTimeMillis();
-        if (!this.watched) {
-            this.watched = true;
-            this.session.later(SILENCE_MS, this::watch);
-        }
-    }
-
-    /**
-     * The server says otherwise of a slot than the clicks that are out would leave it. The plugin
-     * can't tell which of them that is about, and those behind it went out on what was no longer
-     * so: none of them reads "ok".
-     */
-    void no() {
-        if (!this.out.isEmpty()) {
-            this.spoilt = this.sent;
-        }
-    }
-
-    /** The highest distance that no question is out for, so that the bot's view changes little; 0: none. */
-    private int free() {
-        for (int distance = this.most; distance >= 2; distance--) {
-            final int each = distance;
-            if (each != this.distance && this.out.stream().noneMatch(question -> question.distance() == each)) {
-                return each;
-            }
-        }
-        return 0;
-    }
-
-    private void room() {
-        if (this.held != null && this.free() > 0) {
-            final Runnable next = this.held;
-            this.held = null;
-            next.run();
-        }
-    }
-
-    /** The server shows less far than was asked for, or a question was lost: then once more. */
-    private void watch() {
-        this.watched = false;
-        if (this.out.isEmpty()) {
-            return;
-        }
-        final long left = this.heard + SILENCE_MS - System.currentTimeMillis();
-        if (left <= 0) {
-            Plugin.log("no answer to " + this.out.size() + " questions: once more");
-            this.own(false);
-        } else {
-            this.watched = true;
-            this.session.later(left, this::watch);
-        }
-    }
-
-    /** The answer to the first question that asked for `now`, and with it to all before that one. */
-    private boolean owned(final int now) {
-        if (this.out.stream().noneMatch(question -> question.distance() == now)) {
-            return false;
-        }
-        this.distance = now;
-        this.heard = System.currentTimeMillis();
-        int fates = 0;
-        for (Question question = null; question == null || question.distance() != now; ) {
-            question = this.out.poll();
-            this.through = Math.max(this.through, question.behind());
-            if (!question.bots()) {
-                continue;
-            }
-            fates++;
-            if (this.out.isEmpty() && !Screens.met(this.session)) {
-                this.spoilt = this.sent;
-            }
-            if (question.behind() <= this.spoilt && this.session.menu() != null) {
-                Screens.whole(this.session, this.session.menu());
-            }
-            answer(this.session);
-        }
-        Plugin.log("one answer for " + fates + " clicks, distance " + now);
-        this.room();
-        return true;
     }
 
     /** Whether something went out that the server hasn't answered for. */
     boolean open() {
         return this.through < this.sent;
-    }
-
-    /** A close went out. Where each click has a question of its own, the bot's own behind it is enough. */
-    void closed() {
-        if (WAITS || this.answers != Boolean.TRUE) {
-            this.ask();
-        }
     }
 
     /** Runs `then` once the server has answered for all that was sent, however late that is. */
@@ -337,7 +208,7 @@ final class Answers {
     // --- The questions ----------------------------------------------------------------------------
 
     private boolean byDistance() {
-        return BY_DISTANCE && this.most > 2 && this.answers != Boolean.FALSE;
+        return this.most > 2 && this.answers != Boolean.FALSE;
     }
 
     /** One question at a time; what goes out behind it gets one of its own when it's answered. */
@@ -359,13 +230,11 @@ final class Answers {
         this.session.later(AGAIN_MS, () -> {
             if (this.asked && question == this.questions && this.distance > 2) {
                 this.lower = this.distance - 1;
-                Plugin.log("no answer to distance " + this.wanted + ": distance " + this.lower);
                 this.askForDistance(this.lower);
             }
         });
         this.session.later(this.answers == null ? TRIAL_MS : LOST_MS, () -> {
             if (this.asked && question == this.questions) {
-                Plugin.log("the distance doesn't answer: the statistics from now on");
                 this.answers = false;
                 this.asked = false;
                 this.wanted = 0;
@@ -392,10 +261,6 @@ final class Answers {
      * By then its menu has ended with the old world, and the answer can't be an "ok" any more.
      */
     void worldChanged() {
-        this.out.stream().filter(Question::bots)
-                .forEach(question -> this.waiting.add(new Waiting(question.behind(), () -> answer(this.session))));
-        this.out.clear();
-        this.room();
         this.asked = false;
         this.wanted = 0;
         this.lower = 0;
@@ -410,7 +275,6 @@ final class Answers {
 
     private void askForDistance(final int distance) {
         this.last = distance;
-        Plugin.log("asks for distance " + distance);
         final PacketWrapper out = PacketWrapper.create(ServerboundBedrockPackets.REQUEST_CHUNK_RADIUS, this.session.user);
         out.write(BedrockTypes.VAR_INT, distance);
         out.write(Types.BYTE, ProtocolConstants.BEDROCK_REQUEST_CHUNK_RADIUS_MAX_RADIUS);
@@ -431,25 +295,19 @@ final class Answers {
         if (now == this.distance) {
             return; // Geyser says the old one again when a question goes past it: no answer
         }
-        if (!this.out.isEmpty() && this.owned(now)) {
-            return;
-        }
         final boolean first = this.distance == 0;
         this.distance = now;
         if (this.asked && (now == this.wanted || now == this.lower)) {
             this.wanted = 0;
             this.answers = true;
             this.asked = false;
-            Plugin.log("the server answers for " + this.askedBehind + " of " + this.sent + ", distance " + now);
             this.through(this.askedBehind);
             return;
         }
         if (now == this.last) {
-            Plugin.log("the distance is " + now + ", as it was asked for before");
             return; // a late answer, or what a proxy told the next server for the bot
         }
         this.most = now; // the server's own doing: a question that is out may never be answered now
-        Plugin.log("the distance is " + now);
         if (first) {
             this.session.later(TRIAL_AFTER_MS, this::ask);
         } else if (this.wanted != 0 && this.asked) {
@@ -459,7 +317,6 @@ final class Answers {
     }
 
     private void askForStatistics() {
-        Plugin.log("asks for the statistics");
         final PacketWrapper out = PacketWrapper.create(ServerboundBedrockPackets.COMMAND_REQUEST, this.session.user);
         out.write(BedrockTypes.STRING, COMMAND);
         out.write(BedrockTypes.COMMAND_ORIGIN_DATA, new CommandOriginData(CommandOriginType.Player, UUID.randomUUID(), ""));
@@ -481,7 +338,6 @@ final class Answers {
                 return;
             }
             wrapper.cancel();
-            Plugin.log("the statistics came");
             final PacketWrapper closed = PacketWrapper.create(ServerboundBedrockPackets.MODAL_FORM_RESPONSE, session.user);
             closed.write(BedrockTypes.UNSIGNED_VAR_INT, id);
             closed.write(Types.BOOLEAN, false); // has a response

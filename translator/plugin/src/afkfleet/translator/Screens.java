@@ -166,7 +166,6 @@ final class Screens {
         if (menu.rows > 0 && session.answers.open() && (old.identifier() != now.identifier() || old.data() != now.data()
                 || old.amount() != now.amount() || !Objects.equals(old.tag(), now.tag()))) {
             session.changed.add(slot);
-            session.answers.no();
         }
     }
 
@@ -183,7 +182,6 @@ final class Screens {
             open.write(Types.VAR_INT, menu.rows - 1); // Java's first six menu types: one to six rows
             open.write(Types.TAG, TextUtil.textComponentToNbt(menu.title()));
             open.send(BedrockProtocol.class);
-            Plugin.log("a menu of " + menu.rows + " rows (" + items.length + " slots came)");
         } else if (session.answers.open()) {
             return;
         }
@@ -218,7 +216,6 @@ final class Screens {
             final boolean own = container == inventory.getInventoryContainer();
             if (menu != null && (container == menu || own)) {
                 wrapper.cancel();
-                Plugin.log("slot " + slot + (own ? " of the bot's own" : "") + " is " + item.amount());
                 final BedrockItem old = container.getItem(slot);
                 if (!container.setItem(slot, item) || menu.rows == 0 || (!own && slot >= menu.slots())) {
                     return;
@@ -241,10 +238,6 @@ final class Screens {
             }
             if (menu != null && container == inventory.getHudContainer() && slot == 0) {
                 wrapper.cancel();
-                Plugin.log("the cursor is " + item.amount());
-                if (menu.cursor.getItem(0).amount() != item.amount()) {
-                    session.answers.no();
-                }
                 menu.cursor.setItem(0, item);
                 if (menu.rows > 0 && !session.answers.open()) {
                     session.expected.remove(CURSOR);
@@ -287,7 +280,6 @@ final class Screens {
      */
     static boolean settle(final Session session) {
         if (!met(session)) {
-            Plugin.log("not as the bot expects: the whole content goes out");
             whole(session, session.menu());
         }
         return !session.changed.isEmpty();

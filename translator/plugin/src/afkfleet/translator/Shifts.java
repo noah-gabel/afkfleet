@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 
@@ -37,8 +36,8 @@ import afkfleet.translator.Screens.Place;
  * that takes two. The plugin can only go by when the bot's clicks come: a build should be told.
  */
 final class Shifts implements Consumer<Runnable> {
-    /** `group` is all of the above; `single` waits for each answer; `naive` never sends one click alone. */
-    private static final String SHIFT = Objects.requireNonNullElse(System.getenv("S7_SHIFT"), "group");
+    /** No group goes out in one request: in a menu that puts a stack back, too, one follows the other (ADR-0067). */
+    private static final boolean GROUPS = false;
     /** The bot sends its groups a tick apart; what comes closer together is one. */
     private static final long TICK_MS = 50;
     private static final long APART_MS = 20;
@@ -113,7 +112,7 @@ final class Shifts implements Consumer<Runnable> {
             });
         } else if (this.menu.cancels) {
             this.together();
-        } else if (this.menu.lets || SHIFT.equals("naive")) {
+        } else if (this.menu.lets) {
             this.slotToSlot();
         } else {
             this.first();
@@ -153,9 +152,8 @@ final class Shifts implements Consumer<Runnable> {
         this.session.groupSent = System.currentTimeMillis();
         this.session.answers.await(() -> {
             if (this.session.menu() == this.menu) {
-                this.menu.cancels = cursor.item().isEmpty() && !SHIFT.equals("single");
+                this.menu.cancels = GROUPS && cursor.item().isEmpty();
                 this.menu.lets = !cursor.item().isEmpty();
-                Plugin.log(cursor.item().isEmpty() ? "the menu put the stack back" : "the menu lets the stack go");
                 for (final Move put : puts) {
                     if (!cursor.item().isEmpty()) {
                         final int count = Math.min(put.count(), cursor.item().amount());
@@ -193,7 +191,6 @@ final class Shifts implements Consumer<Runnable> {
         }
         this.menu.odd = takes.size() % 2 == 1;
         if (!takes.isEmpty()) {
-            Plugin.log("a group of " + takes.size());
             Clicks.request(this.session, takes, takes.size());
         }
         this.sent();
@@ -266,7 +263,6 @@ final class Shifts implements Consumer<Runnable> {
             then.run();
             return;
         }
-        Plugin.log("the menu cancels no more: the stack goes back");
         final Place cursor = Screens.cursor(menu);
         Place to = Screens.place(session.inventory(), menu, menu.groupFrom);
         for (int slot = menu.slots(); !to.item().isEmpty() && slot < menu.slots() + Screens.OWN; slot++) {

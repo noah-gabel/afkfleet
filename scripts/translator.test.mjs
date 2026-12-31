@@ -8,7 +8,7 @@
 // - What the image carries: the versions its notices and its Dockerfile name; and how it starts
 //   Java, with which switches and settings nothing it writes can grow (the user's order).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -198,6 +198,26 @@ describe("the release's images", () => {
 
     assert.ok(paths.includes('"deploy/**"'));
     assert.ok(paths.includes('"translator/**"'));
+  });
+});
+
+describe("the translator's plugin", () => {
+  const folder = "translator/plugin/src/afkfleet/translator";
+  const sources = readdirSync(join(ROOT, folder)).map((file) => [file, read(`${folder}/${file}`)]);
+
+  it("is played the way it's written: nothing outside it can switch it", () => {
+    assert.ok(sources.length > 5);
+    for (const [file, source] of sources) {
+      assert.doesNotMatch(
+        source,
+        /getenv|getProperty|Boolean\.getBoolean|(Integer|Long)\.getInteger/,
+        file,
+      );
+    }
+    assert.deepEqual(
+      instructions(DOCKERFILE).filter((instruction) => instruction.startsWith("ENV ")),
+      [],
+    );
   });
 });
 

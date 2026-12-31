@@ -306,15 +306,17 @@ fn check_what_it_runs_with(stack: &mut Stack, ids: &Containers, holes: &mut Hole
     holes.unless(networks == [&format!("{PROJECT}_bedrock")], || {
         format!("it's on {networks:?}")
     });
-    // The image sets two of its own, so none at all would mean that nothing was read.
-    let settings = inspected
+    // Its base image's two, and none that switches anything of ours.
+    let settings: Vec<&str> = inspected
         .pointer("/Config/Env")
-        .unwrap_or(&Value::Null)
-        .to_string();
-    holes.unless(
-        settings.contains("S7_LABEL=0") && !settings.contains("AFKFLEET"),
-        || "it was given other settings than its image's".to_owned(),
-    );
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|setting| setting.as_str()?.split('=').next())
+        .collect();
+    holes.unless(settings == ["PATH", "SSL_CERT_FILE"], || {
+        format!("it was given the settings {settings:?}")
+    });
 
     let seen = shell(
         stack,
