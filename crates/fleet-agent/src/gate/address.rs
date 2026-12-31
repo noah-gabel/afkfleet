@@ -133,6 +133,15 @@ impl AddressRules {
                 .map_err(|_| OpenError::TimedOut)?
                 .map_err(|_| OpenError::Unresolvable)?,
         };
+        self.allowed(found.into_iter(), limits)
+    }
+
+    /// Those of the `found` addresses that may be dialled.
+    fn allowed(
+        &self,
+        found: impl Iterator<Item = IpAddr>,
+        limits: &Limits,
+    ) -> Result<Vec<IpAddr>, OpenError> {
         let mut allowed = Vec::new();
         let mut first_refused = None;
         for address in found {
@@ -143,11 +152,14 @@ impl AddressRules {
                     first_refused.get_or_insert(OpenError::Blocked { address, refusal });
                 }
             }
+            // Whoever owns the name chooses how many there are.
+            if allowed.len() == limits.server_addresses {
+                break;
+            }
         }
         if allowed.is_empty() {
             return Err(first_refused.unwrap_or(OpenError::Unresolvable));
         }
-        allowed.truncate(limits.server_addresses);
         Ok(allowed)
     }
 
@@ -439,6 +451,20 @@ mod tests {
 
         assert_eq!(addresses, Ok(vec![ip(SERVER), ip(ELSEWHERE)]));
         assert_eq!(lookup.asked(), ["mc.example.com"]);
+    }
+
+    /// Whoever owns the server's name chooses how many addresses it has.
+    #[test]
+    fn no_address_behind_the_sixteenth_allowed_one_is_looked_at() {
+        let mut taken = 0;
+        let found = (0..6_000_u32)
+            .map(|number| IpAddr::V4((0x0808_0000 + number).into()))
+            .inspect(|_| taken += 1);
+
+        let allowed = rules(&[]).allowed(found, &Limits::default()).unwrap();
+
+        assert_eq!(allowed.len(), 16);
+        assert_eq!(taken, 16);
     }
 
     /// The rebinding case: the check and the dial each take what one lookup
