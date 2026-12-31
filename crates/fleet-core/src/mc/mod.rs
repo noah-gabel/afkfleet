@@ -12,7 +12,10 @@
 //!   mode's [`Guards`]; what it lets go of by itself is a [`LetGo`]. Its
 //!   [`MenuCommand`]s act in a screen or a sign editor, each decided on the
 //!   host thread at the moment of sending ([`MenuError`]), and an
-//!   observation's [`MenuView`] shows the inventory and the screen.
+//!   observation's [`MenuView`] shows the inventory and the screen. Two
+//!   looks are for a page that's open: the bot's live facts
+//!   ([`SessionHandle::facts`]) and the server's sidebar
+//!   ([`SessionHandle::sidebar`]).
 //! - [`SessionCredentials`] carry the Minecraft access token as a secret. A
 //!   [`SessionCredentialProvider`] hands them out for each connection
 //!   attempt. A Bedrock account's login is a [`BedrockLogin`], which no

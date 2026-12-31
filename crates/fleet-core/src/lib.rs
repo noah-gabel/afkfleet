@@ -29,6 +29,8 @@
 //!   dial.
 //! - [`live`]: a bot's live facts for a page that is open: its health and
 //!   food, its place and its inventory, as values that any hop may merge.
+//! - [`hud`]: a server's sidebar, as a player reads it, and one value of it
+//!   found by its label.
 //! - [`mc`]: the Minecraft ports the runtime drives a session through.
 //! - [`authz`]: who may do what, decided by [`authz::authorize`].
 //! - [`pki`]: the control plane's keys and certificate fingerprints, shared by the
@@ -93,6 +95,7 @@ pub mod bot;
 pub mod chat;
 pub mod disconnect;
 pub mod enrollment;
+pub mod hud;
 pub mod id;
 pub mod live;
 pub mod mc;
