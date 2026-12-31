@@ -96,10 +96,28 @@ final class Server implements AutoCloseable {
     record Login(JsonObject proof, JsonObject client) {
     }
 
+    /** The bot is here and has asked how to go on. Its login comes next. */
+    void begins() throws Exception {
+        this.next(ServerboundBedrockPackets.REQUEST_NETWORK_SETTINGS);
+    }
+
+    void settings() throws Exception {
+        this.send(ClientboundBedrockPackets.NETWORK_SETTINGS, settings -> settings.writeShortLE(0xffff).writeShortLE(0xffff).writeByte(0).writeByte(0).writeFloatLE(0));
+    }
+
+    /** Whether anything more came. */
+    boolean hears() {
+        return !this.came.isEmpty();
+    }
+
     /** Goes through the first packets up to the login. */
     Login login() throws Exception {
-        this.next(ServerboundBedrockPackets.REQUEST_NETWORK_SETTINGS);
-        this.send(ClientboundBedrockPackets.NETWORK_SETTINGS, settings -> settings.writeShortLE(0xffff).writeShortLE(0xffff).writeByte(0).writeByte(0).writeFloatLE(0));
+        this.begins();
+        return this.goesOn();
+    }
+
+    Login goesOn() throws Exception {
+        this.settings();
         this.packed = true;
         final ByteBuf login = this.next(ServerboundBedrockPackets.LOGIN);
         login.readInt(); // the protocol's number

@@ -221,6 +221,18 @@ describe("the translator's plugin", () => {
     }
   });
 
+  it("reads no token with a library, and passes on no other fault's words", () => {
+    for (const [file, source] of sources) {
+      assert.doesNotMatch(source, /jsonwebtoken|jose4j|\bJwts?\b/, file);
+      assert.doesNotMatch(source, /getMessage|getLocalizedMessage|getCause|initCause/, file);
+      if (file !== "Handlers.java") {
+        // Handlers names a packet's kind, before anybody is let through.
+        const faults = source.match(/new \w*(Exception|Error)\([^;]*;/g) ?? [];
+        for (const fault of faults) assert.match(fault, /^(new \w+\()+"[^"+]*"\)+;$/, file);
+      }
+    }
+  });
+
   it("is played the way it's written: nothing outside it can switch it", () => {
     assert.ok(sources.length > 5);
     for (const [file, source] of sources) {

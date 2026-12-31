@@ -58,23 +58,30 @@ final class Current {
 
     /**
      * In place of ViaBedrock's handler of the server's network settings (LoginPackets), which writes the login: the
-     * same steps, with {@link #proof} for its own. It hands out no part of it that could be changed alone.
+     * same steps, with {@link #proof} for its own. It hands out no part of it that could be changed alone. The key
+     * and the token go with it: from here on the connection has neither.
      */
     static void login(final PacketWrapper wrapper) {
         wrapper.cancel();
+        final Login handed = BotConnection.of(wrapper.user().getChannel()).login;
+        if (handed.token == null) {
+            throw new IllegalStateException("a second login");
+        }
         final AuthData account = wrapper.user().get(AuthData.class);
         final int threshold = wrapper.read(BedrockTypes.UNSIGNED_SHORT_LE);
         final var algorithm = PacketCompressionAlgorithm.getByValue(wrapper.read(BedrockTypes.UNSIGNED_SHORT_LE), PacketCompressionAlgorithm.None);
         Via.getManager().getProviders().get(NettyPipelineProvider.class).enableCompression(wrapper.user(), algorithm, threshold);
         wrapper.read(Types.BYTE); // how the transport recovers, which it does by itself
 
-        final boolean selfSigned = BotConnection.of(wrapper.user().getChannel()).login.selfSigned;
-        final String proof = proof(selfSigned ? AuthenticationType.SelfSigned : AuthenticationType.Full, account.getMultiplayerToken());
+        final String proof = proof(handed.selfSigned ? AuthenticationType.SelfSigned : AuthenticationType.Full, account.getMultiplayerToken());
         final PacketWrapper login = PacketWrapper.create(ServerboundBedrockPackets.LOGIN, wrapper.user());
         login.write(Types.INT, wrapper.user().get(HandshakeStorage.class).protocolVersion());
         login.write(BedrockTypes.UNSIGNED_VAR_INT, proof.length() + account.getSkinJwt().length() + Integer.BYTES * 2);
         login.write(BedrockTypes.ASCII_STRING, proof);
         login.write(BedrockTypes.ASCII_STRING, account.getSkinJwt());
         login.sendToServer(BedrockProtocol.class);
+
+        wrapper.user().put(handed.standIn());
+        handed.forget();
     }
 }

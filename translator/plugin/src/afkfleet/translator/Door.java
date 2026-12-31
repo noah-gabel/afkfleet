@@ -84,7 +84,10 @@ public final class Door {
             event.setCancelMessage(Ending.NO_LOGIN.words());
             return;
         }
-        event.getClientChannel().closeFuture().addListener(closed -> this.waiting.release(login));
+        event.getClientChannel().closeFuture().addListener(closed -> {
+            this.waiting.release(login);
+            login.forget();
+        });
         event.getClientChannel().attr(LOGIN).set(login);
         event.setServerAddress(login.gate);
         event.setCancelled(false);

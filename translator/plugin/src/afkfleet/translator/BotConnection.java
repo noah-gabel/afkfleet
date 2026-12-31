@@ -1,6 +1,7 @@
 package afkfleet.translator;
 
 import java.net.SocketAddress;
+import java.security.KeyPair;
 
 import com.viaversion.viaversion.api.protocol.version.ProtocolVersion;
 import io.netty.channel.Channel;
@@ -12,9 +13,14 @@ import net.raphimc.viaproxy.plugins.events.Proxy2ServerHandlerCreationEvent;
 import net.raphimc.viaproxy.proxy.proxy2server.Proxy2ServerChannelInitializer;
 import net.raphimc.viaproxy.proxy.proxy2server.Proxy2ServerHandler;
 import net.raphimc.viaproxy.proxy.session.BedrockProxyConnection;
+import org.cloudburstmc.netty.channel.nethernet.config.NetherChannelOption;
+import org.cloudburstmc.netty.util.nethernet.OperatorIdentity;
 
 /** One bot's connection through ViaProxy, with our words at its end instead of ViaProxy's. */
 final class BotConnection extends BedrockProxyConnection {
+    /** In the place of a bot's identity: the transport takes no empty one. */
+    private static final OperatorIdentity NOBODY = OperatorIdentity.fromToken(new KeyPair(null, null), "", "");
+
     final Login login;
     private final Waiting waiting;
     private volatile boolean reached;
@@ -34,6 +40,7 @@ final class BotConnection extends BedrockProxyConnection {
         return super.connectToServer(this.login.gate, version).addListener((ChannelFutureListener) connected -> {
             this.reached(connected.isSuccess());
             this.waiting.release(this.login);
+            connected.channel().config().setOption(NetherChannelOption.NETHER_CLIENT_IDENTITY, NOBODY); // the offer's was used
         });
     }
 

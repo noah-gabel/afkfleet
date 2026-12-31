@@ -21,6 +21,7 @@ import java.util.UUID;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.raphimc.viabedrock.protocol.storage.AuthData;
 
 /**
  * One bot's login, as the agent handed it over for one connection. No fault and no text of this class names a part
@@ -37,9 +38,9 @@ final class Login {
     final String host;
     final int port;
     final UUID device;
-    /** Microsoft's word for who this is. It names the public half of the key. */
-    final String token;
-    final KeyPair keys;
+    /** Microsoft's word for who this is, and the key that it names. Both null once the login was sent. */
+    volatile String token;
+    volatile KeyPair keys;
     /** The account's number and name, out of the token. */
     final String xuid;
     final String name;
@@ -115,6 +116,24 @@ final class Login {
         signature.update((parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII));
         final byte[] signed = Base64.getUrlDecoder().decode(parts[2]);
         return signed.length == 96 && signature.verify(signed);
+    }
+
+    /** The login was sent, or its connection is over: nothing needs the token and the key any more. */
+    void forget() {
+        this.token = null;
+        this.keys = null;
+    }
+
+    /**
+     * What stands in ViaBedrock's place for a login once it was sent, since every line of chat names the account's
+     * number again: that number and the name, with no key, in a token that nobody signed.
+     */
+    AuthData standIn() {
+        final JsonObject claims = new JsonObject();
+        claims.addProperty("xid", this.xuid);
+        claims.addProperty("xname", this.name);
+        final Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+        return new AuthData(encoder.encodeToString("{}".getBytes(StandardCharsets.UTF_8)) + "." + encoder.encodeToString(claims.toString().getBytes(StandardCharsets.UTF_8)) + ".", null);
     }
 
     private static String text(final String part) {

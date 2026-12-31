@@ -142,9 +142,10 @@ final class GateTests {
         } catch (final java.io.IOException fault) {
             throw new IllegalStateException(fault);
         }
+        final String host = hand.handshake(); // and nothing else of it is kept
         return CompletableFuture.supplyAsync(() -> {
             try {
-                return Bot.joins(hand.handshake());
+                return Bot.joins(host);
             } catch (final java.io.IOException fault) {
                 throw new IllegalStateException(fault);
             }

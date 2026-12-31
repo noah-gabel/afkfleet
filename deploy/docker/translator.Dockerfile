@@ -34,12 +34,14 @@ WORKDIR /opt/translator
 ADD --chmod=644 --checksum=sha256:d2e5a69bea90e3b5d9e1c8be182070f9af22b008d1ba2ddae998bd3961be660c \
     https://github.com/ViaVersion/ViaProxy/releases/download/v3.5.1/ViaProxy-3.5.1.jar \
     ViaProxy.jar
+COPY log4j2.xml viabedrock.yml NOTICES.md ./
 COPY plugin /plugin
 COPY protocol /protocol
 RUN --network=none set -eu; \
     javac --release 17 -encoding UTF-8 -cp /opt/translator/ViaProxy.jar -d /out $(find /plugin/src -name '*.java' | sort); \
     javac -encoding UTF-8 -cp /opt/translator/ViaProxy.jar:/out -d /tests $(find /plugin/test -name '*.java' | sort); \
-    (cd "$(mktemp -d)" && java -cp /opt/translator/ViaProxy.jar:/out:/tests:/plugin/test afkfleet.translator.Tests /protocol); \
+    (cd "$(mktemp -d)" && java -Dlog4j2.configurationFile=/opt/translator/log4j2.xml \
+        -cp /opt/translator/ViaProxy.jar:/out:/tests:/plugin/test afkfleet.translator.Tests /protocol); \
     cp /plugin/viaproxy.yml /out/; \
     mkdir /opt/translator/plugins; \
     jar --create --file /opt/translator/plugins/afkfleet.jar --date=2026-12-30T00:00:00Z -C /out .
@@ -71,7 +73,6 @@ RUN --network=none set -eu; \
         --no-header-files --no-man-pages --add-modules \
         java.compiler,java.datatransfer,java.desktop,java.instrument,java.logging,java.management,java.naming,java.net.http,java.prefs,java.rmi,java.scripting,java.sql,java.xml,jdk.httpserver,jdk.jfr,jdk.management,jdk.unsupported,jdk.zipfs; \
     cp /opt/java/openjdk/NOTICE /runtime/
-COPY log4j2.xml viabedrock.yml NOTICES.md ./
 
 # --- rehearsed: the runtime, the native libraries and the keeper, tried out ---
 FROM translator AS rehearsed
