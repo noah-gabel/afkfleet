@@ -1,13 +1,13 @@
 //! What was held back, counted: the first line of a kind is told at once, by the kind's name alone,
-//! and all of them once an hour, with how many there were.
+//! and all of them once an hour, with how many there were. Both name so many kinds and no more.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::lines::{Held, Level};
 use crate::say::{Part, Said};
 
-/// How many kinds one report names. There are more names than that, and only a translator in deep
-/// trouble has so many at once.
+/// How many kinds one report names, and how many firsts one start tells. There are more names than
+/// that, and only a translator in deep trouble has so many at once, or one that was taken over.
 const NAMED: usize = 40;
 
 /// The counts since the last report, and what has been told since the start.
@@ -19,12 +19,18 @@ pub(crate) struct Tally {
 
 impl Tally {
     /// Counts one line. Answers what to say of it: something the first time a loud kind comes, and
-    /// nothing after that.
+    /// nothing after that. After [`NAMED`] kinds it says once that the others are only counted.
     pub(crate) fn add(&mut self, held: Held) -> Option<Said> {
         let count = self.counts.entry(held).or_default();
         *count = count.saturating_add(1);
-        if held.level == Level::Info || !self.told.insert(held) {
+        if held.level == Level::Info || self.told.len() > NAMED || !self.told.insert(held) {
             return None;
+        }
+        if self.told.len() > NAMED {
+            return Some(Said::text(
+                Level::Warn,
+                "held back, more kinds than are told one by one: the others are only counted",
+            ));
         }
         let mut parts = vec![Part::Text("held back, the first of its kind: ")];
         parts.extend(named(held));
@@ -127,6 +133,37 @@ mod tests {
             "ERROR held back, the first of its kind: unknown sound (ConnectException)"
         );
         assert_eq!(tally.add(NOTE), None);
+    }
+
+    #[test]
+    fn so_many_kinds_are_told_one_by_one_in_one_start_and_the_others_by_the_report_alone() {
+        let mut tally = Tally::default();
+        let mut kinds: Vec<_> = crate::kinds::tests::lines("")
+            .map(|(_, name, _)| name)
+            .collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+
+        let told: Vec<_> = kinds
+            .iter()
+            .filter_map(|name| tally.add(warning(name)))
+            .collect();
+
+        assert_eq!(told.len(), NAMED + 1);
+        assert_eq!(
+            told.last().unwrap().to_string(),
+            "WARN held back, more kinds than are told one by one: the others are only counted"
+        );
+        // Also once a report has begun the counts anew.
+        tally.report();
+        assert_eq!(tally.add(warning("one more kind")), None);
+        assert_eq!(
+            lines(&tally.report()),
+            [
+                "INFO held back since the last report: warnings=1 notes=0",
+                "WARN 1 times: one more kind",
+            ]
+        );
     }
 
     #[test]

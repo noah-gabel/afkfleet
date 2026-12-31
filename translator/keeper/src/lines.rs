@@ -59,7 +59,7 @@ pub(crate) enum Line {
 const PLUGIN_ON: &str = "Enabled plugin 's7-bedrock'";
 
 /// The faults that are named. A name is a class of Java's or of the libraries', never a message.
-const FAULTS: &[&str] = &[
+pub(crate) const FAULTS: &[&str] = &[
     "UnknownHostException",
     "UnresolvedAddressException",
     "NoRouteToHostException",

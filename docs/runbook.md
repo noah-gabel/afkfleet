@@ -307,7 +307,7 @@ docker compose restart translator
 
 **If a Minecraft server ever breaks into it,** its log still holds our own lines alone: a small program of ours writes it, and nothing else in the container can. What isn't promised then:
 
-- **That its lines are true.** Code in there can make our program say one of its own sentences, or count what never happened, and so often that the older lines are gone. Docker keeps 50 MB of the log at most.
+- **That its lines are true.** Code in there can make our program say one of its own sentences, or count what never happened. It can't bury the older lines that way: in one start our program says each sentence once, names 40 kinds of held-back lines at most, and then sums up once an hour. Docker keeps 50 MB of the log at most.
 - **That Linux and Docker have no hole** through which it gets further.
 - **The same on a host with `fs.suid_dumpable` set to 1,** a setting for debugging: there such code can write what it likes into the log.
 

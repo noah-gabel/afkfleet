@@ -11,10 +11,10 @@ ERROR held back, the first of its kind: fault that nobody handled
 ERROR held back, the first of its kind: fault that nobody handled (IllegalStateException)
 ERROR held back, the first of its kind: packet that failed while it was translated
 ERROR the translator ended with code 7
-INFO held back since the last report: warnings=100095 notes=15
-INFO the translator listens
+INFO held back since the last report: warnings=100096 notes=15
 INFO the translator listens
 INFO the translator starts
+WARN 1 times: said again that it listens
 WARN 100000 times: unknown sound
 WARN 45 times: line of the Java runtime's own
 WARN 5 times: ViaProxy's, of an unknown kind
@@ -23,5 +23,6 @@ WARN 5 times: text that couldn't be translated (ConnectException)
 WARN held back, the first of its kind: ViaProxy's, of an unknown kind
 WARN held back, the first of its kind: a server put a bot off
 WARN held back, the first of its kind: line of the Java runtime's own
+WARN held back, the first of its kind: said again that it listens
 WARN held back, the first of its kind: text that couldn't be translated (ConnectException)
 WARN held back, the first of its kind: unknown sound

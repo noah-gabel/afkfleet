@@ -20,8 +20,9 @@
 //!   in its log or in a file. (The image's build tries every way out Java has.)
 //! - **What it could write, taken over:** code in it runs as the keeper's user
 //!   and among its processes. It writes to Java's own output, of which the
-//!   keeper lets nothing out, and can't open the keeper's. Docker's log stays
-//!   within its bound, whatever comes.
+//!   keeper lets nothing out, and can't open the keeper's. However often it has
+//!   the keeper say one of its own sentences, the lines that were there stay.
+//!   Docker's log stays within its bound, whatever comes.
 //! - **What it changes:** a stack's rendered configuration with it on is the one
 //!   without it and these additions alone, on every proxy path, beside
 //!   `compose.grpc.yaml`, and for a remote agent's folder.
@@ -66,6 +67,9 @@ const JAVA: &str = "dirname $(grep -lx java /proc/[0-9]*/comm)";
 const PAST: &str = "planted past the keeper";
 /// What it writes there with a right that nothing in the translator has.
 const TRACED: &str = "planted by who may trace";
+/// How often the test tells the keeper that `ViaProxy` listens: said each time,
+/// it would be twice what Docker keeps.
+const TOLD: usize = 1_000_000;
 /// The most Docker keeps of the translator's log: five files of 10 MiB.
 const LOG: usize = 50 << 20;
 
@@ -676,6 +680,27 @@ done"
             vec![TRACED]
         ),
         "what code in it can write to, and what of it is in the log"
+    );
+
+    // What the keeper can be made to say, again and again. The pipe holds 64 KiB,
+    // so when the last line is in it, nearly all of them have been read.
+    shell(
+        stack,
+        ids,
+        inside,
+        &format!(
+            "yes 'INFO|ViaProxy||Binding proxy server to {ADDRESS}' 2>/dev/null | head -n {TOLD} >\"$({JAVA})/fd/1\""
+        ),
+    );
+    let flooded = logs();
+    let new = flooded.strip_prefix(&log).map(|new| new.lines().count());
+    assert!(
+        new.is_some_and(|new| new < 10),
+        "the log held {} lines, was told {TOLD} times that ViaProxy listens, and holds {} now, \
+         of the ones before: {}",
+        log.lines().count(),
+        flooded.lines().count(),
+        if new.is_some() { "all" } else { "not all" }
     );
 
     let flood = LOG + (10 << 20);

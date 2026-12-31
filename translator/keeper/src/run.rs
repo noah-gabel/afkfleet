@@ -23,6 +23,12 @@ const REPORT_EVERY: Duration = Duration::from_hours(1);
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// How much of one line is read. The rest of a longer one is let go, unread.
 const LINE: usize = 16 * 1024;
+/// What a line is that says again that it listens. `ViaProxy` says it once.
+const LISTENS_AGAIN: Held = Held {
+    level: Level::Warn,
+    kind: "said again that it listens",
+    fault: None,
+};
 /// How many lines wait to be counted before Java waits in turn.
 const WAITING: usize = 1024;
 
@@ -118,6 +124,10 @@ fn read_apart(output: impl Read + Send + 'static, sender: SyncSender<Line>) {
 
 /// Counts what comes until nobody sends any more, with a report `every` so often and one at the end. Once
 /// `ended` says that Java did, what's still on its way has until the next look to come.
+///
+/// Code that took the translator over writes these lines as it likes. So each sentence a line can set off
+/// is said once in a start, and so many of them at most ([`Tally`]): it can't push the older lines out of
+/// Docker's log. Only the report comes again, by the clock.
 fn listen(
     receiver: &Receiver<Line>,
     every: Duration,
@@ -126,36 +136,42 @@ fn listen(
 ) -> io::Result<Outcome> {
     let mut tally = Tally::default();
     let mut plugin_on = false;
+    let mut listens = false;
     let mut report = Instant::now() + every;
     let mut look = Instant::now() + LOOK_EVERY;
     let mut last_look = false;
     let outcome = loop {
-        let next = report.min(look);
-        match receiver.recv_timeout(next.saturating_duration_since(Instant::now())) {
+        // By the clock before the next line, so that lines without a pause can't put them off.
+        let now = Instant::now();
+        if now >= report {
+            for said in tally.report() {
+                said.to(out)?;
+            }
+            report = now + every;
+        }
+        if now >= look {
+            if last_look {
+                break Outcome::Ended;
+            }
+            last_look = ended()?;
+            look = now + LOOK_EVERY;
+        }
+        match receiver.recv_timeout(report.min(look).saturating_duration_since(now)) {
             Ok(Line::PluginOn) => plugin_on = true,
             // ViaProxy goes on without a plugin it couldn't load, and a bot would then play without ours.
             Ok(Line::Listens) if !plugin_on => {
                 break Outcome::Stopped("ended: ViaProxy came up without the plugin");
             }
-            Ok(Line::Listens) => Said::text(Level::Info, "the translator listens").to(out)?,
+            Ok(Line::Listens) if listens => tell(&mut tally, LISTENS_AGAIN, out)?,
+            Ok(Line::Listens) => {
+                listens = true;
+                Said::text(Level::Info, "the translator listens").to(out)?;
+            }
             Ok(Line::StartFailed) => {
                 break Outcome::Stopped("ended: ViaProxy's start failed");
             }
             Ok(Line::Held(held)) => tell(&mut tally, held, out)?,
-            Ok(Line::Nothing) => {}
-            Err(RecvTimeoutError::Timeout) if next == look => {
-                if last_look {
-                    break Outcome::Ended;
-                }
-                last_look = ended()?;
-                look = Instant::now() + LOOK_EVERY;
-            }
-            Err(RecvTimeoutError::Timeout) => {
-                for said in tally.report() {
-                    said.to(out)?;
-                }
-                report = Instant::now() + every;
-            }
+            Ok(Line::Nothing) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break Outcome::Ended,
         }
     };
@@ -310,6 +326,51 @@ mod tests {
     }
 
     #[test]
+    fn it_says_once_that_it_listens_and_counts_what_says_so_again() {
+        let mut lines = vec![Line::PluginOn];
+        lines.extend([Line::Listens; 1000]);
+
+        let (_, said) = heard(&lines, HOUR);
+
+        assert_eq!(
+            said,
+            [
+                "INFO the translator listens",
+                "WARN held back, the first of its kind: said again that it listens",
+                "INFO held back since the last report: warnings=999 notes=0",
+                "WARN 999 times: said again that it listens",
+            ]
+        );
+    }
+
+    /// Code that took the translator over writes what it likes into Java's output. What it can make the
+    /// keeper say is all here: every kind with every fault, at both levels, and that it listens.
+    #[test]
+    fn whatever_comes_it_says_only_so_much_in_one_start() {
+        let mut lines = vec![Line::PluginOn];
+        for (logger, _, words) in crate::kinds::tests::lines("") {
+            for fault in lines::FAULTS {
+                for level in ["ERROR", "WARN"] {
+                    let line = lines::read(&format!("{level}|{logger}|{fault}|{words}"));
+                    lines.extend([line, line, Line::Listens]);
+                }
+            }
+        }
+
+        let (_, said) = heard(&lines, HOUR);
+
+        let mut once = said.clone();
+        once.sort();
+        once.dedup();
+        assert_eq!(
+            (said.len(), once.len()),
+            (84, 84),
+            "of {} lines",
+            lines.len()
+        );
+    }
+
+    #[test]
     fn it_never_listens_without_the_plugin() {
         let (outcome, said) = heard(&[Line::Nothing, Line::Listens, Line::PluginOn], HOUR);
 
@@ -379,6 +440,22 @@ mod tests {
         );
         drop(sender);
         assert!(matches!(listens.join().unwrap().unwrap(), Outcome::Ended));
+    }
+
+    #[test]
+    fn a_report_comes_though_the_next_line_always_waits_already() {
+        let note = Line::Held(Held {
+            level: Level::Info,
+            kind: "note",
+            fault: None,
+        });
+
+        let (_, said) = heard(&[note, note, note], Duration::ZERO);
+
+        assert_eq!(
+            said,
+            ["INFO held back since the last report: warnings=0 notes=1"; 3]
+        );
     }
 
     #[test]
