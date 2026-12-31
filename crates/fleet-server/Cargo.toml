@@ -14,13 +14,23 @@ workspace = true
 name = "afkfleet-server"
 path = "src/main.rs"
 
+[features]
+# Only for fleet-fuzz: `infra::msauth::fuzzing`, which reads an answer as the Bedrock
+# sign-in does (P18.54, ADR-0030). No production crate may enable it.
+fuzzing = []
+
 [dependencies]
 # The password service: Argon2id with salts from the SecureRandom port (ADR-0016).
 argon2 = { workspace = true, features = ["alloc", "password-hash", "zeroize"] }
 # The ports, which services hold as `Arc<dyn …>` (ADR-0015).
 async-trait.workspace = true
-# The vault's key files: standard base64, decoded into a fixed buffer (ADR-0016).
-base64.workspace = true
+# The keys of a Bedrock account's sign-in (infra::msauth::bedrock): the public half of a
+# number drawn through the SecureRandom port, and the signature on a request to Xbox Live
+# (P18.54, ADR-0067). `aws-lc-sys` picks the library, `alloc` its owned encodings.
+aws-lc-rs = { workspace = true, features = ["alloc", "aws-lc-sys"] }
+# The vault's key files: standard base64, decoded into a fixed buffer (ADR-0016). `alloc`
+# writes what isn't secret as text: a public key and a request's signature (P18.54).
+base64 = { workspace = true, features = ["alloc"] }
 # The vault's XChaCha20-Poly1305, with nonces from the SecureRandom port (ADR-0016).
 chacha20poly1305 = { workspace = true, features = ["alloc", "zeroize"] }
 # The HTTP layer: `matched-path`, so the trace layer logs the route's template, never

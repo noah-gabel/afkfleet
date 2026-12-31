@@ -71,6 +71,8 @@
 //!   `vault rotate-key` (P9.2).
 //! - [`msauth`]: Microsoft's account flows, the device code, the refresh and
 //!   the Minecraft session (P9.3).
+//! - [`bedrock_auth`]: the same for a Bedrock account, with the keys it logs
+//!   in with (P18.54).
 //! - [`pace`]: how a background task waits between its calls (P9.4).
 //! - [`audit`]: the audit log. It's append-only: the only operations are
 //!   recording (inside a write transaction) and listing.
@@ -81,6 +83,7 @@ pub mod agent_connections;
 pub mod agents;
 pub mod assignments;
 pub mod audit;
+pub mod bedrock_auth;
 pub mod bots;
 pub mod chat;
 pub mod enrollment_tokens;

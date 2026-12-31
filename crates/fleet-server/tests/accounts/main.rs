@@ -16,6 +16,8 @@
 //!   this binary already runs serve's own app over the fakes.
 //! - [`manual`]: the user's hands-on check against Microsoft, which only the
 //!   user runs (`just test-ms-account`).
+//! - [`bedrock_check`]: the same for a Bedrock account's sign-in (`just
+//!   test-ms-account-bedrock`; P18.54), and the tests of what it prints.
 //!
 //! Later Phase 9 groups add their service tests here.
 // Integration tests are test code, but clippy only applies the test allowances
@@ -25,6 +27,7 @@
 
 mod at_rest;
 mod authz_matrix;
+mod bedrock_check;
 mod delete;
 mod grant_candidates;
 mod grants;

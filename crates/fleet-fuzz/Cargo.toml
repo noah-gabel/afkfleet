@@ -13,6 +13,8 @@ workspace = true
 # Nothing ships from here: fuzz/ and this crate's tests are its only users
 # (ADR-0030).
 [dependencies]
+# A multiplayer token's middle part, written around any claims.
+base64 = { workspace = true, features = ["alloc"] }
 # The metrics responder (`metrics_endpoint::serve`).
 fleet-agent.workspace = true
 # The API's mode requests, which garde checks.
@@ -28,8 +30,8 @@ fleet-mc = { workspace = true, features = ["fuzzing"] }
 fleet-proto.workspace = true
 # Scripted modes: compiling a script, running one, the script API.
 fleet-script.workspace = true
-# The vault and its envelope's header.
-fleet-server.workspace = true
+# The vault and its envelope's header; a Bedrock sign-in's answers and its token.
+fleet-server = { workspace = true, features = ["fuzzing"] }
 # `Validate`, to check a request as the API's extractors do.
 garde.workspace = true
 # Decoding the wire messages.
