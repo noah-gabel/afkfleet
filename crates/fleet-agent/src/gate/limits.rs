@@ -7,7 +7,7 @@
 
 use core::time::Duration;
 
-/// How much a gate reads and keeps, whatever it's sent.
+/// How much a gate reads and keeps, whatever it's sent, and how long it waits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// The largest head of a request of the translator's, in bytes.
@@ -29,6 +29,29 @@ pub struct Limits {
     pub server_addresses: usize,
     /// The longest a lookup of the server's name may take.
     pub lookup: Duration,
+    /// The longest connecting to the server may take, its TLS included.
+    pub connect: Duration,
+    /// How long an open gate waits for the translator's first connection.
+    pub wait: Duration,
+    /// How long all may take from that connection to the server's answer. The
+    /// translator gives it 8 s, so a gate that's over sooner is the one that
+    /// says why.
+    pub exchange: Duration,
+    /// The longest writing a reply to the translator may take.
+    pub reply: Duration,
+    /// The most connections of the translator's a gate serves. An honest
+    /// attempt needs two, or three with one that tries TLS.
+    pub connections: usize,
+    /// The largest datagram that's passed on. The transport keeps to what a
+    /// network carries in one piece, some 1,500 bytes.
+    pub datagram_bytes: usize,
+    /// The most datagrams that go to a peer before it has answered.
+    pub unanswered: usize,
+    /// How long either side of a relay may be silent.
+    pub silence: Duration,
+    /// The most failed reads in a row before a relay ends: more than the
+    /// closed port of a peer that never answered can cause.
+    pub faults: usize,
 }
 
 impl Default for Limits {
@@ -41,6 +64,15 @@ impl Default for Limits {
             relays: 8,
             server_addresses: 16,
             lookup: Duration::from_secs(5),
+            connect: Duration::from_secs(3),
+            wait: Duration::from_secs(20),
+            exchange: Duration::from_secs(7),
+            reply: Duration::from_secs(1),
+            connections: 8,
+            datagram_bytes: 2_048,
+            unanswered: 32,
+            silence: Duration::from_secs(60),
+            faults: 128,
         }
     }
 }
@@ -63,8 +95,36 @@ mod tests {
                 relays: 8,
                 server_addresses: 16,
                 lookup: Duration::from_secs(5),
+                connect: Duration::from_secs(3),
+                wait: Duration::from_secs(20),
+                exchange: Duration::from_secs(7),
+                reply: Duration::from_secs(1),
+                connections: 8,
+                datagram_bytes: 2_048,
+                unanswered: 32,
+                silence: Duration::from_secs(60),
+                faults: 128,
             }
         );
+    }
+
+    /// The translator gives the whole handshake 8 s. The gate's own end comes first,
+    /// so that the bot hears its reason and not a timeout.
+    #[test]
+    fn a_gate_is_over_before_the_translator_gives_up() {
+        let limits = Limits::default();
+
+        assert!(limits.exchange + limits.reply <= Duration::from_secs(8));
+        assert!(limits.connect < limits.exchange);
+    }
+
+    /// The closed port of a peer that never answered fails once for each
+    /// datagram that went there. That alone ends no relay.
+    #[test]
+    fn a_silent_peers_closed_port_breaks_no_relay() {
+        let limits = Limits::default();
+
+        assert!(limits.unanswered < limits.faults);
     }
 
     /// The offer carries the token in Base64, inside a text of its own.

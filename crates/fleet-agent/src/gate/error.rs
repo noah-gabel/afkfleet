@@ -1,16 +1,18 @@
-//! Why a gate doesn't open, and why it refuses a server's answer
-//! (ADR-0067, C1).
+//! Why a gate doesn't open, and why it ends (ADR-0073).
 //!
 //! A text here says what was wrong and how often, never what a server or the
 //! translator sent, so each can be logged and shown as it is.
 
 use core::fmt;
+use std::io;
 use std::net::IpAddr;
 
 use super::address::AddressRefusal;
+use super::offer::OfferError;
+use super::request::RequestError;
 
-/// Why no gate was opened. The server was asked nothing, and the login that
-/// was fetched for this attempt went nowhere.
+/// Why no gate was opened, or why its server can't be dialled any more. The
+/// login that was fetched for this attempt went nowhere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum OpenError {
     /// The server's name leads to no address.
@@ -28,11 +30,153 @@ pub enum OpenError {
         /// Why that one is refused.
         refusal: AddressRefusal,
     },
+    /// The agent can't reach any address of the server's, as an IPv6 one from
+    /// a host that has none.
+    #[error("the agent has no way to the server's address")]
+    NoRoute,
+    /// The agent has no way to the translator.
+    #[error("the agent has no way to the translator: {0}")]
+    NoTranslator(io::ErrorKind),
+    /// The gate got no port.
+    #[error("the gate can't listen: {0}")]
+    NotListening(io::ErrorKind),
 }
 
-/// Why the gate refuses what the server answered to the offer.
+impl OpenError {
+    /// The server's `address` is the agent's own.
+    pub(super) const fn ours(address: IpAddr) -> Self {
+        Self::Blocked {
+            address,
+            refusal: AddressRefusal::Ours,
+        }
+    }
+}
+
+/// Why a gate is over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum GateEnd {
+    /// The translator never came.
+    #[error("the translator never used the gate")]
+    NeverUsed,
+    /// The translator's own part went wrong.
+    #[error(transparent)]
+    Translator(TranslatorFault),
+    /// The server's part did: the bot can't join it.
+    #[error(transparent)]
+    Refused(Refusal),
+    /// The game went on until one side sent nothing any more.
+    #[error("the translator or the server sent nothing any more")]
+    Silent,
+    /// The agent stops, or the bot's session is over.
+    #[error("the gate was stopped")]
+    Stopped,
+    /// The agent's own sockets failed.
+    #[error("the gate's own sockets failed: {0}")]
+    Broken(io::ErrorKind),
+}
+
+impl GateEnd {
+    /// Every word [`Self::as_str`] says.
+    pub(super) const REASONS: [&str; 6] = [
+        "never_used",
+        "translator",
+        "refused",
+        "silent",
+        "stopped",
+        "broken",
+    ];
+
+    /// One word for it, for a log's field and a metric's label.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        let [never_used, translator, refused, silent, stopped, broken] = Self::REASONS;
+        match self {
+            Self::NeverUsed => never_used,
+            Self::Translator(_) => translator,
+            Self::Refused(_) => refused,
+            Self::Silent => silent,
+            Self::Stopped => stopped,
+            Self::Broken(_) => broken,
+        }
+    }
+
+    /// The status that tells the translator; none for a connection that's
+    /// gone.
+    pub(super) const fn status(self) -> Option<u16> {
+        match self {
+            Self::Translator(TranslatorFault::Request(error)) => error.status(),
+            Self::Translator(TranslatorFault::Offer(OfferError::TooLarge { .. })) => Some(413),
+            Self::Translator(_) => Some(400),
+            Self::Refused(refusal) => Some(refusal.status()),
+            Self::NeverUsed | Self::Silent | Self::Stopped | Self::Broken(_) => Some(503),
+        }
+    }
+}
+
+impl From<RequestError> for GateEnd {
+    fn from(error: RequestError) -> Self {
+        Self::Translator(TranslatorFault::Request(error))
+    }
+}
+
+/// What went wrong on the translator's side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum TranslatorFault {
+    /// It asked for something a gate doesn't serve.
+    #[error(transparent)]
+    Request(RequestError),
+    /// Its offer goes no further.
+    #[error(transparent)]
+    Offer(OfferError),
+    /// It came and didn't go on in time.
+    #[error("the translator took too long")]
+    TooSlow,
+    /// It connected again and again.
+    #[error("the translator connected too often")]
+    TooManyConnections,
+}
+
+/// Why a bot can't join its server: it can't be asked, it says no, or its
+/// answer is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Refusal {
+    /// Its name leads elsewhere by now, or nowhere.
+    #[error("the server can't be dialled any more: {0}")]
+    NotDialled(OpenError),
+    /// Nothing takes the connection.
+    #[error("the server can't be reached")]
+    Unreachable,
+    /// It took too long.
+    #[error("the server took too long")]
+    TimedOut,
+    /// It took the connection and broke off, or what it said can't be read.
+    #[error("the server gave no reply that can be read")]
+    NoReply,
+    /// Its certificate doesn't hold.
+    #[error("the server's certificate doesn't hold")]
+    Certificate,
+    /// It speaks TLS, and the two found no way to.
+    #[error("the TLS connection to the server failed")]
+    Tls,
+    /// It speaks plain HTTP only, and `[translator] require_https` refuses
+    /// that.
+    #[error("the server speaks no TLS, and [translator] require_https is set")]
+    HttpsRequired,
+    /// It wants TLS, which it didn't speak when it was asked.
+    #[error("the server wants TLS and speaks none")]
+    TlsRequired,
+    /// It doesn't take the game's connections here.
+    #[error("the server doesn't speak the game's protocol at this address")]
+    NotBedrock,
+    /// It points elsewhere, where a gate doesn't follow.
+    #[error("the server points to another address, which is never followed")]
+    Redirected,
+    /// It says no.
+    #[error("the server answered with status {0}")]
+    Status(u16),
+    /// There is no way from the agent to any address its answer names.
+    #[error("the agent has no way to any address that the server's answer names")]
+    NoRoute,
     /// The answer is larger than a gate reads.
     #[error("the server's answer is longer than {max} bytes")]
     TooLarge {
@@ -51,6 +195,19 @@ pub enum Refusal {
     /// It names no address the bot may use.
     #[error(transparent)]
     NoAddressLeft(NoAddressLeft),
+}
+
+impl Refusal {
+    /// The status that tells the translator. It makes no difference there.
+    pub(super) const fn status(self) -> u16 {
+        match self {
+            Self::NotBedrock => 404,
+            Self::TlsRequired => 426,
+            Self::Status(status) => status,
+            Self::TimedOut => 504,
+            _ => 502,
+        }
+    }
 }
 
 /// What's wrong with a text that should be a session description. It names
@@ -353,5 +510,63 @@ mod tests {
             error.to_string(),
             "the server's address may not be dialled: it's the agent's own or the translator's"
         );
+    }
+
+    /// What a bot's log line and its page say of each end.
+    #[rstest]
+    #[case::a_refusal(
+        GateEnd::Refused(Refusal::HttpsRequired),
+        "refused",
+        "the server speaks no TLS, and [translator] require_https is set"
+    )]
+    #[case::the_translators(
+        GateEnd::Translator(TranslatorFault::Request(RequestError::OutOfTurn)),
+        "translator",
+        "the gate has served that already, or it's too early for it"
+    )]
+    #[case::never_used(GateEnd::NeverUsed, "never_used", "the translator never used the gate")]
+    #[case::silent(
+        GateEnd::Silent,
+        "silent",
+        "the translator or the server sent nothing any more"
+    )]
+    #[case::stopped(GateEnd::Stopped, "stopped", "the gate was stopped")]
+    #[case::broken(
+        GateEnd::Broken(io::ErrorKind::AddrInUse),
+        "broken",
+        "the gate's own sockets failed: address in use"
+    )]
+    fn an_end_has_one_word_and_one_sentence(
+        #[case] end: GateEnd,
+        #[case] word: &str,
+        #[case] sentence: &str,
+    ) {
+        assert_eq!((end.as_str(), end.to_string().as_str()), (word, sentence));
+        assert!(GateEnd::REASONS.contains(&word));
+    }
+
+    /// The translator hears a status that fits, where there's one to write.
+    #[rstest]
+    #[case::not_bedrock(GateEnd::Refused(Refusal::NotBedrock), Some(404))]
+    #[case::wants_tls(GateEnd::Refused(Refusal::TlsRequired), Some(426))]
+    #[case::the_servers_own(GateEnd::Refused(Refusal::Status(503)), Some(503))]
+    #[case::too_slow(GateEnd::Refused(Refusal::TimedOut), Some(504))]
+    #[case::unreachable(GateEnd::Refused(Refusal::Unreachable), Some(502))]
+    #[case::a_second_offer(RequestError::OutOfTurn.into(), Some(409))]
+    #[case::a_long_offer(
+        GateEnd::Translator(TranslatorFault::Offer(OfferError::TooLarge { max: 1 })),
+        Some(413)
+    )]
+    #[case::a_strange_offer(
+        GateEnd::Translator(TranslatorFault::Offer(OfferError::NoPort)),
+        Some(400)
+    )]
+    #[case::a_gone_translator(
+        RequestError::Connection(io::ErrorKind::ConnectionReset).into(),
+        None
+    )]
+    #[case::our_own_fault(GateEnd::Broken(io::ErrorKind::Other), Some(503))]
+    fn an_end_has_the_status_that_says_so(#[case] end: GateEnd, #[case] expected: Option<u16>) {
+        assert_eq!(end.status(), expected);
     }
 }

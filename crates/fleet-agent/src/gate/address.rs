@@ -40,6 +40,18 @@ pub trait Lookup: Send + Sync {
     fn lookup(&self, name: &str) -> impl Future<Output = io::Result<Vec<IpAddr>>> + Send;
 }
 
+/// The system's resolver.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemLookup;
+
+impl Lookup for SystemLookup {
+    async fn lookup(&self, name: &str) -> io::Result<Vec<IpAddr>> {
+        // Its caller bounds the time ([`AddressRules::resolve`]).
+        let found = tokio::net::lookup_host((name, 0)).await?;
+        Ok(found.map(|socket| socket.ip()).collect())
+    }
+}
+
 /// The two addresses on the network that the agent and the translator share.
 /// No server and no answer leads to them.
 ///
@@ -108,6 +120,15 @@ impl AddressRules {
         match targets {
             TargetPolicy::Unchecked => Err(UncheckedTargets),
             TargetPolicy::Checked { .. } => Ok(Self { targets, ours }),
+        }
+    }
+
+    /// The same policy for a gate between other `ours`.
+    #[must_use]
+    pub fn beside(&self, ours: Ours) -> Self {
+        Self {
+            targets: self.targets.clone(),
+            ours,
         }
     }
 

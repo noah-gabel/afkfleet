@@ -189,7 +189,7 @@ where
 
 /// Whether `error` is one connection's, which the next accept doesn't
 /// share: the gRPC port's rule (ADR-0019).
-fn is_one_connections(error: &io::Error) -> bool {
+pub(crate) fn is_one_connections(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         io::ErrorKind::ConnectionRefused
