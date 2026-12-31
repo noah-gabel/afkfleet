@@ -111,6 +111,18 @@ const FAULTS: &[&str] = &[
     "RuntimeException",
 ];
 
+/// All that the plugin says, word for word (`Say.java`), which is then the kind's name too.
+/// `just scripts-test` compares the two lists.
+const PLUGIN: &[(Level, &str)] = &[
+    (Level::Info, "the plugin is ready"),
+    (
+        Level::Error,
+        "the plugin can't get ready: nobody is let through",
+    ),
+    (Level::Warn, "a server put a bot off"),
+    (Level::Warn, "a server sent a bot to another address"),
+];
+
 /// Whose line it was, where its kind has no name of its own.
 const LOGGERS: &[(&str, &str)] = &[
     ("ViaBedrock", "ViaBedrock's, of an unknown kind"),
@@ -173,13 +185,14 @@ fn printed(words: &str) -> Line {
     if let Some(words) = words.strip_prefix("[STDERR]: ") {
         return error_output(words);
     }
-    match words.strip_prefix("[STDOUT]: afkfleet: ") {
-        Some(said) if said.starts_with("put off with ") => {
-            held(Level::Warn, "a server put a bot off", None)
-        }
-        Some(_) => held(Level::Info, "note of the plugin's", None),
-        None => held(Level::Info, "note", None),
-    }
+    words
+        .strip_prefix("[STDOUT]: afkfleet: ")
+        .map_or(held(Level::Info, "note", None), |said| {
+            PLUGIN.iter().find(|(_, known)| *known == said).map_or(
+                held(Level::Warn, "words the plugin doesn't have", None),
+                |(level, known)| held(*level, known, None),
+            )
+        })
 }
 
 /// A line on Java's error output. A fault comes as many: its name, then a line for each place it went
@@ -346,17 +359,28 @@ mod tests {
     }
 
     #[test]
-    fn the_plugins_lines_are_counted_and_a_kick_is_told_apart() {
-        assert_eq!(
-            read(
-                "INFO|LoggerPrintStream||[STDOUT]: afkfleet: put off with \"Marked_Player7, bye\""
-            ),
-            held(Level::Warn, "a server put a bot off", None)
-        );
-        assert_eq!(
-            read("INFO|LoggerPrintStream||[STDOUT]: afkfleet: the plugin is on"),
-            held(Level::Info, "note of the plugin's", None)
-        );
+    fn the_plugins_lines_are_told_apart_word_for_word() {
+        for (level, said) in PLUGIN {
+            assert_eq!(
+                read(&format!(
+                    "INFO|LoggerPrintStream||[STDOUT]: afkfleet: {said}"
+                )),
+                held(*level, said, None)
+            );
+        }
+        for said in [
+            "a server put a bot off: Marked_Player7, bye",
+            "Marked_Player7",
+            "",
+        ] {
+            assert_eq!(
+                read(&format!(
+                    "INFO|LoggerPrintStream||[STDOUT]: afkfleet: {said}"
+                )),
+                held(Level::Warn, "words the plugin doesn't have", None),
+                "{said}"
+            );
+        }
     }
 
     #[test]

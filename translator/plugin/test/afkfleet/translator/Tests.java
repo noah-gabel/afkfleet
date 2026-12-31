@@ -1,7 +1,10 @@
 package afkfleet.translator;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
@@ -36,9 +39,9 @@ import net.raphimc.viabedrock.protocol.storage.HandshakeStorage;
 import org.cloudburstmc.netty.channel.nethernet.signaling.HttpSignalingSettings;
 import org.cloudburstmc.netty.channel.nethernet.signaling.NetherNetHTTPClientSignaling;
 
-/** The tests of Current, Sounds and Drops, run while the image is built (../../Dockerfile). They need no container and no network but the PC's own. */
+/** The plugin's tests, run while the image is built, without a network. ViaProxy itself runs beside them ({@link Game}). */
 public final class Tests {
-    private interface Test {
+    interface Test {
         void run() throws Exception;
     }
 
@@ -47,35 +50,64 @@ public final class Tests {
     private static final HandshakeStorage TO = new HandshakeStorage(PROTOCOL, "mc.example.com", 19133);
     private static final Map<String, Test> ALL = new LinkedHashMap<>();
 
-    public static void main(final String[] args) {
+    /** What is printed goes here, ViaProxy's log too, which takes the outputs as it finds them. */
+    private static final ByteArrayOutputStream PRINTED = new ByteArrayOutputStream();
+
+    public static void main(final String[] args) throws Exception {
+        final PrintStream own = System.out;
+        System.setOut(new PrintStream(PRINTED, true, StandardCharsets.UTF_8));
+        System.setErr(System.out);
         claims();
         requests();
         sounds();
         drops();
+        EndingTests.add();
+        Game.start();
         int failed = 0;
         for (final Map.Entry<String, Test> test : ALL.entrySet()) {
+            final int before = PRINTED.size();
             try {
                 test.getValue().run();
-                System.out.println("ok    " + test.getKey());
+                own.println("ok    " + test.getKey());
             } catch (final Throwable fault) {
                 failed++;
-                System.out.println("FAIL  " + test.getKey() + ": " + fault);
+                own.println("FAIL  " + test.getKey() + ": " + fault);
+                fault.printStackTrace(own);
+                own.println(printedSince(before));
             }
         }
-        System.out.println("the plugin: " + ALL.size() + " tests, " + failed + " failed");
+        own.println("the plugin: " + ALL.size() + " tests, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1); // the servers' and the clients' threads would hold it
     }
 
+    static void test(final String name, final Test test) {
+        if (ALL.put(name, test) != null) {
+            throw new IllegalStateException("two tests with one name: " + name);
+        }
+    }
+
+    /** All that is printed while this runs, by whoever it is. */
+    static String printed(final Test test) throws Exception {
+        final int before = PRINTED.size();
+        test.run();
+        return printedSince(before);
+    }
+
+    private static String printedSince(final int before) {
+        final byte[] all = PRINTED.toByteArray();
+        return new String(all, before, all.length - before, StandardCharsets.UTF_8);
+    }
+
     private static void claims() {
-        ALL.put("the server's address has the scheme and the port twice, over HTTP and over HTTPS", () -> {
+        test("the server's address has the scheme and the port twice, over HTTP and over HTTPS", () -> {
             same("http://mc.example.com:19133:19133", Current.claims(old(), "http", TO).get("ServerAddress"));
             same("https://mc.example.com:19133:19133", Current.claims(old(), "https", TO).get("ServerAddress"));
         });
-        ALL.put("where no scheme is known the address stays as it is", () ->
+        test("where no scheme is known the address stays as it is", () ->
             same("mc.example.com:19133", Current.claims(old(), null, TO).get("ServerAddress")));
-        ALL.put("the ID the client gives itself is empty", () -> same("", Current.claims(old(), "http", TO).get("SelfSignedId")));
-        ALL.put("nothing speaks of an editor's mode", () -> same(false, Current.claims(old(), "http", TO).containsKey("IsEditorMode")));
-        ALL.put("every other claim stays, in its order", () -> {
+        test("the ID the client gives itself is empty", () -> same("", Current.claims(old(), "http", TO).get("SelfSignedId")));
+        test("nothing speaks of an editor's mode", () -> same(false, Current.claims(old(), "http", TO).containsKey("IsEditorMode")));
+        test("every other claim stays, in its order", () -> {
             final List<String> names = new ArrayList<>(old().keySet());
             names.remove("IsEditorMode");
             final Map<String, Object> now = Current.claims(old(), "http", TO);
@@ -84,7 +116,7 @@ public final class Tests {
                 same(old().get(name), now.get(name));
             }
         });
-        ALL.put("the proof of who it is has its kind and the token, and no certificate", () -> {
+        test("the proof of who it is has its kind and the token, and no certificate", () -> {
             same("{\"AuthenticationType\":0,\"Token\":\"a.b.c\"}", Current.proof(AuthenticationType.Full, "a.b.c"));
             same("{\"AuthenticationType\":" + AuthenticationType.SelfSigned.ordinal() + ",\"Token\":\"a.b.c\"}", Current.proof(AuthenticationType.SelfSigned, "a.b.c"));
         });
@@ -103,9 +135,9 @@ public final class Tests {
     }
 
     private static void requests() {
-        ALL.put("the query has the version, the protocol and the ID, in this order", () ->
+        test("the query has the version, the protocol and the ID, in this order", () ->
             same("version=" + VERSION + "&protocol=" + PROTOCOL + "&id=7", Current.query("7")));
-        ALL.put("over HTTP: the status request says what it speaks, and only that changes", () -> {
+        test("over HTTP: the status request says what it speaks, and only that changes", () -> {
             final Heard before = heard(false, false);
             final Heard after = heard(false, true);
             same("GET /v1/join?id=1", before.lines.get(0));
@@ -115,13 +147,13 @@ public final class Tests {
             same(before.headers, after.headers);
             same("http", after.scheme);
         });
-        ALL.put("over HTTPS too, and the scheme is the one that answered", () -> {
+        test("over HTTPS too, and the scheme is the one that answered", () -> {
             final Heard after = heard(true, true);
             same("GET /v1/join?version=" + VERSION + "&protocol=" + PROTOCOL + "&id=1", after.lines.get(0));
             same("POST /v1/join/1", after.lines.get(1));
             same("https", after.scheme);
         });
-        ALL.put("a second time changes nothing more", () -> {
+        test("a second time changes nothing more", () -> {
             final HttpSignalingSettings settings = HttpSignalingSettings.DEFAULT.withScheme(HttpSignalingSettings.Scheme.AUTO);
             Current.tell(settings);
             final var http = HttpSignalingSettings.class.getDeclaredField("http");
@@ -131,7 +163,7 @@ public final class Tests {
             same(once, http.get(settings)); // every connection asks for it, and it mustn't pile up
             same("GET /v1/join?version=" + VERSION + "&protocol=" + PROTOCOL + "&id=1", heard(settings, false).lines.get(0));
         });
-        ALL.put("a way in that isn't HTTP has no scheme", () -> {
+        test("a way in that isn't HTTP has no scheme", () -> {
             same(null, Current.scheme("another kind of signaling"));
             same(null, Current.scheme(null));
         });
@@ -139,9 +171,9 @@ public final class Tests {
 
     private static void sounds() {
         final List<ClientboundBedrockPackets> all = List.of(ClientboundBedrockPackets.values());
-        ALL.put("every packet with a sound is on the list, and nothing else", () ->
+        test("every packet with a sound is on the list, and nothing else", () ->
             same(all.stream().filter(packet -> packet.name().contains("SOUND")).toList(), Sounds.ALL));
-        ALL.put("a sound is dropped as it is, and nothing of it is read", () -> {
+        test("a sound is dropped as it is, and nothing of it is read", () -> {
             final PacketMappings table = table(all, PacketWrapper::resetReader);
             Sounds.drop(table);
             for (final ClientboundBedrockPackets packet : all) {
@@ -150,7 +182,7 @@ public final class Tests {
                 }
             }
         });
-        ALL.put("a sound that nothing was registered for is dropped too", () -> {
+        test("a sound that nothing was registered for is dropped too", () -> {
             final PacketMappings table = PacketMappings.arrayMappings();
             Sounds.drop(table);
             for (final ClientboundBedrockPackets packet : all) {
@@ -159,7 +191,7 @@ public final class Tests {
                 }
             }
         });
-        ALL.put("every other packet keeps its handler", () -> {
+        test("every other packet keeps its handler", () -> {
             final PacketMappings table = table(all, PacketWrapper::resetReader);
             Sounds.drop(table);
             for (final ClientboundBedrockPackets packet : all) {
@@ -171,26 +203,26 @@ public final class Tests {
     }
 
     private static void drops() {
-        ALL.put("the drop key lets go of one item, with Ctrl of the whole stack", () -> {
+        test("the drop key lets go of one item, with Ctrl of the whole stack", () -> {
             same(1, Drops.count(PlayerActionAction.DROP_ITEM, 64));
             same(64, Drops.count(PlayerActionAction.DROP_ALL_ITEMS, 64));
             same(1, Drops.count(PlayerActionAction.DROP_ALL_ITEMS, 1));
             same(0, Drops.count(PlayerActionAction.DROP_ITEM, 0));
             same(0, Drops.count(PlayerActionAction.DROP_ALL_ITEMS, 0));
         });
-        ALL.put("the hand's slot comes first and the ground second, and every item is in one of them", () -> {
+        test("the hand's slot comes first and the ground second, and every item is in one of them", () -> {
             same(List.of("Container_Inventory 3: 64 -> 63", "World_Interaction 0: 0 -> 1"), halves(3, 64, 1));
             same(List.of("Container_Inventory 0: 64 -> 0", "World_Interaction 0: 0 -> 64"), halves(0, 64, 64));
             same(List.of("Container_Inventory 8: 1 -> 0", "World_Interaction 0: 0 -> 1"), halves(8, 1, 1));
         });
-        ALL.put("a left-click beside the menu lets go of the cursor's stack, a right-click of one", () -> {
+        test("a left-click beside the menu lets go of the cursor's stack, a right-click of one", () -> {
             same(64, Drops.beside(-999, 0, 0, 64));
             same(1, Drops.beside(-999, 0, 1, 64));
             same(1, Drops.beside(-999, 0, 1, 1));
             same(0, Drops.beside(-999, 0, 0, 0));
             same(0, Drops.beside(-999, 0, 1, 0));
         });
-        ALL.put("no other click lets go of the cursor's stack", () -> {
+        test("no other click lets go of the cursor's stack", () -> {
             for (final int slot : new int[] {-1, 0, 35, 71}) {
                 same(0, Drops.beside(slot, 0, 0, 64));
             }
@@ -199,7 +231,7 @@ public final class Tests {
                 same(0, Drops.beside(-999, mode, 0, 64)); // dragging starts and ends there too
             }
         });
-        ALL.put("every other act of the bot's goes on as it came", () -> {
+        test("every other act of the bot's goes on as it came", () -> {
             for (final PlayerActionAction action : PlayerActionAction.values()) {
                 if (action != PlayerActionAction.DROP_ITEM && action != PlayerActionAction.DROP_ALL_ITEMS) {
                     same(-1, Drops.count(action, 64));
@@ -331,7 +363,7 @@ public final class Tests {
         }
     }
 
-    private static void same(final Object wanted, final Object got) {
+    static void same(final Object wanted, final Object got) {
         if (!Objects.equals(wanted, got)) {
             throw new AssertionError("wanted " + wanted + ", got " + got);
         }

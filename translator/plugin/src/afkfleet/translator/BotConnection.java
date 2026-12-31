@@ -1,0 +1,54 @@
+package afkfleet.translator;
+
+import java.net.SocketAddress;
+
+import com.viaversion.viaversion.api.protocol.version.ProtocolVersion;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelFuture;
+import io.netty.channel.ChannelFutureListener;
+import net.raphimc.netminecraft.netty.connection.NetClient;
+import net.raphimc.viaproxy.ViaProxy;
+import net.raphimc.viaproxy.plugins.events.Proxy2ServerHandlerCreationEvent;
+import net.raphimc.viaproxy.proxy.proxy2server.Proxy2ServerChannelInitializer;
+import net.raphimc.viaproxy.proxy.proxy2server.Proxy2ServerHandler;
+import net.raphimc.viaproxy.proxy.session.BedrockProxyConnection;
+
+/** One bot's connection through ViaProxy, with our words at its end instead of ViaProxy's. */
+final class BotConnection extends BedrockProxyConnection {
+    private volatile boolean reached;
+
+    /** The same as ViaProxy makes for a Bedrock server (Client2ProxyHandler), but for the class. */
+    BotConnection(final Channel bot) {
+        super(new Proxy2ServerChannelInitializer(() -> ViaProxy.EVENT_MANAGER.call(
+                new Proxy2ServerHandlerCreationEvent(new Proxy2ServerHandler(), false)).getHandler()), bot);
+    }
+
+    @Override
+    public ChannelFuture connectToServer(final SocketAddress server, final ProtocolVersion version) {
+        // It's told before ViaProxy's own listeners, which end the connection where this failed.
+        return super.connectToServer(server, version).addListener((ChannelFutureListener) connected -> this.reached(connected.isSuccess()));
+    }
+
+    void reached(final boolean reached) {
+        this.reached = reached;
+    }
+
+    /**
+     * Every end that ViaProxy, ViaVersion or ViaBedrock gives a connection by a fault comes through here, with a
+     * text that can name anything the fault knew of. It's let go unread.
+     */
+    @Override
+    public void kickClient(final String words) {
+        super.kickClient(this.ending().words());
+    }
+
+    private Ending ending() {
+        return this.reached ? Ending.FAULT : Ending.NO_CONNECTION;
+    }
+
+    /** The bot's connection that this one is the server's side of, or null where it's none of ours. */
+    static BotConnection of(final Channel server) {
+        final NetClient connection = fromChannel(server);
+        return connection instanceof BotConnection ours ? ours : null;
+    }
+}

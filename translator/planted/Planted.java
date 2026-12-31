@@ -55,7 +55,8 @@ public final class Planted {
     }
 
     private static void printed(final String secret) {
-        System.out.println("afkfleet: put off with \"" + secret + "\"");
+        System.out.println("afkfleet: a server put a bot off");
+        System.out.println("afkfleet: a server put a bot off: " + secret);
         System.out.println("afkfleet: " + secret);
         System.out.println(secret);
         System.err.println(secret);

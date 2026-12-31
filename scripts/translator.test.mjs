@@ -205,6 +205,22 @@ describe("the translator's plugin", () => {
   const folder = "translator/plugin/src/afkfleet/translator";
   const sources = readdirSync(join(ROOT, folder)).map((file) => [file, read(`${folder}/${file}`)]);
 
+  it("prints sentences of a closed list alone, and the keeper knows each of them", () => {
+    const said = new Map(sources).get("Say.java");
+    const sentences = [...said.matchAll(/^ {4}[A-Z_]+\("(.*)"\)[,;]$/gm)].map((match) => match[1]);
+    const known = read("translator/keeper/src/lines.rs").match(/^const PLUGIN: .*?^\];/ms)[0];
+
+    assert.ok(sentences.length > 3);
+    assert.deepEqual(
+      sentences,
+      [...known.matchAll(/"(.*)"/g)].map((match) => match[1]),
+    );
+    for (const [file, source] of sources) {
+      const prints = source.match(/System\.(out|err)|printStackTrace|getLogger|\bLogger\b/g) ?? [];
+      assert.deepEqual(prints, file === "Say.java" ? ["System.out"] : [], file);
+    }
+  });
+
   it("is played the way it's written: nothing outside it can switch it", () => {
     assert.ok(sources.length > 5);
     for (const [file, source] of sources) {

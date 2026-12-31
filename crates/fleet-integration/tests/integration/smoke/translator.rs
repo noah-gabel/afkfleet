@@ -573,9 +573,9 @@ fn login() -> String {
 
 /// Players log in, and what the translator says and keeps of it is counts.
 fn check_what_it_writes(stack: &mut Stack, ids: &Containers, holes: &mut Holes) {
-    // Each waits for the translator's answer, which names no server to anybody else.
+    // Each waits for the translator's answer, which is the plugin's fixed text.
     let script = format!(
-        "for login in $(seq {LOGINS}); do ( ( printf '{}'; sleep 15 ) | nc -w 15 translator {PORT} | tr -cd ' -~' | grep -q 'Connect failed' && echo answered ) & done; wait",
+        "for login in $(seq {LOGINS}); do ( ( printf '{}'; sleep 15 ) | nc -w 15 translator {PORT} | tr -cd ' -~' | grep -q 'afkfleet-translator: no connection' && echo answered ) & done; wait",
         login()
     );
     let answers = shell(stack, ids, Joins::Network(&ids.agent), &script);
