@@ -396,18 +396,21 @@ When the test ends, its container is removed together with its volumes, which ho
 **The Bedrock check** (P18.54, [ADR-0072](adr/0072-a-bedrock-accounts-sign-in.md)) signs in once with your own Microsoft account and goes the whole way a Bedrock bot will go, up to the token it would log in to a server with. It stops there and joins no server. It needs your real account, so only you run it; the AI never does. It keeps everything in memory, so it leaves nothing on your PC, and it never prints a token, a key, your name or your Xbox ID. **Use an account that has played Minecraft Bedrock:** whether such an account gets through a login that never makes a new player is the question it answers.
 1. Run `just test-ms-account-bedrock`. It prints a link and a code: open the link in a private browser window, enter the code, sign in and approve, within 8 minutes. The rest runs by itself, in a minute or two. However slow the services are, the run ends within 9 and a half minutes and says its result.
 2. Read the last lines, which start with `RESULT`:
-   - **`RESULT: PASS`:** the account gets through, and no player was made for it.
+   - **`RESULT: PASS`:** the account gets through, and no player was made for it. PlayFab's answer says so; if it ever doesn't, the line tells that instead.
    - **`RESULT: NO PLAYER`, or `RESULT: PLAYFAB DID NOT LET THIS ACCOUNT IN`:** if the account has played Bedrock, it doesn't get through this way. Stop here: nothing more is built until you have decided. If it has never played, `NO PLAYER` is the right answer, and the app will say: "Open Minecraft Bedrock once with this account, then try again."
-   - **`RESULT: RUN IT AGAIN`:** something failed that says nothing about the account, at the line with `FAIL`: the code expired or was declined, a service couldn't be reached, was too slow, too busy or had a fault of its own, or the check's own search of the logs raised an alarm. Run the same check again later. If the same line fails again, show both reports.
-   - **`RESULT: FAILED`:** a service refused a step, at the line with `FAIL`. Only then, run `just test-ms-account-bedrock nintendo` once, to compare: it signs in with the client ID of the game on the Switch.
+   - **`RESULT: PLAYFAB REFUSED`:** PlayFab's answer doesn't say whether it's the account. Show the report before you decide anything.
+   - **`RESULT: A PLAYER WAS MADE`:** PlayFab made the account a new player, although the check asked for none. Stop here and show the report.
+   - **`RESULT: RUN IT AGAIN`:** something failed that says nothing about the account, at the line with `FAIL`. Run the same check again later. If the same line fails again, show both reports. Most of these pass by themselves: the code expired or was declined, or a service couldn't be reached, was too slow, too busy or had a fault of its own. Three don't, and are ours to mend: an answer our code can't read, a token our own check refuses, and an alarm from the check's own search of the logs.
+   - **`RESULT: FAILED`:** a service refused a step, at the line with `FAIL`. If the result names this PC's clock, look at that first: if it's wrong, set it right and run `just test-ms-account-bedrock` again. Otherwise run `just test-ms-account-bedrock nintendo` once, to compare: it signs in with the client ID of the game on the Switch. Show both reports.
+   - **`RESULT: ONLY AS THE SWITCH'S APP`,** only from that second run: the account gets through that way, but the server signs in as Android's app, so it's no pass, and the command ends as a failed one. Show both reports.
 3. Report every line behind the link's. What they tell:
 
    | Line | What it tells |
    |---|---|
    | `sign-in` | Microsoft took the code. A FAIL because it was declined, expired or not answered in time only means: run it again |
    | `refresh` | The sign-in can be renewed, and whether Microsoft gives a new refresh token each time |
-   | `player at PlayFab` | `yes`: the account gets through a login that never makes a player. `NONE`: PlayFab knows no player of it |
-   | `Minecraft session` | How long a session is good for. A FAIL here names the step that failed. At `xbox device`, set the PC's clock right first: a signed request whose time is off is refused there |
+   | `player at PlayFab` | `yes`: the account gets through a login that never makes a player, and whether PlayFab's answer says that this one made none. `NONE`: PlayFab knows no player of it. A FAIL: it made a new one |
+   | `Minecraft session` | How long a session is good for. Five requests are behind it, and a FAIL names the one that failed: `xbox device`, `xbox sisu` and `xsts playfab` go to Xbox Live (`xboxlive.com`), `playfab login` to PlayFab (`playfabapi.com`), `bedrock session` to Minecraft (`minecraft-services.net`). At `xbox device`, look at the PC's clock first: a signed request whose time is off is refused there |
    | `the same device once more` | The account can come back from the same device |
    | `multiplayer token` | How long one login is good for, and whether the token itself says the same |
    | `its key is ours` | The token was made for the key the check asked with |
@@ -418,7 +421,7 @@ When the test ends, its container is removed together with its volumes, which ho
    | `nothing seen is in a log line` | No value of the run reached a log. A FAIL names the logs' part and how often, never the value. Behind `the name:` it can be a false alarm, where the account's name is an everyday word |
    | `the whole check` | Only as a FAIL: the run was cut off after 9 and a half minutes |
 
-   A FAIL names the step and a fixed text. A service's own error code is printed only if it's a known one, otherwise as "another code". PlayFab's and Minecraft's then come with the answer's HTTP status.
+   A FAIL names the step, the request where one failed, and a fixed text. A service's own error code is printed by its name only if it's a known one, otherwise as "another code"; PlayFab's and Minecraft's then come with the answer's HTTP status. A code that is a number is printed as that number, at most ten digits: Xbox Live's, and PlayFab's behind "another code".
 
 The sign-in stays in your Microsoft account's list of devices and apps; you can remove it there.
 
