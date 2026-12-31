@@ -2,7 +2,7 @@
 import type { Edition } from "./Edition";
 
 /**
- * An account named by its ID, its Minecraft name and its edition.
+ * An account named by its ID, its name and its edition.
  */
 export type AccountLabel = { 
 /**
@@ -10,7 +10,7 @@ export type AccountLabel = {
  */
 id: string, 
 /**
- * Its Minecraft name.
+ * Its name, a Java name or a gamertag.
  */
 name: string, 
 /**

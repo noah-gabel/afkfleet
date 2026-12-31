@@ -10,7 +10,7 @@
 //! end.
 
 use fleet_core::id::{AccountId, LinkFlowId, UserId};
-use fleet_core::value::{McUsername, UsernamePrefix};
+use fleet_core::value::{AccountName, McUsername, UsernamePrefix};
 use fleet_core::{account, authz};
 use garde::Validate;
 use serde::{Deserialize, Serialize};
@@ -25,8 +25,13 @@ use crate::text::BoundedText;
 use crate::time::Timestamp;
 use crate::users::UserLabel;
 
-/// The most characters of a Minecraft name: 16 (`McUsername`).
+/// The most characters of a Java player's name: 16 (`McUsername`), and so
+/// of an offline account's.
 pub const MC_NAME_MAX_CHARS: usize = 16;
+/// The most characters of an account's name in either edition: 32
+/// (`AccountName`), for a gamertag may be longer than a Java name. An app
+/// from before Bedrock accounts cuts a longer one after 16 (ADR-0074).
+pub const ACCOUNT_NAME_MAX_CHARS: usize = AccountName::MAX_LEN;
 /// The most characters of a link flow's user code: 16 (the port's rule).
 pub const USER_CODE_MAX_CHARS: usize = 16;
 /// The most characters of the verification link (the port's rule).
@@ -324,11 +329,11 @@ pub struct LinkFlowResponse {
     #[ts(as = "Option<AccountStatus>", optional)]
     #[schema(value_type = Option<AccountStatus>, nullable = false)]
     pub account_status: Option<Open<AccountStatus>>,
-    /// `linked`: the account's Minecraft name.
+    /// `linked`: the account's name, a Java name or a gamertag.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(as = "Option<String>", optional)]
-    #[schema(schema_with = BoundedText::<MC_NAME_MAX_CHARS>::schema, nullable = false)]
-    pub name: Option<BoundedText<MC_NAME_MAX_CHARS>>,
+    #[schema(schema_with = BoundedText::<ACCOUNT_NAME_MAX_CHARS>::schema, nullable = false)]
+    pub name: Option<BoundedText<ACCOUNT_NAME_MAX_CHARS>>,
     /// `linked`: the edition the account plays; an older server names none,
     /// and it's Java's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -417,10 +422,11 @@ pub struct AccountResponse {
     #[ts(type = "string")]
     #[schema(schema_with = id_schema)]
     pub id: AccountId,
-    /// The Minecraft name, in the case Minecraft shows it.
+    /// The name as its edition shows it: a Java name, or a gamertag, which
+    /// may have spaces and a `#`.
     #[ts(type = "string")]
-    #[schema(schema_with = BoundedText::<MC_NAME_MAX_CHARS>::schema)]
-    pub name: BoundedText<MC_NAME_MAX_CHARS>,
+    #[schema(schema_with = BoundedText::<ACCOUNT_NAME_MAX_CHARS>::schema)]
+    pub name: BoundedText<ACCOUNT_NAME_MAX_CHARS>,
     /// How it signs in.
     #[ts(as = "AccountKind")]
     #[schema(value_type = AccountKind)]
@@ -570,17 +576,17 @@ pub struct GrantPage {
     pub next: Option<UserId>,
 }
 
-/// An account named by its ID, its Minecraft name and its edition.
+/// An account named by its ID, its name and its edition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, ToSchema)]
 pub struct AccountLabel {
     /// The account's ID.
     #[ts(type = "string")]
     #[schema(schema_with = id_schema)]
     pub id: AccountId,
-    /// Its Minecraft name.
+    /// Its name, a Java name or a gamertag.
     #[ts(type = "string")]
-    #[schema(schema_with = BoundedText::<MC_NAME_MAX_CHARS>::schema)]
-    pub name: BoundedText<MC_NAME_MAX_CHARS>,
+    #[schema(schema_with = BoundedText::<ACCOUNT_NAME_MAX_CHARS>::schema)]
+    pub name: BoundedText<ACCOUNT_NAME_MAX_CHARS>,
     /// The edition it plays.
     // Always sent, so required in the schema; an answer from an older server,
     // without it, reads as Java's.

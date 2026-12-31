@@ -18,7 +18,8 @@ export type AccountResponse = {
  */
 id: string, 
 /**
- * The Minecraft name, in the case Minecraft shows it.
+ * The name as its edition shows it: a Java name, or a gamertag, which
+ * may have spaces and a `#`.
  */
 name: string, 
 /**
