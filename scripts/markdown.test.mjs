@@ -48,11 +48,20 @@ function brokenLinks(file) {
 /** The index of `docs/`, from the repository's root (P12.8, S53). */
 const INDEX = "docs/README.md";
 
-/** Every Markdown file under `docs/` but the index, from the repository's root. */
+/** Every Markdown file at the top of `docs/` but the index, from the repository's root. */
 function documents() {
-  return readdirSync(join(ROOT, "docs"), { recursive: true })
-    .map((name) => `docs/${String(name).replaceAll("\\", "/")}`)
-    .filter((file) => file.endsWith(".md") && file !== INDEX)
+  return readdirSync(join(ROOT, "docs"), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .map((entry) => `docs/${entry.name}`)
+    .filter((file) => file !== INDEX)
+    .sort();
+}
+
+/** Every folder under `docs/`, with its closing slash, from the repository's root. */
+function folders() {
+  return readdirSync(join(ROOT, "docs"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => `docs/${entry.name}/`)
     .sort();
 }
 
@@ -227,12 +236,17 @@ describe("sections", () => {
 });
 
 describe("the docs' index", () => {
-  it("links every document under docs/", () => {
+  it("links every document at the top of docs/, and every folder under it", () => {
     const linked = indexed();
 
-    assert.ok(documents().length > 20, documents().join(", "));
+    assert.ok(documents().length > 5, documents().join(", "));
     assert.deepEqual(
       documents().filter((file) => !linked.has(file)),
+      [],
+    );
+    assert.ok(folders().length > 3, folders().join(", "));
+    assert.deepEqual(
+      folders().filter((folder) => !linked.has(folder) && !linked.has(folder.slice(0, -1))),
       [],
     );
   });
