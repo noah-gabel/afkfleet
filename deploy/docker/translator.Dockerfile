@@ -40,7 +40,7 @@ COPY protocol /protocol
 RUN --network=none set -eu; \
     javac --release 17 -encoding UTF-8 -cp /opt/translator/ViaProxy.jar -d /out $(find /plugin/src -name '*.java' | sort); \
     javac -encoding UTF-8 -cp /opt/translator/ViaProxy.jar:/out -d /tests $(find /plugin/test -name '*.java' | sort); \
-    (cd "$(mktemp -d)" && java -Dlog4j2.configurationFile=/opt/translator/log4j2.xml \
+    (cd "$(mktemp -d)" && java -XX:MarkSweepDeadRatio=0 -Dlog4j2.configurationFile=/opt/translator/log4j2.xml \
         -cp /opt/translator/ViaProxy.jar:/out:/tests:/plugin/test afkfleet.translator.Tests /protocol); \
     cp /plugin/viaproxy.yml /out/; \
     mkdir /opt/translator/plugins; \

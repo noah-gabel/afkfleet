@@ -80,11 +80,16 @@ final class Server implements AutoCloseable {
     }
 
     void send(final ClientboundBedrockPackets kind, final Consumer<ByteBuf> content) throws Exception {
+        this.send(kind, content, this.packed);
+    }
+
+    /** @param packed whether its batch says how it's packed, as each one after the settings does */
+    private void send(final ClientboundBedrockPackets kind, final Consumer<ByteBuf> content, final boolean packed) throws Exception {
         final ByteBuf packet = Unpooled.buffer();
         BedrockTypes.UNSIGNED_VAR_INT.writePrimitive(packet, kind.getId());
         content.accept(packet);
         final ByteBuf batch = Unpooled.buffer();
-        if (this.packed) {
+        if (packed) {
             batch.writeByte(0xff);
         }
         BedrockTypes.UNSIGNED_VAR_INT.writePrimitive(batch, packet.readableBytes());
@@ -102,7 +107,9 @@ final class Server implements AutoCloseable {
     }
 
     void settings() throws Exception {
-        this.send(ClientboundBedrockPackets.NETWORK_SETTINGS, settings -> settings.writeShortLE(0xffff).writeShortLE(0xffff).writeByte(0).writeByte(0).writeFloatLE(0));
+        final boolean before = this.packed;
+        this.packed = true; // the bot's answer may be here before this returns
+        this.send(ClientboundBedrockPackets.NETWORK_SETTINGS, settings -> settings.writeShortLE(0xffff).writeShortLE(0xffff).writeByte(0).writeByte(0).writeFloatLE(0), before);
     }
 
     /** Whether anything more came. */
@@ -118,7 +125,6 @@ final class Server implements AutoCloseable {
 
     Login goesOn() throws Exception {
         this.settings();
-        this.packed = true;
         final ByteBuf login = this.next(ServerboundBedrockPackets.LOGIN);
         login.readInt(); // the protocol's number
         Tests.same(BedrockTypes.UNSIGNED_VAR_INT.readPrimitive(login), login.readableBytes());

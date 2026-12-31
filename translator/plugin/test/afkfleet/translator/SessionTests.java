@@ -137,7 +137,11 @@ final class SessionTests {
         return masked;
     }
 
-    /** Which of these is in any object of this whole program that's still in use, found in Java's own picture of its memory. */
+    /**
+     * Which of these is in any object of this whole program that's still in use, found in Java's own picture of its
+     * memory. Java may leave small gaps in it as they were, with pieces of dead objects: the image's build tells it
+     * not to (`MarkSweepDeadRatio`).
+     */
     private static List<Boolean> alive(final List<byte[]> masked) throws Exception {
         final Path file = Files.createTempDirectory("afkfleet-heap").resolve("heap.hprof");
         ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class).dumpHeap(file.toString(), true);
