@@ -1,6 +1,6 @@
 # D8: Bedrock accounts
 
-- **Status:** draft, 2026-12-30, brought in line with the build track's plan for Bedrock (ADR-0067). Five things are decided (D8-1 to D8-5); the option isn't. The two options aren't built yet; the user tries all of them with one task before any question is asked (T-3).
+- **Status:** draft, 2026-12-31. D8-1 to D8-6 are decided. Options A and C are built by the design track itself (T-10); the user tries both with one task, and then answers the questions below, all at once.
 - **Date:** 2026-12-29
 - **Builds on:** T-7, T-8 and T-9 (Bedrock is in the big release; its first version has no anvils, no signs and no windows with buttons, and no playing and no live view), the build track's plan [ADR-0067](../adr/0067-bedrock-accounts-through-a-translator.md), [D1](D1-structure.md) ("Add a bot", a bot's picture: D1-5), [D6](D6-setup.md) (linking an account at Microsoft, the account's sentence, a Member's limit: D6-21, D6-23, D6-29), [D9](D9-presets.md) (a preset holds a server's address and its texts), [D3](D3-modes.md) (jobs), [D4](D4-bot-page.md) (the edition stands on every bot: D4-7), [D5](D5-chat.md) and [D7](D7-view-and-takeover.md) (what chat, the view and playing lose on a Bedrock bot), and the build track's spike [S7](../spikes/S7.md).
 - **Prototype:** `prototypes/`, "D8 · Bedrock accounts", to be built.
@@ -132,19 +132,53 @@ The same list stays behind the bot's "Bedrock" mark, and it changes when the job
 
 Most of this track's first recommendations didn't survive their reviews. The reviews and the user's own try decide whether this one does.
 
-## Open questions for the user
-Asked one at a time, after the options were tried. What D8-1 to D8-5 answered is gone.
+## The options, as built
+Built on 2026-12-31 as a topic of its own in the prototype, "D8 · Bedrock accounts", with a small world of its own: two Java bots, six servers, eight jobs. Microsoft's page is three buttons.
 
-1. **Which option,** or which parts of each.
-2. **A job that needs an anvil, a sign or a window with buttons:** shown dimmed with the reason (proposed), or not shown for a Bedrock bot.
-3. **A running job that meets such a window:** the bot hears nothing when the window closes. Proposed: the job stops after its wait and says "It waited for a window that a Bedrock bot can't open."
-4. **A bot stopped by a kick in unknown words:** what it offers. Proposed: "Start it again" and "Leave it stopped", and nothing that tries by itself (fixed by T-9).
-5. **A server nobody tried with a Bedrock bot:** allowed with "not tried" (proposed), or only servers with a preset that says it works.
-6. **The sentence about servers:** its exact words, and whether it stands only where the account is linked or also on the bot's page behind its "Bedrock" mark. Proposed: both.
-7. **The limit of 10 accounts a Member** (D6-23): one limit for both editions (proposed), or one each.
-8. **Slower selling:** said in "What works here" (proposed), or nowhere, since it still works.
-9. **For admins: a machine that can't run Bedrock bots.** Whether a machine can is set up on its host, not in the app (ADR-0067). Proposed: the machine's page says whether it can, what it costs in memory, and where the guide for setting it up is.
-10. **A job that drops items or rides a minecart:** not known to work yet. Nothing to ask until the build track has measured it.
+**The same in both options**
+- **Two cards when an account is linked,** Java and Bedrock, with one sentence: "A Microsoft account that has both can be linked once as Java and once as Bedrock: that's two bots."
+- **At the code,** the user's sentence whole, and for Bedrock: "A Bedrock account is only for servers that allow bots."
+- **An account without an Xbox profile** ends the linking: "This Microsoft account has no Xbox profile, so it can't play Bedrock. Nothing was linked."
+- **The same Microsoft account a second time:** "On some servers your Java and your Bedrock bot are the same player, so only one of them can be online there." Starting the second where the first is online asks first, inline: "MossyFox is online on HugoSMP. There the two may be the same player. Starting MossyFox7 can put MossyFox off, and it then stays stopped." with "Start it anyway" and "Leave it".
+- **The bot's page:** a drawn head, "Bedrock" beside the name, "A Bedrock bot can't be played as in this version." in the button's place, "A Bedrock bot has no live view in this version." in the room, and below: "Before the account's owner plays on it themself: stop the bot first. With Bedrock they'd be turned away by the server, and the bot wouldn't notice."
+- **At the sell job, and nowhere else:** "The sell menu on HugoSMP keeps the items: not known yet. It shows at the first sale.", then "yes" or "no".
+- **A kick in words afkfleet doesn't know:** the bot is stopped. The server's words stand in a box of their own, in quotation marks, under "HugoSMP wrote this. afkfleet didn't, and can't check it:", cut at 140 characters with "Show all of it". Under it: "afkfleet doesn't know these words, so BerryFan doesn't try again by itself."
+- **"Already logged in":** the bot waits, pushes nobody out, and tries again on Start.
+- **A server on the list of servers that ban, without a way in for Bedrock players, or on a newer Bedrock version:** the bot doesn't join, and says which of the three.
+- **The owner tries to join:** with Bedrock the page shows nothing, since the bot hears nothing of it.
+
+**A, told once.** After the Bedrock card comes one page, "What a Bedrock bot can do": eight lines (what works; no anvils; no signs; no windows whose buttons aren't items; no playing and no live view; slower selling; a new Bedrock version; when the owner plays). It fits 800×600 without scrolling. After it every server and job can be chosen; what doesn't work shows at the start or when the job has waited: "It waited for a window that a Bedrock bot can't open. The job is stopped." Five steps to a bot.
+
+**C, "What works here".** No such page. A server it can't join and a job it can't do are dimmed where they're chosen, with why, and with what helps ("“Auction, with a price” does the same with a command."). Before the bot is added, "What works here" lists what's known for exactly this account, server and job: six lines for the friend's sell bot on HugoSMP, among them "Tried with a Bedrock bot on 2026-12-29." It never says safe, guaranteed or always. It stays behind the word "Bedrock" on the bot's page. Five steps to a bot as well.
+
+**The task in both:** "can it also put items into the auction house?" is answered in A by the page's line about signs (one has to remember it), and in C at the job's step, where "Auction, by the sign" is dimmed and names "Auction, with a price". "What must your friend do first?" is answered on the bot's page in both, and on A's page and C's list before.
+
+### Checked
+`pnpm typecheck`, `npx biome ci prototypes`, `pnpm mine` and `pnpm single` ("Nothing of Mojang's in it"), each exit 0. `node scripts/look-d8.mjs` in the user's own file at 800×600 in dark and in the friends' file at 1100×720 in light: the task in A and in C, the owner's try, two kicks, the same account on the same server, an account without an Xbox profile, and a Java account's way, "Nothing failed." `node scripts/look-all.mjs mine`: every topic opens. No reviewer, no contrast run and no run by the keys alone (T-10).
+
+### What the build track would have to deliver for C, and not for A
+Told to the user before they choose.
+- **What a job needs:** an anvil, a sign, or a window that isn't a chest. Today nothing says that of a job before it runs. A job's script would have to declare it, and the app would have to trust that.
+- **What a preset knows of its server for Bedrock:** whether it has a way in for Bedrock players, and when somebody last tried it with a Bedrock bot.
+- A needs neither. Both need the list of servers that ban, the Bedrock version before the join, and whether the sell menu keeps its items as a fact that's learnt.
+
+### Not built
+The machine's page for an admin; the list of servers the host's owner entered, for the early version; changing a bot's job afterwards; and the app's real screens around it (the rail, the bot's page with its rooms).
+
+## Open questions for the user
+All at once, after both options were tried, each with the design track's recommendation.
+
+1. **Which option.** Recommended: **C.** Nobody has to remember a page: each limit stands where it bites, and the list is about this bot alone. It costs the build track the two things named above; without them C can only say what's true of every Bedrock bot.
+2. **A job a Bedrock bot can't do:** dimmed with why, and what helps (recommended); or shown like every job; or not shown.
+3. **A running job that meets a window it can't open:** it stops after its wait and says so (recommended).
+4. **A server nobody tried with a Bedrock bot:** allowed, with "not tried" (recommended); or only servers whose preset says it works.
+5. **"A Bedrock account is only for servers that allow bots.":** where the account is linked and behind the word "Bedrock" on the bot's page (recommended); or where it's linked alone.
+6. **Slower selling:** said once, in the list or on A's page (recommended); or nowhere.
+7. **For admins, a machine that can't run Bedrock bots:** its page says whether it can, what it costs in memory, and where the guide for setting it up is (recommended; not built).
+8. **The early version, for admins alone:** a Member's "Add a bot" has no Bedrock card at all (recommended); or the card is there and says who can.
+9. **The second bot of one Microsoft account on the same server:** the warning's words as built (recommended), or other words.
+
+Settled without asking: the limit of 10 accounts is one for both editions, since D8-1 says each bot counts; a job that drops items or rides a minecart waits for the build track's measuring.
 
 ## What the build track would have to deliver
 A first list, to be made exact after the reviews and written into [needs.md](needs.md) once the questions are answered.
@@ -161,6 +195,17 @@ A first list, to be made exact after the reviews and written into [needs.md](nee
 - **"Stop the bot first" as a fact, not a guess:** that this account can't be joined beside the bot.
 
 ## How this will be tested
-After the decision: acceptance criteria, and one task a friend must manage without help.
+Acceptance criteria follow the user's choice. The same for both options:
 
-**The task the user tries every option with:** "Your friend plays Bedrock. Add their account as a bot on HugoSMP and let it sell sweet berries. Then find out two things: can it also put items into the auction house, and what must your friend do before they play on that account themselves?"
+1. The edition is chosen when an account is linked, and stands on every bot as "Java" or "Bedrock".
+2. The user's sentence at the code is there whole, and for a Bedrock account "A Bedrock account is only for servers that allow bots." Nothing in the app says that a bot is hidden, or that it isn't.
+3. An account without an Xbox profile links nothing and says why. The app never says that an account owns Bedrock Edition.
+4. The second bot of one Microsoft account never starts on the server where the first is online without the warning, and "Leave it" changes nothing.
+5. A Bedrock bot's page offers no way to play as it and no live view, and says of each that it isn't in this version. The words "Java Edition" stand nowhere on it.
+6. A server's words at a kick never stand in the app's own look, are cut, and a line that reads like the app's own is still shown as the server's. After such a kick the bot never starts again by itself.
+7. A server on the list of servers that ban is never joined.
+8. Whether a menu keeps its items stands at the sell job alone, as "not known yet", "yes" or "no".
+9. A Java account's way through "Add a bot" has the word "Bedrock" on the one card and nowhere else.
+10. No machine's name is shown to a Member.
+
+**The task a friend must manage without help:** "Your friend plays Bedrock. Add their account as a bot on HugoSMP and let it sell sweet berries. Then find out: can it also put items into the auction house, and what must your friend do before they play on that account themselves?"
