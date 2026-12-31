@@ -454,6 +454,15 @@ mod tests {
 
     // --- The policy ---
 
+    /// The one name every system knows without asking anybody.
+    #[tokio::test]
+    async fn the_systems_lookup_knows_this_machine() {
+        let found = SystemLookup.lookup("localhost").await.unwrap();
+
+        assert!(!found.is_empty());
+        assert!(found.iter().all(IpAddr::is_loopback), "{found:?}");
+    }
+
     #[test]
     fn a_policy_that_checks_nothing_opens_no_gate() {
         assert_eq!(

@@ -485,6 +485,30 @@ async fn of_a_planted_answer_only_the_servers_own_address_gets_a_relay() {
 }
 
 #[tokio::test]
+async fn an_offer_the_server_refuses_ends_the_gate_with_its_status() {
+    let authority = Authority::new();
+    let server = answers_with(|| reply("503 Service Unavailable", "the server is full"));
+
+    let end = end_after(&settings(&authority), &server).await;
+
+    assert_eq!(end, GateEnd::Refused(Refusal::Status(503)));
+}
+
+/// A rejection may come as a yes with a text of its own.
+#[tokio::test]
+async fn a_yes_without_an_answer_is_refused() {
+    let authority = Authority::new();
+    let server = answers_with(|| reply("200 OK", "the server is full"));
+
+    let end = end_after(&settings(&authority), &server).await;
+
+    assert!(
+        matches!(end, GateEnd::Refused(Refusal::NotAnAnswer(_))),
+        "{end:?}"
+    );
+}
+
+#[tokio::test]
 async fn an_answer_with_nothing_left_says_what_it_named() {
     let authority = Authority::new();
     let server = answers_with(|| reply("200 OK", ANSWER));
@@ -597,6 +621,115 @@ async fn a_server_that_may_not_be_dialled_opens_no_gate() {
     assert_eq!(world.names.asked(), 0, "an address is never looked up");
 }
 
+/// An address is no name: nobody is asked about it, and it's judged all the
+/// same. With TLS its certificate names it.
+#[rstest]
+#[case::with_tls(true)]
+#[case::without(false)]
+#[tokio::test]
+async fn a_server_given_by_its_address_is_reached_without_a_lookup(#[case] tls: bool) {
+    let authority = Authority::new();
+    let greeting = if tls {
+        authority.tls(&["127.0.0.1"], VALID)
+    } else {
+        Greeting::Says(b"")
+    };
+    let peer = UdpSocket::bind(at(1)).await.unwrap();
+    let server = Server::start(at(1), greeting, joins(answer(peer.local_addr().unwrap())));
+    let world = World::new(&settings(&authority), &[&[loopback(2)]]);
+    let gate = world.open("127.0.0.1", server.address.port()).await;
+
+    ask(gate.address(), QUESTION.as_bytes()).await;
+    let answered = ask(gate.address(), &offer(47_000)).await;
+
+    assert!(answered.starts_with("HTTP/1.1 200 OK\r\n"), "{answered}");
+    assert_eq!(world.names.asked(), 0);
+    assert!(server.heard().iter().all(|it| it.tls == tls));
+}
+
+/// This machine's own address on the way to another network. Finding it sends
+/// nothing.
+fn own_address() -> IpAddr {
+    super::route::own_address_towards("192.0.2.1".parse().unwrap()).unwrap()
+}
+
+/// Gates that may dial any private address, and public ones: only what leads
+/// back to this machine is refused, which is all that's ever named here.
+fn anywhere(authority: &Authority) -> Gates<Arc<Names>> {
+    let private = [
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "100.64.0.0/10",
+        "127.0.0.0/8",
+    ];
+    let targets = TargetPolicy::Checked {
+        private: PrivateTargets::try_new(private.map(|it| it.parse().unwrap()).to_vec()).unwrap(),
+        public: true,
+    };
+    let names = Arc::new(Names::new(&[&[loopback(1)]]));
+    Gates::try_new(&settings(authority), targets, names).unwrap()
+}
+
+/// Every address of the agent's machine is its own, also one that isn't on the
+/// network it shares with the translator.
+#[tokio::test]
+async fn a_server_on_the_agents_own_machine_opens_no_gate() {
+    let gates = anywhere(&Authority::new());
+    let server: ServerAddress = format!("{}:19132", own_address()).parse().unwrap();
+
+    let refused = gates
+        .open(&server, loopback(1), &CancellationToken::new())
+        .await
+        .map(|_gate| ());
+
+    assert_eq!(refused, Err(OpenError::ours(own_address())));
+}
+
+/// The same for an address that an answer names.
+#[tokio::test]
+async fn an_answer_that_names_the_agents_own_machine_opens_no_relay() {
+    let authority = Authority::new();
+    let named = answer(SocketAddr::new(own_address(), 19_133));
+    let server = Server::start(at(1), Greeting::Says(b""), joins(named));
+    let address: ServerAddress = format!("{NAME}:{}", server.address.port()).parse().unwrap();
+    let mut gate = anywhere(&authority)
+        .open(&address, loopback(1), &CancellationToken::new())
+        .await
+        .unwrap();
+
+    ask(gate.address(), QUESTION.as_bytes()).await;
+    ask(gate.address(), &offer(47_000)).await;
+
+    assert_eq!(ended(&mut gate).await, GateEnd::Refused(Refusal::NoRoute));
+}
+
+/// An address no socket gets a way to: Windows knows none to the unspecified
+/// one, and Linux none to everyone at once unless it's asked for that.
+#[tokio::test]
+async fn a_translator_the_agent_cant_reach_opens_no_gate() {
+    let authority = Authority::new();
+    let world = World::new(&settings(&authority), &[&[loopback(1)]]);
+    let server: ServerAddress = NAME.parse().unwrap();
+    let nowhere = if cfg!(windows) {
+        "0.0.0.0"
+    } else {
+        "255.255.255.255"
+    };
+
+    let refused = world
+        .gates
+        .open(&server, nowhere.parse().unwrap(), &world.stop)
+        .await
+        .map(|_gate| ());
+
+    assert!(
+        matches!(refused, Err(OpenError::NoTranslator(_))),
+        "{refused:?}"
+    );
+    assert_eq!(world.names.asked(), 0);
+}
+
 #[test]
 fn a_policy_that_checks_nothing_has_no_gates() {
     let made = Gates::try_new(
@@ -649,6 +782,44 @@ async fn a_wrong_request_ends_the_gate_with_its_reason(
         GateEnd::Translator(TranslatorFault::Request(expected))
     );
     assert_eq!(server.connections(), 0);
+}
+
+/// Two that ask at one gate: it serves neither any further.
+#[tokio::test]
+async fn a_second_question_ends_the_gate() {
+    let authority = Authority::new();
+    let server = Server::start(at(1), Greeting::Says(b""), |_| reply("200 OK", ""));
+    let world = World::new(&settings(&authority), &[&[loopback(1)]]);
+    let mut gate = world.open(NAME, server.address.port()).await;
+
+    ask(gate.address(), QUESTION.as_bytes()).await;
+    let said = ask(gate.address(), QUESTION.as_bytes()).await;
+
+    assert!(said.starts_with("HTTP/1.1 409 "), "{said}");
+    assert_eq!(
+        ended(&mut gate).await,
+        GateEnd::Translator(TranslatorFault::Request(RequestError::OutOfTurn))
+    );
+    assert_eq!(server.heard().len(), 1);
+}
+
+/// The status of a refusal may be lost with the bytes nobody read. The reason
+/// isn't.
+#[tokio::test]
+async fn a_refusal_with_bytes_unread_still_has_its_reason() {
+    let authority = Authority::new();
+    let world = World::new(&settings(&authority), &[&[loopback(1)]]);
+    let mut gate = world.open(NAME, 19_132).await;
+    let length = 4 * Limits::default().offer_bytes;
+    let mut request = format!("POST /v1/join/42 HTTP/1.1\r\nContent-Length: {length}\r\n\r\n");
+    request.push_str(&"a".repeat(length));
+
+    ask(gate.address(), request.as_bytes()).await;
+
+    assert_eq!(
+        ended(&mut gate).await,
+        GateEnd::Translator(TranslatorFault::Request(RequestError::TooLarge))
+    );
 }
 
 /// Once the refusal is read, the reason is there: nobody has to wait for it.
@@ -1047,4 +1218,27 @@ async fn no_log_line_holds_a_login_or_an_answer() {
     let said = |needle| fleet_testkit::log_capture::count("fleet_agent::gate::serving", needle);
     assert!(said("the way to a bot's Bedrock server is open") >= 1);
     assert!(said("a gate to a Bedrock server ended") >= 1);
+}
+
+/// One line for a server that may not be dialled, with its address as for a
+/// Java bot, and one for an answer's addresses, without any.
+#[tokio::test]
+async fn what_is_refused_is_logged_once() {
+    const TARGET: &str = "fleet_agent::gate::serving";
+    use fleet_testkit::log_capture::{check_absent, count_at, install};
+    use tracing::Level;
+
+    install().unwrap();
+    let authority = Authority::new();
+    let world = World::new(&settings(&authority), &[&[loopback(1)]]);
+    let server: ServerAddress = "192.168.1.7:19132".parse().unwrap();
+    let opened = world.gates.open(&server, loopback(1), &world.stop).await;
+    assert!(opened.is_err());
+    let answers = answers_with(|| reply("200 OK", ANSWER));
+    end_after(&settings(&authority), &answers).await;
+
+    let warned = |needle| count_at(TARGET, Level::WARN, needle);
+    assert_eq!(warned("a Bedrock server's address is refused"), 1);
+    assert_eq!(warned("names addresses that no bot may dial"), 1);
+    check_absent("8.8.8.8").unwrap();
 }

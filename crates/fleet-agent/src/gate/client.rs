@@ -727,6 +727,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn no_debug_shows_a_part_of_an_answer() {
+        let replied = Replied {
+            body: ANSWER.as_bytes().to_vec(),
+            peer: ip("8.8.8.8"),
+        };
+
+        assert_eq!(
+            format!("{replied:?}"),
+            format!("Replied {{ bytes: {}, .. }}", ANSWER.len())
+        );
+    }
+
     async fn read_question() -> Question {
         let request = b"GET /v1/join?version=1.26.50&protocol=1001&id=42 HTTP/1.1\r\n\r\n";
         match request::read(&mut &request[..], &Limits::default()).await {
