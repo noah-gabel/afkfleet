@@ -159,8 +159,10 @@ final class DoorTests {
             final Login login = LoginTests.read(hand.bytes());
             final UserConnection user = Game.user(State.LOGIN);
             user.put(new HandshakeStorage(ProtocolConstants.BEDROCK_PROTOCOL_VERSION, hand.handshake(), 25568));
+            login.scheme = "https";
             final BotConnection connection = new BotConnection(new EmbeddedChannel(), login, null);
             connection.setUserConnection(user);
+            user.getChannel().attr(BotConnection.PROXY_CONNECTION_ATTRIBUTE_KEY).set(connection);
             new Door(null, null).onHello(new FillPlayerDataEvent(connection));
             same(new HandshakeStorage(ProtocolConstants.BEDROCK_PROTOCOL_VERSION, "mc.example.com", 19133), user.get(HandshakeStorage.class));
             hello(user);

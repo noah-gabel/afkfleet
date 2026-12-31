@@ -71,6 +71,16 @@ final class Waiting {
         return found.login;
     }
 
+    /** The login whose gate this is while its bot is on the way through it, or null. */
+    synchronized Login at(final String address, final int port) {
+        for (final Login login : this.dialling) {
+            if (login.gate.getPort() == port && login.gate.getAddress().getHostAddress().equals(address)) {
+                return login;
+            }
+        }
+        return null;
+    }
+
     /** The connection to the server stands or has failed: the gate's port is free for another login. */
     synchronized void release(final Login login) {
         this.dialling.remove(login);

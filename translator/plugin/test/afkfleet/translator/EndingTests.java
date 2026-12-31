@@ -213,7 +213,7 @@ final class EndingTests {
     /** The text the bot gets when ViaProxy ends its connection by a fault, before or after the server was reached. */
     private static String ended(final ConnectionState state, final boolean reached) throws Exception {
         final EmbeddedChannel bot = new EmbeddedChannel();
-        final BotConnection connection = new BotConnection(bot, null, null);
+        final BotConnection connection = new BotConnection(bot, LoginTests.login(1), null);
         connection.setClientVersion(ProtocolConstants.JAVA_VERSION);
         connection.setC2pConnectionState(state);
         connection.reached(reached);

@@ -56,7 +56,7 @@ public final class Door {
             Via.getManager().getProtocolManager().completeMappingDataLoading(BedrockProtocol.class);
             Handlers.put(Via.getManager().getProtocolManager().getProtocol(BedrockProtocol.class));
             // The transport has one client for all connections, so once is enough.
-            Current.tell(HttpSignalingSettings.DEFAULT);
+            GateClient.put(HttpSignalingSettings.DEFAULT, this.waiting);
             this.ready = new LoginSocket(this.waiting, PATIENCE).listen(this.logins);
             Say.READY.say();
         } catch (final Throwable fault) {

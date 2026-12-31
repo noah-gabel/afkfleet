@@ -51,7 +51,7 @@ final class BotConnection extends BedrockProxyConnection {
     }
 
     private Ending ending() {
-        return this.reached ? Ending.FAULT : Ending.NO_CONNECTION;
+        return this.reached || this.login.unnamed ? Ending.FAULT : Ending.NO_CONNECTION;
     }
 
     /** The bot's connection that this one is the server's side of, or null where it's none of ours. */

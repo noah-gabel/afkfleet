@@ -45,6 +45,10 @@ final class Login {
     final String name;
     /** Whether the token is signed by nobody but its own key, which only a server that checks no logins takes. */
     final boolean selfSigned;
+    /** How the gate reaches the server, "https" or "http", as it said in its answer to the question. Null before that. */
+    volatile String scheme;
+    /** Whether it said yes and named no scheme. */
+    volatile boolean unnamed;
 
     /**
      * @param number the private number, highest byte first

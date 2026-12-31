@@ -99,7 +99,7 @@ class Hand {
 
     /** A token for this key, by this key. */
     static String token(final KeyPair pair, final String name, final String more) throws GeneralSecurityException {
-        return signed(pair, "{\"cpk\":\"" + Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()) + "\",\"xid\":\"2535400000000007\",\"xname\":\"" + name + "\"" + more + "}");
+        return signed(pair, "{\"cpk\":\"" + Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()) + "\",\"xid\":\"2535400000000007\",\"xname\":\"" + name + "\",\"exp\":" + (System.currentTimeMillis() / 1000 + 3600) + more + "}");
     }
 
     static String signed(final KeyPair by, final String claims) throws GeneralSecurityException {
