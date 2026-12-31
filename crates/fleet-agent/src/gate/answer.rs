@@ -77,7 +77,7 @@ pub enum Place {
 
 /// A port of the gate's, written in the place of an address that was judged
 /// and may be dialled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Relay {
     /// The priority the server gave the address.
     pub priority: u32,
@@ -371,6 +371,13 @@ impl Algorithm {
     }
 }
 
+/// That it is one: the priority is the server's own number.
+impl fmt::Debug for Relay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Relay").finish_non_exhaustive()
+    }
+}
+
 /// What it has, never what it says: it's a stranger's text.
 impl fmt::Debug for Answer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -514,6 +521,29 @@ mod tests {
                  a=end-of-candidates\r\n"
             )
         );
+    }
+
+    /// The priority is the server's own number.
+    #[test]
+    fn no_debug_shows_a_relays_priority_or_port() {
+        let said = format!("{:?}", relay(2_122_317_823, "172.30.9.2:51000"));
+
+        assert!(said.contains("Relay"), "{said}");
+        for hidden in ["2122317823", "51000"] {
+            assert!(!said.contains(hidden), "{hidden}: {said}");
+        }
+    }
+
+    /// The library writes its data channels with a direction. RFC 8841, 9.2,
+    /// has none for them and says it must be ignored, so nothing is lost.
+    #[test]
+    fn the_channels_direction_is_dropped_from_an_answer() {
+        assert!(ANSWER.contains("a=mid:0\r\na=sendrecv\r\n"));
+
+        let written = read(ANSWER).unwrap().written(&[]);
+
+        assert!(!written.contains("sendrecv"), "{written}");
+        assert_eq!(written, read(&without("a=sendrecv")).unwrap().written(&[]));
     }
 
     #[test]

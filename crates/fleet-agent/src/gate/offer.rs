@@ -20,6 +20,15 @@ use zeroize::Zeroizing;
 use super::limits::Limits;
 use super::sdp::{self, CandidateLine, Line};
 
+/// The lines the gate writes itself, once each, whatever came in them. A data
+/// channel needs nothing of theirs, and each has room for an address.
+const WRITTEN_ANEW: [(char, &str); 4] = [
+    ('o', "o=- 1 1 IN IP4 0.0.0.0"),
+    ('s', "s=-"),
+    ('t', "t=0 0"),
+    ('c', "c=IN IP4 0.0.0.0"),
+];
+
 /// The attributes that go on to the server, as they came.
 const PASSED_ON: [&str; 13] = [
     "group",
@@ -80,12 +89,13 @@ impl Offer {
             });
         }
         let text = core::str::from_utf8(bytes).map_err(|_| OfferError::NotAnOffer)?;
-        // Room for all of it, so that it never grows and leaves a copy.
-        let mut out = Zeroizing::new(String::with_capacity(bytes.len().saturating_mul(2)));
+        // Room for all that goes on, so that it never grows and leaves a copy.
+        let mut out = Zeroizing::new(String::with_capacity(room_for(bytes.len())));
         out.push_str("v=0\r\n");
         let mut ports: Vec<u16> = Vec::new();
         let mut candidates = 0;
         let mut channels = 0;
+        let mut written = Vec::new();
         for line in sdp::lines(text).ok_or(OfferError::NotAnOffer)? {
             match line {
                 Line::Media(value) => {
@@ -110,15 +120,16 @@ impl Offer {
                     Some(value) => write_line(&mut out, &["a=", name, ":", value])?,
                     None => write_line(&mut out, &["a=", name])?,
                 },
-                Line::Other(Some('o'), value) => {
-                    let (session, _address) =
-                        value.split_once(" IN ").ok_or(OfferError::NotAnOffer)?;
-                    write_line(&mut out, &["o=", session, " IN IP4 0.0.0.0"])?;
+                Line::Other(Some(letter), _) => {
+                    if let Some((_, anew)) = WRITTEN_ANEW.iter().find(|(it, _)| *it == letter) {
+                        if written.contains(&letter) {
+                            return Err(OfferError::NotAnOffer);
+                        }
+                        written.push(letter);
+                        write_line(&mut out, &[anew])?;
+                    }
                 }
-                Line::Other(Some('c'), _) => write_line(&mut out, &["c=IN IP4 0.0.0.0"])?,
-                Line::Other(Some('s'), _) => write_line(&mut out, &["s=-"])?,
-                Line::Other(Some('t'), _) => write_line(&mut out, &["t=0 0"])?,
-                Line::Attribute(..) | Line::Other(..) => {}
+                Line::Attribute(..) | Line::Other(None, _) => {}
             }
         }
         if channels != 1 {
@@ -128,7 +139,9 @@ impl Offer {
             return Err(OfferError::NoPort);
         }
         Ok(Self {
-            text: SecretString::from(core::mem::take(&mut *out)),
+            // A copy of just its length. Made of the `String` itself, it would
+            // be shrunk, which may move it and leave the old one unwiped.
+            text: SecretString::from(out.as_str()),
             ports,
         })
     }
@@ -145,6 +158,14 @@ impl Offer {
     pub fn ports(&self) -> &[u16] {
         &self.ports
     }
+}
+
+/// The room for what goes on of an offer of `bytes`. A line that goes on grows
+/// by one byte at most, its end, so all of them together by less than they
+/// had. Those the gate writes itself come once each and have no more than 256
+/// bytes together.
+const fn room_for(bytes: usize) -> usize {
+    bytes.saturating_mul(2).saturating_add(256)
 }
 
 /// Writes one line of `parts`. A control character in one is refused: another
@@ -194,7 +215,11 @@ mod tests {
     #[test]
     fn an_offer_goes_on_without_the_translators_address() {
         let expected = OFFER
-            .replace("IN IP4 127.0.0.1", "IN IP4 0.0.0.0")
+            .replace(
+                "o=rtc 1181923068 0 IN IP4 127.0.0.1",
+                "o=- 1 1 IN IP4 0.0.0.0",
+            )
+            .replace("a=sendrecv\r\n", "")
             .replace("m=application 47000", "m=application 9")
             .replace("c=IN IP4 172.30.9.3", "c=IN IP4 0.0.0.0")
             .replace(
@@ -212,6 +237,7 @@ mod tests {
         "a=mid:0\r\n",
         "a=mid:0\r\na=rtcp:47000 IN IP4 172.30.9.3\r\n"
     ))]
+    #[case::in_the_origins_name(with("o=rtc 1181923068", "o=172.30.9.3 47000"))]
     #[case::a_second_network(with(
         "a=end-of",
         "a=candidate:2 1 UDP 5 10.0.0.3 47000 typ host\r\na=x-base:10.0.0.3\r\na=end-of"
@@ -239,6 +265,40 @@ mod tests {
             assert!(!sent.contains(hidden), "{hidden}: {sent}");
         }
         assert!(sent.contains("a=ice-pwd:abcdefghijklmnopqrstuv\r\n"));
+    }
+
+    /// The library writes its data channels with a direction. RFC 8841, 9.2,
+    /// has none for them and says it must be ignored, so nothing is lost.
+    #[test]
+    fn the_channels_direction_is_dropped_from_an_offer() {
+        assert!(OFFER.contains("a=mid:0\r\na=sendrecv\r\n"));
+
+        assert_eq!(sent(OFFER), sent(&with("a=sendrecv\r\n", "")));
+        assert!(!sent(OFFER).contains("sendrecv"));
+    }
+
+    #[rstest]
+    #[case::origin("o=- 2 2 IN IP4 10.0.0.3")]
+    #[case::name("s=-")]
+    #[case::time("t=0 0")]
+    #[case::address("c=IN IP4 10.0.0.3")]
+    fn a_line_the_gate_writes_itself_may_come_once_only(#[case] line: &str) {
+        let twice = with("a=mid:0\r\n", &format!("a=mid:0\r\n{line}\r\n"));
+
+        assert_eq!(read(&twice).unwrap_err(), OfferError::NotAnOffer);
+    }
+
+    /// The shortest line that goes on grows most: its end becomes two bytes.
+    #[test]
+    fn a_full_offer_goes_on_no_longer_than_its_buffer() {
+        let line = "a=mid\n";
+        let room = Limits::default().offer_bytes - OFFER.len();
+        let full = format!("{OFFER}{}", line.repeat(room / line.len()));
+
+        let sent = sent(&full);
+
+        assert!(sent.len() > full.len(), "{} of {}", sent.len(), full.len());
+        assert!(sent.len() <= room_for(full.len()), "{}", sent.len());
     }
 
     #[test]
