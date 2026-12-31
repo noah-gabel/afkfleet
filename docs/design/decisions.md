@@ -50,6 +50,14 @@ The user pointed the design track at [ADR-0067](../adr/0067-bedrock-accounts-thr
 - **The edition is chosen at linking,** and an account carries it.
 - **What a Bedrock bot does and doesn't** is the ADR's table ("What the first version is"): chest menus on a server built on Paper; no anvils, signs, forms or any window that isn't a chest; no true shift-click, right-click on one item or dragging; no servers on the translator's own list of servers that ban; no worlds through Xbox friends or Realms. Whether dropping items and minecarts work isn't known yet.
 - **The design track's readings, not asked:** T-7's "both editions must be shown" stays true of every screen a Bedrock bot has; for the view and for playing it now means showing that they're missing. An unknown kick stops a Bedrock bot and asks, and "already logged in" pauses it (the ADR's part F): D8 takes both as fixed.
+### T-10. Lighter from now on (2026-12-31)
+Said while D7's mending round ran, with D5's third round and D8 still to build. The words are the user's: "Lighter from now on. This replaces the old rules on coders and reviewers."
+- **"Build the prototypes yourself, without reviewers. I'm the review."** No coder and no reviewer is started for a prototype any more. The coder that was building D7's mending round finishes what it had begun, with short last checks.
+- **"Before I play, only check that every screen opens and the main buttons work, 15 minutes at most."** This replaces the long runs before a hand-over: the controls of every screen, the contrast of every screen, every earlier topic's checks and a whole set of pictures.
+- **"At most two options per topic."** D8 has two. D7 was built with three pictures for the view; the user is given B and C to try, and A stays a press away inside them ("Its eyes"), as both reviews had it.
+- **"Ask me all open questions at once, each with your recommendation."** This replaces "one question at a time". T-3 stays: the user plays first.
+- **The order:** "Finish D7, mend D5 in one go, then D8. After that, bring docs/design/decisions.md up to date, so that somebody who never saw our chats can build the interface from it."
+- **The design track's readings, not asked:** T-2 (the tuning panel, copying a name, fake data that moves) and T-5 (two files, nothing of Mojang's in the friends') stay, since the user didn't name them. The acceptance criteria and a friend's task are still written for each topic. Where the earlier rounds' check scripts exist they're kept in the repository but no longer run before every hand-over.
 
 ## D1: structure and navigation
 
@@ -825,7 +833,16 @@ Left over from D6-23, which D6 handed to this topic.
 - **What it binds:** the people screen's row opens a sheet; the limit is changed there. The D6 prototype's row is changed when the topics are joined.
 
 - **Not asked, the design track's reading:** today's chat formats become the rules for "a player's line" by themselves, so no admin types them again.
-- **Still to ask, once the mended build shows them:** how a row of many chips fits at 800×600, and what "filled" may say (D5-5).
+
+### D5-17. What a filled chip means (2026-12-31)
+Said with T-10, among the user's decisions for D5. It replaces D5-5's first sentence, which couldn't be kept as said.
+- **Chosen, in the user's words:** "a filled chip means the line looks exactly like the server's own message, an outlined one means a player could have written it".
+- **What it binds:** the app's one sentence says exactly this, and nowhere says that the server wrote a line. The one case it can't tell (a plugin prints a player's own text as a line by itself) stays filled, and the sentence is true of it. The rest of D5-5 stands: a line known to be a player's, a `/say` included, never gets the payment chip.
+- **Said again the same day, as already recorded:** a colour and a chip for every kind, both changeable (D5-1, D5-2); a default look for the fleet and everyone's own (D5-3); the chips filter, "Payments" included (D5-4); "mentions get a quiet mark" (D5-6); "looks never change what scripts react to" (D5-7); "what's put away folds up and shows a count" (D5-8); "the balance is always visible", and "a payment line links to the Job room" (D5-9).
+
+### D5: settled by the design track's own recommendation (2026-12-31)
+"For D5's other questions, take your own recommendation and list them for me, so I can object." The list is given to the user with the mended build; an objection changes the line here.
+- **A row of many chips at 800×600:** one row. The chips that don't fit are under "More", which says how many kinds it holds and shows a dot when one of them has new lines. The order is the preset's and never changes by itself (D2-8). Not chosen: a row that scrolls sideways, which a mouse wheel doesn't do on Windows; two rows, which cost the chat a line.
 
 ## D8: Bedrock accounts
 
@@ -837,3 +854,8 @@ Said after the build track's answers to five questions ([ADR-0067](../adr/0067-b
 - **D8-3. A Bedrock bot's picture is the drawn head.** "Drawn head: fine."
 - **D8-4. Whether a menu keeps its items** is shown "(yes, no, not known yet) only at the sell job."
 - **D8-5. The name the server shows for the bot:** "leave it out until Build has measured it." The app shows the account's own name.
+
+### D8-6. Said again with T-10, and one thing more (2026-12-31)
+- **In the user's words:** "one Microsoft account can be linked once as Java and once as Bedrock. The edition is chosen when linking. The head is drawn by us. Playing and watching need \"Manage\"."
+- **What is new:** the right for playing as a Bedrock bot and for its live view is Manage, as for a Java bot (D6-3, D4-10). T-9 stands: the first version offers neither on a Bedrock bot, and says so.
+- **The rest** is D8-1, D8-2 and D8-3.
