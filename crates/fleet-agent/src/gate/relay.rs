@@ -44,6 +44,12 @@ impl Sender {
     }
 }
 
+/// Whether `from` is the `peer`: its address and its port, without what else a
+/// system may write beside an IPv6 address.
+fn is_at(peer: SocketAddr, from: SocketAddr) -> bool {
+    (peer.ip(), peer.port()) == (from.ip(), from.port())
+}
+
 /// Why no relay was opened to an address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum NotOpened {
@@ -128,7 +134,7 @@ impl Relaying {
                 came = self.outside.recv_from(&mut back) => {
                     // What came before the socket was connected may be anyone's.
                     let sent = came.map(|(length, from)| {
-                        back.get(..length).filter(|_| from == self.peer)
+                        back.get(..length).filter(|_| is_at(self.peer, from))
                     });
                     match flow.back(sent, Instant::now()) {
                         // As above.
@@ -420,6 +426,17 @@ mod tests {
     #[case::empty(Vec::new(), false)]
     fn a_stun_message_is_known_by_its_header(#[case] datagram: Vec<u8>, #[case] expected: bool) {
         assert_eq!(is_stun(&datagram), expected);
+    }
+
+    #[rstest]
+    #[case::itself("[2001:db8::1]:19133", true)]
+    #[case::with_a_scope("[2001:db8::1%4]:19133", true)]
+    #[case::another_port("[2001:db8::1]:19134", false)]
+    #[case::another_address("[2001:db8::2]:19133", false)]
+    fn a_peer_is_its_address_and_its_port(#[case] from: &str, #[case] expected: bool) {
+        let peer = "[2001:db8::1]:19133".parse().unwrap();
+
+        assert_eq!(is_at(peer, from.parse().unwrap()), expected);
     }
 
     #[rstest]

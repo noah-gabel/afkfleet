@@ -394,9 +394,9 @@ impl fmt::Debug for Replied {
     }
 }
 
-/// `path` at `host`, on the `server`'s port. A URL's reader takes some names for addresses, and the
-/// client would dial such a one without asking its resolver. A [`Host`] has no
-/// such name, and this holds it.
+/// `path` at `host`, on the `server`'s port. A URL's reader takes some names
+/// for addresses, and the client would dial such a one without asking its
+/// resolver. A [`Host`] has no such name, and this holds it.
 fn url_of(scheme: Scheme, host: &Host, server: &ServerAddress, path: &str) -> Result<Url, Refusal> {
     let port = server.port_on(Edition::Bedrock);
     let (authority, name) = match host {

@@ -1,5 +1,6 @@
-//! What reading for a gate may cost: how much is read, kept and dialled, each
-//! number in one place with why it's that one (ADR-0067, C1).
+//! What a gate may cost: how much is read, kept and dialled, and how long each
+//! wait may be, every number in one place with why it's that one (ADR-0073,
+//! K3).
 //!
 //! How long a single value may be (a version, a connection's number, an ICE
 //! password) isn't here: it belongs to the value's form and stands beside its
@@ -108,8 +109,8 @@ mod tests {
         );
     }
 
-    /// The translator gives the whole handshake 8 s. The gate's own end comes first,
-    /// so that the bot hears its reason and not a timeout.
+    /// The translator gives the whole handshake 8 s. The gate's own end comes
+    /// first, so that the bot hears its reason and not a timeout.
     #[test]
     fn a_gate_is_over_before_the_translator_gives_up() {
         let limits = Limits::default();
