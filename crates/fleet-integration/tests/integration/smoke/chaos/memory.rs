@@ -10,19 +10,24 @@
 //!   limit, never against a container beside it. Each is the web server of the
 //!   image's Java, listening on the container's loopback alone, that writes to
 //!   its whole heap of 100 MB at its start and then keeps it.
-//! - **Until the kernel acts.** The translator's own Java is three times as large
-//!   as any of them, so it's the one the kernel ends. (Java's own bound
-//!   on its heap, `-Xmx`, isn't what's tried here: it would hold with no limit
-//!   on the container at all.)
+//! - **Until the kernel acts.** The translator's own Java is three times as
+//!   large as any of them, so it's the one the kernel ends. It doesn't always
+//!   do so at once: at the limit it first throws out pages of files, which the
+//!   programs read back, and all of them can stand still meanwhile (12 s and
+//!   more, measured). So the test goes on looking, for 4 minutes at most.
+//! - **Not Java's own bound** on its heap, `-Xmx`: that would hold with no limit
+//!   on the container at all.
 //!
 //! Without the limit, or with one above what the test fills
 //! ([`PROGRAMS`]), nothing ends and the test says how much the container holds.
+
+use std::time::Instant;
 
 use fleet_api_types::bots::BotStatusKind;
 use serde_json::Value;
 
 use super::super::RemovedOnDrop;
-use super::super::stack::QUICK;
+use super::super::stack::{QUICK, SLOW};
 use super::held;
 use super::world::{BOTS, Chaos, busybox_image, until};
 
@@ -46,8 +51,9 @@ const PROGRAM: [&str; 10] = [
     "-d",
     "/tmp",
 ];
-/// The translator's health and how often Docker started it again.
-const STATE: &str = "{{.State.Health.Status}}, {{.RestartCount}} restarts";
+/// Whether the translator runs, its health, and how often Docker started it
+/// again.
+const STATE: &str = "{{.State.Status}}, {{.State.Health.Status}}, {{.RestartCount}} restarts";
 
 /// What Docker says of each of `containers` that nothing happened to: the
 /// same every time.
@@ -76,7 +82,8 @@ fn untouched(chaos: &mut Chaos, containers: &[String]) -> Vec<String> {
 }
 
 /// The IDs of the containers, any on this Docker, that ran out of memory
-/// since `since` (Unix time): the kernel's own word for each.
+/// since `since` (Unix time): the kernel's own word for each. Docker's list
+/// comes back empty once in a while, so whoever needs it asks again.
 fn out_of_memory(chaos: &mut Chaos, since: i64) -> Vec<String> {
     let until = chrono::Utc::now().timestamp().to_string();
     let since = since.to_string();
@@ -111,40 +118,61 @@ async fn assert_online(chaos: &mut Chaos, when: &str) {
     }
 }
 
-/// Fills the translator's container until the kernel ends something in it, with
-/// a look at the bots and at `others` after each program; how much it held each
-/// time, as Docker tells it.
+/// Fills the translator's container and waits until it ended, with a look at the bots and at `others` after each program and while
+/// it waits. What it saw, for a failure's message: when, how much the container
+/// held as Docker tells it, and the KiB of each program in it.
 async fn fill(
     chaos: &mut Chaos,
     translator: &str,
-    since: i64,
     others: &[String],
     before: &[String],
 ) -> Vec<String> {
-    let mut holds = Vec::new();
-    for n in 1..=PROGRAMS {
-        let port = (9000 + n).to_string();
-        let mut program = vec!["exec", "--detach", translator];
-        program.extend(PROGRAM);
-        program.extend(["-p", &port]);
-        let started = chaos.stack.docker(&program);
-        // Read over a second or two, in which the program has its memory.
-        let stats = chaos.stack.docker(&[
+    let mut seen = Vec::new();
+    let started = Instant::now();
+    for n in 1_u16.. {
+        if n <= PROGRAMS {
+            let port = (9000 + n).to_string();
+            let mut program = vec!["exec", "--detach", translator];
+            program.extend(PROGRAM);
+            program.extend(["-p", &port]);
+            // A container that just ended refuses it, which the state tells.
+            chaos.stack.docker(&program);
+        }
+        // Read over a second or two, in which a program has its memory.
+        let usage = chaos.stack.docker(&[
             "stats",
             "--no-stream",
             "--format",
             "{{.MemUsage}}",
             translator,
         ]);
-        holds.push(stats.stdout.trim().to_owned());
-        assert_online(chaos, &format!("with {n} programs")).await;
-        assert_eq!(untouched(chaos, others), before, "with {n} programs");
-        if !out_of_memory(chaos, since).is_empty() {
-            return holds;
+        let top = chaos.stack.docker(&["top", translator, "-o", "pid,rss"]);
+        let mut each: Vec<u64> = top
+            .stdout
+            .lines()
+            .filter_map(|line| line.split_whitespace().nth(1)?.parse().ok())
+            .collect();
+        each.sort_unstable_by(|one, other| other.cmp(one));
+        let state = chaos
+            .stack
+            .docker(&["inspect", "--format", STATE, translator]);
+        let state = state.stdout.trim();
+        seen.push(format!(
+            "{} s: {} {each:?} {state}",
+            started.elapsed().as_secs(),
+            usage.stdout.trim()
+        ));
+        assert_online(chaos, &format!("{seen:#?}")).await;
+        assert_eq!(untouched(chaos, others), before, "{seen:#?}");
+        if !(state.starts_with("running,") && state.ends_with(" 0 restarts")) {
+            break;
         }
-        assert!(started.success, "program {n}: {}", started.stderr);
+        assert!(
+            started.elapsed() < SLOW,
+            "nothing bounds the translator's memory: {seen:#?}"
+        );
     }
-    panic!("the translator's memory has no bound: it held {holds:?}");
+    seen
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -170,7 +198,7 @@ async fn chaos_a_translator_out_of_memory_dies_alone_and_docker_starts_it_anew()
     let state = chaos
         .stack
         .docker(&["inspect", "--format", STATE, &translator]);
-    assert_eq!(state.stdout.trim(), "healthy, 0 restarts");
+    assert_eq!(state.stdout.trim(), "running, healthy, 0 restarts");
     let mut others = vec![NEIGHBOUR.to_owned()];
     for service in ["server", "agent", "minecraft"] {
         others.push(chaos.stack.container(service));
@@ -180,8 +208,9 @@ async fn chaos_a_translator_out_of_memory_dies_alone_and_docker_starts_it_anew()
     assert_online(&mut chaos, "before").await;
     let since = chrono::Utc::now().timestamp();
 
-    let holds = fill(&mut chaos, &translator, since, &others, &before).await;
+    let seen = fill(&mut chaos, &translator, &others, &before).await;
 
+    println!("MEMORY {seen:#?}");
     // Docker starts it anew by itself, and it serves again.
     let compose = chaos.stack.compose.clone();
     until(
@@ -195,7 +224,7 @@ async fn chaos_a_translator_out_of_memory_dies_alone_and_docker_starts_it_anew()
                 QUICK,
             )
             .ok()?;
-            (inspect.stdout.trim() == "healthy, 1 restarts").then_some(())
+            (inspect.stdout.trim() == "running, healthy, 1 restarts").then_some(())
         },
     )
     .await;
@@ -206,12 +235,22 @@ async fn chaos_a_translator_out_of_memory_dies_alone_and_docker_starts_it_anew()
     );
     assert!(
         log.contains("ERROR the translator was ended by signal 9"),
-        "{holds:?}:\n{log}"
+        "{seen:#?}:\n{log}"
     );
-    assert_eq!(out_of_memory(&mut chaos, since), [translator], "{holds:?}");
+    let ended = until(
+        &compose,
+        "translator",
+        "the kernel's word for it",
+        async || {
+            let ended = out_of_memory(&mut chaos, since);
+            (!ended.is_empty()).then_some(ended)
+        },
+    )
+    .await;
+    assert_eq!(ended, [translator], "{seen:#?}");
     // Nobody else noticed: the same containers, never started again, never
     // out of memory, as healthy as before.
-    assert_eq!(untouched(&mut chaos, &others), before, "{holds:?}");
+    assert_eq!(untouched(&mut chaos, &others), before, "{seen:#?}");
     assert_online(&mut chaos, "after").await;
     assert_eq!(held(&chaos).await, (3, 0));
 
