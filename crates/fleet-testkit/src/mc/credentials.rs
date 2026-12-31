@@ -93,12 +93,12 @@ impl SessionCredentialProvider for FakeCredentials {
 }
 
 /// The answer without a script: offline credentials for an offline account,
-/// and a refusal for good for an online one.
+/// and a refusal for good for an online or a Bedrock one.
 fn default_answer(account: &BotAccount) -> Result<SessionCredentials, CredentialError> {
     match account {
         BotAccount::Offline(username) => Ok(SessionCredentials::Offline {
             username: username.clone(),
         }),
-        BotAccount::Online(_) => Err(CredentialError { retryable: false }),
+        BotAccount::Online(_) | BotAccount::Bedrock(_) => Err(CredentialError { retryable: false }),
     }
 }

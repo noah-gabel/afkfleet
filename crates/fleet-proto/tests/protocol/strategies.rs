@@ -7,7 +7,7 @@ use core::time::Duration;
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{
     BotAccount, BotNotification, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason,
-    Lifecycle, PauseReason, StickyState, UnreadKicks,
+    Hangs, Lifecycle, PauseReason, StickyState, UnreadKicks,
 };
 use fleet_core::chat::{ChatFormats, ChatMessage, IncomingChat, PlayerChatKind};
 use fleet_core::disconnect::{
@@ -19,7 +19,7 @@ use fleet_core::live::{
     Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Place, SlotValue,
     Vitals,
 };
-use fleet_core::mc::SessionCredentials;
+use fleet_core::mc::{BedrockLogin, DeviceId, GrantedSession, LoginKey, SessionCredentials};
 use fleet_core::mode::{Action, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
 use fleet_core::script::menu::{
     BotInventory, Item, ItemData, Screen, ScreenKind, SignDraft, SignSide,
@@ -30,7 +30,7 @@ use fleet_core::script::{
     ReportText, Script, ScriptDraft, ScriptLogLine, ScriptPlace, ScriptProblem, ScriptState,
     ValueDraft, ValueKind, When,
 };
-use fleet_core::value::{AgentCapacity, McUsername, ServerAddress};
+use fleet_core::value::{AgentCapacity, Gamertag, McUsername, ServerAddress};
 use fleet_proto::control::{
     AgentMessage, Assignment, BotEvent, BotEventKind, BotFacts, ChatFailedReason, Hello,
     LifecycleCommand, ScreenAnswer, ScreenOutcome, ScreenRequest, ScreenRequestId, ScreenUnseen,
@@ -318,6 +318,7 @@ pub(crate) fn bot_account() -> impl Strategy<Value = BotAccount> {
     prop_oneof![
         mc_username().prop_map(BotAccount::Offline),
         account_id().prop_map(BotAccount::Online),
+        account_id().prop_map(BotAccount::Bedrock),
     ]
 }
 
@@ -419,6 +420,7 @@ pub(crate) fn fail_reason() -> impl Strategy<Value = FailReason> {
         Just(FailReason::SessionDenied),
         Just(FailReason::CrashLoop),
         Just(FailReason::KickUnread),
+        Just(FailReason::ConnectionHung),
     ]
 }
 
@@ -429,21 +431,25 @@ pub(crate) fn bot_state() -> impl Strategy<Value = BotState> {
             attempt,
             fresh,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         }),
         (attempt(), any::<bool>()).prop_map(|(attempt, auth_retried)| BotState::Connecting {
             attempt,
             auth_retried,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         }),
         (time(), attempt()).prop_map(|(since, attempt)| BotState::Online {
             since,
             attempt,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         }),
         (attempt(), any::<bool>()).prop_map(|(attempt, fresh)| BotState::Backoff {
             attempt,
             fresh,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         }),
         pause_reason().prop_map(|reason| BotState::Paused { reason }),
         fail_reason().prop_map(|reason| BotState::Failed { reason }),
@@ -579,6 +585,52 @@ pub(crate) fn session_credentials() -> impl Strategy<Value = SessionCredentials>
     ]
 }
 
+/// A private key of P-384. Any 48 bytes that start below 0xff are below the
+/// curve's order; its very edge is fleet-core's to test.
+fn login_key() -> impl Strategy<Value = LoginKey> {
+    (0..=0xfe_u8, vec(any::<u8>(), LoginKey::LEN - 1)).prop_filter_map(
+        "a private key",
+        |(first, mut rest)| {
+            rest.insert(0, first);
+            LoginKey::try_from(rest.as_slice()).ok()
+        },
+    )
+}
+
+fn gamertag() -> impl Strategy<Value = Gamertag> {
+    prop_oneof![
+        "[A-Za-z][A-Za-z0-9 ]{0,14}(#[0-9]{1,4})?",
+        "[\\p{L}\\p{N}]{1,32}",
+    ]
+    .prop_filter_map("a gamertag", |name| name.parse().ok())
+}
+
+pub(crate) fn bedrock_login() -> impl Strategy<Value = BedrockLogin> {
+    (
+        token(),
+        login_key(),
+        uuid().prop_filter("not nil", |uuid| !uuid.is_nil()),
+        proptest::option::of(gamertag()),
+        time(),
+    )
+        .prop_map(
+            |(token, key, device_id, gamertag, expires_at)| BedrockLogin {
+                token: token.parse().unwrap(),
+                key,
+                device_id: DeviceId::try_from(device_id).unwrap(),
+                gamertag,
+                expires_at,
+            },
+        )
+}
+
+pub(crate) fn granted_session() -> impl Strategy<Value = GrantedSession> {
+    prop_oneof![
+        session_credentials().prop_map(GrantedSession::Java),
+        bedrock_login().prop_map(GrantedSession::Bedrock),
+    ]
+}
+
 pub(crate) fn session_request_id() -> impl Strategy<Value = SessionRequestId> {
     (1..=u64::MAX).prop_map(|n| SessionRequestId::new(NonZeroU64::new(n).unwrap()))
 }
@@ -632,9 +684,19 @@ pub(crate) fn hello() -> impl Strategy<Value = Hello> {
         running(),
         any::<u32>(),
         any::<u32>(),
+        any::<bool>(),
     )
         .prop_map(
-            |(name, version, protocol_version, capacity, running, script_api, facts)| Hello {
+            |(
+                name,
+                version,
+                protocol_version,
+                capacity,
+                running,
+                script_api,
+                facts,
+                translator,
+            )| Hello {
                 name: name.parse().unwrap(),
                 agent_version: version.parse().unwrap(),
                 protocol_version,
@@ -642,6 +704,7 @@ pub(crate) fn hello() -> impl Strategy<Value = Hello> {
                 running,
                 script_api,
                 facts,
+                translator,
             },
         )
 }
@@ -851,7 +914,7 @@ pub(crate) fn server_message() -> impl Strategy<Value = ServerMessage> {
                 message,
             })
         }),
-        (session_request_id(), bot_id(), session_credentials()).prop_map(
+        (session_request_id(), bot_id(), granted_session()).prop_map(
             |(id, bot_id, credentials)| ServerMessage::SessionGrant(SessionGrant {
                 id,
                 bot_id,

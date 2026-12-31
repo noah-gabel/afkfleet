@@ -11,6 +11,8 @@
 //!   token's redaction and the shared limits.
 //! - `hello`: a stream's first message, read with its protocol version first.
 //! - `limits`: the largest legitimate messages fit the shared size limits.
+//! - `peers`: what a peer of an older or a later release makes of a message,
+//!   and what this one makes of its (ADR-0067).
 //! - `redaction`: a secret never prints, and every field named like a secret
 //!   belongs to a redacted message.
 //! - `schema`: the pinned wire schema.
@@ -24,6 +26,7 @@ mod decode;
 mod enrollment;
 mod hello;
 mod limits;
+mod peers;
 mod redaction;
 mod rejects;
 mod renewal;
@@ -33,7 +36,7 @@ mod screen;
 mod script;
 mod strategies;
 
-use fleet_core::mc::SessionCredentials;
+use fleet_core::mc::{BedrockLogin, GrantedSession, SessionCredentials};
 use fleet_proto::control::{RejectReason, ServerMessage, SessionGrant};
 use prost::Message;
 use secrecy::ExposeSecret;
@@ -63,28 +66,29 @@ where
     T::try_from(W::decode(bytes.as_slice()).unwrap())
 }
 
-/// Whether two sets of credentials are the same, token included. Only tests
-/// compare tokens this way; the code never compares a secret outside constant
-/// time.
-fn same_credentials(a: &SessionCredentials, b: &SessionCredentials) -> bool {
+/// Whether two sets of credentials are the same, their secrets included. Only
+/// tests compare secrets this way; the code never compares one outside
+/// constant time.
+fn same_credentials(a: &GrantedSession, b: &GrantedSession) -> bool {
     match (a, b) {
+        (GrantedSession::Bedrock(a), GrantedSession::Bedrock(b)) => same_login(a, b),
         (
-            SessionCredentials::Offline { username: a },
-            SessionCredentials::Offline { username: b },
+            GrantedSession::Java(SessionCredentials::Offline { username: a }),
+            GrantedSession::Java(SessionCredentials::Offline { username: b }),
         ) => a == b,
         (
-            SessionCredentials::Online {
+            GrantedSession::Java(SessionCredentials::Online {
                 username,
                 uuid,
                 access_token,
                 expires_at,
-            },
-            SessionCredentials::Online {
+            }),
+            GrantedSession::Java(SessionCredentials::Online {
                 username: other_username,
                 uuid: other_uuid,
                 access_token: other_token,
                 expires_at: other_expiry,
-            },
+            }),
         ) => {
             username == other_username
                 && uuid == other_uuid
@@ -93,6 +97,15 @@ fn same_credentials(a: &SessionCredentials, b: &SessionCredentials) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether two Bedrock logins are the same, their secrets included.
+fn same_login(a: &BedrockLogin, b: &BedrockLogin) -> bool {
+    a.token.secret().expose_secret() == b.token.secret().expose_secret()
+        && a.key.secret().expose_secret() == b.key.secret().expose_secret()
+        && a.device_id == b.device_id
+        && a.gamertag == b.gamertag
+        && a.expires_at == b.expires_at
 }
 
 fn same_grant(a: &SessionGrant, b: &SessionGrant) -> bool {

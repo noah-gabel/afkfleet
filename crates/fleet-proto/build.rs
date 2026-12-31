@@ -27,7 +27,11 @@ const PROTOS: [&str; 8] = [
 ];
 
 /// The messages that hold a secret, by their full protobuf name.
-const REDACTED: [&str; 2] = ["fleet.v1.EnrollRequest", "fleet.v1.OnlineSession"];
+const REDACTED: [&str; 3] = [
+    "fleet.v1.BedrockSession",
+    "fleet.v1.EnrollRequest",
+    "fleet.v1.OnlineSession",
+];
 
 fn main() -> Result<(), Box<dyn Error>> {
     // Cargo reads build-script directives from stdout, so clippy doesn't apply

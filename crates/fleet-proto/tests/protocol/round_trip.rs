@@ -97,6 +97,7 @@ mod every_value {
             FailReason::SessionDenied,
             FailReason::CrashLoop,
             FailReason::KickUnread,
+            FailReason::ConnectionHung,
         ];
         let sticky = std::iter::once(fleet_core::bot::StickyState::Paused(pause))
             .chain(fails.map(fleet_core::bot::StickyState::Failed));
@@ -138,6 +139,32 @@ mod every_value {
             disconnect.try_into(),
             Ok(DisconnectReason::ConnectionClosed)
         );
+        assert_eq!(state.try_into(), Ok(BotState::Failed { reason }));
+        assert_eq!(sticky.try_into(), Ok(StickyState::Failed(reason)));
+        assert_eq!(alert.try_into(), Ok(BotNotification::Failed { reason }));
+    }
+
+    /// Whoever doesn't know the field `connection_hung` must still read the
+    /// message: a server or an agent of an older release then has a bot that
+    /// stays stopped.
+    #[test]
+    fn an_older_peer_reads_a_hung_connection_as_what_stands_beside_it() {
+        use fleet_core::bot::{BotNotification, BotState, StickyState};
+        let reason = FailReason::ConnectionHung;
+        let mut state = wire::BotState::try_from(BotState::Failed { reason }).unwrap();
+        let mut sticky = wire::StickyState::from(StickyState::Failed(reason));
+        let mut alert = wire::BotNotification::from(BotNotification::Failed { reason });
+        let marks = [
+            &mut state.connection_hung,
+            &mut sticky.connection_hung,
+            &mut alert.connection_hung,
+        ];
+
+        // An older peer's decoder skips the field.
+        let marked = marks.map(std::mem::take);
+
+        assert_eq!(marked, [true; 3]);
+        let reason = FailReason::CrashLoop;
         assert_eq!(state.try_into(), Ok(BotState::Failed { reason }));
         assert_eq!(sticky.try_into(), Ok(StickyState::Failed(reason)));
         assert_eq!(alert.try_into(), Ok(BotNotification::Failed { reason }));
@@ -187,6 +214,45 @@ mod every_value {
                 infallible::<_, wire::DisconnectReason>(reason.clone()),
                 Ok(reason)
             );
+        }
+    }
+
+    /// Each kind of account crosses as a wire case of its own: an account
+    /// that came back as another kind would be another player's.
+    #[test]
+    fn every_kind_of_account_crosses_as_its_own_wire_case_and_back() {
+        use fleet_core::bot::{BotAccount, BotSpec};
+        use wire::bot_account::Account;
+        let id = || uuid::Uuid::parse_str(REQUEST).unwrap().as_bytes().to_vec();
+        for (account, expected) in [
+            (
+                BotAccount::Offline("AfkBot1".parse().unwrap()),
+                Account::OfflineUsername("AfkBot1".to_owned()),
+            ),
+            (
+                BotAccount::Online(REQUEST.parse().unwrap()),
+                Account::OnlineAccountId(id()),
+            ),
+            (
+                BotAccount::Bedrock(REQUEST.parse().unwrap()),
+                Account::BedrockAccountId(id()),
+            ),
+        ] {
+            let spec = BotSpec {
+                id: BOT.parse().unwrap(),
+                account,
+                server: "mc.example.com".parse().unwrap(),
+                mode: fleet_core::mode::ModeDefinition::afk(),
+                desired: fleet_core::bot::DesiredRunState::Running,
+                conflict_texts: fleet_core::disconnect::ConflictTexts::default(),
+                chat_rate: fleet_core::chat::ChatRate::default(),
+                chat_formats: fleet_core::chat::ChatFormats::default(),
+            };
+
+            let written = wire::BotSpec::from(spec.clone());
+
+            assert_eq!(written.account.unwrap().account, Some(expected));
+            assert_eq!(infallible::<_, wire::BotSpec>(spec.clone()), Ok(spec));
         }
     }
 

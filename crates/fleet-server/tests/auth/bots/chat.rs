@@ -18,7 +18,7 @@ use axum::body::Body;
 use axum::http::{Method, Request};
 use fleet_core::audit::{AuditAction, RecordedValue};
 use fleet_core::authz::{CommandAllowlist, GrantLevel, Role};
-use fleet_core::bot::{BotState, UnreadKicks};
+use fleet_core::bot::{BotState, Hangs, UnreadKicks};
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::{AccountId, BotId, ChatRequestId, UserId};
 use fleet_proto::control::{ChatFailedReason, SendChat, ServerMessage};
@@ -54,6 +54,7 @@ pub(crate) fn online() -> BotState {
         since: at(T0),
         attempt: NonZeroU32::MIN,
         unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
     }
 }
 
@@ -514,6 +515,7 @@ async fn a_bot_that_cant_take_a_line_answers_409_and_nothing_is_written(
             attempt: NonZeroU32::MIN,
             auth_retried: false,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         },
         None,
     );

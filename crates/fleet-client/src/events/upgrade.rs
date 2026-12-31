@@ -264,6 +264,7 @@ mod tests {
                     "id": ID,
                     "name": "AfkBot1",
                     "kind": "microsoft",
+                    "edition": "bedrock",
                     "status": "active",
                     "level": "manage",
                     "leavable": false,

@@ -1,5 +1,6 @@
-//! [`LivenessStamps`]: when a session last ticked and last heard from the
-//! server, and [`PacketLivenessPlugin`], which stamps every received packet.
+//! [`LivenessStamps`]: when a session last ticked, was last in a world and
+//! last heard from the server, and [`PacketLivenessPlugin`], which stamps every
+//! received packet. The session's loop stamps the ticks.
 
 use core::time::Duration;
 use std::sync::Arc;
@@ -14,7 +15,7 @@ use fleet_core::mc::Liveness;
 /// A session's liveness stamps (ADR-0008 §4–5, ADR-0010), updated in place
 /// instead of queueing an event per tick or packet.
 ///
-/// Both start at creation, so they're never empty, and they never move
+/// They all start at creation, so they're never empty, and they never move
 /// backwards. They're stored as offsets from that start, so the host thread
 /// writes them without a lock.
 #[derive(Debug)]
@@ -23,16 +24,19 @@ pub(crate) struct LivenessStamps {
     epoch: Instant,
     /// Nanoseconds from `epoch` to the last tick.
     last_tick: AtomicU64,
+    /// Nanoseconds from `epoch` to the last tick with the bot in a world.
+    last_in_world: AtomicU64,
     /// Nanoseconds from `epoch` to the last packet.
     last_packet: AtomicU64,
 }
 
 impl LivenessStamps {
-    /// Creates the stamps, both set to `now`.
+    /// Creates the stamps, all set to `now`.
     pub(crate) const fn new(now: Instant) -> Self {
         Self {
             epoch: now,
             last_tick: AtomicU64::new(0),
+            last_in_world: AtomicU64::new(0),
             last_packet: AtomicU64::new(0),
         }
     }
@@ -46,16 +50,24 @@ impl LivenessStamps {
             .fetch_max(self.offset(now), Ordering::Relaxed);
     }
 
+    /// Records that the last game tick was one with the bot in a world. It's no
+    /// tick of its own: `last_tick` moves once for each.
+    pub(crate) fn stamp_in_world(&self) {
+        self.last_in_world
+            .fetch_max(self.last_tick.load(Ordering::Relaxed), Ordering::Relaxed);
+    }
+
     /// Records a packet from the server at `now`.
     pub(crate) fn stamp_packet(&self, now: Instant) {
         self.last_packet
             .fetch_max(self.offset(now), Ordering::Relaxed);
     }
 
-    /// Reads both stamps.
+    /// Reads the stamps.
     pub(crate) fn read(&self) -> Liveness {
         Liveness {
             last_tick: self.instant(self.last_tick.load(Ordering::Relaxed)),
+            last_in_world: self.instant(self.last_in_world.load(Ordering::Relaxed)),
             last_packet: self.instant(self.last_packet.load(Ordering::Relaxed)),
         }
     }
@@ -117,12 +129,13 @@ mod tests {
     }
 
     #[test]
-    fn both_stamps_start_at_creation() {
+    fn every_stamp_starts_at_creation() {
         let start = past();
 
         let liveness = LivenessStamps::new(start).read();
 
         assert_eq!(liveness.last_tick, start);
+        assert_eq!(liveness.last_in_world, start);
         assert_eq!(liveness.last_packet, start);
     }
 
@@ -134,6 +147,21 @@ mod tests {
         stamps.stamp_tick(at(start, 5));
 
         assert_eq!(stamps.read().last_tick, at(start, 5));
+        assert_eq!(stamps.read().last_in_world, start);
+        assert_eq!(stamps.read().last_packet, start);
+    }
+
+    #[test]
+    fn being_in_a_world_is_told_of_the_last_tick() {
+        let start = past();
+        let stamps = LivenessStamps::new(start);
+
+        stamps.stamp_tick(at(start, 5));
+        stamps.stamp_in_world();
+        stamps.stamp_tick(at(start, 6));
+
+        assert_eq!(stamps.read().last_tick, at(start, 6));
+        assert_eq!(stamps.read().last_in_world, at(start, 5));
         assert_eq!(stamps.read().last_packet, start);
     }
 
@@ -154,10 +182,13 @@ mod tests {
         let stamps = LivenessStamps::new(at(start, 10));
 
         stamps.stamp_tick(at(start, 15));
+        stamps.stamp_in_world();
         stamps.stamp_tick(at(start, 12));
+        stamps.stamp_in_world();
         stamps.stamp_packet(start);
 
         assert_eq!(stamps.read().last_tick, at(start, 15));
+        assert_eq!(stamps.read().last_in_world, at(start, 15));
         assert_eq!(stamps.read().last_packet, at(start, 10));
     }
 

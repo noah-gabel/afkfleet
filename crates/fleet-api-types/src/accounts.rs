@@ -120,6 +120,44 @@ impl From<account::AccountKind> for AccountKind {
     }
 }
 
+/// Which edition of Minecraft an account plays (ADR-0067).
+/// This union lists the values this version knows; a newer server may send
+/// others, so code that branches on it keeps a default branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Edition {
+    /// Minecraft: Java Edition.
+    Java,
+    /// Minecraft: Bedrock Edition.
+    Bedrock,
+}
+
+impl OpenEnum for Edition {
+    const ALL: &'static [Self] = &[Self::Java, Self::Bedrock];
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Java => "java",
+            Self::Bedrock => "bedrock",
+        }
+    }
+}
+
+impl From<account::Edition> for Edition {
+    fn from(edition: account::Edition) -> Self {
+        match edition {
+            account::Edition::Java => Self::Java,
+            account::Edition::Bedrock => Self::Bedrock,
+        }
+    }
+}
+
+/// What an account's edition is where an older server names none: every
+/// account it has is a Java account.
+fn java() -> Open<Edition> {
+    Edition::Java.into()
+}
+
 /// Where a linked account stands.
 /// This union lists the values this version knows; a newer server may send
 /// others, so code that branches on it keeps a default branch.
@@ -291,6 +329,12 @@ pub struct LinkFlowResponse {
     #[ts(as = "Option<String>", optional)]
     #[schema(schema_with = BoundedText::<MC_NAME_MAX_CHARS>::schema, nullable = false)]
     pub name: Option<BoundedText<MC_NAME_MAX_CHARS>>,
+    /// `linked`: the edition the account plays; an older server names none,
+    /// and it's Java's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<Edition>", optional)]
+    #[schema(value_type = Option<Edition>, nullable = false)]
+    pub edition: Option<Open<Edition>>,
 }
 
 /// `POST /accounts/offline`: an offline account named `name`, while the
@@ -381,6 +425,13 @@ pub struct AccountResponse {
     #[ts(as = "AccountKind")]
     #[schema(value_type = AccountKind)]
     pub kind: Open<AccountKind>,
+    /// The edition it plays.
+    // Always sent, so required in the schema; an answer from an older server,
+    // without it, reads as Java's.
+    #[serde(default = "java")]
+    #[ts(as = "Edition")]
+    #[schema(value_type = Edition, required = true)]
+    pub edition: Open<Edition>,
     /// Where it stands.
     #[ts(as = "AccountStatus")]
     #[schema(value_type = AccountStatus)]
@@ -519,7 +570,7 @@ pub struct GrantPage {
     pub next: Option<UserId>,
 }
 
-/// An account named by its ID and Minecraft name.
+/// An account named by its ID, its Minecraft name and its edition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, ToSchema)]
 pub struct AccountLabel {
     /// The account's ID.
@@ -530,6 +581,13 @@ pub struct AccountLabel {
     #[ts(type = "string")]
     #[schema(schema_with = BoundedText::<MC_NAME_MAX_CHARS>::schema)]
     pub name: BoundedText<MC_NAME_MAX_CHARS>,
+    /// The edition it plays.
+    // Always sent, so required in the schema; an answer from an older server,
+    // without it, reads as Java's.
+    #[serde(default = "java")]
+    #[ts(as = "Edition")]
+    #[schema(value_type = Edition, required = true)]
+    pub edition: Open<Edition>,
 }
 
 /// A grant a user holds, as `GET /users/{id}/grants` lists it: the review
@@ -583,6 +641,13 @@ pub struct CreatedOfflineAccountResponse {
     #[ts(as = "AccountKind")]
     #[schema(value_type = AccountKind)]
     pub kind: Open<AccountKind>,
+    /// `java`: only Java Edition has servers without a sign-in.
+    // Always sent, so required in the schema; an answer from an older server,
+    // without it, reads as Java's.
+    #[serde(default = "java")]
+    #[ts(as = "Edition")]
+    #[schema(value_type = Edition, required = true)]
+    pub edition: Open<Edition>,
     /// `active`: an offline account needs no approval.
     #[ts(as = "AccountStatus")]
     #[schema(value_type = AccountStatus)]
@@ -639,7 +704,8 @@ mod tests {
             "status": "linked",
             "account_id": "018bcfe5-6800-7101-8101-010101010101",
             "account_status": "pending",
-            "name": "AfkBot1"
+            "name": "AfkBot1",
+            "edition": "java"
         });
         let declined = json!({ "status": "declined" });
 
@@ -656,7 +722,8 @@ mod tests {
         let read: LinkFlowResponse = serde_json::from_value(json!({
             "status": "paused",
             "reason": "xbox_new_rule",
-            "account_status": "frozen"
+            "account_status": "frozen",
+            "edition": "console"
         }))
         .unwrap();
 
@@ -664,6 +731,7 @@ mod tests {
         assert_eq!(read.status.as_str(), "paused");
         assert_eq!(read.reason.unwrap().as_str(), "xbox_new_rule");
         assert_eq!(read.account_status.unwrap().as_str(), "frozen");
+        assert_eq!(read.edition.unwrap().as_str(), "console");
     }
 
     #[test]
@@ -678,6 +746,68 @@ mod tests {
             assert_eq!(api.as_str(), kind.as_str());
         }
         assert_eq!(AccountKind::ALL.len(), 2);
+    }
+
+    #[test]
+    fn every_edition_names_itself_as_serde_does_and_as_fleet_core_does() {
+        for edition in account::Edition::ALL {
+            let api = Edition::from(edition);
+
+            assert_eq!(serde_json::to_value(api).unwrap(), json!(edition.as_str()));
+            assert_eq!(api.as_str(), edition.as_str());
+        }
+        assert_eq!(Edition::ALL.len(), account::Edition::ALL.len());
+    }
+
+    /// The app may be newer than its server: every account of one that
+    /// doesn't say is a Java account.
+    #[test]
+    fn an_account_an_older_server_answers_is_a_java_account() {
+        let account = json!({
+            "id": "018bcfe5-6800-7101-8101-010101010101",
+            "name": "AfkBot1",
+            "kind": "microsoft",
+            "status": "active",
+            "level": "view",
+            "leavable": true
+        });
+        let label = json!({
+            "id": "018bcfe5-6800-7101-8101-010101010101",
+            "name": "AfkBot1"
+        });
+        let created = json!({
+            "id": "018bcfe5-6800-7101-8101-010101010101",
+            "name": "AfkBot1",
+            "kind": "offline",
+            "status": "active"
+        });
+
+        let account: AccountResponse = serde_json::from_value(account).unwrap();
+        let label: AccountLabel = serde_json::from_value(label).unwrap();
+        let created: CreatedOfflineAccountResponse = serde_json::from_value(created).unwrap();
+
+        assert_eq!(account.edition.known(), Some(Edition::Java));
+        assert_eq!(label.edition.known(), Some(Edition::Java));
+        assert_eq!(created.edition.known(), Some(Edition::Java));
+    }
+
+    #[test]
+    fn a_bedrock_accounts_edition_reads_as_bedrock_and_an_unknown_one_stays_text() {
+        let label = |edition: &str| {
+            json!({
+                "id": "018bcfe5-6800-7101-8101-010101010101",
+                "name": "AfkBot1",
+                "edition": edition
+            })
+        };
+
+        let bedrock: AccountLabel = serde_json::from_value(label("bedrock")).unwrap();
+        let other: AccountLabel = serde_json::from_value(label("console")).unwrap();
+
+        assert_eq!(bedrock.edition.known(), Some(Edition::Bedrock));
+        assert_eq!(serde_json::to_value(bedrock).unwrap(), label("bedrock"));
+        assert_eq!(other.edition.known(), None);
+        assert_eq!(other.edition.as_str(), "console");
     }
 
     #[test]
@@ -721,6 +851,7 @@ mod tests {
             "id": "018bcfe5-6800-7101-8101-010101010101",
             "name": "AfkBot1",
             "kind": "offline",
+            "edition": "java",
             "status": "active"
         });
         let request: CreateOfflineAccountRequest =
@@ -754,6 +885,7 @@ mod tests {
             "id": "018bcfe5-6800-7101-8101-010101010101",
             "name": "AfkBot1",
             "kind": "microsoft",
+            "edition": "java",
             "status": "refused",
             "reason": "not_owned",
             "level": "manage",
@@ -765,6 +897,7 @@ mod tests {
             "id": "018bcfe5-6800-7101-8101-010101010101",
             "name": "AfkBot1",
             "kind": "offline",
+            "edition": "java",
             "status": "active",
             "level": "view",
             "leavable": true

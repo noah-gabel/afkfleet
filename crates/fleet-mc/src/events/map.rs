@@ -38,7 +38,9 @@ use super::render::{render, render_plain};
 /// What an azalea event means for the session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Mapped {
-    /// A game tick: stamps tick liveness.
+    /// A game tick with the bot in a world: stamps that it's in one. azalea
+    /// reports no other, so the ticks themselves are heard of elsewhere
+    /// ([`EventSink::ticked`](super::EventSink::ticked)).
     Tick,
     /// A sign of life from the server, such as a `KeepAlive`: stamps packet
     /// liveness.

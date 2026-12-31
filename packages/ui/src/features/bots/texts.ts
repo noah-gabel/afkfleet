@@ -161,6 +161,8 @@ export function stateReasonText(reason: BotStateReason): string {
       return "Crash loop";
     case "kick_unread":
       return KICK_UNREAD;
+    case "connection_hung":
+      return "Stopped responding several times within an hour: Reset to try again";
     default:
       return String(reason);
   }

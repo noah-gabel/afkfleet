@@ -2844,11 +2844,12 @@ mod tests {
     }
 
     fn an_account() -> AccountResponse {
-        use fleet_api_types::accounts::{AccountKind, AccountStatus, GrantLevel};
+        use fleet_api_types::accounts::{AccountKind, AccountStatus, Edition, GrantLevel};
         AccountResponse {
             id: id(ACCOUNT),
             name: fleet_api_types::BoundedText::new("AfkBot1"),
             kind: AccountKind::Microsoft.into(),
+            edition: Edition::Java.into(),
             status: AccountStatus::Pending.into(),
             reason: None,
             level: GrantLevel::Manage.into(),
@@ -2960,7 +2961,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_link_status_reads_each_state_and_one_this_version_doesnt_know() {
-        use fleet_api_types::accounts::{AccountStatus, LinkFlowState, RefusalReason};
+        use fleet_api_types::accounts::{AccountStatus, Edition, LinkFlowState, RefusalReason};
         let core = signed_in().await;
         let route = format!("GET /api/v1/accounts/link/{FLOW}");
         let states = [
@@ -2971,6 +2972,7 @@ mod tests {
                 account_id: None,
                 account_status: None,
                 name: None,
+                edition: None,
             },
             LinkFlowResponse {
                 status: LinkFlowState::Refused.into(),
@@ -2979,6 +2981,7 @@ mod tests {
                 account_id: None,
                 account_status: None,
                 name: None,
+                edition: None,
             },
             LinkFlowResponse {
                 status: LinkFlowState::Linked.into(),
@@ -2987,6 +2990,7 @@ mod tests {
                 account_id: Some(id(ACCOUNT)),
                 account_status: Some(AccountStatus::Pending.into()),
                 name: Some(fleet_api_types::BoundedText::new("AfkBot1")),
+                edition: Some(Edition::Java.into()),
             },
         ];
         for state in &states {
@@ -3048,12 +3052,13 @@ mod tests {
 
     #[tokio::test]
     async fn the_account_writes_send_their_method_path_and_body() {
-        use fleet_api_types::accounts::{AccountKind, AccountStatus};
+        use fleet_api_types::accounts::{AccountKind, AccountStatus, Edition};
         let core = signed_in().await;
         let created = CreatedOfflineAccountResponse {
             id: id(ACCOUNT),
             name: fleet_api_types::BoundedText::new("AfkBot1"),
             kind: AccountKind::Offline.into(),
+            edition: Edition::Java.into(),
             status: AccountStatus::Active.into(),
         };
         let delete = format!("DELETE /api/v1/accounts/{ACCOUNT}");

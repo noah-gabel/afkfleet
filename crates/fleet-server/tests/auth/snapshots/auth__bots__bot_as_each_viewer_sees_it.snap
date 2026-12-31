@@ -5,6 +5,7 @@ expression: "redacted(&serde_json::to_value(&seen).unwrap(), &ids)"
 {
   "admin": {
     "account": {
+      "edition": "java",
       "id": "[account]",
       "kind": "offline",
       "leavable": false,
@@ -32,6 +33,7 @@ expression: "redacted(&serde_json::to_value(&seen).unwrap(), &ids)"
   },
   "control": {
     "account": {
+      "edition": "java",
       "id": "[account]",
       "kind": "offline",
       "leavable": true,
@@ -49,6 +51,7 @@ expression: "redacted(&serde_json::to_value(&seen).unwrap(), &ids)"
   },
   "manage": {
     "account": {
+      "edition": "java",
       "id": "[account]",
       "kind": "offline",
       "leavable": true,
@@ -71,6 +74,7 @@ expression: "redacted(&serde_json::to_value(&seen).unwrap(), &ids)"
   },
   "owner": {
     "account": {
+      "edition": "java",
       "id": "[account]",
       "kind": "offline",
       "leavable": false,
@@ -93,6 +97,7 @@ expression: "redacted(&serde_json::to_value(&seen).unwrap(), &ids)"
   },
   "the_owner": {
     "account": {
+      "edition": "java",
       "id": "[account]",
       "kind": "offline",
       "leavable": false,
@@ -120,6 +125,7 @@ expression: "redacted(&serde_json::to_value(&seen).unwrap(), &ids)"
   },
   "view": {
     "account": {
+      "edition": "java",
       "id": "[account]",
       "kind": "offline",
       "leavable": true,

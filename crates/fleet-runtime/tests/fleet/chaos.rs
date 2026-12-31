@@ -5,7 +5,8 @@
 //!   whose task ends cleanly at the final shutdown.
 //! - **Bots heal.** A bot that should run and saw only transient faults and
 //!   at most 5 crashes ends Online; with 6 or more crashes it may end
-//!   `Failed(CrashLoop)` instead.
+//!   `Failed(CrashLoop)` instead, and one whose session hung with two hangs
+//!   behind it ends `Failed(ConnectionHung)` (P18.49).
 //! - **No reconnect storms.** A new run starts only after a deliberate call;
 //!   every other attempt waits at least `RetryPolicy::bounds(n).0` after
 //!   its Backoff; a Backoff keeps the attempt it came from, or is
@@ -27,10 +28,10 @@
 //!
 //! It runs a fixed 500 cases, as an exception to `PROPTEST_CASES`, and
 //! fails if any coverage target was never reached: a crash loop, a
-//! duplicate-login pause, the fresh-token retry, a fresh retry after a
-//! backoff (ADR-0020, S1), a sticky re-add, a
-//! teardown still running at a connect, a trip of each kind, and a probe
-//! while a crashed session tears down.
+//! duplicate-login pause, a bot that kept hanging, the fresh-token retry, a
+//! fresh retry after a backoff (ADR-0020, S1), a sticky re-add, a teardown
+//! still running at a connect, a trip of each kind, and a probe while a
+//! crashed session tears down.
 
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -39,7 +40,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use fleet_core::bot::{
-    BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason, StickyState,
+    BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason, Hangs, StickyState,
     UnreadKicks,
 };
 use fleet_core::disconnect::{ConflictTexts, ConnectFailure, DisconnectReason};
@@ -48,8 +49,8 @@ use fleet_core::mc::SessionEvent;
 use fleet_core::mode::{Action, ModeDefinition, Schedule, Step as ModeStep};
 use fleet_core::resilience::RetryPolicy;
 use fleet_runtime::{
-    ChatTicket, Fleet, FleetError, FleetEvent, FleetEventKind, FleetParts, RuntimeConfig,
-    SendChatError,
+    ChatTicket, Fleet, FleetError, FleetEvent, FleetEventKind, FleetParts, HangNotes,
+    RuntimeConfig, SendChatError,
 };
 use fleet_testkit::mc::{EmitOutcome, FakeConnector, SessionController};
 use proptest::collection::vec;
@@ -95,6 +96,9 @@ const UNVERIFIED_KEY: &str = "multiplayer.disconnect.unverified_username";
 const CRASH_LOOP: BotState = BotState::Failed {
     reason: FailReason::CrashLoop,
 };
+const KEPT_HANGING: BotState = BotState::Failed {
+    reason: FailReason::ConnectionHung,
+};
 
 // --- The cases ---
 
@@ -137,6 +141,9 @@ enum Op {
     /// The bot's next connects panic, and its session is kicked so they
     /// come one backoff apart.
     CrashBurst(usize),
+    /// The bot's next sessions never tick again, this many: `true` once they
+    /// joined, `false` before.
+    HangBurst(usize, bool),
     /// A changed spec, applied.
     Spec(SpecChange),
     Restart,
@@ -169,6 +176,8 @@ enum Stall {
     Packets,
     /// It stops ticking.
     Ticks,
+    /// Its server takes the bot out of its world for good.
+    World,
 }
 
 #[derive(Debug, Clone)]
@@ -221,6 +230,7 @@ fn op() -> BoxedStrategy<Op> {
         (3, just(Op::Stall(Stall::Hang))),
         (3, just(Op::Stall(Stall::Packets))),
         (2, just(Op::Stall(Stall::Ticks))),
+        (2, just(Op::Stall(Stall::World))),
         (
             6,
             (0..=MAX_TEARDOWN_SECS).prop_map(Op::SlowTeardown).boxed(),
@@ -229,6 +239,12 @@ fn op() -> BoxedStrategy<Op> {
         (6, just(Op::Panic(CrashAt::Perform))),
         (3, just(Op::Panic(CrashAt::Teardown))),
         (3, (1..=MAX_CRASHES).prop_map(Op::CrashBurst).boxed()),
+        (
+            2,
+            (1..=Hangs::MOST, any::<bool>())
+                .prop_map(|(count, joined)| Op::HangBurst(count, joined))
+                .boxed(),
+        ),
         (2, just(Op::Spec(SpecChange::Mode))),
         (3, just(Op::Spec(SpecChange::Server))),
         (3, just(Op::Spec(SpecChange::Desired))),
@@ -266,6 +282,10 @@ enum Join {
     Fail(ConnectFailure),
     AuthReject,
     Never,
+    /// It joins, and then its game stands still.
+    Hang,
+    /// It hangs before it joins.
+    HangFirst,
 }
 
 /// The test's server side, shared with its task: it joins every new
@@ -280,6 +300,8 @@ struct Server {
     delays: BTreeMap<BotId, Duration>,
     /// The bots whose session an auth rejection reached, in order.
     rejected: Vec<BotId>,
+    /// The sessions that stood still from their join on, or before it.
+    hung: Vec<SessionController>,
 }
 
 /// Runs the server side: each session that starts joins, or fails as its
@@ -322,6 +344,15 @@ async fn serve(
                 if controller.emit(rejected) == EmitOutcome::Queued {
                     server.lock().unwrap().rejected.push(bot);
                 }
+            }
+            Some(Join::Hang) => {
+                let _ = controller.emit(SessionEvent::Joined);
+                controller.freeze_ticks();
+                server.lock().unwrap().hung.push(controller);
+            }
+            Some(Join::HangFirst) => {
+                controller.hang();
+                server.lock().unwrap().hung.push(controller);
             }
             Some(Join::Never) => {
                 timers.spawn(async move {
@@ -380,25 +411,29 @@ struct Bot {
 enum Target {
     CrashLoop,
     DuplicateLoginPause,
+    KeptHanging,
     FreshTokenRetry,
     FreshRetryAfterBackoff,
     StickyReadd,
     TeardownAtConnect,
     TickTrip,
     PacketTrip,
+    WorldTrip,
     ProbeInCrashTeardown,
 }
 
 impl Target {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 11] = [
         Self::CrashLoop,
         Self::DuplicateLoginPause,
+        Self::KeptHanging,
         Self::FreshTokenRetry,
         Self::FreshRetryAfterBackoff,
         Self::StickyReadd,
         Self::TeardownAtConnect,
         Self::TickTrip,
         Self::PacketTrip,
+        Self::WorldTrip,
         Self::ProbeInCrashTeardown,
     ];
 
@@ -406,12 +441,14 @@ impl Target {
         match self {
             Self::CrashLoop => "crash loop",
             Self::DuplicateLoginPause => "duplicate-login pause",
+            Self::KeptHanging => "a bot that kept hanging",
             Self::FreshTokenRetry => "fresh-token retry",
             Self::FreshRetryAfterBackoff => "fresh retry after a backoff",
             Self::StickyReadd => "sticky re-add",
             Self::TeardownAtConnect => "teardown running at a connect",
             Self::TickTrip => "tick trip",
             Self::PacketTrip => "packet trip",
+            Self::WorldTrip => "world trip",
             Self::ProbeInCrashTeardown => "probe while a crashed session tears down",
         }
     }
@@ -559,6 +596,48 @@ const fn is_final(state: BotState) -> bool {
     )
 }
 
+/// `state` as the storm rules read it, and how many hangs it counts: they
+/// change nothing of when a bot connects, but the last one.
+fn split_hangs(mut state: BotState) -> (BotState, usize) {
+    match &mut state {
+        BotState::AwaitingSession { hangs, .. }
+        | BotState::Connecting { hangs, .. }
+        | BotState::Online { hangs, .. }
+        | BotState::Backoff { hangs, .. } => {
+            let count = core::mem::take(hangs).times().count();
+            (state, count)
+        }
+        _ => (state, 0),
+    }
+}
+
+const fn awaiting(attempt: NonZeroU32, fresh: bool) -> BotState {
+    BotState::AwaitingSession {
+        attempt,
+        fresh,
+        unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
+    }
+}
+
+const fn connecting(attempt: NonZeroU32, auth_retried: bool) -> BotState {
+    BotState::Connecting {
+        attempt,
+        auth_retried,
+        unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
+    }
+}
+
+const fn backoff(attempt: NonZeroU32, fresh: bool) -> BotState {
+    BotState::Backoff {
+        attempt,
+        fresh,
+        unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
+    }
+}
+
 /// The attempt of a state whose end backs off.
 const fn attempt_of(state: BotState) -> Option<NonZeroU32> {
     match state {
@@ -589,6 +668,7 @@ impl<'r> Chaos<'r> {
             anchor: anchor(),
             seed: case.seed,
             stopwatch: std::sync::Arc::new(fleet_testkit::stopwatch::ManualStopwatch::standing()),
+            hangs: HangNotes::default(),
         })
         .unwrap();
         connector.observe(fleet.subscribe());
@@ -696,27 +776,22 @@ impl<'r> Chaos<'r> {
 
     /// Checks one published state against the storm rules.
     fn changed(&mut self, index: usize, snapshot: &BotSnapshot) {
-        let state = snapshot.state;
+        let (state, _) = split_hangs(snapshot.state);
         let at = snapshot.since;
         let bot = &mut self.bots[index];
-        let previous = bot.last;
+        let (previous, hangs) = split_hangs(bot.last);
         let id = bot.id;
         match state {
             // A fresh-token request right after the auth rejection.
             BotState::AwaitingSession {
                 attempt,
                 fresh: true,
-                unread_kicks: UnreadKicks::NONE,
-            } if previous
-                == (BotState::Connecting {
-                    attempt,
-                    auth_retried: false,
-                    unread_kicks: UnreadKicks::NONE,
-                }) => {}
+                ..
+            } if previous == connecting(attempt, false) => {}
             BotState::AwaitingSession {
                 attempt,
                 fresh: false,
-                unread_kicks: UnreadKicks::NONE,
+                ..
             } if attempt.get() == 1 => {
                 assert!(
                     bot.deliberate,
@@ -733,11 +808,7 @@ impl<'r> Chaos<'r> {
                 let before = n(attempt.get() - 1);
                 assert_eq!(
                     previous,
-                    BotState::Backoff {
-                        attempt: before,
-                        fresh,
-                        unread_kicks: UnreadKicks::NONE,
-                    },
+                    backoff(before, fresh),
                     "{id}: attempt {attempt} must follow Backoff{{{before}}}, as fresh as it"
                 );
                 if fresh {
@@ -759,11 +830,7 @@ impl<'r> Chaos<'r> {
             } => {
                 assert_eq!(
                     previous,
-                    BotState::AwaitingSession {
-                        attempt,
-                        fresh: auth_retried,
-                        unread_kicks: UnreadKicks::NONE,
-                    },
+                    awaiting(attempt, auth_retried),
                     "{id}: Connecting must follow its own session request"
                 );
                 bot.deliberate = false;
@@ -795,9 +862,15 @@ impl<'r> Chaos<'r> {
             CRASH_LOOP => {
                 self.reached.insert(Target::CrashLoop);
             }
+            // Not the one a re-added bot is restored in.
+            KEPT_HANGING if previous != BotState::Stopped => {
+                assert_eq!(hangs, 2, "{id}: failed after {previous:?}");
+                bot.exclusion = Some(Exclusion::Failed);
+                self.reached.insert(Target::KeptHanging);
+            }
             _ => {}
         }
-        bot.last = state;
+        bot.last = snapshot.state;
     }
 
     /// Decides the Resets and Resumes of the last step: one made in the
@@ -925,6 +998,7 @@ impl<'r> Chaos<'r> {
                         Stall::Hang => session.hang(),
                         Stall::Packets => session.freeze_packets(),
                         Stall::Ticks => session.freeze_ticks(),
+                        Stall::World => session.leave_world(),
                     }
                     self.bots[index].stalls.push(session);
                 }
@@ -937,6 +1011,12 @@ impl<'r> Chaos<'r> {
             }
             Op::Panic(place) => self.panic(index, place),
             Op::CrashBurst(count) => self.crash_burst(index, count),
+            Op::HangBurst(count, joined) => {
+                let join = if joined { Join::Hang } else { Join::HangFirst };
+                for _ in 0..count {
+                    self.join(id, join);
+                }
+            }
             Op::Spec(_)
             | Op::Restart
             | Op::Reset
@@ -1150,6 +1230,10 @@ impl<'r> Chaos<'r> {
     /// Whether every bot is in a state it stays in, with no stalled session
     /// left and no perform panic waiting on an Online bot.
     fn settled(&self, snapshots: &[BotSnapshot]) -> bool {
+        let hung = &self.server.lock().unwrap().hung;
+        if !hung.iter().all(SessionController::is_torn_down) {
+            return false;
+        }
         snapshots.iter().all(|snapshot| {
             let Some(index) = self.index_of(snapshot.bot_id) else {
                 return false;
@@ -1233,6 +1317,9 @@ impl<'r> Chaos<'r> {
         }
         if self.recorder.trips("packet") > 0 {
             self.reached.insert(Target::PacketTrip);
+        }
+        if self.recorder.trips("world") > 0 {
+            self.reached.insert(Target::WorldTrip);
         }
         if self
             .connector

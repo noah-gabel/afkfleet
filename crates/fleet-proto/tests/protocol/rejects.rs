@@ -5,10 +5,12 @@ use core::num::NonZeroU32;
 use core::time::Duration;
 
 use chrono::{DateTime, Utc};
-use fleet_core::bot::{BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, UnreadKicks};
+use fleet_core::bot::{
+    BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, Hangs, UnreadKicks,
+};
 use fleet_core::chat::{ChatMessageError, IncomingChatError};
 use fleet_core::disconnect::{ConflictTexts, ConflictTextsError, DisconnectReason};
-use fleet_core::mc::SessionCredentials;
+use fleet_core::mc::{LoginKeyError, MultiplayerTokenError, SessionCredentials};
 use fleet_core::mode::{HotbarSlotError, LimitedStep, ModeDefinition, ModeError};
 use fleet_core::value::{
     AgentCapacityError, AgentNameError, AgentVersionError, McUsernameError, ServerAddressError,
@@ -69,6 +71,7 @@ fn snapshot(bot: &str) -> BotSnapshot {
             since: at(),
             attempt: NonZeroU32::MIN,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         },
         since: at(),
         last_disconnect: Some(DisconnectReason::kicked(
@@ -91,6 +94,7 @@ fn hello() -> wire::Hello {
         running: vec![wire_snapshot()],
         script_api: 1,
         facts: 1,
+        translator: true,
     }
 }
 
@@ -127,6 +131,25 @@ fn online_with(change: fn(&mut wire::OnlineSession)) -> wire::OnlineSession {
     session
 }
 
+fn bedrock_session() -> wire::BedrockSession {
+    wire::BedrockSession {
+        multiplayer_token: "eyJ.token-value".to_owned(),
+        login_key: vec![0x5A; 48],
+        device_id: bytes(PROFILE),
+        gamertag: "AfkBot1".to_owned(),
+        expires_at_unix_ms: Some(AT),
+    }
+}
+
+/// A grant of the valid Bedrock login with one change; see [`online_with`].
+fn bedrock_grant(change: fn(&mut wire::BedrockSession)) -> wire::ServerMessage {
+    let mut session = bedrock_session();
+    change(&mut session);
+    server(wire::server_message::Msg::SessionGrant(grant(
+        wire::session_grant::Session::Bedrock(session),
+    )))
+}
+
 fn grant(session: wire::session_grant::Session) -> wire::SessionGrant {
     wire::SessionGrant {
         id: 1,
@@ -161,6 +184,14 @@ fn the_fixtures_are_valid() {
 #[case::online_account_not_v7(
     |s: &mut wire::BotSpec| s.account = Some(wire::BotAccount { account: Some(wire::bot_account::Account::OnlineAccountId(bytes(V4))) }),
     error("BotAccount.online_account_id", Problem::NotV7)
+)]
+#[case::bedrock_account_not_v7(
+    |s: &mut wire::BotSpec| s.account = Some(wire::BotAccount { account: Some(wire::bot_account::Account::BedrockAccountId(bytes(V4))) }),
+    error("BotAccount.bedrock_account_id", Problem::NotV7)
+)]
+#[case::bedrock_account_empty(
+    |s: &mut wire::BotSpec| s.account = Some(wire::BotAccount { account: Some(wire::bot_account::Account::BedrockAccountId(Vec::new())) }),
+    error("BotAccount.bedrock_account_id", Problem::WrongLength { len: 0 })
 )]
 #[case::server_with_a_scheme(|s: &mut wire::BotSpec| s.server = "tcp://mc.example.com".to_owned(), error("BotSpec.server", Problem::ServerAddress(ServerAddressError::Scheme)))]
 #[case::server_not_exact(|s: &mut wire::BotSpec| s.server = "MC.example.com:25566".to_owned(), error("BotSpec.server", Problem::NotExact))]
@@ -394,11 +425,12 @@ fn state(state: wire::bot_state::State) -> wire::BotState {
     wire::BotState {
         state: Some(state),
         kick_unread: false,
+        connection_hung: false,
     }
 }
 
 #[rstest]
-#[case::no_state(wire::BotState { state: None, kick_unread: false }, error("BotState.state", Problem::Missing))]
+#[case::no_state(wire::BotState { state: None, kick_unread: false, connection_hung: false }, error("BotState.state", Problem::Missing))]
 #[case::attempt_0_awaiting(
     state(wire::bot_state::State::AwaitingSession(wire::bot_state::AwaitingSession { attempt: 0, fresh: false })),
     error("BotState.AwaitingSession.attempt", Problem::Missing)
@@ -436,12 +468,24 @@ fn state(state: wire::bot_state::State) -> wire::BotState {
     error("BotState.failed", Problem::Unknown)
 )]
 #[case::an_unread_kick_that_didnt_fail(
-    wire::BotState { state: Some(wire::bot_state::State::Stopped(wire::Unit {})), kick_unread: true },
+    wire::BotState { state: Some(wire::bot_state::State::Stopped(wire::Unit {})), kick_unread: true, connection_hung: false },
     error("BotState.kick_unread", Problem::Unknown)
 )]
 #[case::an_unread_kick_with_another_reason(
-    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::Banned.into())), kick_unread: true },
+    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::Banned.into())), kick_unread: true, connection_hung: false },
     error("BotState.kick_unread", Problem::Unknown)
+)]
+#[case::a_hung_connection_that_didnt_fail(
+    wire::BotState { state: Some(wire::bot_state::State::Stopped(wire::Unit {})), kick_unread: false, connection_hung: true },
+    error("BotState.connection_hung", Problem::Unknown)
+)]
+#[case::a_hung_connection_with_another_reason(
+    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::Banned.into())), kick_unread: false, connection_hung: true },
+    error("BotState.connection_hung", Problem::Unknown)
+)]
+#[case::an_unread_kick_and_a_hung_connection(
+    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::CrashLoop.into())), kick_unread: true, connection_hung: true },
+    error("BotState.connection_hung", Problem::Unknown)
 )]
 fn a_bot_state_is_refused(#[case] wire: wire::BotState, #[case] expected: ConvertError) {
     assert_eq!(BotState::try_from(wire), Err(expected));
@@ -482,19 +526,20 @@ fn a_snapshot_is_refused(
 }
 
 #[rstest]
-#[case::no_state(wire::StickyState { state: None, kick_unread: false }, error("StickyState.state", Problem::Missing))]
+#[case::no_state(wire::StickyState { state: None, kick_unread: false, connection_hung: false }, error("StickyState.state", Problem::Missing))]
 #[case::paused_unspecified(
-    wire::StickyState { state: Some(wire::sticky_state::State::Paused(0)), kick_unread: false },
+    wire::StickyState { state: Some(wire::sticky_state::State::Paused(0)), kick_unread: false, connection_hung: false },
     error("StickyState.paused", Problem::Missing)
 )]
 #[case::failed_unknown(
-    wire::StickyState { state: Some(wire::sticky_state::State::Failed(100)), kick_unread: false },
+    wire::StickyState { state: Some(wire::sticky_state::State::Failed(100)), kick_unread: false, connection_hung: false },
     error("StickyState.failed", Problem::Unknown)
 )]
 #[case::an_unread_kick_that_paused(
     wire::StickyState {
         state: Some(wire::sticky_state::State::Paused(wire::PauseReason::DuplicateLogin.into())),
         kick_unread: true,
+        connection_hung: false,
     },
     error("StickyState.kick_unread", Problem::Unknown)
 )]
@@ -502,29 +547,55 @@ fn a_snapshot_is_refused(
     wire::StickyState {
         state: Some(wire::sticky_state::State::Failed(wire::FailReason::Auth.into())),
         kick_unread: true,
+        connection_hung: false,
     },
     error("StickyState.kick_unread", Problem::Unknown)
+)]
+#[case::a_hung_connection_that_paused(
+    wire::StickyState {
+        state: Some(wire::sticky_state::State::Paused(wire::PauseReason::DuplicateLogin.into())),
+        kick_unread: false,
+        connection_hung: true,
+    },
+    error("StickyState.connection_hung", Problem::Unknown)
+)]
+#[case::a_hung_connection_with_another_reason(
+    wire::StickyState {
+        state: Some(wire::sticky_state::State::Failed(wire::FailReason::Auth.into())),
+        kick_unread: false,
+        connection_hung: true,
+    },
+    error("StickyState.connection_hung", Problem::Unknown)
 )]
 fn a_sticky_state_is_refused(#[case] wire: wire::StickyState, #[case] expected: ConvertError) {
     assert_eq!(fleet_core::bot::StickyState::try_from(wire), Err(expected));
 }
 
 #[rstest]
-#[case::no_notification(wire::BotNotification { notification: None, kick_unread: false }, error("BotNotification.notification", Problem::Missing))]
+#[case::no_notification(wire::BotNotification { notification: None, kick_unread: false, connection_hung: false }, error("BotNotification.notification", Problem::Missing))]
 #[case::paused_unknown(
-    wire::BotNotification { notification: Some(wire::bot_notification::Notification::Paused(5)), kick_unread: false },
+    wire::BotNotification { notification: Some(wire::bot_notification::Notification::Paused(5)), kick_unread: false, connection_hung: false },
     error("BotNotification.paused", Problem::Unknown)
 )]
 #[case::failed_unspecified(
-    wire::BotNotification { notification: Some(wire::bot_notification::Notification::Failed(0)), kick_unread: false },
+    wire::BotNotification { notification: Some(wire::bot_notification::Notification::Failed(0)), kick_unread: false, connection_hung: false },
     error("BotNotification.failed", Problem::Missing)
 )]
 #[case::an_unread_kick_that_paused(
     wire::BotNotification {
         notification: Some(wire::bot_notification::Notification::Paused(wire::PauseReason::DuplicateLogin.into())),
         kick_unread: true,
+        connection_hung: false,
     },
     error("BotNotification.kick_unread", Problem::Unknown)
+)]
+#[case::a_hung_connection_that_paused(
+    wire::BotNotification {
+        notification: Some(wire::bot_notification::Notification::Paused(wire::PauseReason::DuplicateLogin.into())),
+        kick_unread: false,
+        connection_hung: true,
+    },
+    error("BotNotification.connection_hung", Problem::Unknown)
 )]
 fn an_alert_is_refused(#[case] wire: wire::BotNotification, #[case] expected: ConvertError) {
     assert_eq!(
@@ -660,7 +731,7 @@ fn received_chat_is_refused(#[case] wire: wire::IncomingChat, #[case] expected: 
     error("ModeChatSent.message", Problem::ChatMessage(ChatMessageError::ForbiddenChar { index: 1 }))
 )]
 #[case::alert_without_a_reason(
-    agent(wire::agent_message::Msg::Event(event(wire::bot_event::Kind::Alert(wire::BotNotification { notification: None, kick_unread: false })))),
+    agent(wire::agent_message::Msg::Event(event(wire::bot_event::Kind::Alert(wire::BotNotification { notification: None, kick_unread: false, connection_hung: false })))),
     error("BotNotification.notification", Problem::Missing)
 )]
 #[case::session_request_0(
@@ -725,7 +796,7 @@ fn other_spec() -> wire::BotSpec {
     error("AssignBot.spec", Problem::Missing)
 )]
 #[case::assign_with_a_bad_restore(
-    server(wire::server_message::Msg::Assign(wire::AssignBot { spec: Some(wire_spec()), restore: Some(wire::StickyState { state: None, kick_unread: false }) })),
+    server(wire::server_message::Msg::Assign(wire::AssignBot { spec: Some(wire_spec()), restore: Some(wire::StickyState { state: None, kick_unread: false, connection_hung: false }) })),
     error("StickyState.state", Problem::Missing)
 )]
 #[case::unassign_not_v7(
@@ -799,6 +870,63 @@ fn other_spec() -> wire::BotSpec {
 #[case::grant_bad_offline_name(
     server(wire::server_message::Msg::SessionGrant(grant(wire::session_grant::Session::Offline(wire::OfflineSession { username: "AfkBot1!".to_owned() })))),
     error("OfflineSession.username", Problem::McUsername(McUsernameError::InvalidChar { index: 7 }))
+)]
+#[case::bedrock_grant_that_says_nothing(
+    server(wire::server_message::Msg::SessionGrant(grant(
+        wire::session_grant::Session::Bedrock(wire::BedrockSession::default())
+    ))),
+    error(
+        "BedrockSession.multiplayer_token",
+        Problem::MultiplayerToken(MultiplayerTokenError)
+    )
+)]
+#[case::bedrock_grant_empty_token(
+    bedrock_grant(|s| s.multiplayer_token = String::new()),
+    error("BedrockSession.multiplayer_token", Problem::MultiplayerToken(MultiplayerTokenError))
+)]
+#[case::bedrock_grant_token_over_16_kib(
+    bedrock_grant(|s| s.multiplayer_token = "t".repeat(16 * 1024 + 1)),
+    error("BedrockSession.multiplayer_token", Problem::MultiplayerToken(MultiplayerTokenError))
+)]
+#[case::bedrock_grant_token_with_a_line_break(
+    bedrock_grant(|s| s.multiplayer_token = "a\nb".to_owned()),
+    error("BedrockSession.multiplayer_token", Problem::MultiplayerToken(MultiplayerTokenError))
+)]
+#[case::bedrock_grant_without_a_key(
+    bedrock_grant(|s| s.login_key = Vec::new()),
+    error("BedrockSession.login_key", Problem::LoginKey(LoginKeyError::WrongLength { len: 0 }))
+)]
+#[case::bedrock_grant_key_too_short(
+    bedrock_grant(|s| s.login_key = vec![0x5A; 47]),
+    error("BedrockSession.login_key", Problem::LoginKey(LoginKeyError::WrongLength { len: 47 }))
+)]
+#[case::bedrock_grant_key_too_long(
+    bedrock_grant(|s| s.login_key = vec![0x5A; 49]),
+    error("BedrockSession.login_key", Problem::LoginKey(LoginKeyError::WrongLength { len: 49 }))
+)]
+#[case::bedrock_grant_key_0(
+    bedrock_grant(|s| s.login_key = vec![0; 48]),
+    error("BedrockSession.login_key", Problem::LoginKey(LoginKeyError::OutOfRange))
+)]
+#[case::bedrock_grant_key_over_the_curves_order(
+    bedrock_grant(|s| s.login_key = vec![0xFF; 48]),
+    error("BedrockSession.login_key", Problem::LoginKey(LoginKeyError::OutOfRange))
+)]
+#[case::bedrock_grant_device_too_short(
+    bedrock_grant(|s| s.device_id = vec![9; 15]),
+    error("BedrockSession.device_id", Problem::WrongLength { len: 15 })
+)]
+#[case::bedrock_grant_nil_device(
+    bedrock_grant(|s| s.device_id = vec![0; 16]),
+    error("BedrockSession.device_id", Problem::Nil)
+)]
+#[case::bedrock_grant_without_an_end(
+    bedrock_grant(|s| s.expires_at_unix_ms = None),
+    error("BedrockSession.expires_at_unix_ms", Problem::Missing)
+)]
+#[case::bedrock_grant_ending_out_of_range(
+    bedrock_grant(|s| s.expires_at_unix_ms = Some(i64::MAX)),
+    error("BedrockSession.expires_at_unix_ms", Problem::OutOfRange)
 )]
 #[case::denied_0(
     server(wire::server_message::Msg::SessionDenied(wire::SessionDenied { id: 0, bot_id: bytes(BOT), retryable: true })),
@@ -901,12 +1029,34 @@ fn a_grant_expiring_too_late_for_the_wire_isnt_sent() {
             uuid: PROFILE.parse().unwrap(),
             access_token: SecretString::from("eyJ.token-value"),
             expires_at: DateTime::from_timestamp_millis(253_402_300_800_000).unwrap(),
-        },
+        }
+        .into(),
     });
     assert_eq!(
         wire::ServerMessage::try_from(grant).err(),
         Some(error(
             "OnlineSession.expires_at_unix_ms",
+            Problem::OutOfRange
+        ))
+    );
+}
+
+#[test]
+fn a_bedrock_grant_ending_too_late_for_the_wire_isnt_sent() {
+    let ServerMessage::SessionGrant(mut grant) =
+        ServerMessage::try_from(bedrock_grant(|_| {})).unwrap()
+    else {
+        panic!("a grant");
+    };
+    let fleet_core::mc::GrantedSession::Bedrock(login) = &mut grant.credentials else {
+        panic!("a Bedrock login");
+    };
+    login.expires_at = DateTime::from_timestamp_millis(253_402_300_800_000).unwrap();
+
+    assert_eq!(
+        wire::ServerMessage::try_from(ServerMessage::SessionGrant(grant)).err(),
+        Some(error(
+            "BedrockSession.expires_at_unix_ms",
             Problem::OutOfRange
         ))
     );

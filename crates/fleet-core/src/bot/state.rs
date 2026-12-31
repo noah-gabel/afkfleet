@@ -4,7 +4,7 @@ use core::num::NonZeroU32;
 
 use chrono::{DateTime, Utc};
 
-use super::UnreadKicks;
+use super::{Hangs, UnreadKicks};
 use crate::disconnect::{ConflictKind, PermanentKind};
 
 /// Where a bot is in its lifecycle (Plan.md Appendix E; ADR-0010).
@@ -26,6 +26,8 @@ pub enum BotState {
         fresh: bool,
         /// How many kicks in a row couldn't be read, up to now.
         unread_kicks: UnreadKicks,
+        /// When the bot's sessions hung, up to now.
+        hangs: Hangs,
     },
     /// Connecting to the Minecraft server; a session exists.
     Connecting {
@@ -36,6 +38,8 @@ pub enum BotState {
         auth_retried: bool,
         /// How many kicks in a row couldn't be read, up to now.
         unread_kicks: UnreadKicks,
+        /// When the bot's sessions hung, up to now.
+        hangs: Hangs,
     },
     /// Joined the server; a session exists and the mode runs.
     Online {
@@ -45,6 +49,8 @@ pub enum BotState {
         attempt: NonZeroU32,
         /// How many kicks in a row couldn't be read, up to now.
         unread_kicks: UnreadKicks,
+        /// When the bot's sessions hung, up to now.
+        hangs: Hangs,
     },
     /// Waiting before the next attempt.
     Backoff {
@@ -56,6 +62,8 @@ pub enum BotState {
         fresh: bool,
         /// How many kicks in a row couldn't be read, up to now.
         unread_kicks: UnreadKicks,
+        /// When the bot's sessions hung, up to now.
+        hangs: Hangs,
     },
     /// Stopped by itself because a human is playing on the account. Only
     /// `Resume` lets it connect again.
@@ -95,6 +103,9 @@ pub enum FailReason {
     /// The server kicked the bot [`UnreadKicks::MOST`] times in a row, and
     /// none of the reasons could be read (ADR-0062).
     KickUnread,
+    /// The bot's sessions kept hanging: [`Hangs::MOST`] of them within
+    /// [`Hangs::WINDOW`], and the watchdog gave each of them up.
+    ConnectionHung,
 }
 
 /// Why a bot is [`BotState::Paused`].

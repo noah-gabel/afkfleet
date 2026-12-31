@@ -1417,7 +1417,7 @@ export class FakeBackend {
       username: this.#users.find((one) => one.id === userId)?.username ?? "",
     });
     return {
-      account: { id: account.id, name: account.name },
+      account: { id: account.id, name: account.name, edition: "java" },
       owner: label(account.ownerId),
       level: grant?.level ?? "view",
       granted_by: label(grant?.by),
@@ -2106,6 +2106,7 @@ export class FakeBackend {
       id: account.id,
       name: account.name,
       kind: account.kind,
+      edition: "java",
       status: account.status,
       level,
       leavable: account.grants.has(user.id) && !this.#implicitManage(user, account),
@@ -2439,6 +2440,7 @@ export class FakeBackend {
         account_id: flow.linked.id,
         account_status: flow.linked.status,
         name: flow.linked.name,
+        edition: "java",
       } satisfies LinkFlowResponse);
     });
   }
@@ -2582,6 +2584,7 @@ export class FakeBackend {
             id: account.id,
             name: account.name,
             kind: "offline",
+            edition: "java",
             status: "active",
           } satisfies CreatedOfflineAccountResponse);
         });

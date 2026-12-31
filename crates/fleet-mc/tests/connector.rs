@@ -20,6 +20,7 @@ use std::sync::mpsc as std_mpsc;
 use std::time::Instant;
 
 use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
+use fleet_core::hud::Sidebar;
 use fleet_core::id::BotId;
 use fleet_core::live::{LiveFacts, LiveParts};
 use fleet_core::mc::{
@@ -137,6 +138,22 @@ async fn a_bot_that_hasnt_joined_has_no_live_facts_and_that_is_an_answer() {
     let after = session.facts(LiveParts::ALL).await;
 
     assert_eq!(before, Ok(LiveFacts::new()));
+    assert_eq!(after, Err(SessionError::Closed));
+    within(session.disconnect()).await;
+}
+
+/// Nor does it know of a sidebar (Plan.md P18.11).
+#[tokio::test]
+async fn a_bot_that_hasnt_joined_knows_no_sidebar_and_that_is_an_answer() {
+    let connector = connector();
+    let (_listener, port) = silent_server();
+    let (session, mut events) = connect(&connector, params(port, SHORT_CONNECT)).await;
+
+    let before = session.sidebar().await;
+    while within(events.next()).await.is_some() {}
+    let after = session.sidebar().await;
+
+    assert_eq!(before, Ok(Sidebar::not_known()));
     assert_eq!(after, Err(SessionError::Closed));
     within(session.disconnect()).await;
 }
@@ -343,6 +360,21 @@ async fn liveness_starts_when_the_session_does() {
 
     assert!(liveness.last_tick >= before);
     assert!(liveness.last_packet >= before);
+    within(session.disconnect()).await;
+}
+
+/// A session that waits for its login ticks on, in no world yet: it isn't one
+/// that hung.
+#[tokio::test]
+async fn a_session_ticks_while_it_connects() {
+    let connector = connector();
+    let (_listener, port) = silent_server();
+
+    let (session, _events) = connect(&connector, params(port, LONG_CONNECT)).await;
+    let first = session.liveness();
+    until(|| session.liveness().last_tick > first.last_tick).await;
+
+    assert_eq!(session.liveness().last_in_world, first.last_in_world);
     within(session.disconnect()).await;
 }
 

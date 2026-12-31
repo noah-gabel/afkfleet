@@ -13,7 +13,8 @@ message BotSpec {
   bytes id = 1;
   // The account it plays as. It never changes for a bot.
   BotAccount account = 2;
-  // The server it joins, as host and optional port.
+  // The server it joins, as host and optional port. Without a port it's the
+  // default one of the account's edition: 25565 for Java, 19132 for Bedrock.
   string server = 3;
   // What it does while it's online.
   ModeDefinition mode = 4;
@@ -38,14 +39,18 @@ message ChatRate {
   uint32 burst = 2;
 }
 
-// The account a bot plays as.
+// The account a bot plays as. The case says its edition too.
 message BotAccount {
   // The account.
   oneof account {
     // An offline-mode account's name.
     string offline_username = 1;
-    // A linked account's ID, a version 7 UUID.
+    // A linked Java account's ID, a version 7 UUID.
     bytes online_account_id = 2;
+    // A linked Bedrock account's ID, a version 7 UUID. It's a case of its own
+    // and no mark beside the one above: an agent that doesn't know it finds
+    // no account, so it can't take the bot for a Java one (ADR-0067).
+    bytes bedrock_account_id = 3;
   }
 }
 
@@ -86,6 +91,10 @@ message BotState {
   // kicking it and no reason could be read. A peer from before this field
   // reads the crash loop, and keeps the bot stopped (ADR-0062).
   bool kick_unread = 9;
+  // Only with FAIL_REASON_CRASH_LOOP: the bot failed because its sessions kept
+  // hanging. A peer from before this field reads the crash loop, and keeps the
+  // bot stopped.
+  bool connection_hung = 10;
 
   // Waiting for session credentials.
   message AwaitingSession {
@@ -169,6 +178,8 @@ message StickyState {
   }
   // As BotState.kick_unread.
   bool kick_unread = 3;
+  // As BotState.connection_hung.
+  bool connection_hung = 4;
 }
 
 // An alert for a human: the bot paused or failed.
@@ -182,6 +193,8 @@ message BotNotification {
   }
   // As BotState.kick_unread.
   bool kick_unread = 3;
+  // As BotState.connection_hung.
+  bool connection_hung = 4;
 }
 
 // Why a Minecraft session ended.

@@ -40,7 +40,7 @@ use fleet_core::authz::{Actor, Permission, ResourceContext};
 use fleet_core::id::{AccountId, LinkFlowId};
 use fleet_core::value::McUsername;
 
-use super::{account_response, acting, page, timestamp};
+use super::{EDITION, account_response, acting, page, timestamp};
 use crate::app::accounts::{
     CreateOfflineError, DeleteAccountError, ListAccountsError, ReviewError,
 };
@@ -200,6 +200,7 @@ pub(crate) async fn create_offline(
             id: account.id,
             name: BoundedText::new(account.name.as_str()),
             kind: AccountKind::from(account.credential.kind()).into(),
+            edition: EDITION.into(),
             status: AccountStatus::from(account.status()).into(),
         }),
     ))
@@ -505,6 +506,7 @@ fn flow_response(status: LinkFlowStatus) -> Result<LinkFlowResponse, ApiError> {
         account_id: None,
         account_status: None,
         name: None,
+        edition: None,
     };
     let state = match status {
         LinkFlowStatus::Waiting { expires_at } => {
@@ -529,6 +531,7 @@ fn flow_response(status: LinkFlowStatus) -> Result<LinkFlowResponse, ApiError> {
             response.account_id = Some(account);
             response.account_status = Some(AccountStatus::from(status).into());
             response.name = Some(BoundedText::new(name.as_str()));
+            response.edition = Some(EDITION.into());
             LinkFlowState::Linked
         }
     };

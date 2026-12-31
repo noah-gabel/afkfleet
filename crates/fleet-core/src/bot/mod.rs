@@ -13,7 +13,9 @@
 //!   transient ends back off and retry, a permanent kick fails the bot, a
 //!   duplicate login pauses it, and a rejected session is retried once with a
 //!   fresh token before the bot fails. A kick that couldn't be read gets a
-//!   long wait, and the third in a row fails the bot ([`UnreadKicks`]).
+//!   long wait, and the third in a row fails the bot ([`UnreadKicks`]). A
+//!   session that hung backs off like a transient end, and the third within an
+//!   hour fails the bot ([`Hangs`]).
 //! - After the stable-online period the attempt counter starts over, and the
 //!   circuit breaker hears about every session's outcome.
 //! - `Paused` and `Failed` are sticky: only `Resume` and `Reset` (or a crash
@@ -36,7 +38,8 @@
 //! published, without skipping the backoff. A [`StickyState`] is a Paused or
 //! Failed state that outlives the actor and the agent: the server passes it
 //! back when it assigns the bot, so a bot never connects over a human playing
-//! on its account (ADR-0013).
+//! on its account (ADR-0013). A [`HangNote`] is what of a bot's hangs outlives
+//! the agent: the agent keeps it itself, and goes on from it.
 //!
 //! The actor's side of the contract:
 //! - It holds the session credentials; events carry none.
@@ -51,6 +54,7 @@
 mod chat;
 mod effect;
 mod event;
+mod hangs;
 mod last_state;
 mod lifecycle;
 mod restore;
@@ -65,6 +69,7 @@ mod unread_kicks;
 pub use chat::{ChatFacts, ChatRefusal, judge_chat};
 pub use effect::{BotNotification, Effect};
 pub use event::BotEvent;
+pub use hangs::{HangNote, Hangs};
 pub use last_state::{LastReport, LastState, LastStateError};
 pub use lifecycle::{CommandEffect, CommandFacts, CommandRefusal, Lifecycle, Reach, judge_command};
 pub use restore::restore;

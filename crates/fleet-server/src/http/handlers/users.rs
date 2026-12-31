@@ -28,7 +28,7 @@ use fleet_core::authz::{Actor, Permission, ResourceContext};
 use fleet_core::id::{AccountId, UserId};
 
 use super::accounts::{account_page, listing};
-use super::{label, page, timestamp, username};
+use super::{EDITION, label, page, timestamp, username};
 use crate::app::grants::HeldView;
 use crate::app::users::{ActingUser, SetUserError, UserChange};
 use crate::http::error::ApiError;
@@ -151,6 +151,7 @@ fn held_grant_response(view: &HeldView) -> Result<HeldGrantResponse, ApiError> {
         account: AccountLabel {
             id: grant.account,
             name: BoundedText::new(held.account_name.as_str()),
+            edition: EDITION.into(),
         },
         owner: label(held.owner.id, &held.owner_name),
         level: ApiGrantLevel::from(grant.level).into(),

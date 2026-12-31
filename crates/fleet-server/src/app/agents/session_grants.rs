@@ -109,7 +109,9 @@ enum Denial {
     Store(StoreError),
     /// The session-token service's refusal.
     Tokens(SessionTokenError),
-    /// The grant couldn't be written for the wire.
+    /// The grant couldn't be written for the wire, or this version writes
+    /// none for the account: a Bedrock one, whose login nothing makes yet
+    /// (ADR-0067).
     Unsendable,
     /// The stream that asked ended: nobody is left to answer.
     Undelivered,
@@ -185,6 +187,9 @@ impl SessionGrantService {
                 let expires_at = session.expires_at;
                 (online(session), Issued::Online(expires_at))
             }
+            // No row names such an account yet. Its bot must never get a
+            // Java session, so it gets none.
+            BotAccount::Bedrock(_) => return Err(Denial::Unsendable),
         };
         let answer = SessionAnswer {
             number: request.number,

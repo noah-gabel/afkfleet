@@ -21,7 +21,7 @@ use fleet_core::account::AccountStatus;
 use fleet_core::audit::{AuditAction, AuditOutcome};
 use fleet_core::auth::SessionPolicy;
 use fleet_core::authz::Role;
-use fleet_core::bot::{BotSnapshot, BotState, DesiredRunState, UnreadKicks};
+use fleet_core::bot::{BotSnapshot, BotState, DesiredRunState, Hangs, UnreadKicks};
 use fleet_core::chat::{IncomingChat, PlayerChatKind};
 use fleet_core::id::{AccountId, AgentId, BotId, UserId};
 use fleet_core::mode::ModePreset;
@@ -292,6 +292,7 @@ async fn welcomed_agent(
         running: Vec::new(),
         script_api: 1,
         facts: 0,
+        translator: false,
     };
     agent
         .send(wire::AgentMessage {
@@ -886,6 +887,7 @@ async fn a_chat_lines_wait_follows_the_configured_request_timeout() {
                     since: SystemClock.now(),
                     attempt: core::num::NonZeroU32::MIN,
                     unread_kicks: UnreadKicks::NONE,
+                    hangs: Hangs::NONE,
                 },
                 since: SystemClock.now(),
                 last_disconnect: None,
@@ -1209,6 +1211,7 @@ async fn connected_agent(
         running: Vec::new(),
         script_api: 1,
         facts: 0,
+        translator: false,
     };
     agent
         .send(wire::AgentMessage {

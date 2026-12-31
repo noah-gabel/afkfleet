@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use azalea::Client;
 use fleet_core::chat::ChatMessage;
+use fleet_core::hud::Sidebar;
 use fleet_core::id::BotId;
 use fleet_core::live::{LiveFacts, LiveParts};
 use fleet_core::mc::{
@@ -23,6 +24,7 @@ use crate::actions::{self, Chatted, Selected, Turn, Unproven, Unsure};
 use crate::command_tree::MessageCommands;
 use crate::events::{BridgeControl, LivenessStamps, Phase};
 use crate::host::HostThread;
+use crate::hud;
 use crate::live;
 use crate::menu::Games;
 use crate::script;
@@ -517,6 +519,17 @@ impl SessionHandle for McSession {
         async move {
             match known.await {
                 Err(SessionError::NotInWorld) => Ok(LiveFacts::new()),
+                answer => answer,
+            }
+        }
+    }
+
+    /// A bot that isn't in a world knows of none, which is an answer.
+    fn sidebar(&self) -> impl Future<Output = Result<Sidebar, SessionError>> + Send {
+        let known = self.call(move |client| Ok(hud::read(&client.ecs.read(), client.entity)));
+        async move {
+            match known.await {
+                Err(SessionError::NotInWorld) => Ok(Sidebar::not_known()),
                 answer => answer,
             }
         }

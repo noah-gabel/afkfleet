@@ -521,7 +521,9 @@ fn read_status(
     corrupt: impl Fn(&'static str) -> StoreError,
 ) -> Result<AccountStatus, StoreError> {
     AccountStatus::from_columns(status, reason).map_err(|error| match error {
-        AccountError::UnknownStatus | AccountError::UnknownKind => corrupt("status"),
+        AccountError::UnknownStatus | AccountError::UnknownKind | AccountError::UnknownEdition => {
+            corrupt("status")
+        }
         AccountError::UnknownReason
         | AccountError::MissingReason
         | AccountError::UnexpectedReason => corrupt("status_reason"),

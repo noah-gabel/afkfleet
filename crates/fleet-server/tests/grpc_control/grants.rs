@@ -5,7 +5,7 @@
 use core::time::Duration;
 
 use fleet_core::id::BotId;
-use fleet_core::mc::SessionCredentials;
+use fleet_core::mc::{GrantedSession, SessionCredentials};
 use fleet_proto::control::{Assignment, ServerMessage, SessionDenied, SessionGrant};
 use fleet_server::config::{Rate, RateLimitConfig};
 use fleet_server::grpc::control::{ControlTimings, GrantBounds};
@@ -77,17 +77,17 @@ async fn a_held_bots_grants_arrive_with_their_number_and_bot(
     assert_eq!(first.id.get().get(), 1);
     assert_eq!(first.bot_id, offline);
     assert!(
-        matches!(&first.credentials, SessionCredentials::Offline { username } if username.as_str() == "AfkBot1"),
+        matches!(&first.credentials, GrantedSession::Java(SessionCredentials::Offline { username }) if username.as_str() == "AfkBot1"),
         "an offline account's grant is its name: {:?}",
         first.credentials
     );
     assert_eq!(second.id.get().get(), 2);
     assert_eq!(second.bot_id, online);
-    let SessionCredentials::Online {
+    let GrantedSession::Java(SessionCredentials::Online {
         access_token,
         username,
         ..
-    } = &second.credentials
+    }) = &second.credentials
     else {
         panic!("an online session");
     };
@@ -130,7 +130,8 @@ async fn a_grant_never_reaches_a_later_stream_of_the_same_agent(
     let answer = granted(&mut later).await;
 
     assert_eq!(answer.id.get().get(), 7);
-    let SessionCredentials::Online { access_token, .. } = &answer.credentials else {
+    let GrantedSession::Java(SessionCredentials::Online { access_token, .. }) = &answer.credentials
+    else {
         panic!("an online session");
     };
     assert_eq!(

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use chrono::{DateTime, Utc};
 use fleet_core::account::{AccountKind, AccountStatus};
 use fleet_core::bot::{
-    BotAccount, BotSnapshot, BotState, DesiredRunState, LastReport, LastState, PauseReason,
+    BotAccount, BotSnapshot, BotState, DesiredRunState, Hangs, LastReport, LastState, PauseReason,
     StickyState, UnreadKicks,
 };
 use fleet_core::disconnect::{ConflictKind, ConflictTexts};
@@ -396,6 +396,7 @@ fn online(n: u8) -> BotSnapshot {
             since: at(T0),
             attempt: core::num::NonZeroU32::MIN,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         },
     )
 }

@@ -28,7 +28,7 @@ const DAVE = { id: auditId(4), username: "dave" };
 /** A grant Bob holds on account `n`. */
 function held(n: number, changes: Partial<HeldGrantResponse> = {}): HeldGrantResponse {
   return {
-    account: { id: accountId(n), name: `AfkBot${n}` },
+    account: { id: accountId(n), name: `AfkBot${n}`, edition: "java" },
     owner: CAROL,
     level: "view",
     granted_by: CAROL,
