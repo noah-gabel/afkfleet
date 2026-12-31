@@ -42,7 +42,7 @@
 //! - its live facts are a question it reads: a watch of its bot is answered
 //!   `watching`, and the facts come whole, the place too for whoever manages
 //!   the bot (Plan.md P18.7; ADR-0063);
-//! - a Bedrock bot is one it can't read (Plan.md P18.56; ADR-0071, ADR-0074):
+//! - a Bedrock bot is one it can't read (P18.56; ADR-0071, ADR-0074):
 //!   nothing makes one yet, so its account is written into the database
 //!   while the server is stopped. The server that comes back shows that the
 //!   bot waits for an agent with a translator, and the old agent, on one

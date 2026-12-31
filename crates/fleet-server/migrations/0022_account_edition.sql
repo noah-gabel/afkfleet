@@ -1,4 +1,4 @@
--- Which of Minecraft's two games an account plays (Plan.md P18.56; ADR-0067, ADR-0074). Never
+-- Which of Minecraft's two games an account plays (P18.56; ADR-0067, ADR-0074). Never
 -- edit this file once it's on main: sqlx records its checksum, and `just migrations-check`
 -- refuses a change. Add a new migration instead (ADR-0015).
 --
