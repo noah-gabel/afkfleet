@@ -7,8 +7,10 @@
 //! compared too; `event_batch_scope`'s `every_table_is_dumped` fails when a
 //! table is added without being dumped here. The list of tables is fixed,
 //! one query each: a dump that built its SQL from the schema's names would
-//! break rule 8 (never SQL from strings). It's included by `#[path]` in
-//! each test binary that uses it.
+//! break rule 8 (never SQL from strings). The two tables that migration 22
+//! gave a column are apart from the others, for the test of that migration,
+//! which reads them before they have it. It's included by `#[path]` in each
+//! test binary that uses it.
 
 use std::collections::BTreeMap;
 
@@ -189,67 +191,87 @@ async fn fill_fleet(pool: &SqlitePool, ids: &Ids) {
     .unwrap();
 }
 
+/// Every row of the table `$query` reads, each as its `Debug` text.
+macro_rules! rows {
+    ($pool:expr, $query:literal) => {
+        sqlx::query!($query)
+            .fetch_all($pool)
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| format!("{row:?}"))
+            .collect::<Vec<_>>()
+    };
+}
+
 /// Every row of every table, each as its `Debug` text, by table.
 pub(crate) async fn dump(pool: &SqlitePool) -> BTreeMap<&'static str, Vec<String>> {
-    macro_rules! rows {
-        ($query:literal) => {
-            sqlx::query!($query)
-                .fetch_all(pool)
-                .await
-                .unwrap()
-                .iter()
-                .map(|row| format!("{row:?}"))
-                .collect::<Vec<_>>()
-        };
-    }
+    let mut tables = dump_the_others(pool).await;
+    tables.insert(
+        "mc_accounts",
+        rows!(pool, "SELECT * FROM mc_accounts ORDER BY rowid"),
+    );
+    tables.insert(
+        "releasing_bots",
+        rows!(pool, "SELECT * FROM releasing_bots ORDER BY rowid"),
+    );
+    tables
+}
+
+/// [`dump`] without `mc_accounts` and `releasing_bots`.
+pub(crate) async fn dump_the_others(pool: &SqlitePool) -> BTreeMap<&'static str, Vec<String>> {
     BTreeMap::from([
         (
             "account_grants",
-            rows!("SELECT * FROM account_grants ORDER BY rowid"),
+            rows!(pool, "SELECT * FROM account_grants ORDER BY rowid"),
         ),
         (
             "agent_certs",
-            rows!("SELECT * FROM agent_certs ORDER BY rowid"),
+            rows!(pool, "SELECT * FROM agent_certs ORDER BY rowid"),
         ),
-        ("agents", rows!("SELECT * FROM agents ORDER BY rowid")),
-        ("audit_log", rows!("SELECT * FROM audit_log ORDER BY rowid")),
-        ("bots", rows!("SELECT * FROM bots ORDER BY rowid")),
+        ("agents", rows!(pool, "SELECT * FROM agents ORDER BY rowid")),
+        (
+            "audit_log",
+            rows!(pool, "SELECT * FROM audit_log ORDER BY rowid"),
+        ),
+        ("bots", rows!(pool, "SELECT * FROM bots ORDER BY rowid")),
         (
             "chat_messages",
-            rows!("SELECT * FROM chat_messages ORDER BY rowid"),
+            rows!(pool, "SELECT * FROM chat_messages ORDER BY rowid"),
         ),
         (
             "enrollment_tokens",
-            rows!("SELECT * FROM enrollment_tokens ORDER BY rowid"),
+            rows!(pool, "SELECT * FROM enrollment_tokens ORDER BY rowid"),
         ),
-        ("invites", rows!("SELECT * FROM invites ORDER BY rowid")),
+        (
+            "invites",
+            rows!(pool, "SELECT * FROM invites ORDER BY rowid"),
+        ),
         (
             "login_attempts",
-            rows!("SELECT * FROM login_attempts ORDER BY rowid"),
+            rows!(pool, "SELECT * FROM login_attempts ORDER BY rowid"),
         ),
-        (
-            "mc_accounts",
-            rows!("SELECT * FROM mc_accounts ORDER BY rowid"),
-        ),
-        ("modes", rows!("SELECT * FROM modes ORDER BY rowid")),
+        ("modes", rows!(pool, "SELECT * FROM modes ORDER BY rowid")),
         (
             "recovery_codes",
-            rows!("SELECT * FROM recovery_codes ORDER BY rowid"),
-        ),
-        (
-            "releasing_bots",
-            rows!("SELECT * FROM releasing_bots ORDER BY rowid"),
+            rows!(pool, "SELECT * FROM recovery_codes ORDER BY rowid"),
         ),
         (
             "rotated_refresh_tokens",
-            rows!("SELECT * FROM rotated_refresh_tokens ORDER BY rowid"),
+            rows!(pool, "SELECT * FROM rotated_refresh_tokens ORDER BY rowid"),
         ),
         (
             "server_settings",
-            rows!("SELECT * FROM server_settings ORDER BY rowid"),
+            rows!(pool, "SELECT * FROM server_settings ORDER BY rowid"),
         ),
-        ("sessions", rows!("SELECT * FROM sessions ORDER BY rowid")),
-        ("user_mfa", rows!("SELECT * FROM user_mfa ORDER BY rowid")),
-        ("users", rows!("SELECT * FROM users ORDER BY rowid")),
+        (
+            "sessions",
+            rows!(pool, "SELECT * FROM sessions ORDER BY rowid"),
+        ),
+        (
+            "user_mfa",
+            rows!(pool, "SELECT * FROM user_mfa ORDER BY rowid"),
+        ),
+        ("users", rows!(pool, "SELECT * FROM users ORDER BY rowid")),
     ])
 }
