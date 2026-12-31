@@ -1,0 +1,23 @@
+---
+source: crates/fleet-textures/src/tests/bounds.rs
+expression: "Limits::SHIPPED"
+---
+Limits {
+    entries: 50000,
+    files: 8192,
+    name: 128,
+    packed: 8388608,
+    file: 65536,
+    inflated: 33554432,
+    width: 128,
+    height: 2048,
+    chain: 8,
+    references: 8,
+    elements: 64,
+    choices: 256,
+    parts: 64,
+    states: 65536,
+    state_name: 512,
+    faces: 524288,
+    pictures: 2048,
+}
