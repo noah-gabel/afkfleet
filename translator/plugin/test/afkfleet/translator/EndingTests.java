@@ -133,7 +133,8 @@ final class EndingTests {
             for (final ClientboundBedrockPackets kind : List.of(ClientboundBedrockPackets.CONTAINER_OPEN, ClientboundBedrockPackets.CONTAINER_CLOSE,
                 ClientboundBedrockPackets.INVENTORY_CONTENT, ClientboundBedrockPackets.INVENTORY_SLOT, ClientboundBedrockPackets.ITEM_STACK_RESPONSE,
                 ClientboundBedrockPackets.MODAL_FORM_REQUEST, ClientboundBedrockPackets.CHANGE_DIMENSION, ClientboundBedrockPackets.CHUNK_RADIUS_UPDATED,
-                ClientboundBedrockPackets.DISCONNECT, ClientboundBedrockPackets.TRANSFER, ClientboundBedrockPackets.NETWORK_SETTINGS)) {
+                ClientboundBedrockPackets.DISCONNECT, ClientboundBedrockPackets.TRANSFER, ClientboundBedrockPackets.NETWORK_SETTINGS,
+                ClientboundBedrockPackets.SERVER_TO_CLIENT_HANDSHAKE)) {
                 ours(down, kind);
             }
             for (final ClientboundBedrockPackets kind : Sounds.ALL) {

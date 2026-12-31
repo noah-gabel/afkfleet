@@ -15,6 +15,7 @@ import com.viaversion.viaversion.exception.CancelException;
 import com.viaversion.viaversion.platform.ViaChannelInitializer;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
@@ -66,10 +67,11 @@ final class Game {
     /** A connection to a made-up server, at this state of it. */
     static UserConnection user(final State state) {
         final EmbeddedChannel channel = new EmbeddedChannel();
+        channel.pipeline().addLast(Via.getManager().getInjector().getEncoderName(), new ChannelDuplexHandler());
         final UserConnection user = ViaChannelInitializer.createUserConnection(channel, true);
         user.getProtocolInfo().setProtocolVersion(ProtocolConstants.JAVA_VERSION);
         user.getProtocolInfo().setState(state);
-        protocol().init(user);
+        user.getProtocolInfo().getPipeline().add(protocol());
         return user;
     }
 
@@ -88,6 +90,11 @@ final class Game {
             packet.cancel();
         }
         return packet;
+    }
+
+    /** The next packet that went to the server on such a connection, or null. */
+    static ByteBuf toServer(final UserConnection user) {
+        return ((EmbeddedChannel) user.getChannel()).readOutbound();
     }
 
     static void string(final ByteBuf to, final String text) {

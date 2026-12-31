@@ -37,6 +37,7 @@ final class Handlers {
         wrap(down, ClientboundBedrockPackets.DISCONNECT, Kicks::kick);
         wrap(down, ClientboundBedrockPackets.TRANSFER, Transfers::transfer);
         wrap(down, ClientboundBedrockPackets.NETWORK_SETTINGS, old -> Current::login);
+        wrap(down, ClientboundBedrockPackets.SERVER_TO_CLIENT_HANDSHAKE, old -> Handshake::answer);
         Sounds.drop(down);
         protocol.registerClientbound(ClientboundBedrockPackets.ITEM_STACK_RESPONSE, null, Clicks::answered, true);
 
