@@ -5,20 +5,13 @@ One page: now, next, waiting for the maintainer, later. Only the first mate chan
 **A session that starts fresh reads:** `CLAUDE.md`, this page, `REVIEW.md`, then `gh pr list`. For Bedrock: [where each part stood](docs/archive/2026-12-31-bedrock-handover/README.md) and [ADR-0067](docs/adr/0067-bedrock-accounts-through-a-translator.md).
 
 ## Now
-**1. The repository made lighter, in five small pull requests** (the maintainer's order of 2026-12-31):
-- `CLAUDE.md` under 200 lines (#216).
-- `REVIEW.md` (#217).
-- This page: `Plan.md` as one page, the old file archived, `docs/README.md` pointing to folders (#218).
-- CI's Windows tests in three parts, under the one required check `test (windows-latest)` (#219).
-- `just quick`, and the slow tests on pull requests that touch fleet-mc, the Paper harness or container files (#220). Once #215 is merged too, `translator/**` joins its paths, or its script test fails.
+The repository was made lighter on 2026-12-31 (#216 to #220: `CLAUDE.md`, `REVIEW.md`, this page, CI's Windows tests in three parts, `just quick`); nothing of it is open.
 
-When all five are merged, tell the maintainer: they start a fresh session then.
-
-**2. The Bedrock early version** (ADR-0067): one Bedrock bot of the maintainer's own, AFK and `/sell`, through the real product; off by default, for an admin only, and only for servers the host's owner entered. Merged so far: part 0, the wire, the gate (C1, both halves), and **the sign-in in fleet-server** (part D, first half; ADR-0072; the maintainer's check with a real account passed on 2026-12-31). Open:
-- **#215, the translator's image** (part A; ADR-0070): reviewed; its stack and chaos jobs have to be green before the merge.
+**The Bedrock early version** (ADR-0067): one Bedrock bot of the maintainer's own, AFK and `/sell`, through the real product; off by default, for an admin only, and only for servers the host's owner entered. Merged so far: part 0, the wire, the gate (C1, both halves), and **the sign-in in fleet-server** (part D, first half; ADR-0072; the maintainer's check with a real account passed on 2026-12-31). Open:
+- **#215, the translator's image** (part A; ADR-0070): reviewed. The maintainer merges it when every check is green, its stack and chaos jobs included; main is merged in, and it adds `translator/**` to the slow tests' paths. Its cage test ran on Linux for the first time in CI: read a red stack job's log before anything else.
 
 ## Next
-In this order, once the five are merged:
+In this order:
 1. **Part E1's first pull request, alone, since it's a migration:** the database and the rule that a Bedrock bot goes only to an agent with a translator. Begun on `p18/p18.56-an-accounts-edition`; read [where it stopped](docs/archive/2026-12-31-bedrock-handover/part-e1-handover.md) first. Then its second (the configuration, the route, the flow) and third (the app).
 2. **Part B, the plugin,** from [its plan](docs/archive/2026-12-31-bedrock-handover/part-b-plan.md): B1 the login, then B2 the play. It needs #215 merged.
 3. **Part D's second half** (the vault's record, the token service, the grant): [what it inherits](docs/archive/2026-12-31-bedrock-handover/part-d-second-half.md).
@@ -28,7 +21,7 @@ In this order, once the five are merged:
 7. **azalea's released 0.18.0 in place of our pinned commit:** a pull request of its own, not before 2027-01-07.
 
 ## Waiting for the maintainer
-- **Merges:** the five (#216 to #220), and #215 once its checks are green.
+- **Merge:** #215 once its checks are green.
 - **Before the first release that carries the translator:** make its new package on GitHub's registry public; decide on the library inside ViaProxy's jar that states no licence (#215's description).
 - **Questions put to them, each with what was assumed meanwhile:**
   - The edition's label: on Bedrock accounts only (assumed), or "Java" on every Java account too?
