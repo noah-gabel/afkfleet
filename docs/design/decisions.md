@@ -1,6 +1,38 @@
 # The design track's decisions
 
-Every decision here is the user's, asked one question at a time. Each entry has the date, what was chosen, the reason, and what it binds. Newest last within a topic.
+Every decision here is the user's unless its entry says "the design track's". Each entry has the date, what was chosen, the reason, and what it binds. Newest last within a topic. Until 2026-12-30 the user was asked one question at a time; since T-10 all open questions of a topic at once.
+
+## Where each topic stands
+For whoever builds the interface: this table says what is decided, where it's written, and where it can be tried. The prototype is `prototypes/`; its README says how to build and open it. A topic's own document has the problem, the options that weren't chosen and why, what the build track has to deliver, and the acceptance criteria.
+
+| Topic | Stands | Its decisions | Its document | In the prototype |
+|---|---|---|---|---|
+| D1, structure and navigation | Decided | D1-1 to D1-11 | [D1-structure.md](D1-structure.md) | "D1 · Structure", option E, "Rail and list" |
+| D2, the look and the motion | Decided | D2-1 to D2-10 | [D2-look-and-motion.md](D2-look-and-motion.md) | Look 2 and motion 2, the prototype's defaults everywhere |
+| D3, what a bot does | Decided | D3-1 to D3-15 | [D3-modes.md](D3-modes.md) | "D3 · What a bot does", option A |
+| D9, server presets | Decided | D9-1 to D9-14 | [D9-presets.md](D9-presets.md) | "D9 · Presets" |
+| D6, the first run | Decided | D6-1 to D6-31 | [D6-setup.md](D6-setup.md) | "D6 · First run" |
+| D4, the bot's page | Decided | D4-1 to D4-13 | [D4-bot-page.md](D4-bot-page.md) | "D4 · The bot's page", option C |
+| D5, the chat | Decided. What the design track settled itself is listed under D5 and can still be objected to | D5-1 to D5-17 | [D5-chat.md](D5-chat.md) | "D5 · Chat" |
+| D7, the live view and playing as a bot | Built in three pictures and two ways of playing, tried by nobody but the design track. Not decided | None yet | [D7-view-and-takeover.md](D7-view-and-takeover.md) | "D7 · Live view and playing" |
+| D8, Bedrock accounts | D8-1 to D8-6 are decided; the option (A or C) isn't | D8-1 to D8-6 | [D8-bedrock.md](D8-bedrock.md) | "D8 · Bedrock accounts", a small world of its own |
+
+What the build track has to deliver for all of it is in [needs.md](needs.md).
+
+### What a later decision replaced
+An entry stays where it was written. These are the ones that no longer stand as written:
+
+| Entry | What replaced it |
+|---|---|
+| T-1, Bedrock is on hold | Lifted by T-7, with T-8 and T-9 for what a Bedrock bot's first version lacks |
+| "One question at a time" | T-10: all open questions at once |
+| Coders and reviewers in panes, long checks before a hand-over | T-10: the design track builds itself, and checks for 15 minutes at most |
+| D5-5's first sentence, "the server wrote the line for certain" | D5-17: a filled chip means the line looks exactly like the server's own message |
+| The design track's reading of D3-12, "a payout's receiver and amount are Manage's in every view" | D5-11: in the chat everyone who sees the bot reads them |
+| D9-7's "a line the server's chat formats class as the server's own" (a reading) | D5-7: no kind of line acts; the build track's guard for a payout's reply is a declared whole line in the payout's own window |
+| D6-23's limit, changed in the person's row | D5-16: changed in a sheet for the person |
+| D4-2, the live view's room | Left to D7, which isn't decided |
+| D6's texts that name "Minecraft: Java Edition" for playing as a bot | Unchanged for a Java bot; a Bedrock bot offers no playing in its first version (T-9) |
 
 ## For the whole track
 
