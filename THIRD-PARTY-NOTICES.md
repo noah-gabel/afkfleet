@@ -1,6 +1,6 @@
 # Third-party notices
 
-The desktop app bundles the two fonts below. Each is licensed under the SIL Open Font License 1.1, whose text follows, as its package ships it. One source file is adapted from azalea, under the MIT License: its notice is the last section. afkfleet's own license is in `LICENSE`.
+The desktop app bundles the two fonts below. Each is licensed under the SIL Open Font License 1.1, whose text follows, as its package ships it. One source file is adapted from azalea, under the MIT License: its notice is the last section. The translator's image carries ViaProxy, with the libraries in it, and a Java runtime: what they are, under which licenses and where their source is stands in `translator/NOTICES.md`, which is in that image too. afkfleet's own license is in `LICENSE`.
 
 IBM's upstream release of IBM Plex reserves the font name "Plex". afkfleet ships Fontsource's packages unchanged, neither subsetting nor renaming them.
 

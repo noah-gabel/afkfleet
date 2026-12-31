@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ViaProxy's log in the image (ADR-0067, part A), in the place of the file inside its jar: that one also
+  writes two files into logs/, of which one grows to 200 MB five times over and the other is never deleted.
+  Here nothing writes a file. The one output goes to the keeper, which reads each line and shows none of
+  them (keeper/src/lines.rs): LEVEL|Logger|the class of the fault behind it|words, always on one line.
+-->
+<Configuration status="OFF">
+    <Appenders>
+        <Console name="Keeper" target="SYSTEM_OUT">
+            <PatternLayout charset="UTF-8"
+                pattern="%level|%logger{1}|%replace{%rEx{1}}{(?s)[:\s].*}{}|%enc{%msg}{CRLF}%n"/>
+        </Console>
+    </Appenders>
+    <Loggers>
+        <Root level="info">
+            <AppenderRef ref="Keeper"/>
+        </Root>
+    </Loggers>
+</Configuration>

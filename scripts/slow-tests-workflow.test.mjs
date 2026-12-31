@@ -102,6 +102,7 @@ describe("the Slow tests workflow's triggers", () => {
       '      - "deploy/**"',
       '      - "!deploy/docker/shots.Dockerfile*"',
       '      - ".dockerignore"',
+      '      - "translator/**"',
       '      - "harness/**"',
       '      - "scripts/harness-pins.mjs"',
       '      - "crates/fleet-agent/tests/slow_compose/**"',
@@ -129,6 +130,8 @@ describe("the Slow tests workflow's triggers", () => {
       "deploy/setup.sh",
       "deploy/dev/agent.compose.toml",
       ".dockerignore",
+      "translator/keeper/src/main.rs",
+      "translator/plugin/viaproxy.yml",
       "harness/paper/plugin/plugin.yml",
       "harness/paper/server/start.sh",
       "scripts/harness-pins.mjs",
@@ -229,6 +232,7 @@ describe("the Slow tests workflow's job", () => {
       "deploy/docker/agent.Dockerfile",
       "deploy/docker/paper.Dockerfile",
       "deploy/docker/server.Dockerfile",
+      "deploy/docker/translator.Dockerfile",
     ]);
     assert.deepEqual([...new Set(scripts)], ["scripts/harness-pins.mjs"]);
     for (const file of [...named, ...scripts]) {
@@ -238,5 +242,12 @@ describe("the Slow tests workflow's job", () => {
     // root, cut down by .dockerignore to the manifests, the toolchain file and the crates.
     assert.ok(lines.some((line) => line.endsWith("--tag afkfleet-paper:test harness/paper")));
     assert.equal(starts("harness/paper/server/server.properties", PATHS), true);
+    // The translator's image is built from its own folder.
+    assert.ok(
+      lines.some(
+        (line) => line.includes("--tag afkfleet-translator:dev ") && line.endsWith(" translator"),
+      ),
+    );
+    assert.equal(starts("translator/keeper/Cargo.toml", PATHS), true);
   });
 });

@@ -70,6 +70,9 @@ jobs:
         with:
           tool: just@${{ env.JUST_VERSION }}
       - run: just clippy
+      # The translator's keeper, a crate beside the workspace (ADR-0067): formatting, clippy,
+      # docs and tests, a few seconds.
+      - run: just translator-check
 
   docs:
     name: docs

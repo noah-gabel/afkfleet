@@ -1,0 +1,10 @@
+# The context of deploy/docker/translator.Dockerfile: exactly what the image's build reads.
+*
+!plugin/
+!keeper/Cargo.toml
+!keeper/Cargo.lock
+!keeper/src/
+!planted/
+!log4j2.xml
+!NOTICES.md
+!viabedrock.yml

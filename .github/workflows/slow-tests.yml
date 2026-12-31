@@ -4,7 +4,7 @@
 # them before a push any more: `just quick` leaves them to this workflow. They need
 # Docker, take over an hour and contact Mojang's session server, so they are never a
 # required check (ADR-0011), and a pull request they don't run on is never blocked. Since Phase 12 they
-# also build both production images, cold, for the stack's smoke tests and run
+# also build the production images, cold, for the stack's smoke tests and run
 # those and the SFTP account's test (ADR-0022, S19), hence the longer timeout. Since
 # Phase 16 they also run the long run against the Paper harness, in parts (P16.18, ADR-0054).
 # Third-party actions are pinned to full commit SHAs (version in the comment), as
@@ -24,11 +24,13 @@ on:
       - "spikes/toolchain-check/Cargo.toml"
       - "rust-toolchain.toml"
       # The container files: every Dockerfile, compose file, config and script the
-      # tests' containers are built from or run with, and the two images' build
+      # tests' containers are built from or run with, and the images' build
       # context. The screenshots' image is the Screenshots workflow's alone.
       - "deploy/**"
       - "!deploy/docker/shots.Dockerfile*"
       - ".dockerignore"
+      # The translator's image is built from its own folder.
+      - "translator/**"
       # The Paper harness and the check of its Dockerfile's pins.
       - "harness/**"
       - "scripts/harness-pins.mjs"

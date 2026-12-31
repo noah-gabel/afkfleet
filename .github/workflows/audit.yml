@@ -51,7 +51,7 @@ jobs:
           tool: just@${{ env.JUST_VERSION }}
       - run: just ui-audit
 
-  # OS-level CVEs in the pinned base images (ADR-0014; ADR-0022, S13, U12): both images built on
+  # OS-level CVEs in the pinned base images (ADR-0014; ADR-0022, S13, U12): the three images built on
   # each architecture and scanned by Grype, pinned to its newest release at least 7 days old and
   # checked against its SHA-256 (GitHub's immutable-release digest, cross-checked with the
   # project's checksums file). It writes nothing; a digest bump stays a pull request of its own.

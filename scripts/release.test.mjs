@@ -212,13 +212,24 @@ describe("release guard", () => {
 });
 
 /** Each image's ID, as `docker image inspect --format {{.Id}}` gives it. */
-const ID = { "afkfleet-server": DIGEST(7), "afkfleet-agent": DIGEST(8) };
+const ID = {
+  "afkfleet-server": DIGEST(7),
+  "afkfleet-agent": DIGEST(8),
+  "afkfleet-translator": DIGEST("a"),
+};
+
+/** The lines a build job records them in. */
+const ID_LINES = `afkfleet-server=${DIGEST(7)}\nafkfleet-agent=${DIGEST(8)}\nafkfleet-translator=${DIGEST("a")}\n`;
 
 /** The `:dev` images `just images` and `just test-stack` left. */
-const DEV = { "afkfleet-server": "afkfleet-server:dev", "afkfleet-agent": "afkfleet-agent:dev" };
+const DEV = {
+  "afkfleet-server": "afkfleet-server:dev",
+  "afkfleet-agent": "afkfleet-agent:dev",
+  "afkfleet-translator": "afkfleet-translator:dev",
+};
 
 /** The images by their IDs, as a load leaves them. */
-const BY_ID = { "afkfleet-server": ID["afkfleet-server"], "afkfleet-agent": ID["afkfleet-agent"] };
+const BY_ID = ID;
 
 /**
  * Images of `arch` at `references`, labelled for the release (with `labels` over it), each with
@@ -246,15 +257,12 @@ function images(arch, references, labels = {}) {
 
 /** The IDs file a build job leaves in `dir`. */
 function recorded(dir, arch = "arm64", text = undefined) {
-  writeFileSync(
-    path.join(dir, `images-${arch}.txt`),
-    text ?? `afkfleet-server=${ID["afkfleet-server"]}\nafkfleet-agent=${ID["afkfleet-agent"]}\n`,
-  );
+  writeFileSync(path.join(dir, `images-${arch}.txt`), text ?? ID_LINES);
   return dir;
 }
 
 describe("release save", () => {
-  it("saves both tested images by their IDs, once checked, and records the IDs", () => {
+  it("saves the three tested images by their IDs, once checked, and records the IDs", () => {
     const dir = folder();
 
     const result = run(dir, ["save", "arm64", dir], images("arm64", DEV), RELEASE_ENV);
@@ -265,12 +273,10 @@ describe("release save", () => {
       [
         `docker save --output ${path.join(dir, "afkfleet-server.tar")} ${ID["afkfleet-server"]}`,
         `docker save --output ${path.join(dir, "afkfleet-agent.tar")} ${ID["afkfleet-agent"]}`,
+        `docker save --output ${path.join(dir, "afkfleet-translator.tar")} ${ID["afkfleet-translator"]}`,
       ],
     );
-    assert.equal(
-      readFileSync(path.join(dir, "images-arm64.txt"), "utf8"),
-      `afkfleet-server=${ID["afkfleet-server"]}\nafkfleet-agent=${ID["afkfleet-agent"]}\n`,
-    );
+    assert.equal(readFileSync(path.join(dir, "images-arm64.txt"), "utf8"), ID_LINES);
   });
 
   it("refuses an image of another platform, not labelled for this release, or without an ID, saving nothing", () => {
@@ -310,7 +316,7 @@ describe("release save", () => {
 });
 
 describe("release load", () => {
-  /** Answers for loading both tarballs from `dir`, each naming `ids[name]`. */
+  /** Answers for loading the three tarballs from `dir`, each naming `ids[name]`. */
   function loads(dir, ids = ID) {
     return Object.keys(ID).map((name) => ({
       when: `docker load --input ${path.join(dir, `${name}.tar`)}`,
@@ -334,6 +340,7 @@ describe("release load", () => {
       [
         `docker load --input ${path.join(dir, "afkfleet-server.tar")}`,
         `docker load --input ${path.join(dir, "afkfleet-agent.tar")}`,
+        `docker load --input ${path.join(dir, "afkfleet-translator.tar")}`,
       ],
     );
     assert.ok(!result.calls.some((call) => /docker (login|push|tag)/.test(call)));
@@ -367,7 +374,8 @@ describe("release load", () => {
   it("refuses an IDs file that isn't exactly one well-formed ID per image", () => {
     for (const text of [
       `afkfleet-server=${ID["afkfleet-server"]}\n`,
-      `afkfleet-server=${ID["afkfleet-server"]}\nafkfleet-agent=sha256:abc\n`,
+      `afkfleet-server=${ID["afkfleet-server"]}\nafkfleet-agent=${ID["afkfleet-agent"]}\n`,
+      ID_LINES.replace(DIGEST("a"), "sha256:abc"),
     ]) {
       const dir = recorded(folder(), "arm64", text);
 
@@ -400,9 +408,15 @@ describe("release push", () => {
       when: "docker image inspect --format {{json .RepoDigests}} ghcr.io/owner/afkfleet-agent:0.2.0-arm64",
       stdout: `["ghcr.io/owner/afkfleet-agent@${DIGEST(2)}"]\n`,
     },
+    {
+      when: "docker image inspect --format {{json .RepoDigests}} ghcr.io/owner/afkfleet-translator:0.2.0-arm64",
+      stdout: `["ghcr.io/owner/afkfleet-translator@${DIGEST("b")}"]\n`,
+    },
   ];
+  /** The lines a push job records those digests in. */
+  const PUSHED_LINES = `afkfleet-server=${DIGEST(1)}\nafkfleet-agent=${DIGEST(2)}\nafkfleet-translator=${DIGEST("b")}\n`;
 
-  it("pushes both loaded images by their IDs, once each tag is free, and records their digests", () => {
+  it("pushes the three loaded images by their IDs, once each tag is free, and records their digests", () => {
     const images = recorded(folder());
     const out = folder();
 
@@ -419,17 +433,17 @@ describe("release push", () => {
       [
         "docker buildx imagetools inspect ghcr.io/owner/afkfleet-server:0.2.0-arm64",
         "docker buildx imagetools inspect ghcr.io/owner/afkfleet-agent:0.2.0-arm64",
+        "docker buildx imagetools inspect ghcr.io/owner/afkfleet-translator:0.2.0-arm64",
         `docker tag ${ID["afkfleet-server"]} ghcr.io/owner/afkfleet-server:0.2.0-arm64`,
         "docker push ghcr.io/owner/afkfleet-server:0.2.0-arm64",
         `docker tag ${ID["afkfleet-agent"]} ghcr.io/owner/afkfleet-agent:0.2.0-arm64`,
         "docker push ghcr.io/owner/afkfleet-agent:0.2.0-arm64",
+        `docker tag ${ID["afkfleet-translator"]} ghcr.io/owner/afkfleet-translator:0.2.0-arm64`,
+        "docker push ghcr.io/owner/afkfleet-translator:0.2.0-arm64",
       ],
     );
     assert.ok(!result.calls.some((call) => call.includes(":dev")), "never the :dev tags");
-    assert.equal(
-      readFileSync(path.join(out, "digests-arm64.txt"), "utf8"),
-      `afkfleet-server=${DIGEST(1)}\nafkfleet-agent=${DIGEST(2)}\n`,
-    );
+    assert.equal(readFileSync(path.join(out, "digests-arm64.txt"), "utf8"), PUSHED_LINES);
   });
 
   it("counts a tag the registry won't let it read as absent: pushing it needs more than reading", () => {
@@ -514,10 +528,7 @@ describe("release push", () => {
       /push 1 of 3 of ghcr\.io\/owner\/afkfleet-agent:0\.2\.0-arm64 failed: unknown blob/,
     );
     assert.match(result.out, /Mounted from owner\/afkfleet-server/);
-    assert.equal(
-      readFileSync(path.join(out, "digests-arm64.txt"), "utf8"),
-      `afkfleet-server=${DIGEST(1)}\nafkfleet-agent=${DIGEST(2)}\n`,
-    );
+    assert.equal(readFileSync(path.join(out, "digests-arm64.txt"), "utf8"), PUSHED_LINES);
   });
 
   it("gives up after three failed pushes of one image, with the last error, and writes no digests", () => {
@@ -542,10 +553,12 @@ describe("release push", () => {
   });
 
   it("never pushes again over a tag a failed push left, or one it can't check", () => {
+    // Each image's tag is checked once before the first push.
+    const free = { ...notFound, times: Object.keys(ID).length };
     const left = run(
       folder(),
       ["push", "arm64", recorded(folder()), folder()],
-      [unknownBlob, { ...notFound, times: 2 }, ...present, ...pushed],
+      [unknownBlob, free, ...present, ...pushed],
       RELEASE_ENV,
     );
     const unknown = run(
@@ -553,7 +566,7 @@ describe("release push", () => {
       ["push", "arm64", recorded(folder()), folder()],
       [
         unknownBlob,
-        { ...notFound, times: 2 },
+        free,
         { when: "docker buildx imagetools inspect", status: 1, stderr: "connection reset\n" },
         ...present,
         ...pushed,
@@ -669,11 +682,11 @@ describe("release merge", () => {
   function digests(dir) {
     writeFileSync(
       path.join(dir, "digests-arm64.txt"),
-      `afkfleet-server=${DIGEST(1)}\nafkfleet-agent=${DIGEST(2)}\n`,
+      `afkfleet-server=${DIGEST(1)}\nafkfleet-agent=${DIGEST(2)}\nafkfleet-translator=${DIGEST("b")}\n`,
     );
     writeFileSync(
       path.join(dir, "digests-amd64.txt"),
-      `afkfleet-server=${DIGEST(3)}\nafkfleet-agent=${DIGEST(4)}\n`,
+      `afkfleet-server=${DIGEST(3)}\nafkfleet-agent=${DIGEST(4)}\nafkfleet-translator=${DIGEST("c")}\n`,
     );
     return dir;
   }
@@ -708,18 +721,25 @@ describe("release merge", () => {
       { when: "docker buildx version", stdout: `${BUILDX}\n` },
       platform(`afkfleet-server@${DIGEST(1)}`, "arm64"),
       platform(`afkfleet-agent@${DIGEST(2)}`, "arm64"),
+      platform(`afkfleet-translator@${DIGEST("b")}`, "arm64"),
       platform(`afkfleet-server@${DIGEST(3)}`, "amd64"),
       platform(`afkfleet-agent@${DIGEST(4)}`, "amd64"),
+      platform(`afkfleet-translator@${DIGEST("c")}`, "amd64"),
       manifest("afkfleet-server:0.2.0-arm64", DIGEST(1)),
       manifest("afkfleet-agent:0.2.0-arm64", DIGEST(2)),
+      manifest("afkfleet-translator:0.2.0-arm64", DIGEST("b")),
       manifest("afkfleet-server:0.2.0-amd64", DIGEST(3)),
       manifest("afkfleet-agent:0.2.0-amd64", DIGEST(4)),
+      manifest("afkfleet-translator:0.2.0-amd64", DIGEST("c")),
       absent("afkfleet-server"),
       absent("afkfleet-agent"),
+      absent("afkfleet-translator"),
       index("afkfleet-server", DIGEST(1), DIGEST(3)),
       index("afkfleet-agent", DIGEST(2), DIGEST(4)),
+      index("afkfleet-translator", DIGEST("b"), DIGEST("c")),
       manifest("afkfleet-server:0.2.0", DIGEST(5)),
       manifest("afkfleet-agent:0.2.0", DIGEST(6)),
+      manifest("afkfleet-translator:0.2.0", DIGEST("d")),
       {
         when: "docker buildx imagetools inspect",
         anonymous: true,
@@ -745,8 +765,15 @@ describe("release merge", () => {
         "docker buildx imagetools create --tag ghcr.io/owner/afkfleet-agent:0.2.0",
         `ghcr.io/owner/afkfleet-agent@${DIGEST(2)} ghcr.io/owner/afkfleet-agent@${DIGEST(4)}`,
       ].join(" "),
+      [
+        "docker buildx imagetools create --tag ghcr.io/owner/afkfleet-translator:0.2.0",
+        `ghcr.io/owner/afkfleet-translator@${DIGEST("b")} ghcr.io/owner/afkfleet-translator@${DIGEST("c")}`,
+      ].join(" "),
     ]);
-    assert.equal(result.outputs, `server_digest=${DIGEST(5)}\nagent_digest=${DIGEST(6)}\n`);
+    assert.equal(
+      result.outputs,
+      `server_digest=${DIGEST(5)}\nagent_digest=${DIGEST(6)}\ntranslator_digest=${DIGEST("d")}\n`,
+    );
   });
 
   it("gives an index no annotation: a list of Docker manifests can't carry one (ADR-0047)", () => {
@@ -892,11 +919,13 @@ describe("release merge", () => {
   });
 
   it("refuses digests files that aren't exactly one well-formed digest per image", () => {
+    const two = `afkfleet-server=${DIGEST(1)}\nafkfleet-agent=${DIGEST(2)}\n`;
     const bad = [
-      `afkfleet-server=${DIGEST(1)}\n`,
-      `afkfleet-server=${DIGEST(1)}\nafkfleet-agent=sha256:abc\n`,
-      `afkfleet-server=${DIGEST(1)}\nafkfleet-agent=${DIGEST(2)}\nafkfleet-other=${DIGEST(3)}\n`,
-      `afkfleet-server=${DIGEST(1)}\nafkfleet-server=${DIGEST(2)}\n`,
+      two,
+      `${two}afkfleet-translator=sha256:abc\n`,
+      `${two}afkfleet-other=${DIGEST(3)}\n`,
+      `${two}afkfleet-translator=${DIGEST("b")}\nafkfleet-other=${DIGEST(3)}\n`,
+      `${two}afkfleet-agent=${DIGEST(3)}\n`,
     ];
 
     for (const [index, text] of bad.entries()) {
@@ -928,6 +957,10 @@ describe("release merge", () => {
           when: "docker buildx imagetools inspect ghcr.io/owner/afkfleet-agent:0.2.0",
           anonymous: true,
         },
+        {
+          when: "docker buildx imagetools inspect ghcr.io/owner/afkfleet-translator:0.2.0",
+          anonymous: true,
+        },
       ]),
       RELEASE_ENV,
     );
@@ -935,18 +968,22 @@ describe("release merge", () => {
     assert.deepEqual(privately.anonymous, [
       "docker buildx imagetools inspect ghcr.io/owner/afkfleet-server:0.2.0",
       "docker buildx imagetools inspect ghcr.io/owner/afkfleet-agent:0.2.0",
+      "docker buildx imagetools inspect ghcr.io/owner/afkfleet-translator:0.2.0",
     ]);
     assert.equal(privately.code, 0, privately.err);
     assert.match(privately.out, /^::warning::.*afkfleet-server.*Public/m);
+    assert.match(privately.out, /^::warning::.*afkfleet-translator.*Public/m);
     assert.equal(publicly.code, 0, publicly.err);
     assert.doesNotMatch(publicly.out, /::warning::/);
   });
 });
 
 describe("release notes", () => {
+  const INDEXES = { server: DIGEST(5), agent: DIGEST(6), translator: DIGEST("d") };
+
   it("are the approved body, with the host's files, the runbook at the tag and the images by digest", () => {
     assert.equal(
-      notes({ version: "0.2.0", owner: "owner", server: DIGEST(5), agent: DIGEST(6) }),
+      notes({ version: "0.2.0", owner: "owner", ...INDEXES }),
       [
         "afkfleet 0.2.0",
         "",
@@ -957,6 +994,7 @@ describe("release notes", () => {
         "Server images:",
         `  ghcr.io/owner/afkfleet-server:0.2.0@${DIGEST(5)}`,
         `  ghcr.io/owner/afkfleet-agent:0.2.0@${DIGEST(6)}`,
+        `  ghcr.io/owner/afkfleet-translator:0.2.0@${DIGEST("d")}`,
         "SHA-256 of every file: SHA256SUMS",
         "",
       ].join("\n"),
@@ -964,16 +1002,16 @@ describe("release notes", () => {
   });
 
   it("print through the command line, and refuse a malformed digest", () => {
-    const result = run(folder(), ["notes", "0.2.0", DIGEST(5), DIGEST(6)]);
-    const malformed = run(folder(), ["notes", "0.2.0", DIGEST(5), "sha256:xyz"]);
+    const result = run(folder(), ["notes", "0.2.0", DIGEST(5), DIGEST(6), DIGEST("d")]);
+    const malformed = run(folder(), ["notes", "0.2.0", DIGEST(5), DIGEST(6), "sha256:xyz"]);
+    const missing = run(folder(), ["notes", "0.2.0", DIGEST(5), DIGEST(6)]);
 
     assert.equal(result.code, 0, result.err);
-    assert.equal(
-      result.out,
-      notes({ version: "0.2.0", owner: "owner", server: DIGEST(5), agent: DIGEST(6) }),
-    );
-    assert.equal(malformed.code, 2);
-    assert.equal(malformed.out, "");
+    assert.equal(result.out, notes({ version: "0.2.0", owner: "owner", ...INDEXES }));
+    for (const refused of [malformed, missing]) {
+      assert.equal(refused.code, 2);
+      assert.equal(refused.out, "");
+    }
   });
 });
 

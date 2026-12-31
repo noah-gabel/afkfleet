@@ -3,16 +3,17 @@
 // artifact. It imports only Node's own modules: the job checks out this file, deploy/, LICENSE and
 // Cargo.toml, and nothing else.
 //
-//   node scripts/deploy-bundle.mjs <X.Y.Z> <created> <server digest> <agent digest> <out dir>
+//   node scripts/deploy-bundle.mjs <X.Y.Z> <created> <server digest> <agent digest>
+//     <translator digest> <out dir>
 //
 // It writes `<out dir>/afkfleet-deploy-X.Y.Z.tar.gz`, never over a file, and prints its SHA-256
 // and name on stdout, as SHA256SUMS lists them. The archive holds the production files alone, at
 // its root (an operator unpacks it into the folder that holds compose.yaml), and RELEASE:
-// - `version=`, `updates_from=` (Cargo.toml's `[workspace.metadata.afkfleet]`), the two images
+// - `version=`, `updates_from=` (Cargo.toml's `[workspace.metadata.afkfleet]`), the three images
 //   by their index digests, and `file=<sha256>  <name>` for every other file, which
 //   `sh setup.sh fetch` checks before it renames anything into place;
 // - every `image: ${AFKFLEET_SERVER_IMAGE:?…}` line becomes `${AFKFLEET_SERVER_IMAGE:-<the
-//   release's image>}` (the agent's alike), so `.env` needs no image line; the repository's files
+//   release's image>}` (the agent's and the translator's alike), so `.env` needs no image line; the repository's files
 //   keep `:?`, so the smoke tests still name `:dev` in their `.env`.
 //
 // Reproducible: the tar is a ustar of our own, its entries in byte order, 0:0 with no names,
@@ -40,6 +41,7 @@ export const BUNDLE_FILES = [
   ["Caddyfile", "deploy/Caddyfile"],
   ["LICENSE", "LICENSE"],
   ["compose.agent.yaml", "deploy/compose.agent.yaml"],
+  ["compose.bedrock.yaml", "deploy/compose.bedrock.yaml"],
   ["compose.caddy.yaml", "deploy/compose.caddy.yaml"],
   ["compose.edge.yaml", "deploy/compose.edge.yaml"],
   ["compose.grpc.yaml", "deploy/compose.grpc.yaml"],
@@ -74,9 +76,9 @@ const OWNER = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
 const CREATED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 /** The one form of an image line the bundle rewrites (S34). */
 const IMAGE_LINE =
-  /^( +)image: \$\{AFKFLEET_(SERVER|AGENT)_IMAGE:\?set AFKFLEET_\2_IMAGE in \.env\}$/;
+  /^( +)image: \$\{AFKFLEET_(SERVER|AGENT|TRANSLATOR)_IMAGE:\?set AFKFLEET_\2_IMAGE in \.env\}$/;
 /** The image variables, which nothing else may mention outside a comment. */
-const IMAGE_VARIABLES = /AFKFLEET_(SERVER|AGENT)_IMAGE/;
+const IMAGE_VARIABLES = /AFKFLEET_(SERVER|AGENT|TRANSLATOR)_IMAGE/;
 
 /** A refusal: the bundle can't be built (exit 1). */
 class Refusal extends Error {}
@@ -138,7 +140,7 @@ export function updatesFrom(cargoToml) {
 
 /**
  * `text` of the compose file `name` with each image line's default set to the release's image
- * (`refs.server`, `refs.agent`). Any other mention of the image variables outside a comment is
+ * (`refs.server`, `refs.agent`, `refs.translator`). Any other mention of the image variables outside a comment is
  * refused, so no line is left that a host's `.env` would have to fill.
  */
 export function rewriteImages(text, name, refs) {
@@ -148,8 +150,7 @@ export function rewriteImages(text, name, refs) {
       const found = IMAGE_LINE.exec(line);
       if (found !== null) {
         const [, indent, which] = found;
-        const image = which === "SERVER" ? refs.server : refs.agent;
-        return `${indent}image: \${AFKFLEET_${which}_IMAGE:-${image}}`;
+        return `${indent}image: \${AFKFLEET_${which}_IMAGE:-${refs[which.toLowerCase()]}}`;
       }
       if (!line.trimStart().startsWith("#") && IMAGE_VARIABLES.test(line)) {
         throw new Refusal(
@@ -281,7 +282,15 @@ function checkListedFolders(root) {
  * The bundle for `version` from `root`'s files: { name, bytes, release }, `release` being
  * RELEASE's text. Refuses a version other than Cargo.toml's, and anything the module docs say.
  */
-export function buildBundle({ root, version, created, serverDigest, agentDigest, owner }) {
+export function buildBundle({
+  root,
+  version,
+  created,
+  serverDigest,
+  agentDigest,
+  translatorDigest,
+  owner,
+}) {
   const cargoToml = readFileSync(path.join(root, "Cargo.toml"), "utf8");
   if (workspaceVersion(cargoToml) !== version) {
     throw new Refusal(`${version} isn't the workspace's version in Cargo.toml`);
@@ -291,6 +300,7 @@ export function buildBundle({ root, version, created, serverDigest, agentDigest,
   const refs = {
     server: `ghcr.io/${owner}/afkfleet-server:${version}@${serverDigest}`,
     agent: `ghcr.io/${owner}/afkfleet-agent:${version}@${agentDigest}`,
+    translator: `ghcr.io/${owner}/afkfleet-translator:${version}@${translatorDigest}`,
   };
   const files = BUNDLE_FILES.map(([name, source]) => {
     let bytes = readShipped(root, source);
@@ -301,7 +311,7 @@ export function buildBundle({ root, version, created, serverDigest, agentDigest,
       const set = bytes
         .toString("utf8")
         .split("\n")
-        .find((line) => /^AFKFLEET_(SERVER|AGENT)_IMAGE=/.test(line));
+        .find((line) => /^AFKFLEET_(SERVER|AGENT|TRANSLATOR)_IMAGE=/.test(line));
       if (set !== undefined) {
         throw new Refusal(`env.example sets ${set.split("=")[0]}: the bundle's images are its own`);
       }
@@ -314,6 +324,7 @@ export function buildBundle({ root, version, created, serverDigest, agentDigest,
     `updates_from=${from}`,
     `server_image=${refs.server}`,
     `agent_image=${refs.agent}`,
+    `translator_image=${refs.translator}`,
     ...files.map(({ name, data }) => `file=${sha256(data)}  ${name}`),
     "",
   ].join("\n");
@@ -334,12 +345,12 @@ export function buildBundle({ root, version, created, serverDigest, agentDigest,
 /** The command; answers its exit code. `io`: { env, root, out, err }. */
 export function main(args, io) {
   try {
-    if (args.length !== 5) {
+    if (args.length !== 6) {
       throw new Usage(
-        "usage: node scripts/deploy-bundle.mjs <X.Y.Z> <created> <server digest> <agent digest> <out dir>",
+        "usage: node scripts/deploy-bundle.mjs <X.Y.Z> <created> <server digest> <agent digest> <translator digest> <out dir>",
       );
     }
-    const [version, created, serverDigest, agentDigest, out] = args;
+    const [version, created, serverDigest, agentDigest, translatorDigest, out] = args;
     const owner = (io.env.GITHUB_REPOSITORY_OWNER ?? "").toLowerCase();
     if (!VERSION.test(version)) {
       throw new Usage(`${version} isn't X.Y.Z`);
@@ -347,7 +358,7 @@ export function main(args, io) {
     if (!CREATED.test(created) || Number.isNaN(Date.parse(created))) {
       throw new Usage(`${created} isn't the guard's created time (YYYY-MM-DDTHH:MM:SSZ)`);
     }
-    if (!DIGEST.test(serverDigest) || !DIGEST.test(agentDigest)) {
+    if (![serverDigest, agentDigest, translatorDigest].every((digest) => DIGEST.test(digest))) {
       throw new Usage("each digest must be sha256:<64 hex>");
     }
     if (!OWNER.test(owner)) {
@@ -359,6 +370,7 @@ export function main(args, io) {
       created,
       serverDigest,
       agentDigest,
+      translatorDigest,
       owner,
     });
     try {

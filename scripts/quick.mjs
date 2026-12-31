@@ -13,6 +13,8 @@
 //   4. clippy and nextest for the workspace crates that changed and for every crate that depends
 //      on one of them, with `just clippy`'s flags and `just test`'s profile, so green here means
 //      for those crates what it means in `just check`.
+//   5. `just translator-check` when the translator's keeper changed: a crate beside the
+//      workspace, which cargo's graph of the workspace doesn't hold.
 //
 // Which crate a file belongs to and who depends on whom come from `cargo metadata` (offline, the
 // workspace's members alone), never from a list here. A crate that changed reaches the crates
@@ -156,6 +158,9 @@ function isFrontend(file) {
   );
 }
 
+/** The translator's keeper, a crate of its own beside the workspace (ADR-0067). */
+const KEEPER = "translator/keeper/";
+
 /**
  * What the changed `files` (paths from the root, as git names them) ask for, given the
  * workspace's `crates`:
@@ -163,8 +168,8 @@ function isFrontend(file) {
  * - `changed`: the crates that hold one, and `reached`: the crates that depend on those;
  * - `every`: the changed files that mean every crate (then `changed` and `reached` are all);
  * - `crates`: the ones to check, without `exclude`'s, and `excluded`: the ones left out by it;
- * - `outside`: how many files lie outside every crate, and `frontend`: whether one is the
- *   frontend's.
+ * - `outside`: how many files lie outside every crate, `frontend`: whether one is the
+ *   frontend's, and `keeper`: whether one is the translator's keeper's.
  */
 export function plan(files, crates, { exclude = [] } = {}) {
   const every = files.filter((file) => EVERY_CRATE.includes(file));
@@ -182,6 +187,7 @@ export function plan(files, crates, { exclude = [] } = {}) {
     excluded: all.filter((name) => wanted.includes(name) && exclude.includes(name)),
     outside: owners.filter((name) => name === null).length,
     frontend: files.some(isFrontend),
+    keeper: files.some((file) => file.startsWith(KEEPER)),
   };
 }
 
@@ -237,6 +243,15 @@ export function steps(planned, { exclude = [], justfile = readJustfile() } = {})
       throw new Error("the test recipe changed its shape: scripts/quick.mjs must follow it");
     }
     list.push({ name: "the tests", line: `cargo nextest run ${chosen}` });
+  }
+  if (planned.keeper) {
+    const keeper = recipeBody("translator-check", justfile);
+    if (keeper.length === 0 || !keeper.every((line) => line.includes(`${KEEPER}Cargo.toml`))) {
+      throw new Error(
+        "the translator-check recipe changed its shape: scripts/quick.mjs must follow it",
+      );
+    }
+    list.push({ name: "the translator's keeper", line: "just translator-check" });
   }
   return list;
 }

@@ -252,6 +252,7 @@ describe("plan", () => {
       excluded: [],
       outside: 0,
       frontend: false,
+      keeper: false,
     });
     assert.equal(selection(planned), "-p fleet-fuzz");
   });
@@ -346,6 +347,7 @@ describe("plan", () => {
       excluded: [],
       outside: 0,
       frontend: false,
+      keeper: false,
     });
     assert.deepEqual(steps(planned), []);
   });
@@ -393,7 +395,11 @@ describe("steps", () => {
       "cargo clippy -p fleet-agent -p fleet-mc -p fleet-fuzz --all-targets --all-features -- -D warnings",
       "cargo nextest run -p fleet-agent -p fleet-mc -p fleet-fuzz",
     ]);
-    assert.deepEqual(recipeBody("fmt"), ["cargo fmt --all", "pnpm exec biome format --write ."]);
+    assert.deepEqual(recipeBody("fmt"), [
+      "cargo fmt --all",
+      "cargo fmt --manifest-path translator/keeper/Cargo.toml",
+      "pnpm exec biome format --write .",
+    ]);
   });
 
   it("run no cargo check when no crate changed, and the frontend's check for the frontend", () => {
@@ -408,6 +414,39 @@ describe("steps", () => {
       "just scripts-test",
     ]);
     assert.equal(recipeBody("ui-check")[0], "pnpm exec biome ci .", "ui-check runs biome itself");
+  });
+
+  // The keeper is a crate beside the workspace: no `-p` reaches it, its own recipe does.
+  it("run the keeper's own check when the translator's keeper changed, and only then", () => {
+    const keeper = plan(["translator/keeper/src/main.rs"], CRATES);
+
+    assert.deepEqual([keeper.crates, keeper.keeper, keeper.outside], [[], true, 1]);
+    assert.deepEqual(lines(keeper), [
+      ...recipeBody("fmt"),
+      "pnpm exec biome ci .",
+      "just scripts-test",
+      "just translator-check",
+    ]);
+    assert.equal(
+      lines(plan(["crates/fleet-mc/src/lib.rs"], CRATES))
+        .at(-1)
+        .startsWith("cargo"),
+      true,
+    );
+    for (const file of [
+      "translator/plugin/viaproxy.yml",
+      "translator/README.md",
+      "translatorx/keeper/a",
+    ]) {
+      assert.equal(plan([file], CRATES).keeper, false, file);
+    }
+    assert.ok(
+      recipeBody("translator-check").every((line) => line.includes("translator/keeper/Cargo.toml")),
+    );
+    const other = {
+      justfile: readJustfile().replace("translator-check:", "translator-check:\n    just x"),
+    };
+    assert.throws(() => steps(keeper, other), /the translator-check recipe changed its shape/);
   });
 
   // What `just check` runs for the whole workspace, quick runs for the crates it picked: the

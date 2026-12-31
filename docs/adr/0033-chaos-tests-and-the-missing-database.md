@@ -120,7 +120,7 @@ Both tiers check the same things, each with what it has:
 - **Worth an upstream report:** a `ROLLBACK` that fails because SQLite already rolled back leaves sqlx's depth where it was. That's the user's to file.
 
 ### The other six chaos tests: nothing
-They passed on their first run, on both architectures: the three pairs of a kill and a stop, the partition, the placement gate and the lost volume. Each takes 40 s to 3 minutes on CI's runners, the seven together about 11 minutes after the images are built. They ran there alone: Docker Desktop wasn't running on the development PC while this group was built, so `just chaos`, `just test-stack` and the `sh` tests of `setup.sh` were run by CI (the Stack workflow runs on a pull request that touches `deploy/` or the workflow itself).
+They passed on their first run, on both architectures: the three pairs of a kill and a stop, the partition, the placement gate and the lost volume. Each takes 40 s to 3 minutes on CI's runners, the seven together about 11 minutes after the images are built (an eighth came with ADR-0070: a translator out of memory dies alone). They ran there alone: Docker Desktop wasn't running on the development PC while this group was built, so `just chaos`, `just test-stack` and the `sh` tests of `setup.sh` were run by CI (the Stack workflow runs on a pull request that touches `deploy/` or the workflow itself).
 
 ### The crash cases: nothing in the server or the agent
 Every case passed against the code as it was. Each was then shown to bite with a temporary mutation of that code, reverted from git right after:

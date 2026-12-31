@@ -11,7 +11,7 @@
 format = "json"
 filter = "info"                          # chat is logged only at debug
 
-[metrics]                                # on this project's network only, never published (S10)
+[metrics]                                # on this project's network, and the translator's when it's on; never published (S10)
 bind = "0.0.0.0:9481"
 
 [control_plane]
