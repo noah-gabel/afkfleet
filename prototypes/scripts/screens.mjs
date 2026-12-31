@@ -633,9 +633,8 @@ const D4 = [
  * D5 in each of its options, by the option's letter: the chat as it opens, with somebody at another place of it,
  * where its rules are made, and what a Member and a Bedrock bot have.
  */
-const d5 = (o, chat, more = {}) => ({
+const d5 = (_, chat, more = {}) => ({
   topic: "d5",
-  o,
   who: "admin",
   ...more,
   ...(chat === undefined ? {} : { chat }),

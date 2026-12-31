@@ -250,7 +250,7 @@ export function optionsOf(topic: Topic): Values<OptionId> {
     d1: OPTIONS,
     d3: ACTIVITY_OPTIONS,
     d4: PAGE_OPTIONS,
-    d5: CHAT_OPTIONS,
+    d5: [],
     d6: [],
     d7: VIEW_OPTIONS,
     d9: [],

@@ -46,7 +46,7 @@ const expect = (isSo, what) => {
 };
 
 try {
-  await load(page, file, { topic: "d5", o: "b", w: width, t: theme });
+  await load(page, file, { topic: "d5", w: width, t: theme });
   await page.waitForTimeout(1_200);
 
   await step("the-chat-opens", async () => {
@@ -160,7 +160,7 @@ try {
     expect((await countOf("chat-line")) > 0, "no TPA request was found");
   });
   await step("forged-lines-have-no-filled-payment-chip", async () => {
-    await load(page, file, { topic: "d5", o: "b", w: width, t: theme });
+    await load(page, file, { topic: "d5", w: width, t: theme });
     await page.waitForTimeout(1_000);
     await press("room-chat");
     await make(page, "A player writes a line that looks like the server's");
@@ -179,7 +179,7 @@ try {
     );
   });
   await step("as-a-member", async () => {
-    await load(page, file, { topic: "d5", o: "b", w: width, t: theme, who: "user" });
+    await load(page, file, { topic: "d5", w: width, t: theme, who: "user" });
     await page.waitForTimeout(1_000);
     await press("room-chat");
     await app(page).locator('[data-name="chat-line"] [data-name="line"]').last().click();
@@ -189,7 +189,6 @@ try {
   await step("on-bedrock", async () => {
     await load(page, file, {
       topic: "d5",
-      o: "b",
       w: width,
       t: theme,
       chat: "edition:bedrock",
