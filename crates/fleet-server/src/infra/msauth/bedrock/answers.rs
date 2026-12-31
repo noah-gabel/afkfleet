@@ -29,7 +29,7 @@ use super::wire::{
 use crate::ports::bedrock_auth::{
     BedrockSession, BedrockSessionError, MultiplayerError, SessionHeader, SignedToken,
 };
-use crate::ports::msauth::{Endpoint, Failure, Rule, XboxRefusal, check_token};
+use crate::ports::msauth::{Endpoint, Failure, Rule, ServiceCode, XboxRefusal, check_token};
 
 /// The least time a session must have left to be worth anything.
 const LEAST_LEFT: Duration = Duration::from_secs(60);
@@ -186,10 +186,12 @@ fn service_refusal(endpoint: Endpoint, answer: &Answer) -> Failure {
     )
 }
 
-/// The failure a service's own `code` names, or else its status.
+/// The failure a service's own `code` names if it's a known one, or else its
+/// status. A code nobody knows is never kept.
 fn service_failure(endpoint: Endpoint, status: u16, code: Option<&str>) -> Failure {
-    match code.and_then(|code| code.parse().ok()) {
-        Some(code) => unexpected(endpoint, Rule::ServiceCode(code)),
+    match code.map(ServiceCode::known) {
+        Some(Some(code)) => unexpected(endpoint, Rule::ServiceCode(code)),
+        Some(None) => unexpected(endpoint, Rule::AnotherCode { status }),
         None => status_failure(endpoint, status),
     }
 }

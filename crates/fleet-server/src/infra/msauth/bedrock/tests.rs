@@ -42,6 +42,10 @@ const XSTS: &str = "afkfleet-bedrock-xsts-token";
 const USER_HASH: &str = "7351234598761234";
 const TICKET: &str = "afkfleet-bedrock-playfab-ticket";
 const PLAYER: &str = "AF1EE7B3D50C4A21";
+/// Values with the form of a service's code: an Xbox ID, and a gamertag of one
+/// word.
+const XBOX_ID: &str = "2535412345678901";
+const GAMERTAG: &str = "AfkMarkerName";
 const MINECRAFT: &str = "afkfleet-bedrock-session-token";
 const SIGNED: &str = "afkfleet-bedrock-signed.multiplayer.token";
 const DEVICE_ID: Uuid = Uuid::from_u128(0x5e2d_8c1b_9a7f_4e3d_8c6b_5a4f_3e2d_1c0b);
@@ -930,22 +934,31 @@ async fn an_account_without_a_player_is_told_apart(#[case] body: &str) {
 )]
 #[case::the_sessions(
     Step::Session,
-    r#"{"namespace":"auth","code":"BadPlayFabToken","message":"text"}"#,
-    "BadPlayFabToken"
+    r#"{"namespace":"auth","code":"NotAuthorized","message":"text"}"#,
+    "NotAuthorized"
 )]
-#[case::the_tokens(Step::Multiplayer, r#"{"code":"Forbidden"}"#, "Forbidden")]
+#[case::the_tokens(
+    Step::Multiplayer,
+    r#"{"code":"ServiceUnavailable"}"#,
+    "ServiceUnavailable"
+)]
 #[tokio::test]
-async fn another_error_of_a_service_is_a_failure_that_may_pass(
+async fn a_known_error_of_a_service_is_a_failure_that_names_it(
     #[case] step: Step,
     #[case] body: &str,
     #[case] code: &str,
 ) {
     let (error, _) = ending_at(step, Reply::Answer(403, body.to_owned())).await;
 
-    assert_eq!(
-        error.failure(),
-        unexpected(step, Rule::ServiceCode(code.parse().unwrap()))
-    );
+    let failure = error.failure();
+    let Failure::Unexpected {
+        endpoint,
+        rule: Rule::ServiceCode(named),
+    } = failure
+    else {
+        panic!("no known code: {failure}");
+    };
+    assert_eq!((endpoint, named.as_str()), (step.endpoint(), code));
 }
 
 #[rstest]
@@ -953,12 +966,29 @@ async fn another_error_of_a_service_is_a_failure_that_may_pass(
     Step::PlayFab,
     r#"{"error":"someone@example.com isn't known","errorCode":1002}"#
 )]
-#[case::playfabs_number(Step::PlayFab, r#"{"error":7,"errorCode":"x"}"#)]
+#[case::playfabs_with_a_codes_form(Step::PlayFab, r#"{"error":"AF1EE7B3D50C4A21"}"#)]
 #[case::the_sessions(Step::Session, r#"{"code":"a token: abc.def.ghi"}"#)]
-#[case::the_sessions_number(Step::Session, r#"{"code":7}"#)]
-#[case::the_tokens(Step::Multiplayer, r#"{"code":""}"#)]
+#[case::the_tokens(Step::Multiplayer, r#"{"code":"Forbidden"}"#)]
+#[case::an_empty_one(Step::Multiplayer, r#"{"code":""}"#)]
 #[tokio::test]
-async fn a_service_code_of_another_shape_leaves_the_status(#[case] step: Step, #[case] body: &str) {
+async fn a_service_code_nobody_knows_leaves_only_that_it_was_one(
+    #[case] step: Step,
+    #[case] body: &str,
+) {
+    let (error, _) = ending_at(step, Reply::Answer(403, body.to_owned())).await;
+
+    assert_eq!(
+        error.failure(),
+        unexpected(step, Rule::AnotherCode { status: 403 })
+    );
+}
+
+#[rstest]
+#[case::playfabs_number(Step::PlayFab, r#"{"error":7,"errorCode":"x"}"#)]
+#[case::the_sessions_number(Step::Session, r#"{"code":7}"#)]
+#[case::the_tokens_answer_without_one(Step::Multiplayer, r#"{"message":"text"}"#)]
+#[tokio::test]
+async fn an_error_without_a_service_code_leaves_the_status(#[case] step: Step, #[case] body: &str) {
     let (error, _) = ending_at(step, Reply::Answer(403, body.to_owned())).await;
 
     assert_eq!(error.failure(), unexpected(step, Rule::Status(403)));
@@ -1065,6 +1095,17 @@ async fn no_value_of_the_chain_reaches_a_log_at_any_level() {
                 403,
                 json!({ "error": SIGNED, "code": MINECRAFT, "errorMessage": PLAYER }).to_string(),
             ),
+            // Values that have a code's form, as a player's ID, an Xbox ID
+            // and a name without spaces do.
+            (403, json!({ "error": PLAYER, "code": PLAYER }).to_string()),
+            (
+                400,
+                json!({ "error": XBOX_ID, "code": XBOX_ID }).to_string(),
+            ),
+            (
+                404,
+                json!({ "error": GAMERTAG, "code": GAMERTAG }).to_string(),
+            ),
             (503, step.good().to_string()),
         ] {
             script_until(&fake, step);
@@ -1089,6 +1130,8 @@ async fn no_value_of_the_chain_reaches_a_log_at_any_level() {
         USER_HASH,
         TICKET,
         PLAYER,
+        XBOX_ID,
+        GAMERTAG,
         MINECRAFT,
         SIGNED,
         "5e2d8c1b-9a7f-4e3d-8c6b-5a4f3e2d1c0b",

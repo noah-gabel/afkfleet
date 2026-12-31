@@ -13,7 +13,8 @@
 //! - **It keeps everything in memory:** no database, no file, no folder.
 //! - **It prints fixed texts,** with yes or no, a range, a rounded time or a
 //!   label of our own. An error code of a service is printed only if it's a
-//!   known one. Never a token, a key, the name or the Xbox ID.
+//!   known one, any other as "another code" with the answer's status. Never a
+//!   token, a key, the name or the Xbox ID.
 //! - Every log line, at every level and from every target, is captured in
 //!   memory and searched for every value the run saw.
 //! - **Its last lines are the result** ([`conclude`]). An account that
@@ -50,7 +51,8 @@ use fleet_server::ports::bedrock_auth::{
 };
 use fleet_server::ports::msauth::{
     DeviceCode, DeviceFlow, Endpoint, Failure, MicrosoftTokens, MsAccessToken, PollInterval,
-    PollOutcome, RefreshError, RefreshToken, Rule, UserCode, VerificationUri, XboxRefusal,
+    PollOutcome, RefreshError, RefreshToken, Rule, ServiceCode, UserCode, VerificationUri,
+    XboxRefusal,
 };
 use fleet_testkit::log_capture;
 use fleet_testkit::system::{ManualClock, SeededRandom};
@@ -64,33 +66,16 @@ use crate::manual::{WAIT, Waited, describe, wait_for_answer};
 /// The environment variable the recipe says which of the game's apps in.
 const CLIENT: &str = "AFKFLEET_BEDROCK_CLIENT";
 
-/// The services' error codes that are printed: the ones in `PlayFab`'s own
-/// SDK and OAuth's that this sign-in could meet. Any other is "another
-/// code": it's a text a service chose.
-const KNOWN_CODES: [&str; 24] = [
-    "APIClientRequestRateLimitExceeded",
-    "AccountBanned",
-    "AccountDeleted",
-    "DownstreamServiceUnavailable",
-    "ExpiredXboxLiveToken",
-    "FailedLoginAttemptRateLimitExceeded",
-    "InvalidIdentityProviderId",
-    "InvalidParams",
-    "InvalidRequest",
-    "InvalidTitleId",
-    "InvalidXboxLiveToken",
-    "NotAuthorized",
-    "PlayerCreationDisabled",
-    "ServiceUnavailable",
-    "TitleDeleted",
-    "XboxInaccessible",
-    "XboxRejectedXSTSExchangeRequest",
-    "XboxServiceTooManyRequests",
-    "XboxXASSExchangeFailure",
+/// Microsoft's OAuth codes that are printed: the ones this sign-in could
+/// meet. Any other is "another code": it's a text Microsoft chose. `PlayFab`'s
+/// and Minecraft's never get here as anything but a known one
+/// ([`ServiceCode`]).
+const KNOWN_OAUTH: [&str; 6] = [
     "invalid_client",
     "invalid_request",
     "invalid_scope",
     "server_error",
+    "temporarily_unavailable",
     "unauthorized_client",
 ];
 
@@ -434,21 +419,16 @@ fn length(name: &str) -> &'static str {
     }
 }
 
-/// `failure` as a fixed text: a service's own code only if it's a known one.
+/// `failure` as a fixed text, with the status it came with where no code says
+/// more. An OAuth code is named only if it's a known one.
 fn label(failure: &Failure) -> String {
-    let Failure::Unexpected { endpoint, rule } = failure else {
-        return failure.to_string();
-    };
-    let code = match rule {
-        Rule::ServiceCode(code) => code.as_str(),
-        Rule::OAuthCode(code) => code.as_str(),
-        _ => return failure.to_string(),
-    };
-    let code = KNOWN_CODES
-        .into_iter()
-        .find(|known| *known == code)
-        .unwrap_or("another code");
-    format!("{endpoint}: {code}")
+    match failure {
+        Failure::Unexpected {
+            endpoint,
+            rule: Rule::OAuthCode(code),
+        } if !KNOWN_OAUTH.contains(&code.as_str()) => format!("{endpoint}: another code"),
+        _ => failure.to_string(),
+    }
 }
 
 fn session_label(error: &BedrockSessionError) -> String {
@@ -478,11 +458,6 @@ async fn manual_bedrock_sign_in() {
     let mut report = Report::default();
 
     check(&provider, &keys, clock.as_ref(), &mut report).await;
-    if report.failed
-        && let Some(status) = failed_status()
-    {
-        report.say(format!("the failed answer's status: {status}"));
-    }
 
     let clean = report
         .seen
@@ -495,14 +470,6 @@ async fn manual_bedrock_sign_in() {
     );
     conclude(&mut report, app);
     assert!(!report.failed, "not a pass: see RESULT above");
-}
-
-/// The HTTP status of the adapter's failed call, from its one log line: a
-/// number, which says more than "another code".
-fn failed_status() -> Option<u16> {
-    (300..600).find(|status| {
-        log_capture::count("fleet_server::infra::msauth", &format!("status={status} ")) > 0
-    })
 }
 
 // --- The tests of what it prints -----------------------------------------------
@@ -814,7 +781,7 @@ async fn the_result_without_a_player_says_what_it_means_for_an_account_that_has_
 }
 
 #[rstest]
-#[case::a_code(Rule::ServiceCode("PlayerCreationDisabled".parse().unwrap()))]
+#[case::a_code(known("PlayerCreationDisabled"))]
 #[case::a_status(Rule::Status(403))]
 #[case::an_answer_without_a_ticket(Rule::Missing("SessionTicket"))]
 #[tokio::test(start_paused = true)]
@@ -878,12 +845,12 @@ async fn a_failure_behind_the_session_is_a_failure_too() {
     &["Minecraft session: FAIL (Xbox Live refused the account: a child's account must be added to a Microsoft family)"]
 )]
 #[case::a_known_code(
-    || failure(Endpoint::PlayFabLogin, Rule::ServiceCode("PlayerCreationDisabled".parse().unwrap())).into(),
-    &["Minecraft session: FAIL (playfab login: PlayerCreationDisabled)"]
+    || failure(Endpoint::PlayFabLogin, known("PlayerCreationDisabled")).into(),
+    &["Minecraft session: FAIL (playfab login: service code PlayerCreationDisabled)"]
 )]
 #[case::another_code(
-    || failure(Endpoint::PlayFabLogin, Rule::ServiceCode(PLAYER.parse().unwrap())).into(),
-    &["Minecraft session: FAIL (playfab login: another code)"]
+    || failure(Endpoint::PlayFabLogin, Rule::AnotherCode { status: 400 }).into(),
+    &["Minecraft session: FAIL (playfab login: another code, status 400)"]
 )]
 #[case::behind_playfab(
     || failure(Endpoint::BedrockSession, Rule::Status(403)).into(),
@@ -917,6 +884,47 @@ const fn failure(endpoint: Endpoint, rule: Rule) -> Failure {
     Failure::Unexpected { endpoint, rule }
 }
 
+/// A service's known code.
+fn known(code: &str) -> Rule {
+    Rule::ServiceCode(ServiceCode::known(code).unwrap())
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_failure_is_printed_with_its_own_status() {
+    let report = run(&Scripted {
+        session: Box::new(|before| {
+            if before == 0 {
+                Ok(session())
+            } else {
+                Err(Failure::Unavailable { status: 503 }.into())
+            }
+        }),
+        token: Box::new(|before| {
+            if before == 0 {
+                Ok(())
+            } else {
+                Err(failure(
+                    Endpoint::MultiplayerToken,
+                    Rule::AnotherCode { status: 403 },
+                )
+                .into())
+            }
+        }),
+        ..Scripted::default()
+    })
+    .await;
+
+    let lines = lines(&report);
+    assert_eq!(
+        lines[4],
+        "the same device once more: FAIL (Microsoft answered with server error 503)"
+    );
+    assert_eq!(
+        lines[10],
+        "a second token from the same session: FAIL (multiplayer token: another code, status 403)"
+    );
+}
+
 #[rstest]
 #[case::declined(|| Ok(PollOutcome::Declined), "sign-in: FAIL (declined)")]
 #[case::expired(|| Ok(PollOutcome::Expired), "sign-in: FAIL (the code expired)")]
@@ -926,7 +934,7 @@ const fn failure(endpoint: Endpoint, rule: Rule) -> Failure {
 )]
 #[case::a_known_code(
     || Err(failure(Endpoint::Poll, Rule::OAuthCode("invalid_client".parse().unwrap()))),
-    "sign-in: FAIL (poll: invalid_client)"
+    "sign-in: FAIL (poll: OAuth code invalid_client)"
 )]
 #[case::another_code(
     || Err(failure(Endpoint::Poll, Rule::OAuthCode("someones_name".parse().unwrap()))),
@@ -1005,7 +1013,7 @@ async fn a_first_token_that_isnt_given_ends_the_check() {
         token: Box::new(|_| {
             Err(failure(
                 Endpoint::MultiplayerToken,
-                Rule::ServiceCode("Ab1".parse().unwrap()),
+                Rule::AnotherCode { status: 403 },
             )
             .into())
         }),
@@ -1016,7 +1024,7 @@ async fn a_first_token_that_isnt_given_ends_the_check() {
     assert!(report.failed);
     assert_eq!(
         lines(&report)[5..],
-        ["multiplayer token: FAIL (multiplayer token: another code)"]
+        ["multiplayer token: FAIL (multiplayer token: another code, status 403)"]
     );
 }
 

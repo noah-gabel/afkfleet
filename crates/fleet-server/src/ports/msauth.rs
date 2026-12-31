@@ -331,47 +331,56 @@ impl fmt::Display for OAuthCode {
     }
 }
 
-/// Why a text isn't a kept [`ServiceCode`]. It doesn't carry the text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("a kept service error code is 1 to 64 letters, digits and _")]
-pub struct ServiceCodeError;
-
-/// An error code of `PlayFab`'s or Minecraft's Bedrock services, kept only if
-/// it has a code's shape: 1 to 64 of `A`–`Z`, `a`–`z`, `0`–`9` and `_`.
-/// Anything else a service puts there is never kept, logged or shown.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ServiceCode(String);
+/// A known error code of `PlayFab`'s or Minecraft's Bedrock services, as a
+/// text of our own. What a service itself writes there is never kept, logged
+/// or shown: a player's ID or a name can have a code's form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServiceCode(&'static str);
 
 impl ServiceCode {
-    /// The longest kept code.
-    const MAX_LEN: usize = 64;
+    /// The codes that are told by name: the ones in `PlayFab`'s own SDK that
+    /// this sign-in could meet. No source names Minecraft's.
+    const KNOWN: [&'static str; 19] = [
+        "APIClientRequestRateLimitExceeded",
+        "AccountBanned",
+        "AccountDeleted",
+        "DownstreamServiceUnavailable",
+        "ExpiredXboxLiveToken",
+        "FailedLoginAttemptRateLimitExceeded",
+        "InvalidIdentityProviderId",
+        "InvalidParams",
+        "InvalidRequest",
+        "InvalidTitleId",
+        "InvalidXboxLiveToken",
+        "NotAuthorized",
+        "PlayerCreationDisabled",
+        "ServiceUnavailable",
+        "TitleDeleted",
+        "XboxInaccessible",
+        "XboxRejectedXSTSExchangeRequest",
+        "XboxServiceTooManyRequests",
+        "XboxXASSExchangeFailure",
+    ];
+
+    /// The known code that `text` is, letter for letter.
+    #[must_use]
+    pub fn known(text: &str) -> Option<Self> {
+        Self::KNOWN
+            .into_iter()
+            .find(|known| *known == text)
+            .map(Self)
+    }
 
     /// The code's text.
     #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl FromStr for ServiceCode {
-    type Err = ServiceCodeError;
-
-    fn from_str(text: &str) -> Result<Self, ServiceCodeError> {
-        let shaped = (1..=Self::MAX_LEN).contains(&text.len())
-            && text
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
-        if shaped {
-            Ok(Self(text.to_owned()))
-        } else {
-            Err(ServiceCodeError)
-        }
+    pub const fn as_str(self) -> &'static str {
+        self.0
     }
 }
 
 impl fmt::Display for ServiceCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.0)
     }
 }
 
@@ -464,9 +473,15 @@ pub enum Rule {
     /// A refusal of Xbox Live's that says nothing about the account, by its
     /// code; never secret.
     XboxCode(u32),
-    /// An error code of `PlayFab`'s or Minecraft's Bedrock services that the
-    /// call doesn't map.
+    /// A known error code of `PlayFab`'s or Minecraft's Bedrock services that
+    /// the call doesn't map.
     ServiceCode(ServiceCode),
+    /// An error code of theirs that isn't a known one: the text itself is
+    /// never kept.
+    AnotherCode {
+        /// The HTTP status it came with.
+        status: u16,
+    },
 }
 
 impl fmt::Display for Rule {
@@ -484,6 +499,7 @@ impl fmt::Display for Rule {
             Self::UnreadableXboxError => f.write_str("unreadable Xbox error"),
             Self::XboxCode(code) => write!(f, "Xbox error {code}"),
             Self::ServiceCode(code) => write!(f, "service code {code}"),
+            Self::AnotherCode { status } => write!(f, "another code, status {status}"),
         }
     }
 }
@@ -984,26 +1000,26 @@ mod tests {
     // --- Service codes -----------------------------------------------------
 
     #[rstest]
-    #[case::playfabs("AccountNotFound")]
-    #[case::minecrafts("UNAUTHORIZED_2")]
-    #[case::one_letter("x")]
-    #[case::longest("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl")]
-    fn a_service_code_of_the_kept_shape_is_kept(#[case] text: &str) {
-        let code: ServiceCode = text.parse().unwrap();
+    #[case::the_first("APIClientRequestRateLimitExceeded")]
+    #[case::one_about_the_account("AccountBanned")]
+    #[case::the_last("XboxXASSExchangeFailure")]
+    fn a_known_service_code_is_told_by_name(#[case] text: &str) {
+        let code = ServiceCode::known(text);
 
-        assert_eq!(code.as_str(), text);
-        assert_eq!(code.to_string(), text);
+        assert_eq!(code.map(ServiceCode::as_str), Some(text));
+        assert_eq!(code.map(|code| code.to_string()).as_deref(), Some(text));
     }
 
     #[rstest]
     #[case::empty("")]
-    #[case::too_long("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklm")]
-    #[case::space("Account Not Found")]
-    #[case::a_tokens_dot("abc.def")]
-    #[case::hyphen("not-found")]
-    #[case::non_ascii("É")]
-    fn a_service_code_of_another_shape_is_refused(#[case] text: &str) {
-        assert_eq!(text.parse::<ServiceCode>(), Err(ServiceCodeError));
+    #[case::a_players_id("AF1EE7B3D50C4A21")]
+    #[case::an_xbox_id("2535412345678901")]
+    #[case::a_name("AfkMarkerName")]
+    #[case::another_case("accountbanned")]
+    #[case::more_behind_it("AccountBanned ")]
+    #[case::a_part("Account")]
+    fn no_other_text_is_a_service_code(#[case] text: &str) {
+        assert_eq!(ServiceCode::known(text), None);
     }
 
     // --- Xbox refusals -----------------------------------------------------
@@ -1082,9 +1098,10 @@ mod tests {
     #[case::unreadable_xbox(Rule::UnreadableXboxError, "unreadable Xbox error")]
     #[case::xbox_code(Rule::XboxCode(2_148_916_262), "Xbox error 2148916262")]
     #[case::service_code(
-        Rule::ServiceCode("AccountBanned".parse().unwrap()),
+        Rule::ServiceCode(ServiceCode("AccountBanned")),
         "service code AccountBanned"
     )]
+    #[case::another_code(Rule::AnotherCode { status: 403 }, "another code, status 403")]
     fn each_rule_names_what_it_checks(#[case] rule: Rule, #[case] text: &str) {
         assert_eq!(rule.to_string(), text);
     }
