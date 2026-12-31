@@ -27,6 +27,15 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **A server's port is `port_on(edition)`;** `port()` is Java's.
 - **The wire's form is fixed** once a release carries it: the field numbers, the key as 48 bytes with the highest first, and `Hello.translator` as yes or no.
 
+## The gate to a Bedrock server (ADR-0073)
+- **What a gate reads and decides is `fleet_agent::gate`,** over fleet-core alone: nothing of azalea, fleet-mc or fleet-runtime.
+- **An address is judged in `gate/address.rs` and nowhere else.** Whoever dials takes a `Target`, or what `AddressRules::resolve` returns, looked up anew at each dial; never an address it read or kept itself.
+- **A server's answer reaches the translator only as `Answer::written`.** A new line it needs becomes a typed part in `gate/answer.rs`, with its form and its bound, never a line that's passed through. The offer's lines that go on are `PASSED_ON` in `gate/offer.rs`: a translator release that needs one more adds it there.
+- **Every bound is in `Limits`,** and its test holds the defaults.
+- **The four HTTP texts are fixed with the plugin** (K14): the tests in `gate/request.rs` hold them word for word. Whoever changes one changes both sides and the protocol's version.
+- **No `Debug`, error or log line has a part of an offer, an answer or a query.** An error names the rule that broke and a count. A new type that carries one joins its module's `no_debug_…` test.
+- **What must hold for any bytes is in `tests/gate/bodies.rs`:** a new rule is added there too.
+
 ## fleet-script and Rhai (ADR-0036, ADR-0040)
 - **Only `fleet-script` names a Rhai type.** Everything else uses its own: `Program`, `Instance`, `Action`, `CompileError`, `ScriptError`. fleet-core's `script` module holds what doesn't depend on the language.
 - **The pin on `rhai` is exact** (`=1.27.0`). Before using any Rhai API, read it for that version on docs.rs or at the tag in Rhai's repository; fleet-script's tests of Rhai's own behaviour (the engine's and the compiler's `rhai_…` tests, the sandbox tests) are what a bump is checked against.
