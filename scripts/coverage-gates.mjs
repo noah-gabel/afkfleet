@@ -128,7 +128,14 @@ export const GATES = [
     name: "agent-control-plane",
     min: 90,
     required: true,
-    prefixes: ["crates/fleet-agent/src/managed/", "crates/fleet-agent/src/enroll/"],
+    prefixes: [
+      "crates/fleet-agent/src/managed/",
+      "crates/fleet-agent/src/enroll/",
+      // What judges the addresses a Bedrock server names (ADR-0067, C1).
+      "crates/fleet-agent/src/gate/",
+      // It reads the bytes that hold a Bedrock login, for the gate (ADR-0073).
+      "crates/fleet-agent/src/http_head.rs",
+    ],
   },
   {
     // The desktop app's client: the refresh, the session's end and the

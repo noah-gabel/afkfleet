@@ -14,7 +14,7 @@ use figment::Jail;
 use fleet_agent::config::{
     AgentConfig, AgentMode, ConfigError, ControlPlaneConfig, LogConfig, LogFilter, LogFilterError,
     LogFormat, ParseError, ParseProblem, ParseSource, ProblemKind, Problems, ScriptFileError,
-    StandaloneBot, StandaloneMode, UnknownLogFormatError, load,
+    StandaloneBot, StandaloneMode, TranslatorConfig, UnknownLogFormatError, load,
 };
 use fleet_core::bot::BotAccount;
 use fleet_core::disconnect::{ConflictTexts, ConflictTextsError};
@@ -23,7 +23,7 @@ use fleet_core::net::{
     AddressClass, IpNetError, PrivateTargets, PrivateTargetsError, TargetPolicy,
 };
 use fleet_core::resilience::{CircuitPolicy, RetryPolicy, RetryPolicyError};
-use fleet_core::value::{AgentNameError, McUsernameError};
+use fleet_core::value::{AgentNameError, Host, McUsernameError, ServerAddressError};
 use fleet_mc::McConfig;
 use fleet_runtime::RuntimeConfig;
 use fleet_testkit::jail::in_jail;
@@ -533,6 +533,142 @@ fn the_metrics_problems_say_what_s_wrong_without_the_value() {
     assert_eq!(
         ProblemKind::SocketAddress.to_string(),
         "must be an IP address and a port, like 127.0.0.1:9481"
+    );
+}
+
+// --- [translator] (P18.55; ADR-0067) ---
+
+/// `managed`'s config with a `[translator]` section of `keys`.
+fn with_translator(jail: &Jail, keys: &str) -> String {
+    format!(
+        "{}\n[translator]\n{keys}",
+        managed(jail, "https://fleet.example.com:7443", FILES)
+    )
+}
+
+#[test]
+fn an_agent_without_a_translator_is_as_it_was() {
+    in_jail(|jail| {
+        let toml = managed(jail, "https://fleet.example.com:7443", FILES);
+
+        assert_eq!(load_toml(jail, &toml).unwrap().translator, None);
+        assert_eq!(load_toml(jail, MINIMAL).unwrap().translator, None);
+    });
+}
+
+#[rstest]
+#[case::a_name(
+    "address = \"translator:25568\"",
+    Host::Domain("translator".to_owned()),
+    25568,
+    false
+)]
+#[case::an_address(
+    "address = \"[fd00::3]:1\"\nrequire_https = true",
+    Host::Ip("fd00::3".parse().unwrap()),
+    1,
+    true
+)]
+#[case::plain_http_named(
+    "address = \"192.0.2.3:65535\"\nrequire_https = false",
+    Host::Ip("192.0.2.3".parse().unwrap()),
+    65535,
+    false
+)]
+fn a_managed_agents_translator_is_read(
+    #[case] keys_toml: &str,
+    #[case] host: Host,
+    #[case] port: u16,
+    #[case] require_https: bool,
+) {
+    in_jail(|jail| {
+        let config = load_toml(jail, &with_translator(jail, keys_toml)).unwrap();
+
+        assert_eq!(
+            config.translator,
+            Some(TranslatorConfig {
+                host,
+                port,
+                require_https,
+            })
+        );
+    });
+}
+
+#[rstest]
+#[case::missing("require_https = true", ProblemKind::Missing)]
+#[case::empty("address = \"\"", ProblemKind::Server(ServerAddressError::Empty))]
+#[case::no_port("address = \"translator\"", ProblemKind::NoPort)]
+#[case::port_zero(
+    "address = \"translator:0\"",
+    ProblemKind::Server(ServerAddressError::InvalidPort)
+)]
+#[case::a_scheme(
+    "address = \"http://translator:25568\"",
+    ProblemKind::Server(ServerAddressError::Scheme)
+)]
+fn a_translator_needs_a_host_and_a_port(#[case] keys_toml: &str, #[case] kind: ProblemKind) {
+    in_jail(|jail| {
+        let toml = with_translator(jail, keys_toml);
+
+        let problems = invalid(load_toml(jail, &toml));
+
+        assert_eq!(keys(&problems), ["translator.address"]);
+        assert_eq!(kinds(&problems), [kind]);
+    });
+}
+
+#[test]
+fn a_standalone_agent_with_a_translator_doesnt_start() {
+    in_jail(|jail| {
+        let toml = format!("{MINIMAL}\n[translator]\naddress = \"translator:25568\"\n");
+
+        let problems = invalid(load_toml(jail, &toml));
+
+        assert_eq!(keys(&problems), ["translator"]);
+        assert_eq!(kinds(&problems), [ProblemKind::TranslatorAlone]);
+    });
+}
+
+#[test]
+fn an_unknown_translator_key_names_the_known_ones() {
+    in_jail(|jail| {
+        let toml = with_translator(jail, "address = \"translator:25568\"\nport = 1\n");
+        let error = parse_error(load_toml(jail, &toml));
+
+        assert_eq!(error.key().to_string(), "translator.port");
+        assert_eq!(
+            error.problem(),
+            &ParseProblem::UnknownKey {
+                expected: &["address", "require_https"]
+            }
+        );
+    });
+}
+
+#[test]
+fn a_translator_can_come_from_the_environment() {
+    in_jail(|jail| {
+        let toml = managed(jail, "https://fleet.example.com:7443", FILES);
+        jail.set_env("AFKFLEET_AGENT__TRANSLATOR__ADDRESS", "translator:25568");
+        jail.set_env("AFKFLEET_AGENT__TRANSLATOR__REQUIRE_HTTPS", "true");
+
+        let translator = load_toml(jail, &toml).unwrap().translator.unwrap();
+
+        assert_eq!(translator.port, 25568);
+        assert!(translator.require_https);
+    });
+}
+
+#[test]
+fn the_translators_problems_say_what_s_wrong_without_the_value() {
+    assert_eq!(
+        ProblemKind::NoPort.to_string(),
+        "needs a port, like translator:25568"
+    );
+    assert_eq!(
+        ProblemKind::TranslatorAlone.to_string(),
+        "[translator] needs [control_plane]: a standalone agent has no Bedrock bots"
     );
 }
 

@@ -1941,6 +1941,7 @@ dependencies = [
  "metrics",
  "metrics-exporter-prometheus",
  "rcgen",
+ "reqwest",
  "rustls",
  "secrecy",
  "serde",
