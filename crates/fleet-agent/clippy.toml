@@ -1,0 +1,34 @@
+# fleet-agent's own clippy configuration. Clippy reads the nearest clippy.toml
+# and doesn't merge it with the root one, so the root file's test allowances and
+# its ban on unbounded channels are repeated here. `just scripts-test` checks that
+# this file carries every root setting (scripts/clippy-config.mjs).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-print-in-tests = true
+
+# A Bedrock server's answer is a stranger's input: the gate reads it through its
+# capped reader, since reqwest's own readers read without a bound (ADR-0073, as
+# ADR-0018 has it for fleet-server). `json` and `text_with_charset` exist only with
+# reqwest features fleet-agent doesn't enable itself (azalea-auth turns `json` on).
+# `reqwest::get` builds a default client without naming its type, so it's banned
+# here; the client types themselves are banned under disallowed-types below.
+disallowed-methods = [
+    { path = "reqwest::Response::json", reason = "read a server's answer through gate/client.rs's capped reader (ADR-0073)", allow-invalid = true },
+    { path = "reqwest::Response::text", reason = "read a server's answer through gate/client.rs's capped reader (ADR-0073)" },
+    { path = "reqwest::Response::text_with_charset", reason = "read a server's answer through gate/client.rs's capped reader (ADR-0073)", allow-invalid = true },
+    { path = "reqwest::Response::bytes", reason = "read a server's answer through gate/client.rs's capped reader (ADR-0073)" },
+    { path = "reqwest::get", reason = "build and hold the reqwest client only in gate/client.rs, through its one builder (ADR-0073)" },
+    # Repeated from the root clippy.toml: channels are always bounded (ADR-0011).
+    { path = "tokio::sync::mpsc::unbounded_channel", reason = "channels are always bounded; overload is an explicit error (CLAUDE.md, ADR-0011)", allow-invalid = true },
+]
+
+# The gate's one client has its settings on purpose: no redirect, no proxy, no
+# second try, and the judged lookup as its resolver, so it dials nothing that
+# wasn't judged. Another client would have none of that. A type ban, because clippy
+# can't name `Client::default` (ADR-0018).
+disallowed-types = [
+    { path = "reqwest::Client", reason = "build and hold the reqwest client only in gate/client.rs, through its one builder (ADR-0073)" },
+    { path = "reqwest::ClientBuilder", reason = "build and hold the reqwest client only in gate/client.rs, through its one builder (ADR-0073)" },
+]
