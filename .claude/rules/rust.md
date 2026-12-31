@@ -47,6 +47,13 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **A relay's peer gets nothing but STUN until it has sent STUN itself** (K19), and one address `Limits::unanswered` of it at most, over all of the gate's relays to it: a server's answer may name a stranger. What a relay decides about a datagram is in `Flow`, apart from its sockets.
 - **What must hold for any bytes is in `tests/gate/bodies.rs`:** a new rule is added there too. A test of whole gates is in `gate/over_loopback.rs`, against the servers of `gate/servers.rs`, and reaches nothing beyond loopback. It takes the limits of `servers::patient`, and sets only the one it's about, so that a machine that stands still for a while gives the same end.
 
+## fleet-textures (ADR-0077)
+- **It opens nothing:** no file, no connection, no tokio, no log line. Its callers hand it a reader, store what it returns, and call it off the async runtime.
+- **Nothing of Mojang's in the repository:** no jar, picture, model or golden file made from one. Tests make their jars up in `src/tests/made_up.rs`; a real jar is only for `examples/measure.rs`, by hand, from `target/`.
+- **Only `MINECRAFT` is a jar the app reads.** `JarIdentity::made_up` is for tests and the feature `fuzzing`, which no production crate enables.
+- **A new loop or buffer over what a file says takes a bound in `limits.rs`** and a case in `src/tests/bounds.rs` that breaks it by one.
+- **The pack's layout is the text at the top of `src/pack.rs`.** A change to it raises `VERSION`, changes the page and both golden files; `src/tests/read.rs` reads a pack from that text alone, never with the writer's constants.
+
 ## fleet-script and Rhai (ADR-0036, ADR-0040)
 - **Only `fleet-script` names a Rhai type.** Everything else uses its own: `Program`, `Instance`, `Action`, `CompileError`, `ScriptError`. fleet-core's `script` module holds what doesn't depend on the language.
 - **The pin on `rhai` is exact** (`=1.27.0`). Before using any Rhai API, read it for that version on docs.rs or at the tag in Rhai's repository; fleet-script's tests of Rhai's own behaviour (the engine's and the compiler's `rhai_…` tests, the sandbox tests) are what a bump is checked against.

@@ -36,6 +36,9 @@ export const GATES = [
   // The script engine: a sandbox is new code that a program of someone's own reaches
   // (ADR-0036, D2). Required, so a report without the crate fails.
   { name: "fleet-script", min: 90, pattern: /^crates\/fleet-script\//, required: true },
+  // Reads a file from outside the app, and its checks and bounds are the point of it
+  // (ADR-0077). Required, like the script engine's.
+  { name: "fleet-textures", min: 90, pattern: /^crates\/fleet-textures\//, required: true },
   {
     name: "auth",
     min: 90,
