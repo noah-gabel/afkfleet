@@ -372,9 +372,11 @@ fn check_the_way_out(stack: &mut Stack, ids: &Containers, holes: &mut Holes) {
 
     // One record type, and the answer read, not the tool's exit code: asked for
     // every type, `nslookup` fails where a resolver has no IPv6 answer to give,
-    // which depends on the Docker that runs this.
+    // which depends on the Docker that runs this. Each name ends in a dot: where
+    // the host hands its containers a search domain, as CI's runners do, the
+    // tool asks for a bare name under that domain alone and finds nothing.
     let looks = "for name in agent server caddy example.com host.docker.internal; do \
-                 nslookup -type=a \"$name\" 2>/dev/null | grep -q '^Name:' && echo \"$name\"; \
+                 nslookup -type=a \"$name.\" 2>/dev/null | grep -q '^Name:' && echo \"$name\"; \
                  done; true";
     // The same look from the agent finds its neighbours, so a look that finds
     // nothing from inside isn't a blind one.
@@ -386,7 +388,7 @@ fn check_the_way_out(stack: &mut Stack, ids: &Containers, holes: &mut Holes) {
     let names = shell(stack, ids, inside, looks);
     let names: Vec<&str> = names.lines().collect();
     if names != ["agent"] {
-        let told = shell(stack, ids, inside, "nslookup -type=a agent 2>&1; true");
+        let told = shell(stack, ids, inside, "nslookup -type=a agent. 2>&1; true");
         holes.unless(false, || {
             format!("it finds the names {names:?}; asked for the agent's, it's told:\n{told}")
         });
