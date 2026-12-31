@@ -20,6 +20,9 @@
 //!   room again everything goes on with nothing restarted or repaired.
 //! - **A lost volume:** without its database the server refuses to start,
 //!   and a restored backup brings the fleet back.
+//! - **The translator out of memory** ([`memory`]): its container filled to
+//!   its limit from the inside. The kernel ends it alone, Docker starts it
+//!   anew, and no bot, no service and no neighbour notices (P18.51).
 //!
 //! After every fault ([`Chaos::after_the_fault`]): every bot back at its
 //! desired state, no account ever logged in twice, every acknowledged write
@@ -33,6 +36,7 @@
 //! Every wait is bounded and wakes on a service's next log line.
 
 mod last_release;
+mod memory;
 mod world;
 
 use core::time::Duration;

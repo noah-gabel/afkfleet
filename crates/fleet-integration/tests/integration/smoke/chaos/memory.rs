@@ -1,0 +1,220 @@
+//! The translator out of memory (Plan.md P18.51; ADR-0067, part A): its limit
+//! holds, so it dies alone. The agent, the Java bots, the server and the rest
+//! of the host never notice.
+//!
+//! The chaos world's stack with the translator on, as `compose.bedrock.yaml`
+//! has it, and a neighbour of nobody's on the same Docker. Then the
+//! translator's container is filled from the inside:
+//! - **By programs of its own image,** started in its own container (`docker
+//!   exec`), so the kernel counts every byte against the translator's own
+//!   limit, never against a container beside it. Each is the web server of the
+//!   image's Java, listening on the container's loopback alone, that writes to
+//!   its whole heap of 100 MB at its start and then keeps it.
+//! - **Until the kernel acts.** The translator's own Java is three times as large
+//!   as any of them, so it's the one the kernel ends. (Java's own bound
+//!   on its heap, `-Xmx`, isn't what's tried here: it would hold with no limit
+//!   on the container at all.)
+//!
+//! Without the limit, or with one above what the test fills
+//! ([`PROGRAMS`]), nothing ends and the test says how much the container holds.
+
+use fleet_api_types::bots::BotStatusKind;
+use serde_json::Value;
+
+use super::super::RemovedOnDrop;
+use super::super::stack::QUICK;
+use super::held;
+use super::world::{BOTS, Chaos, busybox_image, until};
+
+const PROJECT: &str = "afkfleet-chaos-memory";
+/// The container that has nothing to do with afkfleet, by name.
+const NEIGHBOUR: &str = "afkfleet-chaos-memory-neighbour";
+/// How many programs the test starts at most. They hold about 160 MB each,
+/// 1.3 GB together, beside the 500 MB of the translator's own Java: the limit
+/// of 1 GB is reached at the fourth or fifth.
+const PROGRAMS: u16 = 8;
+/// One of them: 100 MB of heap, written to at once.
+const PROGRAM: [&str; 10] = [
+    "/opt/java/openjdk/bin/jwebserver",
+    "-J-Xms100m",
+    "-J-Xmx100m",
+    "-J-XX:+AlwaysPreTouch",
+    "-J-XX:+UseSerialGC",
+    "-J-XX:-UsePerfData",
+    "-b",
+    "127.0.0.1",
+    "-d",
+    "/tmp",
+];
+/// The translator's health and how often Docker started it again.
+const STATE: &str = "{{.State.Health.Status}}, {{.RestartCount}} restarts";
+
+/// What Docker says of each of `containers` that nothing happened to: the
+/// same every time.
+fn untouched(chaos: &mut Chaos, containers: &[String]) -> Vec<String> {
+    let mut args = vec!["inspect"];
+    args.extend(containers.iter().map(String::as_str));
+    let inspect = chaos.stack.docker(&args);
+    assert!(inspect.success, "{}", inspect.stderr);
+    let inspected: Vec<Value> = serde_json::from_str(&inspect.stdout).unwrap();
+    inspected
+        .iter()
+        .map(|container| {
+            [
+                "/Name",
+                "/Id",
+                "/State/StartedAt",
+                "/RestartCount",
+                "/State/Status",
+                "/State/OOMKilled",
+                "/State/Health/Status",
+            ]
+            .map(|at| format!("{at} {}", container.pointer(at).unwrap_or(&Value::Null)))
+            .join(", ")
+        })
+        .collect()
+}
+
+/// The IDs of the containers, any on this Docker, that ran out of memory
+/// since `since` (Unix time): the kernel's own word for each.
+fn out_of_memory(chaos: &mut Chaos, since: i64) -> Vec<String> {
+    let until = chrono::Utc::now().timestamp().to_string();
+    let since = since.to_string();
+    let events = chaos.stack.docker(&[
+        "events",
+        "--since",
+        &since,
+        "--until",
+        &until,
+        "--filter",
+        "event=oom",
+        "--format",
+        "{{.Actor.ID}}",
+    ]);
+    assert!(events.success, "{}", events.stderr);
+    let mut ids: Vec<String> = events.stdout.lines().map(str::to_owned).collect();
+    ids.dedup();
+    ids
+}
+
+/// Every Java bot online, as its agent reports it now, and joined once.
+async fn assert_online(chaos: &mut Chaos, when: &str) {
+    for (bot, name) in chaos.bots.clone().into_iter().zip(BOTS) {
+        let shown = chaos.shown(bot).await.expect("the server answers");
+        assert_eq!(
+            shown.status.kind.known(),
+            Some(BotStatusKind::Reported),
+            "{when}: {name}"
+        );
+        assert!(Chaos::reported_online(&shown), "{when}: {name}: {shown:?}");
+        assert_eq!(chaos.joins(name), 1, "{when}: {name} left its server");
+    }
+}
+
+/// Fills the translator's container until the kernel ends something in it, with
+/// a look at the bots and at `others` after each program; how much it held each
+/// time, as Docker tells it.
+async fn fill(
+    chaos: &mut Chaos,
+    translator: &str,
+    since: i64,
+    others: &[String],
+    before: &[String],
+) -> Vec<String> {
+    let mut holds = Vec::new();
+    for n in 1..=PROGRAMS {
+        let port = (9000 + n).to_string();
+        let mut program = vec!["exec", "--detach", translator];
+        program.extend(PROGRAM);
+        program.extend(["-p", &port]);
+        let started = chaos.stack.docker(&program);
+        // Read over a second or two, in which the program has its memory.
+        let stats = chaos.stack.docker(&[
+            "stats",
+            "--no-stream",
+            "--format",
+            "{{.MemUsage}}",
+            translator,
+        ]);
+        holds.push(stats.stdout.trim().to_owned());
+        assert_online(chaos, &format!("with {n} programs")).await;
+        assert_eq!(untouched(chaos, others), before, "with {n} programs");
+        if !out_of_memory(chaos, since).is_empty() {
+            return holds;
+        }
+        assert!(started.success, "program {n}: {}", started.stderr);
+    }
+    panic!("the translator's memory has no bound: it held {holds:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chaos_a_translator_out_of_memory_dies_alone_and_docker_starts_it_anew() {
+    let mut chaos = Chaos::start_with_translator(PROJECT, 160).await;
+    let _ = chaos.stack.docker(&["rm", "--force", NEIGHBOUR]);
+    let _removed = RemovedOnDrop(NEIGHBOUR);
+    let neighbour = chaos.stack.docker(&[
+        "run",
+        "--detach",
+        "--name",
+        NEIGHBOUR,
+        "--network",
+        "none",
+        "--entrypoint",
+        "sleep",
+        &busybox_image(),
+        "infinity",
+    ]);
+    assert!(neighbour.success, "{}", neighbour.stderr);
+    chaos.write("BeforeTheMemory").await;
+    let translator = chaos.stack.container("translator");
+    let state = chaos
+        .stack
+        .docker(&["inspect", "--format", STATE, &translator]);
+    assert_eq!(state.stdout.trim(), "healthy, 0 restarts");
+    let mut others = vec![NEIGHBOUR.to_owned()];
+    for service in ["server", "agent", "minecraft"] {
+        others.push(chaos.stack.container(service));
+    }
+    others.push(chaos.second_container());
+    let before = untouched(&mut chaos, &others);
+    assert_online(&mut chaos, "before").await;
+    let since = chrono::Utc::now().timestamp();
+
+    let holds = fill(&mut chaos, &translator, since, &others, &before).await;
+
+    // Docker starts it anew by itself, and it serves again.
+    let compose = chaos.stack.compose.clone();
+    until(
+        &compose,
+        "translator",
+        "the translator is back",
+        async || {
+            let inspect = fleet_testkit::docker::docker(
+                compose.dir(),
+                &["inspect", "--format", STATE, &translator],
+                QUICK,
+            )
+            .ok()?;
+            (inspect.stdout.trim() == "healthy, 1 restarts").then_some(())
+        },
+    )
+    .await;
+    // It was the kernel that ended it, and it alone on the whole host.
+    let log = chaos.stack.ok(
+        &["logs", "--no-color", "--no-log-prefix", "translator"],
+        QUICK,
+    );
+    assert!(
+        log.contains("ERROR the translator was ended by signal 9"),
+        "{holds:?}:\n{log}"
+    );
+    assert_eq!(out_of_memory(&mut chaos, since), [translator], "{holds:?}");
+    // Nobody else noticed: the same containers, never started again, never
+    // out of memory, as healthy as before.
+    assert_eq!(untouched(&mut chaos, &others), before, "{holds:?}");
+    assert_online(&mut chaos, "after").await;
+    assert_eq!(held(&chaos).await, (3, 0));
+
+    chaos.after_the_fault().await;
+    chaos.end().await;
+}

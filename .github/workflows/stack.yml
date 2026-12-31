@@ -87,7 +87,7 @@ jobs:
           AFKFLEET_SMOKE_SETUP: host
 
   # The chaos tests (P13.5, ADR-0033), apart from the smoke tests, so each says for itself
-  # whether it passed: seven compose projects, one after the other, each with a Minecraft
+  # whether it passed: eight compose projects, one after the other, each with a Minecraft
   # server. They install through compose's own steps on every runner, since their compose
   # file of additions isn't one setup.sh knows.
   chaos:

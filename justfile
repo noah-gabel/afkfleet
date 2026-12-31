@@ -721,11 +721,12 @@ long-run: paper-image
 # the images, with a Minecraft server and real bots in it, and Docker's own faults: kills
 # and stops of the server, the agent and the Minecraft server, a partition between the agent
 # and the server, the database's and the backups' volumes filled (capped tmpfs volumes,
-# never Docker's disk), and a lost data volume. One stack at a time, each under a project
-# name of its own (`afkfleet-chaos-*`), removed with its volumes at its end. No other profile
-# runs them. The exact kill points (a renewal, a backup, a retention run, an ingest batch, a
-# refresh) need no Docker and run in `check`: fleet-integration's `crash` module.
-# The chaos tests (P13.5): kills, a partition and a full disk on the real images (needs Docker).
+# never Docker's disk), a lost data volume, and the translator out of memory inside its own
+# limit (ADR-0067). One stack at a time, each under a project name of its own
+# (`afkfleet-chaos-*`), removed with its volumes at its end. No other profile runs them. The
+# exact kill points (a renewal, a backup, a retention run, an ingest batch, a refresh) need
+# no Docker and run in `check`: fleet-integration's `crash` module.
+# The chaos tests (P13.5): kills, a partition, a full disk or memory on the real images (needs Docker).
 chaos $AFKFLEET_SMOKE_IMAGES_BUILT="1": images
     docker compose --file deploy/compose.dev.yaml pull minecraft
     cargo nextest run -p fleet-integration --profile chaos --no-fail-fast
