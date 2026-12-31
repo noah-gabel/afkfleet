@@ -270,17 +270,8 @@ async fn rotate(
                 vault.active_key_id()
             );
         }
-        Ok(Rotation::Rotated {
-            key_id,
-            totp_secrets,
-            refresh_tokens,
-        }) => {
-            let _ = writeln!(
-                out,
-                "re-encrypted {} and {} under key {key_id}",
-                count(totp_secrets, "TOTP secret"),
-                count(refresh_tokens, "Microsoft refresh token")
-            );
+        Ok(Rotation::Rotated { key_id, counts }) => {
+            let _ = writeln!(out, "{}", rotated_text(key_id, counts));
         }
         Ok(Rotation::Refused(bad)) => return refused(err, &bad),
         Ok(Rotation::ChangedMeanwhile) => {
@@ -334,27 +325,43 @@ pub fn report(status: &VaultStatus) -> String {
         let _ = writeln!(report, "{line}");
     }
     if !status.malformed.is_empty() {
-        let total = status
-            .malformed
-            .totp_secrets
-            .saturating_add(status.malformed.refresh_tokens);
         let _ = writeln!(
             report,
             "{}: {}",
-            count(total, "malformed envelope"),
+            count(status.malformed.total(), "malformed envelope"),
             counts_text(status.malformed)
         );
     }
     report
 }
 
-/// `1 TOTP secret, 0 Microsoft refresh tokens`.
+/// `1 TOTP secret, 0 Microsoft refresh tokens`, with `, 1 Bedrock sign-in`
+/// behind it only where there are some (ADR-0074).
 fn counts_text(counts: PurposeCounts) -> String {
-    format!(
+    let java = format!(
         "{}, {}",
         count(counts.totp_secrets, "TOTP secret"),
         count(counts.refresh_tokens, "Microsoft refresh token")
-    )
+    );
+    match counts.bedrock_sign_ins {
+        0 => java,
+        some => format!("{java}, {}", count(some, "Bedrock sign-in")),
+    }
+}
+
+/// What a rotation re-encrypted: `re-encrypted 1 TOTP secret and 2
+/// Microsoft refresh tokens under key 2`, and the Bedrock sign-ins between
+/// them only where there were some.
+fn rotated_text(key_id: u32, counts: PurposeCounts) -> String {
+    let totp = count(counts.totp_secrets, "TOTP secret");
+    let refresh = count(counts.refresh_tokens, "Microsoft refresh token");
+    match counts.bedrock_sign_ins {
+        0 => format!("re-encrypted {totp} and {refresh} under key {key_id}"),
+        some => format!(
+            "re-encrypted {totp}, {refresh} and {} under key {key_id}",
+            count(some, "Bedrock sign-in")
+        ),
+    }
 }
 
 /// `n` of `thing`, in the singular for 1.
@@ -706,6 +713,7 @@ mod tests {
             counts: PurposeCounts {
                 totp_secrets,
                 refresh_tokens,
+                bedrock_sign_ins: 0,
             },
         }
     }
@@ -723,10 +731,58 @@ mod tests {
             malformed: PurposeCounts {
                 totp_secrets: 1,
                 refresh_tokens: 1,
+                bedrock_sign_ins: 0,
             },
         };
 
         insta::assert_snapshot!(report(&status));
+    }
+
+    /// A host without a Bedrock account never reads the word (ADR-0074).
+    #[test]
+    fn bedrock_sign_ins_are_named_only_where_there_are_some() {
+        let counts = |bedrock_sign_ins| PurposeCounts {
+            totp_secrets: 1,
+            refresh_tokens: 2,
+            bedrock_sign_ins,
+        };
+
+        assert_eq!(
+            counts_text(counts(0)),
+            "1 TOTP secret, 2 Microsoft refresh tokens"
+        );
+        assert_eq!(
+            counts_text(counts(1)),
+            "1 TOTP secret, 2 Microsoft refresh tokens, 1 Bedrock sign-in"
+        );
+        assert_eq!(
+            rotated_text(2, counts(0)),
+            "re-encrypted 1 TOTP secret and 2 Microsoft refresh tokens under key 2"
+        );
+        assert_eq!(
+            rotated_text(2, counts(3)),
+            "re-encrypted 1 TOTP secret, 2 Microsoft refresh tokens and 3 Bedrock sign-ins under key 2"
+        );
+    }
+
+    #[test]
+    fn a_malformed_bedrock_sign_in_is_counted_with_the_others() {
+        let status = VaultStatus {
+            active: 1,
+            keys: BTreeMap::from([(1, usage(true, 1, 0))]),
+            malformed: PurposeCounts {
+                totp_secrets: 0,
+                refresh_tokens: 1,
+                bedrock_sign_ins: 1,
+            },
+        };
+
+        assert!(!status.healthy());
+        assert_eq!(
+            report(&status),
+            "key 1 (active): 1 TOTP secret, 0 Microsoft refresh tokens\n\
+             2 malformed envelopes: 0 TOTP secrets, 1 Microsoft refresh token, 1 Bedrock sign-in\n"
+        );
     }
 
     #[test]

@@ -5,6 +5,9 @@
 //! the first 5 bytes, `substr(envelope, 1, 5)`, with the header of the key
 //! (`header_of`). A malformed envelope never matches a header.
 
+use fleet_core::account::Edition;
+use fleet_core::id::AccountId;
+use sqlx::sqlite::SqliteQueryResult;
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::convert::{id_text, parse_id};
@@ -20,8 +23,16 @@ struct EnvelopeRow {
     envelope: Vec<u8>,
 }
 
-/// Every stored envelope: the TOTP secrets, then the Microsoft refresh
-/// tokens. Two statements on the read pool: a row that changes between
+/// An account's ID, edition and envelope, before the first two are checked.
+struct AccountEnvelopeRow {
+    rowid: i64,
+    id: String,
+    edition: String,
+    envelope: Vec<u8>,
+}
+
+/// Every stored envelope: the TOTP secrets, then the accounts', a Microsoft
+/// refresh token or a Bedrock sign-in by the row's edition. Two statements on the read pool: a row that changes between
 /// them is caught by the rotation's conditional swaps and its final count.
 pub(super) async fn all(pool: &SqlitePool) -> Result<Vec<SealedEnvelope>, StoreError> {
     let totp = sqlx::query_as!(
@@ -33,9 +44,9 @@ pub(super) async fn all(pool: &SqlitePool) -> Result<Vec<SealedEnvelope>, StoreE
     .fetch_all(pool)
     .await
     .map_err(store_error)?;
-    let refresh = sqlx::query_as!(
-        EnvelopeRow,
-        r#"SELECT rowid AS "rowid!: i64", id AS "id!",
+    let accounts = sqlx::query_as!(
+        AccountEnvelopeRow,
+        r#"SELECT rowid AS "rowid!: i64", id AS "id!", edition AS "edition!",
                   refresh_envelope AS "envelope!: Vec<u8>"
            FROM mc_accounts WHERE refresh_envelope IS NOT NULL ORDER BY id"#
     )
@@ -54,14 +65,19 @@ pub(super) async fn all(pool: &SqlitePool) -> Result<Vec<SealedEnvelope>, StoreE
             envelope: row.envelope,
         })
     });
-    let refresh = refresh.into_iter().map(|row| {
-        let account = parse_id(&row.id).ok_or_else(|| corrupt("mc_accounts", "id", row.rowid))?;
+    let accounts = accounts.into_iter().map(|row| {
+        let corrupt = |column| corrupt("mc_accounts", column, row.rowid);
+        let account = parse_id(&row.id).ok_or_else(|| corrupt("id"))?;
+        let edition: Edition = row.edition.parse().map_err(|_| corrupt("edition"))?;
         Ok(SealedEnvelope {
-            record: SealedRecord::RefreshToken(account),
+            record: match edition {
+                Edition::Java => SealedRecord::RefreshToken(account),
+                Edition::Bedrock => SealedRecord::BedrockSignIn(account),
+            },
             envelope: row.envelope,
         })
     });
-    totp.chain(refresh).collect()
+    totp.chain(accounts).collect()
 }
 
 /// Replaces `record`'s envelope `old` with `new` while the row holds `old`.
@@ -85,20 +101,38 @@ pub(super) async fn swap(
             .await
         }
         SealedRecord::RefreshToken(account) => {
-            let account = id_text(account);
-            sqlx::query!(
-                "UPDATE mc_accounts SET refresh_envelope = ?
-                 WHERE id = ? AND refresh_envelope = ?",
-                new,
-                account,
-                old
-            )
-            .execute(conn)
-            .await
+            swap_accounts(conn, account, Edition::Java, old, new).await
+        }
+        SealedRecord::BedrockSignIn(account) => {
+            swap_accounts(conn, account, Edition::Bedrock, old, new).await
         }
     }
     .map_err(store_error)?;
     Ok(done.rows_affected() == 1)
+}
+
+/// Replaces the envelope `old` of the account `account` that plays `edition`
+/// with `new`, while the row holds `old`: what one edition's sign-in made
+/// never lands in the other's row.
+async fn swap_accounts(
+    conn: &mut SqliteConnection,
+    account: AccountId,
+    edition: Edition,
+    old: &[u8],
+    new: &[u8],
+) -> Result<SqliteQueryResult, sqlx::Error> {
+    let account = id_text(account);
+    let edition = edition.as_str();
+    sqlx::query!(
+        "UPDATE mc_accounts SET refresh_envelope = ?
+         WHERE id = ? AND edition = ? AND refresh_envelope = ?",
+        new,
+        account,
+        edition,
+        old
+    )
+    .execute(conn)
+    .await
 }
 
 /// How many stored envelopes don't start with `key_id`'s header.

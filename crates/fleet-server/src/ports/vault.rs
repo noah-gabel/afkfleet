@@ -2,8 +2,9 @@
 //! to their record and purpose (Plan.md §7.5, P7.4, P9.2, ADR-0016,
 //! ADR-0018).
 //!
-//! TOTP secrets go through it (P7.7), and Microsoft refresh tokens (P9,
-//! security rule 6). Its errors name no crate's type.
+//! TOTP secrets go through it (P7.7), and what signs an account in at
+//! Microsoft again (P9, security rule 6): a Java account's refresh token, or
+//! a Bedrock account's sign-in (ADR-0074). Its errors name no crate's type.
 //!
 //! # The envelope's header
 //! Every sealed secret is a version 1 envelope: `0x01 | key_id (u32,
@@ -24,9 +25,12 @@ use uuid::Uuid;
 pub enum VaultPurpose {
     /// A user's TOTP secret, bound to the user's ID (P7.7).
     TotpSecret,
-    /// A Microsoft account's refresh token, bound to the account's ID
+    /// A Java account's Microsoft refresh token, bound to the account's ID
     /// (P9.2).
     MsRefreshToken,
+    /// What signs a Bedrock account in again, bound to the account's ID
+    /// (ADR-0074). A purpose of its own, so neither opens as the other.
+    MsBedrockSignIn,
 }
 
 impl VaultPurpose {
@@ -37,6 +41,7 @@ impl VaultPurpose {
         match self {
             Self::TotpSecret => "totp_secret",
             Self::MsRefreshToken => "ms_refresh",
+            Self::MsBedrockSignIn => "ms_bedrock",
         }
     }
 }
