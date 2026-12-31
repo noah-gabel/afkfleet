@@ -334,8 +334,10 @@ kinds() {
 near() { rc "execute at $player run $1" > /dev/null; }
 teams() { rc "team add rig$1" > /dev/null; rc "team remove rig$1" > /dev/null; }
 sounds() { near "playsound rig:own.sound master @a ~ ~ ~"; near "playsound minecraft:block.bell.use master @a ~ ~ ~"; }
-lively() {
-  local kind at=0; mode ok; start lively --server "$server" --stay 120; inside
+# Three visits, and the bot has to stay for all of each.
+lively() { local visit; for visit in 1 2 3; do lively_visit "lively-$visit"; done; }
+lively_visit() {
+  local kind at=0; mode ok; start "$1" --server "$server" --stay 120; inside
   for kind in chest white_banner oak_sign player_head beacon spawner trial_spawner vault conduit end_gateway decorated_pot lectern campfire shelf copper_golem_statue; do
     at=$((at + 1)); near "setblock ~$((at % 5 - 2)) ~3 ~$((at / 5 + 2)) minecraft:$kind"
   done
@@ -347,7 +349,22 @@ lively() {
   rc 'scoreboard objectives add rig dummy' > /dev/null; rc 'scoreboard objectives setdisplay sidebar rig' > /dev/null; rc 'scoreboard objectives setdisplay below_name rig' > /dev/null
   sleep 10
   for kind in wolf frog axolotl mooshroom sheep cow pig chicken cat bee panda goat fox parrot allay armadillo villager iron_golem copper_golem happy_ghast item_frame; do near "summon minecraft:$kind ~${RANDOM:0:1} ~1 ~${RANDOM:0:1}"; done
-  finish; rc 'kill @e[type=!player]' > /dev/null; rc 'bossbar remove rig:bar' > /dev/null; rc 'scoreboard objectives remove rig' > /dev/null; gone; ended; rates
+  shears_up; for _ in 1 2 3 4 5; do sleep 3; shear >> "$here/shorn.txt"; done
+  finish; at_mark 'setblock ~ ~ ~ minecraft:air' > /dev/null; rc 'kill @e[type=!player]' > /dev/null; rc 'bossbar remove rig:bar' > /dev/null; rc 'scoreboard objectives remove rig' > /dev/null; gone; ended; rates
+  has "$here/shorn.txt" '1b' "a dispenser shears the sheep, as a farm does"
+  has "$here/screen.txt" 'for 120 of 120 s' "the bot stayed for all of it"; hasnt "$here/screen.txt" 'It ended early' "and it ended as it should"
+}
+# A sheep near the bot's first place, a dispenser with shears, and its wool back at once. (The animals push
+# the bot about, so the place has a mark of its own; and the wolf is after the sheep.)
+at_mark() { rc "execute at @e[type=minecraft:marker,tag=rig,limit=1] run $1"; }
+shears_up() {
+  near 'summon minecraft:marker ~4 ~ ~ {Tags:["rig"]}'; at_mark 'summon minecraft:sheep ~1 ~ ~ {NoAI:1b,Invulnerable:1b,Tags:["rig"]}' > /dev/null
+  at_mark 'setblock ~ ~ ~ minecraft:dispenser[facing=east]{Items:[{Slot:0b,id:"minecraft:shears",count:1,components:{"minecraft:unbreakable":{}}}]}' > /dev/null
+}
+shear() {
+  rc 'data modify entity @e[type=minecraft:sheep,tag=rig,limit=1] Sheared set value 0b' > /dev/null
+  at_mark 'setblock ~ ~1 ~ minecraft:redstone_block' > /dev/null; sleep 0.5; at_mark 'setblock ~ ~1 ~ minecraft:air' > /dev/null
+  rc 'data get entity @e[type=minecraft:sheep,tag=rig,limit=1] Sheared'
 }
 # Half an hour, for what a stay of many hours would pile up. Longer than a real visit may last (src/args.rs).
 # `busy` has a team come and go, a sound of the server's own and a floating text that changes, again and again, so

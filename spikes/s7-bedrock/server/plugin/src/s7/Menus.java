@@ -117,13 +117,13 @@ public final class Menus extends JavaPlugin implements Listener {
     private void chest(final Player player, final String kind) {
         final Holder holder = new Holder(kind);
         final int rows = switch (kind) {
-            case "sell4" -> 4;
+            case "sell4", "sells" -> 4;
             case "closes", "again", "resend", "resendlater" -> 3;
             case "rows1", "rows2", "rows3", "rows4", "rows5" -> kind.charAt(4) - '0';
             default -> 6;
         };
         final String title = switch (kind) {
-            case "sell4" -> "Sell Items";
+            case "sell4", "sells" -> "Sell Items";
             case "cancel", "later", "stops", "redraws", "swaps" -> "Quick Sell";
             default -> "Menu " + kind;
         };
@@ -131,7 +131,7 @@ public final class Menus extends JavaPlugin implements Listener {
         final int size = holder.inventory.getSize();
         switch (kind) {
             // The items go into the first three rows; the last one is the menu's own.
-            case "sell4" -> {
+            case "sell4", "sells" -> {
                 for (int slot = 27; slot < BUTTON; slot++) {
                     holder.inventory.setItem(slot, item(Material.GRAY_STAINED_GLASS_PANE, 1, " "));
                 }
@@ -171,11 +171,14 @@ public final class Menus extends JavaPlugin implements Listener {
         }
         final int raw = event.getRawSlot();
         switch (holder.kind) {
-            case "sell4" -> {
+            case "sell4", "sells" -> {
                 if (raw >= 27 && raw < 36) {
                     event.setCancelled(true);
                     if (raw == BUTTON) {
                         this.sell(event.getWhoClicked(), holder.inventory, 27);
+                        if (holder.kind.equals("sells")) {
+                            Bukkit.getScheduler().runTask(this, () -> event.getWhoClicked().closeInventory());
+                        }
                     }
                 }
             }

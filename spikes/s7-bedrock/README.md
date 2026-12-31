@@ -2,7 +2,7 @@
 
 The answer is in [docs/spikes/S7.md](../../docs/spikes/S7.md); this folder is what it was measured
 with. It started as a copy of [S2's rig](../s2-bedrock/). Throwaway code (ADR-0060, T2): outside
-the workspace, not linted, never part of a release, and without tests but for one file's.
+the workspace, not linted, never part of a release, and without tests but for three of the plugin's files.
 
 - `server/`: the Paper harness (`afkfleet-paper:test`) with Floodgate, ViaVersion, ViaBackwards and
   a small plugin with the menus to click in (`plugin/src/s7/Menus.java`): a sell menu of four rows,
@@ -17,7 +17,8 @@ the workspace, not linted, never part of a release, and without tests but for on
   **the plugin** (`plugin/src/s7/`):
   - `Login.java` gives a connection its login, one that nobody signed.
   - `Current.java` puts right what ViaBedrock's login and the status request before it have in an outdated form.
-    Its tests (`plugin/test/`) run while the image is built.
+  - `Sounds.java` leaves out the server's sounds: a bot has no use for them. The tests of these three
+    (`plugin/test/`) run while the image is built.
   - `Screens.java` and `Menu.java` show the bot a menu as the server built it, with its own slots.
   - `Clicks.java` turns the bot's clicks into the requests a Bedrock client sends for them.
   - `Shifts.java` does the same for its shift-clicks, one or a whole batch.
@@ -111,6 +112,27 @@ The variants:
   - The gate's `S7_LUMP` holds what comes from the server back for that many milliseconds and passes it
     on in one piece.
 - **Geyser as a plugin of the proxy:** `compose.proxygeyser.yaml` behind those two.
+- **A run that goes on without the shell that started it** (P18.10, part 0): `stay.sh` with
+  `compose.stay.yaml`. The bot and what measures the translator are containers of the rig's then, the
+  translator runs with the limits and switches a build would give it, and nothing is published. All of
+  it writes into a folder of its own under `target/s7-stay/`.
+  ```sh
+  bash stay.sh build                     # the bot for Linux, in Docker's own Rust image
+  bash stay.sh start stay:10/2 2         # ten minutes, a menu and a measurement every two
+  bash stay.sh start stay:240/10 10      # four hours
+  bash stay.sh look                      # how it's going: safe at any time
+  bash stay.sh start "drops press:gate press:open press:flow press:back cart" 5   # cart last: it ends its session
+  S7_WAY="direct paper:25565 AfkBot1" bash stay.sh start "drops cart" 5           # the same without the translator
+  bash stay.sh down
+  ```
+  - **`stay`:** the bot stands in a pen among a farm's animals, with teams that come and go, sounds and
+    a text that changes, and every few minutes puts two stacks into the menu that keeps them and takes
+    them back. `stay.txt` has a line a menu, `translator.txt` the memory, the threads, the log files and
+    each kind of warning, `answers.txt` how long each of the plugin's questions waited, `events.txt`
+    what the bot got.
+  - **`drops`, `cart`, `press`** (`src/farm.rs`): items on the ground, a minecart, and the sell button.
+    `drops.txt`, `cart.txt` and `press.txt` have the server's word and the bot's for each case. Over the
+    translator the bot thinks it sits 0.35 blocks higher in a cart than it does, so those lines say FAIL.
 - **arm64 under emulation:** `S7_ARCH=arm64`.
 - `S7_SHIFT=group|single|naive`: how a batch goes on in a menu that cancels its clicks: in the bot's
   own groups, one click after the other's answer, or without looking at what the menu does.
