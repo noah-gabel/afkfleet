@@ -6,6 +6,8 @@ use core::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::account::Edition;
+
 /// Why text isn't a valid [`ServerAddress`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ServerAddressError {
@@ -56,6 +58,10 @@ pub enum Host {
 /// The address remembers whether a port was given; [`ServerAddress::port`]
 /// falls back to [`ServerAddress::DEFAULT_PORT`]. Loopback and private
 /// addresses are allowed, because development uses `localhost` (ADR-0010).
+///
+/// A Bedrock server's address has the same form. Only a missing port means
+/// another number there, so whoever may hold one asks
+/// [`ServerAddress::port_on`], never [`ServerAddress::port`] (ADR-0067).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ServerAddress {
@@ -64,8 +70,10 @@ pub struct ServerAddress {
 }
 
 impl ServerAddress {
-    /// Minecraft's default port.
+    /// Minecraft: Java Edition's default port.
     pub const DEFAULT_PORT: u16 = 25_565;
+    /// Minecraft: Bedrock Edition's default port.
+    pub const BEDROCK_DEFAULT_PORT: u16 = 19_132;
     /// The longest host name DNS allows.
     pub const MAX_HOST_LEN: usize = 253;
     /// The longest address, in characters: a full-length host, `:` and a
@@ -78,12 +86,20 @@ impl ServerAddress {
         &self.host
     }
 
-    /// Returns the port, or [`ServerAddress::DEFAULT_PORT`] if none was given.
+    /// Returns a Java server's port: the one given, or
+    /// [`ServerAddress::DEFAULT_PORT`].
     #[must_use]
     pub const fn port(&self) -> u16 {
+        self.port_on(Edition::Java)
+    }
+
+    /// Returns the port of a server of this `edition`: the one given, or the
+    /// edition's default.
+    #[must_use]
+    pub const fn port_on(&self, edition: Edition) -> u16 {
         match self.port {
             Some(port) => port,
-            None => Self::DEFAULT_PORT,
+            None => edition.default_port(),
         }
     }
 
@@ -303,6 +319,20 @@ mod tests {
         assert_eq!(address.explicit_port(), explicit_port);
         assert_eq!(address.port(), explicit_port.unwrap_or(25_565));
         assert_eq!(address.to_string(), display);
+    }
+
+    #[rstest]
+    #[case::java_default("mc.example.com", Edition::Java, 25_565)]
+    #[case::bedrock_default("mc.example.com", Edition::Bedrock, 19_132)]
+    #[case::java_given("mc.example.com:19133", Edition::Java, 19_133)]
+    #[case::bedrock_given("mc.example.com:19133", Edition::Bedrock, 19_133)]
+    #[case::bedrock_on_javas_port("192.0.2.10:25565", Edition::Bedrock, 25_565)]
+    fn a_missing_port_is_the_editions_default(
+        #[case] address: &str,
+        #[case] edition: Edition,
+        #[case] port: u16,
+    ) {
+        assert_eq!(parse(address).unwrap().port_on(edition), port);
     }
 
     #[test]

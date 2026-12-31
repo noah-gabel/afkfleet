@@ -10,7 +10,7 @@ use core::time::Duration;
 use fleet_core::account::AccountStatus;
 use fleet_core::bot::DesiredRunState;
 use fleet_core::id::BotId;
-use fleet_core::mc::SessionCredentials;
+use fleet_core::mc::{GrantedSession, SessionCredentials};
 use fleet_core::system::Clock as _;
 use fleet_proto::control::{ServerMessage, SessionDenied, SessionGrant};
 use fleet_server::app::session_tokens::SessionTokenError;
@@ -95,11 +95,11 @@ async fn the_account_comes_from_the_assignment_and_fresh_reaches_the_token_servi
 
     assert_eq!(grant.id.get().get(), 5);
     assert_eq!(grant.bot_id, bot);
-    let SessionCredentials::Online {
+    let GrantedSession::Java(SessionCredentials::Online {
         access_token,
         expires_at,
         ..
-    } = &grant.credentials
+    }) = &grant.credentials
     else {
         panic!("an online session");
     };
@@ -277,7 +277,7 @@ async fn an_offline_accounts_bot_gets_its_name_only_while_offline_accounts_are_a
     let refused = denied(&mut call).await;
 
     assert!(
-        matches!(&allowed.credentials, SessionCredentials::Offline { username } if username.as_str() == "AfkBot1"),
+        matches!(&allowed.credentials, GrantedSession::Java(SessionCredentials::Offline { username }) if username.as_str() == "AfkBot1"),
         "{:?}",
         allowed.credentials
     );

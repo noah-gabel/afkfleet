@@ -98,6 +98,7 @@ async fn the_agent_says_hello_over_mtls_with_its_name_its_capacity_and_no_bots()
     assert_eq!(hello.capacity.get(), 4);
     assert_eq!(hello.protocol_version, PROTOCOL_VERSION);
     assert_eq!(hello.facts, FACTS_LEVEL);
+    assert!(!hello.translator, "this build has no translator yet");
     assert_eq!(hello.running, []);
     assert!(!certificates.contains(&ca.der), "its own certificate alone");
     if let Some(presented) = certificates.first() {
@@ -140,7 +141,7 @@ async fn a_watch_is_answered_with_the_bots_facts_and_an_unknown_bots_is_ignored(
     let running = Agent::start(&dir, &server.url(), &ca);
     let mut call = server.pending().await.accept();
     one_bot_online(&running, &mut call).await;
-    let position = fleet_core::script::Position::try_new(48_151.5, 64.0, 62_342.5).unwrap();
+    let position = fleet_core::script::Position::try_new(4_815_162.5, 64.0, 2_342_108.5).unwrap();
     let dimension = "minecraft:overworld".parse().unwrap();
     let known = LiveFacts::new()
         .with_vitals(Vitals {
@@ -180,7 +181,12 @@ async fn a_watch_is_answered_with_the_bots_facts_and_an_unknown_bots_is_ignored(
     assert_eq!(facts, expected);
     assert_eq!(ignored.len(), 1, "{text}");
     assert_eq!(ignored[0]["level"], "DEBUG");
-    assert!(!text.contains("48151") && !text.contains("62342"), "{text}");
+    // The place isn't in the log, not as whole blocks either. The log's times
+    // have three, six or nine digits behind the second, a port five at most:
+    // seven of them can only be the place's.
+    let mut numbers = text.split(|c: char| !c.is_ascii_digit());
+    let logged = numbers.find(|number| ["4815162", "2342108"].contains(number));
+    assert_eq!(logged, None, "{text}");
     assert_eq!(outcome.exit, Exit::Stopped);
 }
 
@@ -281,6 +287,34 @@ async fn a_refusal_stops_every_bot_and_exits_5(#[case] reason: RejectReason) {
     assert_wiped_before_the_end(&logs, 1);
 }
 
+/// The system chooses each server's port, and one that's free again may be the
+/// next test's, while the first test's agent still dials it. That is another
+/// server with a CA of its own, so the agent never becomes a call there.
+#[tokio::test]
+async fn an_agent_that_dials_another_tests_server_is_no_call_there() {
+    let dir = test_dir("control", "another_tests_server");
+    let mut server = FakeServer::start(&TestCa::new(1)).await;
+    let running = Agent::start(&dir, &server.url(), &TestCa::new(1));
+
+    let started = Instant::now();
+    let (call, ends) = loop {
+        let call = server.pending_within(Duration::from_millis(100)).await;
+        let ends = running
+            .logs
+            .lines_with("the control stream ended; the agent reconnects")
+            .unwrap();
+        if call.is_some() || !ends.is_empty() {
+            break (call, ends);
+        }
+        assert!(started.elapsed() < PATIENCE, "the agent should dial");
+    };
+    let outcome = running.stop().await;
+
+    assert!(call.is_none(), "{:?}", call.map(|call| call.hello));
+    assert_eq!(ends[0]["cause"], "unreachable");
+    assert_eq!(outcome.exit, Exit::Stopped);
+}
+
 #[tokio::test]
 async fn a_refusal_before_the_welcome_exits_5_without_a_second_dial() {
     let dir = test_dir("control", "refused_first");
@@ -296,7 +330,7 @@ async fn a_refusal_before_the_welcome_exits_5_without_a_second_dial() {
     let again = server.pending_within(secs(3)).await;
 
     assert_eq!(outcome.exit, Exit::Refused);
-    assert!(again.is_none());
+    assert!(again.is_none(), "{:?}", again.map(|call| call.hello));
     assert_wiped_before_the_end(&logs, 0);
 }
 
@@ -328,7 +362,7 @@ async fn unauthenticated_at_the_gate_exits_5_without_a_second_dial(
     let again = server.pending_within(secs(3)).await;
 
     assert_eq!(outcome.exit, Exit::Refused);
-    assert!(again.is_none());
+    assert!(again.is_none(), "{:?}", again.map(|call| call.hello));
     assert_wiped_before_the_end(&logs, 0);
 }
 

@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use fleet_agent::config::{AgentConfig, AgentMode, LogFormat, StandaloneBot, load};
-use fleet_agent::run::RUNTIME_SHUTDOWN;
+use fleet_agent::run::{LAST_NOTES, RUNTIME_SHUTDOWN};
 use fleet_core::net::{AddressClass, PrivateTargets};
 use fleet_testkit::jail::in_jail;
 use fleet_testkit::{compose, dockerfile};
@@ -665,11 +665,15 @@ fn the_production_agents_mount_their_config_where_the_image_reads_it() {
 }
 
 /// Docker's grace period outlasts the production agent's worst-case
-/// shutdown, as the dev compose agent's does (ADR-0014).
+/// shutdown, as the dev compose agent's does (ADR-0014). It's a managed one,
+/// so its last notes count too.
 #[test]
 fn dockers_grace_period_outlasts_the_production_agents_worst_case_shutdown() {
     let config = load_prod_config(&[]);
-    let worst = config.runtime.shutdown_timeout + config.runtime.reply_timeout + RUNTIME_SHUTDOWN;
+    let worst = config.runtime.shutdown_timeout
+        + config.runtime.reply_timeout
+        + LAST_NOTES
+        + RUNTIME_SHUTDOWN;
 
     for file in [PROD_COMPOSE, REMOTE_COMPOSE] {
         let grace = compose::value(&compose::service(file, "agent"), "stop_grace_period")

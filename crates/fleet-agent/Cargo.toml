@@ -28,6 +28,10 @@ fleet-runtime.workspace = true
 fleet-startup.workspace = true
 garde = { workspace = true, features = ["derive"] }
 getrandom.workspace = true
+# The gate's one HTTP client, which asks a Bedrock server for a bot (P18.55): `rustls` alone,
+# as the workspace fixes it. fleet-mc builds it already, for azalea. clippy.toml bans its
+# client types outside gate/client.rs, and its unbounded readers everywhere (ADR-0073, K12).
+reqwest.workspace = true
 # `enroll`'s key and CSR: an Ed25519 key from getrandom's 32 bytes, its CSR, and its PEM
 # (`pem`); `aws_lc_rs` signs, `zeroize` wipes the key pair's PKCS#8 copy. Never
 # `KeyPair::generate` (ADR-0019, S10).
@@ -39,6 +43,9 @@ rustls.workspace = true
 # The enrollment bundle's token stays in a `SecretString` (ADR-0019, S15).
 secrecy.workspace = true
 serde = { workspace = true, features = ["derive"] }
+# The file that keeps what's noted of the bots' hangs (P18.49); tracing-subscriber's
+# `json` builds it already.
+serde_json.workspace = true
 # SHA-256 of the CA certificate, checked against the bundle's pin (the user's choice,
 # ADR-0019, U4).
 sha2.workspace = true
@@ -70,7 +77,6 @@ fleet-testkit.workspace = true
 # `log` records, to prove the bridge into tracing keeps their targets (ADR-0014).
 log.workspace = true
 rstest.workspace = true
-serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 # `enroll`'s tests: a fake gRPC port over TLS, its certificates signed with rcgen (ADR-0019).
 tonic = { workspace = true, features = ["router", "server", "tls-aws-lc"] }

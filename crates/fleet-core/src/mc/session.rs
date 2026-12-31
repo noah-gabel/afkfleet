@@ -4,6 +4,7 @@ use core::future::Future;
 
 use super::{Game, Guards, Liveness, MenuCommand, MenuError, Observation};
 use crate::chat::ChatMessage;
+use crate::hud::Sidebar;
 use crate::live::{LiveFacts, LiveParts};
 use crate::mode::{GameAction, HotbarSlot};
 
@@ -183,6 +184,38 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
         parts: LiveParts,
     ) -> impl Future<Output = Result<LiveFacts, SessionError>> + Send;
 
+    /// Looks at the server's sidebar as the bot was told of it up to now: its
+    /// lines ([`Sidebar::lines`]), and one value of it by its label
+    /// ([`Sidebar::read`]), all of one moment (Plan.md P18.11). Nothing is
+    /// asked of the server, and it's cheap enough to ask several times a
+    /// second. A server without a sidebar is an answer, and so is a bot that
+    /// isn't in a world: its sidebar isn't known ([`Sidebar::not_known`]).
+    ///
+    /// **A look can fall between two packets that belong together.** Most
+    /// servers write a line in several: what stands in front of a value and
+    /// what stands behind it, or a line taken away and the one in its place.
+    /// Packets that arrive together are read before a look; where the network
+    /// parted them, a look between the two sees a line that's half the old one
+    /// and half the new, a value included that never was one. So **a caller
+    /// that sends a value on, stores it or acts on it waits until it stood for
+    /// two looks,** some time apart: two looks in one frame are one.
+    ///
+    /// **That makes half a line unlikely, not impossible,** and the longer the
+    /// wait, the less likely. What the network lost comes again after 200 ms
+    /// or more, and a server may write the two halves in different ticks. How
+    /// long to wait is the caller's to choose by what a wrong value costs it:
+    /// for one that's only shown, a second is better than a game tick.
+    ///
+    /// It's what the server shows, and a player sees the same with one
+    /// exception: where a packet nobody could read was one line more, that
+    /// line may have pushed the last of the fifteen off the player's sidebar.
+    /// The value read there is still the server's own.
+    ///
+    /// # Errors
+    /// [`SessionError::Closed`], [`SessionError::QueueFull`] or
+    /// [`SessionError::TimedOut`].
+    fn sidebar(&self) -> impl Future<Output = Result<Sidebar, SessionError>> + Send;
+
     /// Sets the leash's radius and the tool guard for this session. A new
     /// session starts with [`Guards::default`]; the leash's anchor stays
     /// where it is (ADR-0036, D10, D11).
@@ -300,6 +333,10 @@ mod tests {
             _: LiveParts,
         ) -> impl Future<Output = Result<LiveFacts, SessionError>> + Send {
             ready(Ok(LiveFacts::new()))
+        }
+
+        fn sidebar(&self) -> impl Future<Output = Result<Sidebar, SessionError>> + Send {
+            ready(Ok(Sidebar::not_known()))
         }
 
         fn set_guards(&self, _: Guards) -> impl Future<Output = Result<(), SessionError>> + Send {

@@ -153,6 +153,7 @@ fn config(dir: &Path, url: &str, ca: &TestCa, max_bots: usize, validity: Validit
         log: LogConfig::default(),
         mode: AgentMode::ControlPlane(plane),
         metrics: None,
+        translator: None,
     }
 }
 

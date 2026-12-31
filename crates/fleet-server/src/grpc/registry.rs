@@ -1653,7 +1653,7 @@ impl LiveAgents for AgentRegistry {
                 ServerMessage::SessionGrant(SessionGrant {
                     id,
                     bot_id: bot,
-                    credentials,
+                    credentials: credentials.into(),
                 }),
                 true,
             ),
@@ -1921,9 +1921,9 @@ mod tests {
     use std::sync::Mutex as StdMutex;
 
     use async_trait::async_trait;
-    use fleet_core::bot::{BotState, DesiredRunState, FailReason, UnreadKicks};
+    use fleet_core::bot::{BotState, DesiredRunState, FailReason, Hangs, UnreadKicks};
     use fleet_core::id::RequestId;
-    use fleet_core::mc::SessionCredentials;
+    use fleet_core::mc::{GrantedSession, SessionCredentials};
     use fleet_core::value::{AgentCapacity, AgentVersion};
     use fleet_proto::control::{
         Assignment, BotEvent, BotEventKind, ScreenAnswer, ScreenUnseen, SessionRequestId, Welcome,
@@ -2041,6 +2041,7 @@ mod tests {
                 since: at(T0),
                 attempt: core::num::NonZeroU32::MIN,
                 unread_kicks: UnreadKicks::NONE,
+                hangs: Hangs::NONE,
             },
         ))
     }
@@ -2861,7 +2862,9 @@ mod tests {
         };
         assert_eq!(sent.id.get().get(), 7, "the agent's own number");
         assert_eq!(sent.bot_id, bot(1));
-        let SessionCredentials::Online { access_token, .. } = sent.credentials else {
+        let GrantedSession::Java(SessionCredentials::Online { access_token, .. }) =
+            sent.credentials
+        else {
             panic!("an online session");
         };
         assert_eq!(

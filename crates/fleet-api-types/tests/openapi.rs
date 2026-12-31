@@ -18,7 +18,7 @@ use std::fs;
 
 use fleet_api_types::accounts::{
     AccountKind, AccountLabel, AccountPage, AccountResponse, AccountStatus, ChangeGrantRequest,
-    CreateGrantRequest, CreateOfflineAccountRequest, CreatedOfflineAccountResponse,
+    CreateGrantRequest, CreateOfflineAccountRequest, CreatedOfflineAccountResponse, Edition,
     GrantCandidates, GrantLevel, GrantPage, GrantResponse, HeldGrantPage, HeldGrantResponse,
     LinkFlowResponse, LinkFlowState, LinkStartedResponse, MC_NAME_MAX_CHARS, RefusalReason,
     USER_CODE_MAX_CHARS, VERIFICATION_URI_MAX_CHARS,
@@ -128,6 +128,7 @@ fn declarations() -> BTreeMap<String, String> {
         ("BotStatusKind", BotStatusKind::decl(&config)),
         ("ConnectFailure", ConnectFailure::decl(&config)),
         ("DesiredState", DesiredState::decl(&config)),
+        ("Edition", Edition::decl(&config)),
         ("DisconnectKind", DisconnectKind::decl(&config)),
         ("LastDisconnect", LastDisconnect::decl(&config)),
         ("SessionServerFailure", SessionServerFailure::decl(&config)),
@@ -1231,6 +1232,10 @@ fn a_maximum_durability_is_at_least_1() {
 #[case::account_status("AccountResponse", "status", "AccountStatus")]
 #[case::account_reason("AccountResponse", "reason", "RefusalReason")]
 #[case::account_level("AccountResponse", "level", "GrantLevel")]
+#[case::account_edition("AccountResponse", "edition", "Edition")]
+#[case::label_edition("AccountLabel", "edition", "Edition")]
+#[case::offline_edition("CreatedOfflineAccountResponse", "edition", "Edition")]
+#[case::link_edition("LinkFlowResponse", "edition", "Edition")]
 #[case::grant_level("GrantResponse", "level", "GrantLevel")]
 #[case::bot_desired_state("BotResponse", "desired_state", "DesiredState")]
 #[case::bot_agent_status("BotAgent", "status", "AgentStatus")]
@@ -1285,6 +1290,7 @@ fn the_new_open_fields_list_exactly_their_known_values(
             .collect(),
         "AccountKind" => AccountKind::ALL.iter().map(|kind| kind.as_str()).collect(),
         "GrantLevel" => GrantLevel::ALL.iter().map(|level| level.as_str()).collect(),
+        "Edition" => names(Edition::ALL),
         "DesiredState" => names(DesiredState::ALL),
         "AgentStatus" => names(AgentStatus::ALL),
         "BotStatusKind" => names(BotStatusKind::ALL),

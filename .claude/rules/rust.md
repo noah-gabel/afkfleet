@@ -21,6 +21,25 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 ## A public signature of fleet-core or fleet-mc
 **Whoever changes a public signature in fleet-core or fleet-mc also searches `spikes/` for it** (the user's rule, 2026-12-28), and mends what no longer compiles there. The spikes take both crates by path, in workspaces of their own, and no check builds them but `spikes/toolchain-check` (`just gate`): #202 changed `send_chat` and left them uncompiled on `main`, while CI stayed green.
 
+## A Bedrock account on the wire (ADR-0071)
+- **A Bedrock login is `BedrockLogin`, never a kind of `SessionCredentials`:** what takes `SessionCredentials` is Java's alone, and `GrantedSession` is the either-or.
+- **A match on `BotAccount` or `GrantedSession` names every case,** without a wildcard, so a new kind of account can't be answered for by accident.
+- **A server's port is `port_on(edition)`;** `port()` is Java's.
+- **The wire's form is fixed** once a release carries it: the field numbers, the key as 48 bytes with the highest first, and `Hello.translator` as yes or no.
+
+## The gate to a Bedrock server (ADR-0073)
+- **What a gate reads, decides and dials is `fleet_agent::gate`,** over fleet-core alone: nothing of azalea, fleet-mc or fleet-runtime. `client.rs` asks the server, `relay.rs` carries the game, `serving.rs` runs one gate.
+- **An address is judged in `gate/address.rs` and nowhere else.** Whoever dials takes a `Target`, or what `AddressRules::resolve` returns, looked up anew for each request; never an address it read or kept itself. The one exception is a `Way` over plain HTTP: the offer goes to the address that said yes to the question, which was judged at most 7 s before (K16). Whoever dials asks `route::from_here` first, which refuses the agent's own machine; for the addresses an answer names, `Judged::away_from_home` counts what it refuses.
+- **Only `gate/client.rs` names reqwest's client types;** fleet-agent's `clippy.toml` bans them elsewhere, along with reqwest's unbounded body readers. Every request goes out through `send`, with the addresses judged for it: the client's resolver knows those alone. That and the client's settings (no redirect, no proxy, no second try, no kept connection) are what "it dials only what was judged" rests on: none of them changes without an ADR.
+- **A `Way` and a `Replied` are made by the client alone.** An offer goes only the way the question got its yes, and whoever needs the server's address after a request takes it from the connection (`Replied`), never from a lookup.
+- **A server's answer reaches the translator only as `Answer::written`.** A new line it needs becomes a typed part in `gate/answer.rs`, with its form and its bound, never a line that's passed through. The offer's lines that go on are `PASSED_ON` in `gate/offer.rs`: a translator release that needs one more adds it there.
+- **How much is read, kept and dialled, and how long each wait may be, is in `Limits`,** and its test holds the defaults. How long a single value may be belongs to its form and stands beside its reader.
+- **The four HTTP texts are fixed with the plugin** (K14): the tests in `gate/request.rs` hold them word for word. Whoever changes one changes both sides and the protocol's version.
+- **No `Debug`, error or log line has a part of an offer, an answer or a query.** An error names the rule that broke and a count. A new type that carries one joins its module's `no_debug_…` test.
+- **The translator is refused through `Serving::refuse` alone,** which stores why the gate ends before it sends the status: the status may be lost. An end without a status is stored right after its connection closed.
+- **A relay's peer gets nothing but STUN until it has sent STUN itself** (K19), and one address `Limits::unanswered` of it at most, over all of the gate's relays to it: a server's answer may name a stranger. What a relay decides about a datagram is in `Flow`, apart from its sockets.
+- **What must hold for any bytes is in `tests/gate/bodies.rs`:** a new rule is added there too. A test of whole gates is in `gate/over_loopback.rs`, against the servers of `gate/servers.rs`, and reaches nothing beyond loopback. It takes the limits of `servers::patient`, and sets only the one it's about, so that a machine that stands still for a while gives the same end.
+
 ## fleet-script and Rhai (ADR-0036, ADR-0040)
 - **Only `fleet-script` names a Rhai type.** Everything else uses its own: `Program`, `Instance`, `Action`, `CompileError`, `ScriptError`. fleet-core's `script` module holds what doesn't depend on the language.
 - **The pin on `rhai` is exact** (`=1.27.0`). Before using any Rhai API, read it for that version on docs.rs or at the tag in Rhai's repository; fleet-script's tests of Rhai's own behaviour (the engine's and the compiler's `rhai_…` tests, the sandbox tests) are what a bump is checked against.
@@ -109,6 +128,21 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
   - What nobody knows any more is doubted (`OwnSlots::doubt`), never taken out of what was told: a script reads azalea's copies, and those are put right by what was told all the same.
   - An action that predicts slots names them to `OwnSlots::predicted`, and its fate goes to `OwnSlots::ended`. Whatever ends a container on the bot alone, without a close to the server, leaves `hidden` set: no click is believed until the server opens or closes one, or the bot sends a close.
   - What a look reads of an item has a bound a server can't raise: texts through `render_within`, enchantments through `MOST_LISTED`, and a name's length is looked at before its text is made.
+
+## A server's sidebar (ADR-0068)
+- **What a line looks like, and when it's known, is fleet-core's `Board` to say** (`hud/board.rs`), never fleet-mc's. fleet-mc's `hud` tells it the packets in their order, the unread ones in their places. A packet that tells of the scoreboard joins `hud`'s `TELLS`, with what a lost one may have changed.
+- **A server's text of which a value is read goes through `hud/text.rs`,** never through `render_within`: the chat's renderer drops fonts and icons without a trace, and `1<icon>5` would read as 15.
+- **What a player can't read as it's written is `Piece::Masked`, never text.** A new style or code that hides or voids text joins `Look` in fleet-mc's `hud/text.rs`, and `push` in fleet-core's for raw codes.
+- **Whether a `-` is a sign has two rules in `hud/reader.rs`, and never a third:** right behind a label `Label::is_parted_by_a_dash` (a sign only behind `:` and `=`), anywhere else on a line `is_a_sign_behind`, held equal to `find_amount` over ASCII by a test.
+- **A line form the coordinates rule gets wrong is a case in one of its three tables first,** and a cost or a gap in the module's header (`hud/coordinates.rs`). `Debug` of anything that holds a sidebar's lines never prints one that reads as coordinates.
+- **Work that looks at everything the board keeps is done once for a packet, never for each name in it:** a server chooses how many there are.
+- **A value read from a look is sent on, stored or acted on only once it stood for two looks some time apart** (a second, not a tick, for a value that's only shown): a look can fall between two packets that belong together, and a lost segment comes again only after 200 ms or more.
+
+## The watchdog and a bot's hangs (ADR-0069)
+- **A session is judged in `Watch`** (fleet-runtime's `actor/watchdog.rs`), which adds up look by look how long it stalled; one look adds 5 s at most, so a machine that stood still costs a session little, and no look is skipped. Only the time the session ticked counts against its server: a new stamp is counted there through `ticked_on`, never up to the look. A test that leaps over time is a machine that stood still; one that means a running machine steps a second at a time.
+- **The tick stamp comes from azalea's tick broadcast, the world stamp from its `Event::Tick`,** which comes only while the bot is in a world. Both are taken in the session's loop, and each moves once a game tick: the slow tests count ticks by the tick stamp (`ticks_pass`). Nothing of ours is added to the App's `GameTick`.
+- **Only a hung session counts as a hang** (`WatchdogTimeout`); a silent server, a dead link and a bot kept in no world are `LivenessTimeout` and never do (the user's rule, 2026-12-30). Only a deliberate start begins a bot's hangs anew, never anything a server can cause.
+- **What of a bot's hangs outlives its agent is `HangNote`'s to say** (fleet-core): when they were, and never what became of the bot. An actor notes it before it reports or does anything about a new state (`HangNotes`), and whether it stops a bot is worked out where the bot starts. A new way for a bot's run to begin or end asks `HangNote` too.
 
 ## Crate-local `clippy.toml` files
 **Crate-local `clippy.toml` files** (`fleet-core`, `fleet-mc`, …) must repeat every setting of the root `clippy.toml`: the test allowances and the `disallowed-methods` bans. Clippy reads only the nearest file and doesn't merge them. `just scripts-test` fails when one is missing (`scripts/clippy-config.mjs`, ADR-0011).

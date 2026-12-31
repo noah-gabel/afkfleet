@@ -2,6 +2,7 @@
 
 use fleet_core::chat::{ChatFormatsError, ChatMessageError, IncomingChatError};
 use fleet_core::disconnect::ConflictTextsError;
+use fleet_core::mc::{LoginKeyError, MultiplayerTokenError};
 use fleet_core::mode::{HotbarSlotError, ModeError};
 use fleet_core::script::ScriptError;
 use fleet_core::value::{
@@ -75,7 +76,7 @@ pub enum Problem {
     /// An entity's ID that isn't a version 7 UUID.
     #[error("not a version 7 UUID")]
     NotV7,
-    /// A Minecraft profile's UUID that is the nil UUID.
+    /// A Minecraft profile's or a device's UUID that is the nil UUID.
     #[error("the nil UUID")]
     Nil,
     /// A number or a time outside its range.
@@ -106,6 +107,12 @@ pub enum Problem {
     /// visible ASCII.
     #[error("not a Minecraft access token")]
     InvalidToken,
+    /// A Bedrock login's multiplayer token that isn't one.
+    #[error(transparent)]
+    MultiplayerToken(#[from] MultiplayerTokenError),
+    /// A Bedrock login's private key that isn't one.
+    #[error(transparent)]
+    LoginKey(#[from] LoginKeyError),
     /// An invalid chat message.
     #[error(transparent)]
     ChatMessage(#[from] ChatMessageError),

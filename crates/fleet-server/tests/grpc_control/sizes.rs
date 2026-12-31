@@ -5,7 +5,7 @@
 use core::num::NonZeroU32;
 
 use chrono::{DateTime, Utc};
-use fleet_core::bot::{BotSnapshot, BotState, UnreadKicks};
+use fleet_core::bot::{BotSnapshot, BotState, Hangs, UnreadKicks};
 use fleet_core::disconnect::DisconnectReason;
 use fleet_core::id::BotId;
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
@@ -47,6 +47,7 @@ fn largest_snapshot(n: usize) -> BotSnapshot {
             since: earliest(),
             attempt: NonZeroU32::MAX,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         },
         since: earliest(),
         last_disconnect: Some(DisconnectReason::kicked(Some(&"k".repeat(128)), &wide)),
@@ -63,6 +64,7 @@ fn largest_hello(name: &str) -> wire::AgentMessage {
         running: (0..MAX_BOTS).map(largest_snapshot).collect(),
         script_api: u32::MAX,
         facts: u32::MAX,
+        translator: true,
     }))
     .unwrap()
 }
@@ -136,6 +138,7 @@ async fn a_hello_with_more_than_1000_bots_is_refused_unread(
             running: vec![wire::BotSnapshot::default(); MAX_BOTS + 1],
             script_api: 1,
             facts: 0,
+            translator: false,
         })),
     };
 

@@ -338,6 +338,8 @@ impl Link {
             running,
             script_api: u32::from(ScriptApiLevel::NEWEST.get()),
             facts: FACTS_LEVEL,
+            // This build has no translator yet (ADR-0067).
+            translator: false,
         };
         let (generation, outbound) = self.parts.outbox.open(hello);
         Ok((generation, channel, outbound))

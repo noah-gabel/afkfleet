@@ -492,6 +492,7 @@ async fn welcomed() -> (Outbox, LinkGeneration, Outbound) {
         running: Vec::new(),
         script_api: 1,
         facts: FACTS_LEVEL,
+        translator: false,
     });
     let hello = next_within(&mut outbound, secs(1)).await;
     assert!(matches!(hello, Some(AgentMessage::Hello(_))));

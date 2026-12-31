@@ -84,6 +84,19 @@ pub(crate) struct RawConfig {
     /// Absent means the metrics endpoint is off.
     #[garde(skip)]
     pub(crate) metrics: Option<RawMetrics>,
+    /// Absent means no Bedrock bots.
+    #[garde(skip)]
+    pub(crate) translator: Option<RawTranslator>,
+}
+
+/// `[translator]`: `address` is required once the section is there; validation
+/// checks it.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, expecting = "a table of translator settings")]
+pub(crate) struct RawTranslator {
+    pub(crate) address: Option<String>,
+    #[serde(default)]
+    pub(crate) require_https: bool,
 }
 
 /// `[metrics]`: its one key, `bind`, is required once the section is there;

@@ -15,7 +15,7 @@ use core::fmt;
 
 use zeroize::Zeroize;
 
-use crate::generated::{EnrollRequest, OnlineSession};
+use crate::generated::{BedrockSession, EnrollRequest, OnlineSession};
 
 impl fmt::Debug for OnlineSession {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -36,6 +36,30 @@ impl fmt::Debug for OnlineSession {
 impl Drop for OnlineSession {
     fn drop(&mut self) {
         self.access_token.zeroize();
+    }
+}
+
+impl fmt::Debug for BedrockSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Every field is named here, so a new one has to be placed: shown or
+        // hidden.
+        let Self {
+            multiplayer_token: _,
+            login_key: _,
+            device_id: _,
+            gamertag: _,
+            expires_at_unix_ms,
+        } = self;
+        f.debug_struct("BedrockSession")
+            .field("expires_at_unix_ms", expires_at_unix_ms)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for BedrockSession {
+    fn drop(&mut self) {
+        self.multiplayer_token.zeroize();
+        self.login_key.zeroize();
     }
 }
 

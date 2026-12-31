@@ -3,6 +3,7 @@ source: crates/fleet-server/tests/accounts/offline.rs
 expression: shown
 ---
 {
+  "edition": "java",
   "id": "[account]",
   "kind": "offline",
   "name": "Afk_Bot1",

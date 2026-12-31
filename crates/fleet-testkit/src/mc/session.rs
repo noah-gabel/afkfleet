@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use fleet_core::chat::ChatMessage;
+use fleet_core::hud::{Board, Sidebar};
 use fleet_core::live::{LiveFacts, LiveParts, LiveSlot};
 use fleet_core::mc::{
     Game, Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionEvent,
@@ -113,6 +114,8 @@ struct State {
     /// it's sent.
     chat_delay: Duration,
     frozen_tick: Option<Instant>,
+    /// When the bot was last in a world, while it's in none.
+    frozen_world: Option<Instant>,
     frozen_packet: Option<Instant>,
     dropped_chat: u64,
     log: Vec<Performed>,
@@ -156,6 +159,8 @@ struct State {
     facts_delay: Duration,
     /// The parts each [`SessionHandle::facts`] was asked for.
     looks: Vec<LiveParts>,
+    /// What [`SessionHandle::sidebar`] answers with.
+    sidebar: Sidebar,
 }
 
 /// The server's screen as [`SessionController::open_screen`] keeps it: what
@@ -377,6 +382,16 @@ impl State {
             (Err(SessionError::NotInWorld), _) => Ok(LiveFacts::new()),
             (Err(error), _) | (Ok(()), Some(error)) => Err(error),
             (Ok(()), None) => Ok(self.facts.only(parts)),
+        }
+    }
+
+    /// The sidebar the test showed. A bot that isn't in a world yet knows of
+    /// none, which is an answer (the port's contract).
+    fn sidebar(&self) -> Result<Sidebar, SessionError> {
+        match self.ready() {
+            Err(SessionError::NotInWorld) => Ok(Sidebar::not_known()),
+            Err(error) => Err(error),
+            Ok(()) => Ok(self.sidebar.clone()),
         }
     }
 }
@@ -677,6 +692,11 @@ impl SessionHandle for FakeSession {
         }
     }
 
+    fn sidebar(&self) -> impl Future<Output = Result<Sidebar, SessionError>> + Send {
+        let shared = Arc::clone(&self.shared);
+        async move { shared.lock().sidebar() }
+    }
+
     fn observe(&self) -> impl Future<Output = Result<Observation, SessionError>> + Send {
         let shared = Arc::clone(&self.shared);
         async move {
@@ -729,8 +749,11 @@ impl SessionHandle for FakeSession {
     fn liveness(&self) -> Liveness {
         let state = self.shared.lock();
         let now = now();
+        let last_tick = state.frozen_tick.map_or(now, |stops| stops.min(now));
         Liveness {
-            last_tick: state.frozen_tick.unwrap_or(now),
+            last_tick,
+            // Only a tick can find the bot in a world.
+            last_in_world: state.frozen_world.unwrap_or(last_tick),
             last_packet: state.frozen_packet.unwrap_or(now),
         }
     }
@@ -861,6 +884,14 @@ impl SessionController {
         state.facts = facts;
     }
 
+    /// Shows the session the sidebar that `me` sees of `board`: what
+    /// [`SessionHandle::sidebar`] answers with from now on. Before the first,
+    /// nobody knows of one. A board that a server changes later is shown
+    /// again.
+    pub fn show_board(&self, board: &Board, me: &str) {
+        self.shared.lock().sidebar = board.sidebar(me);
+    }
+
     /// The server puts the bot on the hotbar slot `slot` by itself, as a
     /// plugin that takes a selection back does.
     pub fn server_selects(&self, slot: HotbarSlot) {
@@ -975,6 +1006,15 @@ impl SessionController {
         state.frozen_tick = Some(state.frozen_tick.unwrap_or_else(now));
     }
 
+    /// Makes a session whose ticks are frozen tick once more, now: its thread
+    /// got on for one moment. One that ticks, or that hung, stays as it is.
+    pub fn tick_once(&self) {
+        let mut state = self.shared.lock();
+        if !state.hung {
+            state.frozen_tick = state.frozen_tick.map(|_| now());
+        }
+    }
+
     /// Stops the packet stamp where it is now, as if the server went silent.
     /// A stamp that's already frozen stays where it was.
     pub fn freeze_packets(&self) {
@@ -982,11 +1022,21 @@ impl SessionController {
         state.frozen_packet = Some(state.frozen_packet.unwrap_or_else(now));
     }
 
-    /// Lets both stamps follow the clock again. A hung session stays frozen.
+    /// Takes the bot out of its world from now on, as a server that
+    /// configures it anew and gives it no next world: the session goes on
+    /// ticking.
+    pub fn leave_world(&self) {
+        let mut state = self.shared.lock();
+        let left = state.frozen_tick.unwrap_or_else(now);
+        state.frozen_world = Some(state.frozen_world.unwrap_or(left));
+    }
+
+    /// Lets every stamp follow the clock again. A hung session stays frozen.
     pub fn unfreeze(&self) {
         let mut state = self.shared.lock();
         if !state.hung {
             state.frozen_tick = None;
+            state.frozen_world = None;
             state.frozen_packet = None;
         }
     }
@@ -994,12 +1044,25 @@ impl SessionController {
     /// Makes the session hang for good: both stamps freeze, and every
     /// [`SessionHandle`] call fails with [`SessionError::TimedOut`].
     /// [`SessionHandle::disconnect`] still finishes, as fleet-mc abandons a
-    /// hung host thread.
+    /// hung host thread. Packets that were silent before stay as old as they
+    /// were.
     pub fn hang(&self) {
         let mut state = self.shared.lock();
         state.hung = true;
         state.frozen_tick = Some(state.frozen_tick.unwrap_or_else(now));
         state.frozen_packet = Some(state.frozen_packet.unwrap_or_else(now));
+    }
+
+    /// Makes the session [`hang`](Self::hang) for good, but tick on for
+    /// `quiet` before it stops, without another packet: a server doesn't send
+    /// all the time, so a session that hangs last ticked later than it last
+    /// heard from the server.
+    pub fn hang_after(&self, quiet: Duration) {
+        self.hang();
+        let mut state = self.shared.lock();
+        state.frozen_tick = state
+            .frozen_tick
+            .map(|now| now.checked_add(quiet).unwrap_or(now));
     }
 
     /// Makes [`SessionHandle::perform`], [`SessionHandle::set_guards`],
