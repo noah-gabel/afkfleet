@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use fleet_agent::config::ControlPlaneConfig;
 use fleet_agent::enroll::key::AgentKey;
@@ -19,7 +20,11 @@ use secrecy::ExposeSecret as _;
 
 /// The Ed25519 key pair of `seed`.
 pub(crate) fn pair(seed: u8) -> KeyPair {
-    let der = fleet_core::pki::ed25519_pkcs8(&[seed; 32]);
+    pair_of(&[seed; 32])
+}
+
+fn pair_of(bytes: &[u8; 32]) -> KeyPair {
+    let der = fleet_core::pki::ed25519_pkcs8(bytes);
     KeyPair::from_pkcs8_der_and_sign_algo(
         &PrivatePkcs8KeyDer::from(der.expose_secret().as_slice()),
         &PKCS_ED25519,
@@ -54,15 +59,24 @@ pub(crate) struct TestCa {
     pub(crate) der: Vec<u8>,
 }
 
+/// How many CAs this process has made.
+static MADE: AtomicU32 = AtomicU32::new(0);
+
 impl TestCa {
-    /// The CA of `seed`.
+    /// A CA named by `seed`, with a key no other one has, whether this test
+    /// makes it or one that runs beside it: a server takes no call from another
+    /// test's agent, which may dial its port because its own server had it
+    /// before.
     pub(crate) fn new(seed: u8) -> Self {
+        let mut bytes = [seed; 32];
+        bytes[..4].copy_from_slice(&std::process::id().to_be_bytes());
+        bytes[4..8].copy_from_slice(&MADE.fetch_add(1, Ordering::Relaxed).to_be_bytes());
         let mut params = CertificateParams::default();
         params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
         params
             .distinguished_name
             .push(DnType::CommonName, format!("afkfleet test CA {seed}"));
-        let key = pair(seed);
+        let key = pair_of(&bytes);
         let cert = params.self_signed(&key).unwrap();
         Self {
             pem: cert.pem(),

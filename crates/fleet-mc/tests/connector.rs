@@ -363,6 +363,21 @@ async fn liveness_starts_when_the_session_does() {
     within(session.disconnect()).await;
 }
 
+/// A session that waits for its login ticks on, in no world yet: it isn't one
+/// that hung.
+#[tokio::test]
+async fn a_session_ticks_while_it_connects() {
+    let connector = connector();
+    let (_listener, port) = silent_server();
+
+    let (session, _events) = connect(&connector, params(port, LONG_CONNECT)).await;
+    let first = session.liveness();
+    until(|| session.liveness().last_tick > first.last_tick).await;
+
+    assert_eq!(session.liveness().last_in_world, first.last_in_world);
+    within(session.disconnect()).await;
+}
+
 // --- The host limit ---
 
 #[tokio::test]

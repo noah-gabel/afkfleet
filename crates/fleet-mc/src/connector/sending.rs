@@ -10,13 +10,14 @@
 use core::any::Any;
 use core::future::{Future, ready};
 use core::num::NonZeroUsize;
-use core::pin::Pin;
+use core::pin::{Pin, pin};
+use core::task::{Context, Waker};
 use core::time::Duration;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use azalea::app::Main;
+use azalea::app::{App, Main};
 use azalea::connection::RawConnection;
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::game_type::GameMode;
@@ -39,10 +40,10 @@ use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::config::{ClientboundConfigPacket, ClientboundFinishConfiguration};
 use azalea::protocol::packets::game::s_client_command::Action as ClientCommand;
 use azalea::protocol::packets::game::{
-    ClientboundAwardStats, ClientboundContainerSetContent, ClientboundGamePacket, ClientboundLogin,
-    ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundSetEntityData,
-    ClientboundSetHealth, ClientboundSetHeldSlot, ClientboundStartConfiguration,
-    ServerboundGamePacket, ServerboundPlayerLoaded,
+    ClientboundAwardStats, ClientboundContainerSetContent, ClientboundGamePacket,
+    ClientboundKeepAlive, ClientboundLogin, ClientboundOpenScreen, ClientboundOpenSignEditor,
+    ClientboundSetEntityData, ClientboundSetHealth, ClientboundSetHeldSlot,
+    ClientboundStartConfiguration, ServerboundGamePacket, ServerboundPlayerLoaded,
 };
 use azalea::registry::builtin::{EntityKind, ItemKind, MenuKind};
 use azalea::registry::holder::default::VANILLA_REGISTRIES;
@@ -60,11 +61,12 @@ use fleet_core::script::menu::{ClickFate, MenuAction, Rename, SignAnswer, Window
 use fleet_core::script::{Input, Key, MouseButton};
 use fleet_testkit::log_capture;
 use rstest::rstest;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tracing::Level;
 
 use super::app::{build_app, event_channel};
 use super::driver::ClientSlot;
+use super::driver::{EventSource, GameTicks, game_ticks, session_loop};
 use super::session::{McSession, Parts, REPLY_PATIENCE};
 use crate::actions::Chatted;
 use crate::actions::Turn;
@@ -95,6 +97,8 @@ struct Scene {
     /// Every game packet handed to azalea's sending.
     handed: Arc<Mutex<Vec<ServerboundGamePacket>>>,
     events: McEvents,
+    /// The session's loop, which hears of each game tick behind it.
+    told: Told,
     /// The window of the screen the server opened last.
     window: i32,
     /// Where the session's chat signing is.
@@ -110,13 +114,70 @@ fn any_profile<T: Default>() -> T {
     T::default()
 }
 
-type Kept = (
-    McHostPool,
-    EventSink,
-    oneshot::Receiver<()>,
-    watch::Sender<()>,
-    Box<dyn Any>,
-);
+type Kept = (McHostPool, watch::Sender<()>, Box<dyn Any>);
+
+/// What the session's loop takes in, and where it takes it to.
+struct Told {
+    sink: EventSink,
+    events: Noted,
+    ticks: Option<GameTicks>,
+    stop: oneshot::Receiver<()>,
+}
+
+impl Told {
+    /// Runs the session's loop until it has taken everything azalea told it,
+    /// as it does between two frames.
+    fn is_taken(&mut self) {
+        let (mut reports, mut app_exit) = (None, None);
+        let taking = session_loop(
+            &self.sink,
+            &mut self.events,
+            &mut self.ticks,
+            &mut reports,
+            &mut app_exit,
+            &mut self.stop,
+            None,
+        );
+        // Without tokio's budget: a test may run many frames in one poll.
+        let mut taking = pin!(tokio::task::unconstrained(taking));
+        let waits = taking
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()));
+        assert!(waits.is_pending(), "the session's loop ended: {waits:?}");
+    }
+}
+
+/// azalea's events, with where the tick stamp stood each time the loop came
+/// back for more: it takes one thing at a time, so no move of it is missed.
+struct Noted {
+    events: mpsc::UnboundedReceiver<Event>,
+    stamps: Arc<LivenessStamps>,
+    ticks: Vec<Instant>,
+}
+
+impl EventSource for Noted {
+    fn recv(&mut self) -> impl Future<Output = Option<Event>> {
+        self.ticks.push(self.stamps.read().last_tick);
+        self.events.recv()
+    }
+}
+
+/// The bot in `world`, in the game and loaded.
+fn spawn_the_bot(app: &mut App, world: WorldName) -> Entity {
+    app.world_mut()
+        .spawn((
+            EntityBundle::new(uuid::Uuid::nil(), BOT, FEET, EntityKind::Player, world),
+            PlayerMetadataBundle::default(),
+            LocalEntity,
+            HasClientLoaded,
+            GameMode::Survival,
+            JoinedClientBundle::default(),
+            // What azalea's handler of a login reads.
+            GameProfileComponent(any_profile()),
+            ClientInformation::default(),
+        ))
+        .id()
+}
 
 impl Scene {
     fn in_the_game() -> Self {
@@ -152,9 +213,10 @@ impl Scene {
         let (commands_tx, commands) = watch::channel(MessageCommands::default());
         let handed = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&handed);
+        let (from_azalea, azaleas) = event_channel();
         let mut app = build_app(
             Arc::clone(&stamps),
-            event_channel().0,
+            from_azalea,
             SigningPlugin {
                 online,
                 state: Arc::clone(&signing_tx),
@@ -174,20 +236,7 @@ impl Scene {
             -64,
             &VANILLA_REGISTRIES,
         );
-        let bot = app
-            .world_mut()
-            .spawn((
-                EntityBundle::new(uuid::Uuid::nil(), BOT, FEET, EntityKind::Player, overworld),
-                PlayerMetadataBundle::default(),
-                LocalEntity,
-                HasClientLoaded,
-                GameMode::Survival,
-                JoinedClientBundle::default(),
-                // What azalea's handler of a login reads.
-                GameProfileComponent(any_profile()),
-                ClientInformation::default(),
-            ))
-            .id();
+        let bot = spawn_the_bot(&mut app, overworld);
         app.world_mut()
             .entity_mut(bot)
             .insert((WorldHolder::new(bot, Arc::clone(&world)), Health(20.0)));
@@ -198,6 +247,7 @@ impl Scene {
         let mut ids = app.world_mut().get_mut::<EntityIdIndex>(bot).unwrap();
         ids.insert(BOT, bot);
         let wire = Wire::connect(app.world_mut(), bot);
+        let ticks = game_ticks(&app);
         let (ecs, _start, _exit) = azalea::start_ecs_runner(app.main_mut());
         let client = Client::new(bot, ecs);
         let slot = Arc::new(ClientSlot::default());
@@ -207,6 +257,16 @@ impl Scene {
         let games = client.ecs.read().resource::<Games>().clone();
         let (stop, stopped) = oneshot::channel();
         let (ended, driver_ended) = watch::channel(());
+        let told = Told {
+            sink,
+            events: Noted {
+                events: azaleas,
+                stamps: Arc::clone(&stamps),
+                ticks: Vec::new(),
+            },
+            ticks,
+            stop: stopped,
+        };
         let session = McSession::new(Parts {
             bot_id,
             host: pool.spawn(bot_id).unwrap(),
@@ -229,9 +289,10 @@ impl Scene {
             wire,
             handed,
             events,
+            told,
             window: 0,
             signing: signing_tx,
-            _kept: (pool, sink, stopped, ended, Box::new(world)),
+            _kept: (pool, ended, Box::new(world)),
         };
         scene.frames(3);
         scene.handed();
@@ -239,13 +300,25 @@ impl Scene {
         scene
     }
 
-    /// Frames as azalea's runner runs them, each with a game tick.
+    /// Frames as azalea's runner runs them, each with a game tick, and behind
+    /// each the session's loop.
     fn frames(&mut self, frames: usize) {
         for _ in 0..frames {
-            let mut world = self.client.ecs.write();
-            world.run_schedule(Main);
-            world.run_schedule(GameTick);
+            {
+                let mut world = self.client.ecs.write();
+                world.run_schedule(Main);
+                world.run_schedule(GameTick);
+            }
+            self.told.is_taken();
         }
+    }
+
+    /// How often the tick stamp moves in one frame with its game tick.
+    fn moves_of_the_tick_stamp(&mut self) -> usize {
+        self.told.events.ticks = vec![self.session.liveness().last_tick];
+        self.frames(1);
+        self.told.events.ticks.dedup();
+        self.told.events.ticks.len() - 1
     }
 
     /// The server sends `packet`, and a frame reads it.
@@ -749,6 +822,79 @@ fn outside_the_game_state_no_other_reason_is_asked_for() {
     });
 
     assert!(matches!(sent, Err(SessionError::NotInWorld)), "{sent:?}");
+}
+
+/// Whoever counts a session's game ticks counts how often the tick stamp
+/// moves, as the slow tests do. So each tick moves it once, wherever the bot
+/// is, and the world stamp goes along with it in a world alone.
+#[rstest]
+#[case::in_a_world(|_: &mut Scene| (), true)]
+#[case::between_two_worlds(Scene::is_configured_anew, false)]
+#[case::given_no_next_world(
+    |scene: &mut Scene| {
+        scene.is_configured_anew();
+        scene.waits_for_the_next_login();
+    },
+    false
+)]
+#[tokio::test]
+async fn a_game_tick_moves_the_tick_stamp_once(
+    #[case] goes: fn(&mut Scene),
+    #[case] in_a_world: bool,
+) {
+    let mut scene = Scene::in_the_game();
+    goes(&mut scene);
+
+    let moves = [(); 3].map(|()| scene.moves_of_the_tick_stamp());
+
+    assert_eq!(moves, [1; 3]);
+    let stamps = scene.session.liveness();
+    assert_eq!(stamps.last_in_world == stamps.last_tick, in_a_world);
+}
+
+/// A server that moves the bot and then falls silent leaves it out of any
+/// world, where azalea reports no tick of it. The session goes on ticking, so
+/// it isn't one that hung (P18.49): what's missing is the server's packets.
+#[tokio::test]
+async fn a_bot_that_waits_between_two_worlds_still_ticks() {
+    let mut scene = Scene::in_the_game();
+    scene.is_configured_anew();
+    let before = scene.session.liveness();
+
+    scene.frames(1);
+
+    let after = scene.session.liveness();
+    assert!(after.last_tick > before.last_tick);
+    assert_eq!(after.last_in_world, before.last_in_world);
+    assert_eq!(after.last_packet, before.last_packet);
+}
+
+/// The configuration is over, the server goes on sending and gives the bot no
+/// next world: the session ticks and hears from the server, and only that it's
+/// in no world tells it from a healthy one.
+#[tokio::test]
+async fn a_bot_given_no_next_world_is_known_to_be_in_none() {
+    let mut scene = Scene::in_the_game();
+    let in_the_world = scene.session.liveness();
+    scene.frames(1);
+    let left = scene.session.liveness();
+    scene.is_configured_anew();
+    scene.waits_for_the_next_login();
+
+    scene.receives(&ClientboundGamePacket::KeepAlive(ClientboundKeepAlive {
+        id: 1,
+    }));
+    scene.frames(1);
+    let waiting = scene.session.liveness();
+    scene.receives(&login(BOT));
+    scene.frames(1);
+    let placed = scene.session.liveness();
+
+    assert!(left.last_in_world > in_the_world.last_in_world);
+    assert!(waiting.last_tick > left.last_tick);
+    assert!(waiting.last_packet > left.last_packet);
+    assert_eq!(waiting.last_in_world, left.last_in_world);
+    assert!(placed.last_in_world > waiting.last_in_world);
 }
 
 /// Back in the game, the bot sends again.

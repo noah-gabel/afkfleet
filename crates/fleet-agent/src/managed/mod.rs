@@ -9,11 +9,14 @@
 //!   the agent connects with, the stream client and its reconnects, what
 //!   the server's instructions do to the fleet, and what the agent sends
 //!   (P10.7).
+//! - [`hangs`]: the file that keeps what's noted of the bots' hangs over the
+//!   agent's own restarts (P18.49).
 //! - [`renewal`]: the agent renews its own certificate at two thirds of its
 //!   lifetime, over the stream's connection (P13.6; ADR-0027).
 
 pub mod conductor;
 pub mod credentials;
+pub mod hangs;
 pub mod identity;
 pub mod link;
 pub mod outbound;

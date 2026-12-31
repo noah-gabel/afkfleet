@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use chrono::DateTime;
 use fleet_core::resilience::{CircuitPolicy, RetryPolicy};
-use fleet_runtime::{Fleet, FleetParts, OfflineCredentials, RuntimeConfig, Supervisor};
+use fleet_runtime::{Fleet, FleetParts, HangNotes, OfflineCredentials, RuntimeConfig, Supervisor};
 use fleet_testkit::mc::FakeConnector;
 
 pub(crate) const fn secs(secs: u64) -> Duration {
@@ -36,6 +36,7 @@ pub(crate) fn fleet(queue: usize) -> (Fleet, TestSupervisor, FakeConnector) {
         anchor: DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
         seed: 1,
         stopwatch: Arc::new(fleet_testkit::stopwatch::ManualStopwatch::standing()),
+        hangs: HangNotes::default(),
     })
     .unwrap();
     (fleet, supervisor, fake)

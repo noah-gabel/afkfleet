@@ -21,7 +21,7 @@ use chrono::{DateTime, Utc};
 use fleet_core::audit::{AuditAction, AuditOutcome};
 use fleet_core::authz::Role;
 use fleet_core::bot::{
-    BotNotification, BotSnapshot, BotState, FailReason, LastReport, LastState, PauseReason,
+    BotNotification, BotSnapshot, BotState, FailReason, Hangs, LastReport, LastState, PauseReason,
     UnreadKicks,
 };
 use fleet_core::chat::{ChatMessage, IncomingChat, PlayerChatKind};
@@ -1416,6 +1416,7 @@ fn held_registry(
                         since: at(T0),
                         attempt: core::num::NonZeroU32::MIN,
                         unread_kicks: UnreadKicks::NONE,
+                        hangs: Hangs::NONE,
                     },
                     T0,
                 )],

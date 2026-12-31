@@ -106,6 +106,8 @@ The queue and the mode runner are built against the fake before the actor, so th
 ### Watchdog (P4.6)
 It checks every 1 s while Online. A tick stall gives `WatchdogTimeout`, a packet stall `Disconnected(LivenessTimeout)`, and the tick stall wins when both are stale (ADR-0010).
 
+> Note (P18.49, 2026-12-30): amended by [ADR-0069](0069-a-bot-whose-session-keeps-hanging-stops.md). The watchdog looks from the moment the bot has a session, not only while Online; it adds a session's stalled time up look by look; a silent server counts only for the time the session ticked; and there is a third kind of trip, `world`, for a bot its server keeps in no world. The third hang within an hour fails the bot.
+
 *(group C, the user's decisions)* As built:
 - **It's a timer in the actor's `select!`,** armed when the bot goes Online and dropped when it leaves. The first check comes 1 s after the join, and each check arms the next one a period later. It reads the session's `Liveness` and feeds `transition()` directly, with no task or channel of its own.
 - **A stamp is stale when it's at least its timeout old,** so with 30 s and a 1 s period a stall is caught 30–31 s after the last tick or packet. The check compares the stamps with tokio's clock as a std `Instant` through `saturating_duration_since`, never the banned `elapsed()`, so paused time drives it, and a stamp later than now counts as fresh.

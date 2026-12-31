@@ -72,10 +72,12 @@ public final class Plugin extends ViaProxyPlugin {
         wrap(down, State.PLAY, ClientboundBedrockPackets.INVENTORY_SLOT, Screens::slot);
         wrap(down, State.PLAY, ClientboundBedrockPackets.MODAL_FORM_REQUEST, Answers::form);
         wrap(down, State.PLAY, ClientboundBedrockPackets.CHANGE_DIMENSION, Answers::world);
+        Sounds.drop(down);
         protocol.registerClientbound(ClientboundBedrockPackets.ITEM_STACK_RESPONSE, null, Clicks::answered, true);
         wrap(up, State.PLAY, ServerboundPackets26_3.CONTAINER_CLICK, Clicks::click);
         wrap(up, State.PLAY, ServerboundPackets26_3.CONTAINER_CLOSE, Clicks::close);
         wrap(up, State.PLAY, ServerboundPackets26_3.CLIENT_COMMAND, Answers::command);
+        wrap(up, State.PLAY, ServerboundPackets26_3.PLAYER_ACTION, Drops::action);
         for (final State state : State.values()) {
             wrap(down, state, ClientboundBedrockPackets.CHUNK_RADIUS_UPDATED, Answers::radius);
             wrap(down, state, ClientboundBedrockPackets.DISCONNECT, Kicks::kick);

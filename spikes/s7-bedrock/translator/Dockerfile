@@ -18,7 +18,7 @@ RUN --network=none set -eu; \
     jar --create --file /s7-bedrock.jar -C /out .
 
 FROM jdk
-RUN --network=none mkdir -p /viaproxy/plugins && chown -R 1000:1000 /viaproxy
+RUN --network=none mkdir -p /viaproxy/plugins /viaproxy/logs && chown -R 1000:1000 /viaproxy
 COPY --from=plugin --chmod=644 /ViaProxy.jar /ViaProxy.jar
 COPY --from=plugin --chown=1000:1000 /s7-bedrock.jar /viaproxy/plugins/s7-bedrock.jar
 COPY --chown=1000:1000 ViaLoader/ /viaproxy/ViaLoader/

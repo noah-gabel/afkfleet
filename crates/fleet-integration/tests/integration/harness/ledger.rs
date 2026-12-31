@@ -9,6 +9,7 @@
 //! with it ([`Ledger::dead`]). A new session is joined at once, so its bot
 //! goes Online, unless the case held its bot's next one ([`Ledger::hold`]).
 
+use core::time::Duration;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
@@ -18,6 +19,12 @@ use fleet_core::mc::{
     ConnectError, ConnectParams, MinecraftConnector, SessionCredentials, SessionEvent,
 };
 use fleet_testkit::mc::{EmitOutcome, FakeConnector, FakeEvents, FakeSession, SessionController};
+
+/// How long a session that hangs ticks on after its server's last packet: a
+/// server doesn't send all the time. It's longer than the watchdog's period, so
+/// there is always a look at which the packets have been silent for the whole
+/// timeout and the ticks haven't.
+const QUIET: Duration = Duration::from_millis(1_500);
 
 /// The case's ledger; clones share it.
 #[derive(Debug, Clone, Default)]
@@ -43,6 +50,8 @@ struct Session {
     account: String,
     bot: BotId,
     ended: bool,
+    /// Whether the case made it hang.
+    hung: bool,
     controller: SessionController,
 }
 
@@ -93,6 +102,32 @@ impl Ledger {
             session.controller.emit(SessionEvent::Disconnected(reason)),
             EmitOutcome::Queued
         );
+    }
+
+    /// Makes `bot`'s live session hang for good, [`QUIET`] after its server's
+    /// last packet.
+    pub(crate) fn hang(&self, bot: BotId) {
+        let mut book = self.0.lock().unwrap();
+        let session = book
+            .runs
+            .iter_mut()
+            .filter(|run| !run.dead)
+            .flat_map(|run| run.sessions.iter_mut())
+            .rfind(|session| session.bot == bot && session.live())
+            .expect("the bot has a live session");
+        session.hung = true;
+        session.controller.hang_after(QUIET);
+    }
+
+    /// How many sessions of `run` hung and were given up: each of their
+    /// threads would still be there.
+    pub(crate) fn abandoned(&self, run: usize) -> usize {
+        let book = self.0.lock().unwrap();
+        book.runs[run]
+            .sessions
+            .iter()
+            .filter(|session| session.hung && !session.live())
+            .count()
     }
 
     /// Has `bot`'s live session report `event`, as its server would send
@@ -195,6 +230,7 @@ impl Ledger {
             account,
             bot,
             ended: false,
+            hung: false,
             controller: controller.clone(),
         });
         if joined {

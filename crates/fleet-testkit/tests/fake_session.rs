@@ -804,6 +804,73 @@ async fn unfreeze_lets_both_stamps_follow_the_clock_again() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_bot_that_left_its_world_ticks_on_in_none() {
+    let (session, _events, controller) = start().await;
+    let left_at = session.liveness();
+
+    controller.leave_world();
+    tokio::time::advance(Duration::from_secs(10)).await;
+    let outside = session.liveness();
+    controller.unfreeze();
+    let back = session.liveness();
+
+    let now = tokio::time::Instant::now().into_std();
+    assert_eq!(outside.last_in_world, left_at.last_in_world);
+    assert_eq!([outside.last_tick, outside.last_packet], [now; 2]);
+    assert_eq!(back.last_in_world, now);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frozen_session_that_ticks_once_stands_still_from_there() {
+    let (session, _events, controller) = start().await;
+    let start = tokio::time::Instant::now().into_std();
+    controller.freeze_ticks();
+    controller.freeze_packets();
+    tokio::time::advance(Duration::from_secs(10)).await;
+
+    controller.tick_once();
+    tokio::time::advance(Duration::from_secs(10)).await;
+    let liveness = session.liveness();
+
+    let ticked = start + Duration::from_secs(10);
+    assert_eq!([liveness.last_tick, liveness.last_in_world], [ticked; 2]);
+    assert_eq!(liveness.last_packet, start);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_single_tick_stops_no_session_that_ticks() {
+    let (session, _events, controller) = start().await;
+
+    controller.tick_once();
+    tokio::time::advance(Duration::from_secs(10)).await;
+
+    let now = tokio::time::Instant::now().into_std();
+    assert_eq!(session.liveness().last_tick, now);
+}
+
+#[tokio::test(start_paused = true)]
+async fn hang_after_ticks_on_without_a_packet_and_then_stops() {
+    let (session, _events, controller) = start().await;
+    let start = tokio::time::Instant::now().into_std();
+    let second = Duration::from_secs(1);
+
+    controller.hang_after(2 * second);
+    tokio::time::advance(second).await;
+    let ticking = session.liveness();
+    tokio::time::advance(60 * second).await;
+    controller.tick_once();
+    controller.unfreeze();
+    let hung = session.liveness();
+
+    assert_eq!(ticking.last_tick, start + second);
+    assert_eq!(
+        [hung.last_tick, hung.last_in_world],
+        [start + 2 * second; 2]
+    );
+    assert_eq!([ticking.last_packet, hung.last_packet], [start; 2]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn hang_freezes_both_stamps_for_good() {
     let (session, _events, controller) = start().await;
     let hung_at = session.liveness();

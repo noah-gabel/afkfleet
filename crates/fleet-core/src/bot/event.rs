@@ -35,7 +35,7 @@ pub enum BotEvent {
     Disconnected(DisconnectReason),
     /// The backoff before the next attempt is over.
     RetryDue,
-    /// The session stopped ticking: it hung.
+    /// The session stopped ticking: it hung ([`Hangs`](super::Hangs)).
     WatchdogTimeout,
     /// The bot died in the game.
     Died,

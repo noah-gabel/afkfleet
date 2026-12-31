@@ -345,6 +345,11 @@ impl Owner {
         self.client.stop_bot(bot).await.unwrap();
     }
 
+    /// Resets `bot`.
+    pub(crate) async fn reset(&self, bot: BotId) {
+        self.client.reset_bot(bot).await.unwrap();
+    }
+
     /// Disables `agent` for good, as the agents' screen does.
     pub(crate) async fn disable_agent(&self, agent: AgentId) -> AgentResponse {
         self.client.disable_agent(agent).await.unwrap()
