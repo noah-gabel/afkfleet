@@ -759,6 +759,42 @@ mod tests {
         }
     }
 
+    /// The client asks its resolver about names alone. An address is judged
+    /// before its URL is written, for the question and for the offer.
+    #[tokio::test]
+    async fn an_address_that_isnt_allowed_is_never_dialled() {
+        let server = Server::start(SocketAddr::new(loopback(1), 0), Greeting::Says(b""), |_| {
+            reply("200 OK", "")
+        });
+        let (allowed, limits) = (rules(&["127.0.0.0/8"]), Limits::default());
+        let names = Arc::new(Names::new(&[]));
+        let dial = Dial::new(names, allowed, limits);
+        let roots = Roots::Only(vec![Authority::new().root]);
+        let client = Client::try_new(dial, false, &roots).unwrap();
+        let address: ServerAddress = server.address.to_string().parse().unwrap();
+        let posted = read_offer().await;
+        let offer = Offer::read(posted.body(), &limits).unwrap();
+        // The gate's own rules count, not the ones the resolver has.
+        let strict = rules(&[]);
+
+        let asked = client
+            .ask(&strict, &address, &read_question().await)
+            .await
+            .map(|_way| ());
+        let offered = client
+            .offer(&strict, &address, Way(Reached::Https), &posted, &offer)
+            .await
+            .map(|_replied| ());
+
+        for refused in [asked, offered] {
+            assert!(
+                matches!(refused, Err(Refusal::NotDialled(OpenError::Blocked { .. }))),
+                "{refused:?}"
+            );
+        }
+        assert_eq!(server.connections(), 0);
+    }
+
     /// The first address the name leads to doesn't answer, and the second
     /// does. The peer is the second, over TLS and without.
     #[rstest]

@@ -20,7 +20,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use fleet_core::value::ServerAddress;
-use tokio::io::AsyncWriteExt as _;
+use tokio::io::{AsyncWrite, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -292,7 +292,7 @@ impl<L: Lookup + 'static> Serving<L> {
 
     /// Stores why the gate ends, and only then tells the translator that it
     /// does: the one place that refuses it anything.
-    async fn refuse(&self, stream: &mut TcpStream, end: GateEnd) {
+    async fn refuse<S: AsyncWrite + Unpin>(&self, stream: &mut S, end: GateEnd) {
         self.store(end);
         if let Some(status) = end.status() {
             // A translator that's gone needs no status.
@@ -301,7 +301,11 @@ impl<L: Lookup + 'static> Serving<L> {
     }
 
     /// Writes a reply and ends the connection's own direction.
-    async fn reply(&self, stream: &mut TcpStream, reply: &[u8]) -> Result<(), io::ErrorKind> {
+    async fn reply<S: AsyncWrite + Unpin>(
+        &self,
+        stream: &mut S,
+        reply: &[u8],
+    ) -> Result<(), io::ErrorKind> {
         timeout(self.limits.reply, async {
             stream.write_all(reply).await?;
             stream.shutdown().await
@@ -339,4 +343,79 @@ fn tell_refused(tally: &Tally) {
         count,
         first, "a Bedrock server's answer names addresses that no bot may dial: they're left out"
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use core::pin::Pin;
+    use core::task::{Context, Poll};
+
+    use fleet_core::net::{PrivateTargets, TargetPolicy};
+
+    use super::super::servers::{Authority, Names, loopback};
+    use super::super::{GateSettings, Gates, Roots};
+    use super::*;
+
+    /// The translator's end of a connection, which notes at every byte whether
+    /// the reason was known by then.
+    struct Hears {
+        end: watch::Receiver<Option<GateEnd>>,
+        knew: Vec<bool>,
+    }
+
+    impl AsyncWrite for Hears {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            bytes: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            let known = self.end.borrow().is_some();
+            self.knew.push(known);
+            Poll::Ready(Ok(bytes.len()))
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    /// A bot whose connection fails asks at once why.
+    #[tokio::test]
+    async fn the_reason_is_stored_before_the_status_is_sent() {
+        let targets = TargetPolicy::Checked {
+            private: PrivateTargets::default(),
+            public: true,
+        };
+        let names = Arc::new(Names::new(&[]));
+        let settings = GateSettings {
+            roots: Roots::Only(vec![Authority::new().root]),
+            ..GateSettings::new(false)
+        };
+        let gates = Gates::try_new(&settings, targets, names).unwrap();
+        let (end, ended) = watch::channel(None);
+        let serving = Serving {
+            client: Arc::clone(&gates.client),
+            rules: gates.rules.clone(),
+            server: "mc.example.com".parse().unwrap(),
+            translator: loopback(1),
+            agent: loopback(1),
+            limits: gates.limits,
+            end,
+            _counted: Counted::new(ended.clone()),
+        };
+        let mut stream = Hears {
+            end: ended,
+            knew: Vec::new(),
+        };
+
+        serving
+            .refuse(&mut stream, GateEnd::Refused(Refusal::NotBedrock))
+            .await;
+
+        assert_eq!(stream.knew, [true]);
+    }
 }

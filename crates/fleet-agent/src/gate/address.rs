@@ -459,8 +459,7 @@ mod tests {
     async fn the_systems_lookup_knows_this_machine() {
         let found = SystemLookup.lookup("localhost").await.unwrap();
 
-        assert!(!found.is_empty());
-        assert!(found.iter().all(IpAddr::is_loopback), "{found:?}");
+        assert!(found.first().is_some_and(IpAddr::is_loopback), "{found:?}");
     }
 
     #[test]

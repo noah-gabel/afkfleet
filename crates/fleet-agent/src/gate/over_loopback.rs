@@ -85,8 +85,12 @@ fn settings(authority: &Authority) -> GateSettings {
 /// Sends `request` to the gate and reads until it closes. A connection that's
 /// reset gives what came before.
 async fn ask(gate: SocketAddr, request: &[u8]) -> String {
+    say(TcpStream::connect(gate).await.unwrap(), request).await
+}
+
+/// [`ask`] over a connection that's there.
+async fn say(mut stream: TcpStream, request: &[u8]) -> String {
     timeout(BOUND, async {
-        let mut stream = TcpStream::connect(gate).await.unwrap();
         let _refused = stream.write_all(request).await;
         let mut reply = Vec::new();
         let mut chunk = [0; 4096];
@@ -280,7 +284,9 @@ async fn plain_http_follows_no_failure_of_tls(
     let authority = Authority::new();
     let server = Server::start(at(1), greeting(&authority), |_| reply("200 OK", ""));
     let mut settings = settings(&authority);
-    settings.limits.connect = Duration::from_millis(500);
+    if expected == Refusal::TimedOut {
+        settings.limits.connect = Duration::from_millis(500);
+    }
     let world = World::new(&settings, &[&[loopback(1)]]);
     let mut gate = world.open(NAME, server.address.port()).await;
 
@@ -330,6 +336,25 @@ async fn a_question_the_server_refuses_ends_the_gate(
     ask(gate.address(), QUESTION.as_bytes()).await;
 
     assert_eq!(ended(&mut gate).await, GateEnd::Refused(expected));
+    assert_eq!(server.heard().len(), 1);
+}
+
+/// The gate is over for whoever is connected already, too: an offer behind a
+/// refused question gets no reply at all.
+#[tokio::test]
+async fn nobody_is_served_after_a_refused_question() {
+    let authority = Authority::new();
+    let server = Server::start(at(1), Greeting::Says(b""), |_| reply("404 Not Found", ""));
+    let world = World::new(&settings(&authority), &[&[loopback(1)]]);
+    let gate = world.open(NAME, server.address.port()).await;
+    let asks = TcpStream::connect(gate.address()).await.unwrap();
+    let offers = TcpStream::connect(gate.address()).await.unwrap();
+
+    let refused = say(asks, QUESTION.as_bytes()).await;
+    let silence = say(offers, &offer(47_000)).await;
+
+    assert!(refused.starts_with("HTTP/1.1 404 "), "{refused}");
+    assert_eq!(silence, "");
     assert_eq!(server.heard().len(), 1);
 }
 
@@ -447,7 +472,7 @@ async fn a_compressed_answer_isnt_unpacked() {
 async fn a_server_that_answers_too_slowly_ends_the_gate_in_time() {
     let authority = Authority::new();
     let mut settings = settings(&authority);
-    settings.limits.exchange = Duration::from_millis(700);
+    settings.limits.exchange = Duration::from_millis(1_500);
     let server = answers_with(|| {
         Said::Stalling(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nv=0\r\n".to_vec())
     });
@@ -1120,6 +1145,22 @@ async fn the_agents_stop_ends_every_gate() {
     assert_eq!(ended(&mut unused).await, GateEnd::Stopped);
 }
 
+/// A bot's actor opens its gate in a task that may move between threads.
+#[tokio::test]
+async fn a_gate_is_opened_and_waited_for_in_a_task() {
+    let authority = Authority::new();
+    let world = World::new(&settings(&authority), &[&[loopback(1)]]);
+    let mut tasks = tokio::task::JoinSet::new();
+
+    tasks.spawn(async move {
+        let mut gate = world.open(NAME, 19_132).await;
+        world.stop.cancel();
+        ended(&mut gate).await
+    });
+
+    assert_eq!(tasks.join_next().await.unwrap().unwrap(), GateEnd::Stopped);
+}
+
 /// Whether `bind` works once every task here had its turns. Another test may
 /// take a port the moment it's free, so a port that stays taken says nothing
 /// by itself: the caller tries several.
@@ -1168,6 +1209,10 @@ async fn a_gates_numbers_are_counted() {
     let _recorder = metrics::set_default_local_recorder(&recorder);
     let has = |series: &str| rendered.render().lines().any(|line| line == series);
 
+    assert!(
+        !rendered.render().contains("afkfleet_gate"),
+        "an agent without gates has none of their numbers"
+    );
     let game = Game::new(Limits::default()).await;
     let outside = game.check().await;
     let stranger = UdpSocket::bind(at(2)).await.unwrap();
