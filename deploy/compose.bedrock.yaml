@@ -38,8 +38,11 @@ services:
     pids_limit: ${AFKFLEET_TRANSLATOR_PIDS:-256}
 
   agent:
-    # Added to its own network, never in its place.
-    networks: [bedrock]
+    # Its own network named again, and the translator's beside it: a list here
+    # stands in place of the network compose gives a service that names none.
+    # The server's agent is on `fleet`. A remote agent's folder says
+    # AFKFLEET_AGENT_NETWORK=default in .env, and setup.sh refuses it without.
+    networks: ["${AFKFLEET_AGENT_NETWORK:-fleet}", bedrock]
     depends_on:
       # So the agent stops first. It doesn't wait until the translator is
       # healthy: its other bots don't need it.

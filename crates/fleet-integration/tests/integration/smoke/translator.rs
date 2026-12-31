@@ -697,7 +697,18 @@ done"
 
 /// The rendered configuration of `files`, or what compose has against them.
 fn rendered(stack: &mut Stack, files: &[&str]) -> Result<Value, String> {
+    rendered_with(stack, files, &[])
+}
+
+/// [`rendered`], with `settings` read behind the folder's own `.env`.
+fn rendered_with(stack: &mut Stack, files: &[&str], settings: &[&str]) -> Result<Value, String> {
     let mut args = vec!["compose"];
+    if !settings.is_empty() {
+        args.extend(["--env-file", ".env"]);
+    }
+    for file in settings {
+        args.extend(["--env-file", file]);
+    }
     for file in files {
         args.extend(["--file", file]);
     }
@@ -731,7 +742,27 @@ fn check_what_it_changes(stack: &mut Stack, holes: &mut Holes) {
         (&["compose.agent.yaml"], "default"),
     ] {
         let without = rendered(stack, files).unwrap();
-        let mut with = match rendered(stack, &[files, &["compose.bedrock.yaml"]].concat()) {
+        // A remote agent's folder names the network its agent is on, which is
+        // compose's default one there; without that line compose refuses.
+        let settings: &[&str] = if own_network == "default" {
+            fs::write(
+                stack.dir().join("agent-network.env"),
+                "AFKFLEET_AGENT_NETWORK=default\n",
+            )
+            .unwrap();
+            let unnamed = rendered(stack, &[files, &["compose.bedrock.yaml"]].concat());
+            holes.unless(unnamed.is_err(), || {
+                format!("{files:?}: rendered without the agent's own network named")
+            });
+            &["agent-network.env"]
+        } else {
+            &[]
+        };
+        let mut with = match rendered_with(
+            stack,
+            &[files, &["compose.bedrock.yaml"]].concat(),
+            settings,
+        ) {
             Ok(with) => with,
             Err(fault) => {
                 holes.unless(false, || format!("{files:?}: {}", fault.trim()));

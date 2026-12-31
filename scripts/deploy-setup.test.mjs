@@ -2343,13 +2343,39 @@ describe("setup.sh in a remote agent's folder (PR #99's review), against stubs",
     }
   });
 
+  /** The agent's `.env` with the translator's file, and the network that agent is on. */
+  const WITH_TRANSLATOR = () =>
+    `${AGENT_ENV().replace("compose.agent.yaml", "compose.agent.yaml:compose.bedrock.yaml")}AFKFLEET_AGENT_NETWORK=default\n`;
+
+  it("with the translator's file a remote agent's folder must name the agent's own network", () => {
+    const without = run(["check"], {
+      envText: AGENT_ENV().replace("compose.agent.yaml", "compose.agent.yaml:compose.bedrock.yaml"),
+      prepare: agentFolder,
+      responses: AGENT_RUNS(),
+    });
+    const wrong = run(["check"], {
+      envText: WITH_TRANSLATOR().replace("AFKFLEET_AGENT_NETWORK=default", "AFKFLEET_AGENT_NETWORK=fleet"),
+      prepare: agentFolder,
+      responses: AGENT_RUNS(),
+    });
+    const alone = run(["check"], {
+      envText: `${AGENT_ENV()}AFKFLEET_AGENT_NETWORK=default\n`,
+      prepare: agentFolder,
+      responses: AGENT_RUNS(),
+    });
+
+    for (const result of [without, wrong]) {
+      assert.equal(result.code, 1, result.stdout);
+      assert.match(result.stderr, /needs AFKFLEET_AGENT_NETWORK=default in \.env: add that line/);
+    }
+    assert.equal(alone.code, 1, alone.stdout);
+    assert.match(alone.stderr, /AFKFLEET_AGENT_NETWORK in \.env is only for a remote agent's folder with/);
+  });
+
   it("a remote agent's folder takes the translator's file, and its image from RELEASE", () => {
     for (const command of ["check", "update"]) {
       const result = run([command], {
-        envText: AGENT_ENV().replace(
-          "compose.agent.yaml",
-          "compose.agent.yaml:compose.bedrock.yaml",
-        ),
+        envText: WITH_TRANSLATOR(),
         prepare: agentFolder,
         responses: AGENT_RUNS(),
       });
@@ -2380,7 +2406,11 @@ describe("setup.sh in a remote agent's folder (PR #99's review), against stubs",
       });
 
     const agent = failing("compose.agent.yaml");
-    const both = failing("compose.agent.yaml:compose.bedrock.yaml");
+    const both = run(["update"], {
+      envText: WITH_TRANSLATOR(),
+      prepare: agentFolder,
+      responses: [...AGENT_RUNS(), { when: "compose up --detach --wait", code: 1 }],
+    });
 
     assert.equal(agent.code, 1);
     assert.match(agent.stderr, /the agent didn't come up healthy: docker compose logs agent says/);

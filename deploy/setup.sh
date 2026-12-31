@@ -397,11 +397,25 @@ check_env() {
 		image AFKFLEET_AGENT_IMAGE agent_image "${AFKFLEET_AGENT_IMAGE:-}"
 		AGENT_IMAGE=$IMAGE
 		SERVER_IMAGE=""
+		# The translator's file names the agent's own network again, and here
+		# that's compose's default one, not the server's `fleet`.
+		case $extra in
+		*translator*)
+			[ "$(env_value AFKFLEET_AGENT_NETWORK)" = default ] ||
+				refuse "with compose.bedrock.yaml a remote agent's folder needs AFKFLEET_AGENT_NETWORK=default in .env: add that line"
+			;;
+		*)
+			[ -z "$(env_value AFKFLEET_AGENT_NETWORK)" ] ||
+				refuse "AFKFLEET_AGENT_NETWORK in .env is only for a remote agent's folder with compose.bedrock.yaml: remove that line"
+			;;
+		esac
 		ok ".env: a remote agent's folder$extra"
 		return 0
 	fi
 	MODE=server
 	MOUNTS=$MOUNTED
+	[ -z "$(env_value AFKFLEET_AGENT_NETWORK)" ] ||
+		refuse "AFKFLEET_AGENT_NETWORK in .env is only for a remote agent's folder with compose.bedrock.yaml: remove that line"
 	case $path in
 	*:compose.grpc.yaml) path=${path%:compose.grpc.yaml}; extra=" with remote agents$extra" ;;
 	esac
