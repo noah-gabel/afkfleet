@@ -393,19 +393,20 @@ When the test ends, its container is removed together with its volumes, which ho
 3. Report every step's pass or FAIL, with a FAIL's text.
 
 **The Bedrock check** (P18.54, [ADR-0072](adr/0072-a-bedrock-accounts-sign-in.md)) signs in once with your own Microsoft account and goes the whole way a Bedrock bot will go, up to the token it would log in to a server with. It stops there and joins no server. It needs your real account, so only you run it; the AI never does. It keeps everything in memory, so it leaves nothing on your PC, and it never prints a token, a key, your name or your Xbox ID. **Use an account that has played Minecraft Bedrock:** whether such an account gets through a login that never makes a new player is the question it answers.
-1. Run `just test-ms-account-bedrock`. It prints a link and a code: open the link in a private browser window, enter the code, sign in and approve, within 8 minutes. The rest runs by itself, in a minute or two.
+1. Run `just test-ms-account-bedrock`. It prints a link and a code: open the link in a private browser window, enter the code, sign in and approve, within 8 minutes. The rest runs by itself, in a minute or two. However slow the services are, the run ends within 9 and a half minutes and says its result.
 2. Read the last lines, which start with `RESULT`:
    - **`RESULT: PASS`:** the account gets through, and no player was made for it.
    - **`RESULT: NO PLAYER`, or `RESULT: PLAYFAB DID NOT LET THIS ACCOUNT IN`:** if the account has played Bedrock, it doesn't get through this way. Stop here: nothing more is built until you have decided. If it has never played, `NO PLAYER` is the right answer, and the app will say: "Open Minecraft Bedrock once with this account, then try again."
-   - **`RESULT: FAILED`:** something else went wrong, at the line with `FAIL`. Only then, run `just test-ms-account-bedrock nintendo` once, to compare: it signs in with the client ID of the game on the Switch.
+   - **`RESULT: RUN IT AGAIN`:** something failed that says nothing about the account, at the line with `FAIL`: the code expired or was declined, a service couldn't be reached, was too slow, too busy or had a fault of its own, or the check's own search of the logs raised an alarm. Run the same check again later. If the same line fails again, show both reports.
+   - **`RESULT: FAILED`:** a service refused a step, at the line with `FAIL`. Only then, run `just test-ms-account-bedrock nintendo` once, to compare: it signs in with the client ID of the game on the Switch.
 3. Report every line behind the link's. What they tell:
 
    | Line | What it tells |
    |---|---|
-   | `sign-in` | Microsoft took the code. A FAIL here (declined, expired, no answer in time) only means: run it again |
+   | `sign-in` | Microsoft took the code. A FAIL because it was declined, expired or not answered in time only means: run it again |
    | `refresh` | The sign-in can be renewed, and whether Microsoft gives a new refresh token each time |
    | `player at PlayFab` | `yes`: the account gets through a login that never makes a player. `NONE`: PlayFab knows no player of it |
-   | `Minecraft session` | How long a session is good for |
+   | `Minecraft session` | How long a session is good for. A FAIL here names the step that failed. At `xbox device`, set the PC's clock right first: a signed request whose time is off is refused there |
    | `the same device once more` | The account can come back from the same device |
    | `multiplayer token` | How long one login is good for, and whether the token itself says the same |
    | `its key is ours` | The token was made for the key the check asked with |
@@ -413,10 +414,10 @@ When the test ends, its container is removed together with its volumes, which ho
    | `its Xbox ID` | Our reader takes it |
    | `our check of the whole token` | The code the server will use takes the token |
    | `a second token from the same session` | One session serves several connections |
-   | `nothing seen is in a log line` | No value of the run reached a log |
-   | `the failed answer's status` | Only behind a FAIL: the HTTP status of the answer |
+   | `nothing seen is in a log line` | No value of the run reached a log. A FAIL names the logs' part and how often, never the value. Behind `the name:` it can be a false alarm, where the account's name is an everyday word |
+   | `the whole check` | Only as a FAIL: the run was cut off after 9 and a half minutes |
 
-   A FAIL names the step and a fixed text. A service's own error code is printed only if it's a known one, otherwise as "another code".
+   A FAIL names the step and a fixed text. A service's own error code is printed only if it's a known one, otherwise as "another code". PlayFab's and Minecraft's then come with the answer's HTTP status.
 
 The sign-in stays in your Microsoft account's list of devices and apps; you can remove it there.
 
