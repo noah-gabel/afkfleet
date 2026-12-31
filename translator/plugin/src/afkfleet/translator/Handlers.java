@@ -15,6 +15,7 @@ import com.viaversion.viaversion.protocols.base.ServerboundLoginPackets;
 import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ServerboundPackets26_3;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
+import net.raphimc.viabedrock.protocol.provider.NettyPipelineProvider;
 import net.raphimc.viabedrock.protocol.provider.SkinProvider;
 import net.raphimc.viabedrock.protocol.storage.AuthData;
 
@@ -48,6 +49,7 @@ final class Handlers {
         wrap(up, ServerboundPackets26_3.PLAYER_ACTION, Drops::action);
         wrap(up, ServerboundLoginPackets.HELLO, Handlers::hello);
 
+        Via.getManager().getProviders().use(NettyPipelineProvider.class, new Batches.Provider());
         Via.getManager().getProviders().use(SkinProvider.class, new SkinProvider() {
             @Override
             public Map<String, Object> getClientPlayerSkin(final UserConnection user) {

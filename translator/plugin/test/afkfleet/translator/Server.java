@@ -97,6 +97,11 @@ final class Server implements AutoCloseable {
         this.bot.get(20, TimeUnit.SECONDS).writeAndFlush(batch).sync();
     }
 
+    /** Sends a batch as it is, with the way it's packed in front. */
+    void raw(final byte[] batch) throws Exception {
+        this.bot.get(20, TimeUnit.SECONDS).writeAndFlush(Unpooled.wrappedBuffer(batch)).sync();
+    }
+
     /** How the bot logs in here: the proof of who it is, and what it says of its client. */
     record Login(JsonObject proof, JsonObject client) {
     }

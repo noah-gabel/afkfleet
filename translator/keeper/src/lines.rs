@@ -122,6 +122,10 @@ const PLUGIN: &[(Level, &str)] = &[
     (Level::Warn, "a login was refused"),
     (Level::Warn, "nobody came for a login"),
     (Level::Warn, "a connection without a login was refused"),
+    (
+        Level::Warn,
+        "a server sent a batch that is too large or cut short",
+    ),
     (Level::Warn, "a server put a bot off"),
     (Level::Warn, "a server sent a bot to another address"),
 ];

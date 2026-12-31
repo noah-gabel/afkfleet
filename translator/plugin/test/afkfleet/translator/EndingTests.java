@@ -30,6 +30,7 @@ import net.raphimc.netminecraft.packet.impl.login.S2CLoginDisconnectPacket;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
+import net.raphimc.viabedrock.protocol.provider.NettyPipelineProvider;
 import net.raphimc.viabedrock.protocol.provider.SkinProvider;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 import net.raphimc.viaproxy.plugins.events.PreConnectEvent;
@@ -146,6 +147,7 @@ final class EndingTests {
                 ours(up, kind);
             }
             ours(up, ServerboundLoginPackets.HELLO);
+            ours(Via.getManager().getProviders().get(NettyPipelineProvider.class));
             ours(Via.getManager().getProviders().get(SkinProvider.class));
         });
         test("a place that is gone is a fault, never passed over", () -> {
