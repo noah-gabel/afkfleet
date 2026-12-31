@@ -55,7 +55,7 @@ Moved from `CLAUDE.md` word for word; it points here. CLAUDE.md keeps the rule: 
 | | TLS | `rustls` (**aws-lc-rs provider only**, installed by every binary before anything connects; azalea compiles `ring` into the builds that contain fleet-mc, where nothing installs it, and `scripts/ring-check.mjs` in `just deny` keeps it out of every other member's build; ADR-0064) |
 | | PKI | `rcgen` (Ed25519 keys from getrandom bytes only, never `KeyPair::generate`; ADR-0019) |
 | | Certificate parsing | `x509-parser` (fleet-server; rcgen 0.14 no longer reads certificates; ADR-0019; fleet-agent, for its certificate's two dates; ADR-0027) |
-| | HTTP client | `reqwest` (rustls) |
+| | HTTP client | `reqwest` (rustls; in fleet-agent for the gate to a Bedrock server alone, in `gate/client.rs`; ADR-0073) |
 | | WS client | `tokio-tungstenite` |
 | | TS types | `ts-rs` |
 | Security | Password hashing | `argon2` |

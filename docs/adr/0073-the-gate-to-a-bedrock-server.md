@@ -1,6 +1,6 @@
 # 0073. The gate to a Bedrock server: what it reads, and which addresses it lets a bot dial
 
-- **Status:** Accepted. **The first of two parts:** what a gate reads and decides. What dials comes with the second ("What the second part brings" below)
+- **Status:** Accepted. Both parts of the gate are built: what it reads and decides, and what dials. No bot uses it before ADR-0067's part G1 ("What G1 gets" below)
 - **Date:** 2026-12-31
 - **Related:** Plan.md P18.55; [ADR-0067](0067-bedrock-accounts-through-a-translator.md) (the plan; this is its part C1), [ADR-0019](0019-control-plane-conventions-and-phase-10-refinements.md) (S46 and S69: which addresses a bot may dial, refined here), [ADR-0071](0071-the-wire-for-bedrock-accounts.md) (the login for one connection), [ADR-0030](0030-fuzz-targets.md) (the fuzz targets); [spike S7](../spikes/S7.md), "The address check"
 
@@ -13,7 +13,7 @@ A Bedrock bot's translator is locked in a network that leads to the agent alone 
 
 **Who decided what.** The scope is ADR-0067's. K9 to K12 are the orchestrator's answers to the plan of this task, K13 and K14 its decisions of 2026-12-31. The rest was decided while building, under ADR-0025.
 
-**No bot uses any of this yet.** The code is `fleet_agent::gate`, over fleet-core alone. It opens no socket and writes no log line.
+**No bot uses any of this yet.** The code is `fleet_agent::gate`, over fleet-core alone. What reads and decides opens no socket and writes no log line; what dials stands beside it, in modules of its own.
 
 ## Decisions
 
@@ -26,7 +26,7 @@ A Bedrock bot's translator is locked in a network that leads to the agent alone 
 
   For Java bots nothing changes.
 - **K3. The bounds:** an answer of 16 KiB with 32 addresses, where one more refuses all of it; at most 8 are dialled, the server's favourites first, each once. An offer of 32 KiB, a request's head of 8 KiB, 16 addresses of a server's name, 5 s for its lookup. These are in one type, `Limits`, and a test holds its defaults. How long a single value may be (a version, a connection's number, an ICE password) belongs to its form and stands beside its reader.
-- **K4. One function looks the server's name up and hands out only addresses it has judged.** Whoever dials takes them from there, at every dial. So a name that leads elsewhere between the check and the dial changes nothing.
+- **K4. One function looks the server's name up and hands out only addresses it has judged.** Whoever dials takes them from there, at every dial. So a name that leads elsewhere between the check and the dial changes nothing. The HTTP client's resolver is that function, and the client keeps no connection, so it's asked every time. About an address in a name's place the client asks nobody: that one is judged where its URL is written.
 - **K5. No gate without a check.** An agent whose policy checks nothing gets no gate, so a standalone agent whose configuration has `[translator]` doesn't start.
 
 ### What the server gets to see
@@ -40,7 +40,7 @@ A Bedrock bot's translator is locked in a network that leads to the agent alone 
 - **K9. A server without TLS is asked over plain HTTP by default,** with one warning for each gate, as the game itself does (Q2). Never after a certificate that doesn't hold, a TLS alert or a timeout. `require_https` refuses plain HTTP altogether. The limit: someone who can cut the line can force plain HTTP where it isn't set.
 - **K10. A server that names only private addresses gets an honest error and no guess** (Q3). It's the case an honest server gets into, behind NAT or in a container, so its text tells it apart: *"the server was reached on a public address, but its answer names only private ones (3): it's probably behind NAT or in a container and doesn't announce its public address, which only its owner can set"*. An answer that names nothing, and one whose addresses are refused for other reasons, have texts of their own, with how many there were of each kind.
 - **K11. Two pull requests** (Q4): what reads and decides, then what dials.
-- **K12. For the second part:** `reqwest`, which the agent already contains through azalea, becomes fleet-agent's own dependency, with its `rustls` feature alone (Q1). A `clippy.toml` for fleet-agent bans its client types everywhere but in the one file that has the client, which carries the one `#[expect]` (Q6). How the rig's gate cases become slow tests is decided when that part starts, since they need the translator's image and its plugin (Q5).
+- **K12. The client is `reqwest`'s,** which the agent already contained through azalea: it's fleet-agent's own dependency now, with its `rustls` feature alone (Q1). A `clippy.toml` for fleet-agent bans its client types everywhere but in the one file that has the client, which carries the one `#[expect]` (Q6). How the rig's gate cases become slow tests is still to be decided, since they need the translator's image and its plugin (Q5).
 - **K13. The gate is opened once the login is there, not before.** The runtime fetches a login before it connects and may wait long for it, while an open gate waits 20 s. So a gate that doesn't open costs that attempt's login.
 - **K14. The four HTTP texts between the plugin and the gate are fixed, as version 1:** the question, the reply to it, the offer, and the reply to that. The gate's tests hold them word for word until they come as files that both sides' tests read.
   - The question has exactly three parts, `version`, `protocol` and `id`, in that order. The gate knows their form and never a release's numbers.
@@ -48,16 +48,40 @@ A Bedrock bot's translator is locked in a network that leads to the agent alone 
   - The gate says how the server was reached in a header of its own, `afkfleet-scheme`, and passes no header of the server's on.
   - Every reply closes its connection. A TLS greeting is read to its end and gets no reply.
 
-## What the second part brings
-- **The client that asks the server:** HTTPS first with the certificate checked, no redirect followed, and a bound on the time (K9, K12).
-- **The relay for the game's own traffic,** which sends only to judged addresses and listens only to the ports the offer named, and which lets nothing but the first few connectivity checks out before the far side answered.
-- **The gate itself:** its one port, its times, its end with its bot, its metrics.
-- The two fuzz targets, whose bodies are written and run here over made-up texts, and the threat model's rows on dialling.
+### What dials
+- **K15. HTTPS first, and plain HTTP only after a server that showed no TLS:** it took the connection, and then closed it within the greeting or sent bytes that aren't TLS. From outside, a server that breaks off a real greeting looks the same. So the question, which holds no login, goes over plain HTTP first too, and only a server that says yes there gets the offer there.
+- **K16. The offer goes the way the question went.** Asking the server gives a `Way`, which nothing else makes, and the offer uses it up. So there is no offer without a yes, and none over plain HTTP after a yes over HTTPS. Over HTTPS the name is looked up and judged again for it. Over plain HTTP it goes to the address that said yes, which was judged and stands in the URL as an address.
+- **K17. Which server answered is the connection's word.** A name may lead to a listed private address and to a public one. So the addresses in an answer are judged by the peer that sent it, never by what a lookup said (K2).
+- **K18. The agent's own machine is refused by any of its addresses,** not only by the one the translator sees (K2). Before every dial the system says which address the agent would send from; where that's the address to dial, it leads home. Finding out sends nothing. In a container that machine is the container: the host's addresses are the policy's to judge. Loopback is left to `private_targets`, as in K2.
+- **K19. A relay for each judged address:** two UDP sockets, one that hears the translator alone, from the ports its offer named, and one that hears the judged address alone.
+  - **Until that address has sent a STUN message itself,** it gets the translator's STUN messages alone, 32 at most, and nothing of the game. A server's answer may name a stranger's public address, which can't be told from an honest one. A reply counts as much as a check, since a server may be one that only replies to checks.
+  - It ends when either side was silent for 60 s, or after more than 128 failed reads in a row. A datagram that can't be sent is lost, as on any network, and one of more than 2,048 bytes is dropped.
+- **K20. A gate is good for one attempt, and the first fault ends it,** the server's as well as the translator's: two that ask at one gate serve neither. Why it ended is stored before the translator is told, since the status itself may be lost.
+  - It waits 20 s for the translator. From its first connection to the server's answer all may take 7 s, over 8 connections at most; each connecting to the server may take 3 s of that. The translator gives up at 8 s, so the gate's reason comes first.
+  - Its port hears the translator's address alone and closes with the answer. Dropping the gate ends its one task, which owns every other, with every port.
+- **K21. One HTTP client for the agent,** which follows no redirect, uses no proxy, tries nothing twice, keeps no connection and unpacks nothing. A client for each gate would read the system's certificates from disk every time. Its resolver is told a name and not which gate asks, so it judges by the newest gate's addresses: what differs from gate to gate is the translator's address, and the newest is the true one.
+- **K22. What an operator sees of it:** four metrics with fixed labels (the open gates, how gates ended, the refused addresses, the dropped datagrams), which only an agent that builds its gates has; one warning for a server that may not be dialled, one for an answer with addresses no bot may dial, with their number, and K9's.
 
+## What G1 gets
 A Bedrock bot's session, which opens the gate, is ADR-0067's part G1.
+- **`Gates`, once, when the agent starts, and only with `[translator]` set:** building it reads the system's certificates and registers the metrics, and an agent without the section must have neither. It isn't built for a policy that checks nothing (K5), or where the HTTP client can't be.
+- **`Gates::open` for each attempt, once the login is there** (K13), with the server and the translator's *address*, not its name: the one that this attempt's login and the bot's connection go to as well. It judges the server's address and asks the server nothing yet.
+- **`Gate::address`** is what the plugin is told.
+- **`Gate::ended` says why it's over,** as a `GateEnd`: a word for a label and a sentence for the bot's page, without a name, an address or a text of the server's (its `Debug` may have the address that was refused). When the bot's connection fails, that's the first thing to ask.
+- **Dropping the `Gate` ends it,** and so does the agent's stop.
+
+**Still owed to P18.55:** the rig's gate cases as slow tests (K12), and the two fuzz targets, whose bodies are written and run here over made-up texts.
+
+## Known limits
+- **Someone who can cut the line can force plain HTTP** where `require_https` isn't set (K9). Over plain HTTP nothing proves which server answered, and the bot's login for that one connection can be read on the way.
+- **A stranger's address that speaks STUN opens its own relay** with a reply (K19), as a public STUN server's would. The bound of 32 is gone then. What keeps the game from that address is ICE itself, which takes only a reply made with the password in the server's answer.
+- **The eight relays may all go to addresses nobody answers at,** when a server names many: its own order decides. One the system knows no way to, such as an IPv6 address from a host without IPv6, gets no relay but uses up a place all the same.
+- **A server that stays silent at the TLS greeting is never asked over plain HTTP:** that's a timeout (K9).
+- **An offer's bytes in reqwest's and hyper's own buffers can't be wiped,** as ADR-0018 has it for the server's Microsoft tokens.
 
 ## Consequences
 - **What a gate may dial can be tested without a network,** since the lookup is handed in. Every rule of K2 has a test, and so has whatever a server might send: 3,000 made-up answers and as many offers, and the same again with damaged ones.
+- **What dials is tested with whole gates over loopback,** against servers of the tests' own, with TLS and without. These tests are inside the crate, since which peer answered and when the reason was stored can't be seen from outside.
 - **A release of the translator that needs a new line fails until its name is added,** in the offer or in the answer. That's K1's and K6's price, and it fails closed.
 - **A server that announces a name instead of an address can't be joined,** nor one that announces a private address to the world. The error says which.
 - An operator who runs a Bedrock server in a listed private network reaches it as before, on every listed address it names.
@@ -74,3 +98,5 @@ A Bedrock bot's session, which opens the gate, is ADR-0067's part G1.
 - **One port for all gates, with a name or a key to tell them apart:** with a port for each gate, the port is the pairing, and no secret goes over the wire for it.
 - **Letting the translator's network out:** the translator would dial whatever an answer names. The user ruled it out (ADR-0067).
 - **Opening the gate before the login is fetched** (this task's plan): the gate could close while the login is still being waited for (K13).
+- **Sending the offer over plain HTTP right after the TLS attempt failed:** a server that only broke off its greeting would get the login (K15).
+- **Looking for the agent's own address after connecting:** the agent would then have connected to its own machine already (K18).

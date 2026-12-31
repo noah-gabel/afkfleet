@@ -28,13 +28,17 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **The wire's form is fixed** once a release carries it: the field numbers, the key as 48 bytes with the highest first, and `Hello.translator` as yes or no.
 
 ## The gate to a Bedrock server (ADR-0073)
-- **What a gate reads and decides is `fleet_agent::gate`,** over fleet-core alone: nothing of azalea, fleet-mc or fleet-runtime.
-- **An address is judged in `gate/address.rs` and nowhere else.** Whoever dials takes a `Target`, or what `AddressRules::resolve` returns, looked up anew at each dial; never an address it read or kept itself.
+- **What a gate reads, decides and dials is `fleet_agent::gate`,** over fleet-core alone: nothing of azalea, fleet-mc or fleet-runtime. `client.rs` asks the server, `relay.rs` carries the game, `serving.rs` runs one gate.
+- **An address is judged in `gate/address.rs` and nowhere else.** Whoever dials takes a `Target`, or what `AddressRules::resolve` returns, looked up anew at each dial; never an address it read or kept itself. It asks `route::from_here` before it dials, which refuses the agent's own machine.
+- **Only `gate/client.rs` names reqwest's client types;** fleet-agent's `clippy.toml` bans them elsewhere, along with reqwest's unbounded body readers. The client's settings (the judged lookup as its resolver, no redirect, no proxy, no second try, no kept connection) are what "it dials only what was judged" rests on: none of them changes without an ADR.
+- **A `Way` and a `Replied` are made by the client alone.** An offer goes only the way the question got its yes, and whoever needs the server's address after a request takes it from the connection (`Replied`), never from a lookup.
 - **A server's answer reaches the translator only as `Answer::written`.** A new line it needs becomes a typed part in `gate/answer.rs`, with its form and its bound, never a line that's passed through. The offer's lines that go on are `PASSED_ON` in `gate/offer.rs`: a translator release that needs one more adds it there.
-- **How much is read, kept and dialled is in `Limits`,** and its test holds the defaults. How long a single value may be belongs to its form and stands beside its reader.
+- **How much is read, kept and dialled, and how long each wait may be, is in `Limits`,** and its test holds the defaults. How long a single value may be belongs to its form and stands beside its reader.
 - **The four HTTP texts are fixed with the plugin** (K14): the tests in `gate/request.rs` hold them word for word. Whoever changes one changes both sides and the protocol's version.
 - **No `Debug`, error or log line has a part of an offer, an answer or a query.** An error names the rule that broke and a count. A new type that carries one joins its module's `no_debug_…` test.
-- **What must hold for any bytes is in `tests/gate/bodies.rs`:** a new rule is added there too.
+- **The translator is refused through `Serving::refuse` alone,** which stores why the gate ends before it sends the status: the status may be lost.
+- **A relay's peer gets nothing but STUN, `Limits::unanswered` of it at most, until it has sent STUN itself** (K19): a server's answer may name a stranger. What a relay decides about a datagram is in `Flow`, apart from its sockets.
+- **What must hold for any bytes is in `tests/gate/bodies.rs`:** a new rule is added there too. A test of whole gates is in `gate/over_loopback.rs`, against the servers of `gate/servers.rs`, and reaches nothing beyond loopback.
 
 ## fleet-script and Rhai (ADR-0036, ADR-0040)
 - **Only `fleet-script` names a Rhai type.** Everything else uses its own: `Program`, `Instance`, `Action`, `CompileError`, `ScriptError`. fleet-core's `script` module holds what doesn't depend on the language.
