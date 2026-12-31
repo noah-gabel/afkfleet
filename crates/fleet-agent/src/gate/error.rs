@@ -195,8 +195,14 @@ impl fmt::Display for NoAddressLeft {
             );
         }
         f.write_str("the server's answer names no address the bot may use")?;
+        // One that a public server names is refused though it may be listed.
+        let private = if self.server_is_public {
+            "private"
+        } else {
+            "private and not listed"
+        };
         [
-            (tally.private, "private and not listed"),
+            (tally.private, private),
             (tally.never, "that nobody may dial"),
             (tally.public, "public"),
             (tally.names, "names"),
@@ -276,13 +282,19 @@ mod tests {
             private: 1, never: 2, public: 3, names: 4, ours: 5, unusable: 6, ..Tally::default()
         },
         true,
-        "the server's answer names no address the bot may use: 1 private and not listed, \
+        "the server's answer names no address the bot may use: 1 private, \
          2 that nobody may dial, 3 public, 4 names, 5 of the agent's or the translator's, \
          6 not usable for the game"
     )]
     #[case::a_planted_one_beside_a_private(
         Tally { private: 1, never: 1, ..Tally::default() },
         true,
+        "the server's answer names no address the bot may use: 1 private, \
+         1 that nobody may dial"
+    )]
+    #[case::the_same_from_a_private_server(
+        Tally { private: 1, never: 1, ..Tally::default() },
+        false,
         "the server's answer names no address the bot may use: 1 private and not listed, \
          1 that nobody may dial"
     )]
