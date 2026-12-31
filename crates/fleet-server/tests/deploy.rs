@@ -240,7 +240,11 @@ fn the_labels_name_the_repositorys_source_and_licence() {
 /// S22, R24).
 #[test]
 fn the_release_labels_come_from_build_args_in_the_last_stage_alone() {
-    for (text, title) in [(SERVER, "afkfleet-server"), (AGENT, "afkfleet-agent")] {
+    for (text, title) in [
+        (SERVER, "afkfleet-server"),
+        (AGENT, "afkfleet-agent"),
+        (TRANSLATOR, "afkfleet-translator"),
+    ] {
         assert_eq!(
             fleet_testkit::dockerfile::every(text, "ARG"),
             ["ARG VERSION", "ARG REVISION", "ARG CREATED"],
