@@ -70,7 +70,7 @@ A Bedrock bot's session, which opens the gate, is ADR-0067's part G1.
 - **`Gate::ended` says why it's over,** as a `GateEnd`: a word for a label and a sentence for the bot's page, without a name, an address or a text of the server's (its `Debug` may have the address that was refused). When the bot's connection fails, that's the first thing to ask.
 - **Dropping the `Gate` ends it,** and so does the agent's stop.
 
-**Still owed to P18.55:** the rig's gate cases as slow tests (K12), and the two fuzz targets, whose bodies are written and run here over made-up texts.
+**The two fuzz targets are in** (`gate_answer`, `gate_offer`; [ADR-0030](0030-fuzz-targets.md)). **Still owed to P18.55:** the rig's gate cases as slow tests (K12).
 
 ## Known limits
 - **Whoever can put themselves in the server's place can force plain HTTP** where `require_https` isn't set (K9): someone who can cut the line, but also whoever answers the lookup of the server's name, or now holds the address it leads to. They close at the greeting and say yes in plain HTTP. They don't only read the login: they are the server for that bot, and get a new login at each new try.
