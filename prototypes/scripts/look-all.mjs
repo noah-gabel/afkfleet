@@ -21,6 +21,8 @@ const OPENS = [
   ["d7-b", { topic: "d7", o: "b" }],
   ["d7-c", { topic: "d7", o: "c" }],
   ["d7-bedrock", { topic: "d7", o: "b", view: "edition:bedrock" }],
+  ["d8-a", { topic: "d8", o: "a" }],
+  ["d8-c", { topic: "d8", o: "c" }],
   ["d9", {}],
 ];
 

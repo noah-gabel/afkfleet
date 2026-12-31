@@ -17,6 +17,13 @@ const TASKS = {
     ],
     who: "You're the fleet's Owner. No game is started: what yours does is pretended, below.",
   },
+  d8: {
+    task: [
+      "Your friend plays Bedrock. Add their account as a bot on HugoSMP and let it sell sweet berries.",
+      "Then find out two things: can it also put items into the auction house, and what must your friend do before they play on that account themselves?",
+    ],
+    who: "You're a Member. Microsoft's page is pretended, and so is everything that happens to the bot.",
+  },
 };
 
 export function TaskStrip({ topic }: { topic: keyof typeof TASKS }) {

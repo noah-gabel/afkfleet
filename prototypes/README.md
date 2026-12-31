@@ -44,6 +44,8 @@ Then open `http://localhost:5190`.
 | `node scripts/task-d4.mjs` | Does D4's task in each option, by mouse and by the keys alone, in both windows, and counts its presses, drags, scrolling and Tab stops, into `target/shots/d4/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `a`, `b` or `c` that option alone. About three minutes |
 | `node scripts/check-d4.mjs` | Checks that a move always ends, landed, back where it was or said to be unclear, whatever happens meanwhile, what each right may do, that nothing is made up, counted or called empty because it stopped being known, and that what matters is in sight at 800×600. Names take only those checks, and `--file=…` another build, such as the one before a change. About five minutes |
 | `node scripts/look-d5.mjs` | The short check of the decided chat (T-10): opens every screen of it once, presses the main buttons, and takes a picture of each into `target/shots/d5-look/`. `mine` in the user's own file, `light` and `1100` for the other theme and window. About a minute |
+| `node scripts/look-d8.mjs` | The short check of D8: the task once in each option, and what can happen to a Bedrock bot, with pictures in `target/shots/d8-look/`. About a minute |
+| `node scripts/look-all.mjs` | Opens every topic once in both windows and fails on an error on the page; pictures in `target/shots/look-all/`. `mine` in the user's own file |
 | `node scripts/shots-d6.mjs` | D6's screenshots, into `target/shots/d6/`; words take only the ways with one of them in their title, such as `door`, and leave the other pictures. With the user's own file there, the ways to the game's pictures are walked in it too (`…-mine-…`) |
 | `node scripts/shots-d7.mjs` | D7's screenshots, into `target/shots/d7/`; words take only the ways with one of them in their title, such as `"in b"` or `bedrock`, which are a Bedrock bot in this version and as built. With the user's own file there, a few ways are walked in it too (`…-mine-…`) |
 | `node scripts/task-d7.mjs` | Does D7's task in each option and both ways of playing, by mouse and by the keys alone, in both windows, and counts its presses, drags, scrolling and Tab stops, and whether the words under the picture name Fieldmouse at once and the picture has it without the camera being moved, into `target/shots/d7/task.md`; `mine` does it in the user's own file, with the themes the other way round, and `a`, `b` or `c` that option alone |
@@ -334,6 +336,27 @@ Under **Tuning**, the parts **View** and **Playing**. The first value of each is
 - Let it be ended in every way “Make it happen” has: does one of the sentences leave open what the bot does next?
 - Take the right away while you play, or look as Control or View while sam plays: is anything said that you shouldn't read, or missing that you'd want?
 - On the page or on a screen of its own: which one would you want to see when you come back from your game?
+
+## Trying the Bedrock accounts
+Choose **D8 · Bedrock accounts** in the bar, or open the file with `#topic=d8`. The task stands under the bar.
+
+**The task: “Your friend plays Bedrock. Add their account as a bot on HugoSMP and let it sell sweet berries. Then find out two things: can it also put items into the auction house, and what must your friend do before they play on that account themselves?”** Do it in **A** and in **C**. The answers: yes, with a price typed as a command and not by the sign; and stop the bot first.
+
+- **A · Told once, before linking:** after the two cards, **Java** and **Bedrock**, one page says what a Bedrock bot can do. After that it's a bot like any other: every server and job can be chosen, and what doesn't work shows when the bot starts or its job runs. The word **Bedrock** on the bot's page opens the page again.
+- **C · What works here:** no such page. A server it can't join and a job it can't do are dimmed where they're chosen, each with why. Before the bot is added, **What works here** lists what's known for exactly this account, server and job. It stays behind the word **Bedrock** on the bot's page, and changes with what the bot learns (whether the sell menu keeps the items).
+
+The same in both: the edition is chosen when the account is linked; the user's sentence at the code, whole; “A Bedrock account is only for servers that allow bots.”; a drawn head; no playing as it and no live view in this version; “stop the bot first”; and whether the sell menu keeps the items, at the sell job alone.
+
+This topic has a small world of its own, not the other topics' fleet: two Java bots, six servers, eight jobs. Microsoft's page is pretended by three buttons: your friend signs in, you sign in with the account that's MossyFox already (the same Microsoft account, once as Java and once as Bedrock), or an account without an Xbox profile.
+
+### The prototype's own strip
+At the window's lower edge, marked as not the app's: who you are (a Member or an admin), how a job is shown that a Bedrock bot can't do, who may link a Bedrock account (everyone, or admins alone as in the early version), and what happens to the open bot: its owner tries to join, a kick in words afkfleet doesn't know (short, 300 characters, or reading like afkfleet's own), “already logged in”, and its machine's Bedrock part restarting.
+
+### The short check
+`node scripts/look-d8.mjs [mine] [light] [1100]` does the task once in each option and presses what can happen, with a picture of each screen in `target/shots/d8-look/`.
+
+### What isn't built
+The machine's own page for an admin, the list of servers the host's owner entered for the early version, a job that's changed after the bot exists, and the other topics' screens around it (the rail, the bot's real page with its rooms).
 
 ## Trying the first run
 Choose **D6 · First run** in the bar, or open the file with `#topic=d6`. It begins as a new friend, before the door.

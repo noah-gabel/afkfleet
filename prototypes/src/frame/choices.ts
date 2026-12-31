@@ -33,7 +33,7 @@ import {
  * view, each to be chosen between, or D6's first run and D9's server presets, which are decided and have no
  * options.
  */
-export type Topic = "d1" | "d3" | "d4" | "d5" | "d6" | "d7" | "d9";
+export type Topic = "d1" | "d3" | "d4" | "d5" | "d6" | "d7" | "d8" | "d9";
 /** The structures of D1: the first three, D, the mix their reviews pointed to, and E, the user's. */
 export type OptionId = "a" | "b" | "c" | "d" | "e";
 /** D3's three options, all inside D1's option E. */
@@ -112,6 +112,7 @@ export const TOPICS: Values<Topic> = [
   { value: "d5", label: "D5 · Chat" },
   { value: "d6", label: "D6 · First run" },
   { value: "d7", label: "D7 · Live view and playing" },
+  { value: "d8", label: "D8 · Bedrock accounts" },
   { value: "d9", label: "D9 · Presets" },
 ];
 /** What a bare link opens. */
@@ -139,6 +140,12 @@ export const VIEW_OPTIONS: Values<ViewOption> = [
   { value: "a", label: "A · Through its eyes" },
   { value: "b", label: "B · From outside" },
   { value: "c", label: "C · A map and a window" },
+];
+/** D8: what a person is told about a Bedrock account, and when. Option B was left out (D8-2). */
+export type BedrockOption = "a" | "c";
+export const BEDROCK_OPTIONS: Values<BedrockOption> = [
+  { value: "a", label: "A · Told once, before linking" },
+  { value: "c", label: "C · What works here" },
 ];
 export const PLAYING: Values<PlayingWay> = [
   { value: "page", label: "On the page" },
@@ -253,6 +260,7 @@ export function optionsOf(topic: Topic): Values<OptionId> {
     d5: [],
     d6: [],
     d7: VIEW_OPTIONS,
+    d8: BEDROCK_OPTIONS,
     d9: [],
   }[topic];
 }
@@ -270,6 +278,11 @@ export function pageOption(option: OptionId): PageOption {
 /** `option` as one of D5's. */
 export function chatOption(option: OptionId): ChatOption {
   return known(CHAT_OPTIONS, option) ?? "b";
+}
+
+/** `option` as one of D8's. */
+export function bedrockOption(option: OptionId): BedrockOption {
+  return known(BEDROCK_OPTIONS, option) ?? "a";
 }
 
 /** `option` as one of D7's. */

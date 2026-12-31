@@ -14,6 +14,7 @@ import { D6App } from "../d6/D6App";
 import { startSetup } from "../d6/start";
 import { D7App } from "../d7/D7App";
 import { startView } from "../d7/start";
+import { D8App } from "../d8/D8App";
 import { D9App } from "../d9/D9App";
 import { startPresets } from "../d9/start";
 import { MotionLab } from "../lab/MotionLab";
@@ -28,6 +29,7 @@ import { Become, BecomeWith } from "./Become";
 import { ChatSwitchesContext } from "./chat";
 import {
   activityOption,
+  bedrockOption,
   chatOption,
   pageOption,
   SPEEDS,
@@ -144,6 +146,7 @@ export function Prototype() {
               d5: startD5,
               d6: startD6,
               d7: startD7,
+              d8: startD1,
               d9: startD9,
             }}
             at={topic}
@@ -168,7 +171,7 @@ export function Prototype() {
                   change({ room: null });
                 }}
               />
-              {topic === "d5" || topic === "d7" ? (
+              {topic === "d5" || topic === "d7" || topic === "d8" ? (
                 <TaskStrip key={`${topic} ${option} ${run}`} topic={topic} />
               ) : null}
               {topic === "d7" ? <GamePanel /> : null}
@@ -250,6 +253,8 @@ export function Prototype() {
                                 </ViewSwitchesContext>
                               </BotPageContext>
                             </PcContext>
+                          ) : topic === "d8" ? (
+                            <D8App key={`${option} ${run}`} option={bedrockOption(option)} />
                           ) : topic === "d6" ? (
                             <PcContext value={{ has: pc }}>
                               <D6App />
