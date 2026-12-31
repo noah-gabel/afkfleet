@@ -17,9 +17,15 @@ export async function press(page, name, words = "") {
   try {
     await named(page, name).filter({ hasText: words }).first().click({ timeout: 6_000 });
   } catch (error) {
+    // The last thing the browser waited for: that it stands still, that nothing lies over it, or an answer.
+    const waited = error.message
+      .split("\n")
+      .map((line) => line.replace(/^[\s-]+/, "").trim())
+      .filter((line) => line !== "" && !/^(waiting|\d+ ×|Call log)/.test(line))
+      .at(-1);
     throw /Timeout/.test(error.message)
       ? new Error(
-          `“${name}” ${(await count(page, name)) === 0 ? "isn't there" : "can't be pressed"}`,
+          `“${name}” ${(await count(page, name)) === 0 ? "isn't there" : `can't be pressed: ${waited}`}`,
         )
       : error;
   }
