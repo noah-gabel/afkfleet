@@ -11,8 +11,9 @@
 //!   listens on can't pass for a wall.
 //! - **All it does reach** is the agent, at the ports the agent opens to
 //!   everybody: its metrics, and a new one would be told here.
-//! - **From the outside:** the agent reaches the translator's port. The server,
-//!   Caddy, the host and a container of nobody's don't.
+//! - **From the outside:** the agent reaches the translator's two ports, the
+//!   bots' and the logins'. The server, Caddy, the host and a container of
+//!   nobody's reach neither.
 //! - **What it runs with:** no root, no capability, a read-only root, its limits,
 //!   none of `.env`, no mount and no published port.
 //! - **What it writes:** players log in with a made-up name through a made-up
@@ -50,8 +51,10 @@ const PROJECT: &str = "afkfleet-smoke-bedrock";
 const HOST: &str = "afkfleet-smoke-bedrock-host";
 /// Where it listens, on the host's addresses on the stack's two networks alone.
 const HOST_PORT: u16 = 28_080;
-/// The translator's port.
+/// The translator's port for the bots.
 const PORT: u16 = 25_568;
+/// Its port for their logins.
+const LOGIN_PORT: u16 = 25_569;
 /// A login's made-up name and address, which the translator is told and must
 /// keep to itself.
 const NAME: &str = "Planted_Player7";
@@ -517,14 +520,14 @@ fn check_what_it_reaches(stack: &mut Stack, ids: &Containers, holes: &mut Holes)
 
 /// From the outside: the agent and nobody else.
 fn check_the_way_in(stack: &mut Stack, ids: &Containers, holes: &mut Holes) {
-    let by_name = [format!("translator:{PORT}")];
+    let by_name = [PORT, LOGIN_PORT].map(|port| format!("translator:{port}"));
     let from_agent = open(stack, ids, Joins::Network(&ids.agent), &by_name);
     holes.unless(from_agent == by_name, || {
-        "the agent doesn't reach the translator".to_owned()
+        format!("the agent reaches the translator at {from_agent:?} alone")
     });
     let mut targets: Vec<String> = addresses(&inspect(stack, &ids.translator))
         .iter()
-        .map(|address| format!("{address}:{PORT}"))
+        .flat_map(|address| [PORT, LOGIN_PORT].map(|port| format!("{address}:{port}")))
         .collect();
     targets.extend(by_name);
     for (who, joins) in [

@@ -37,6 +37,8 @@ final class Gate implements AutoCloseable {
     private final ServerSocket socket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
     /** The question's answer, whole. */
     String question = text("question-answered.http");
+    /** How it refuses an offer, whole. */
+    String refusal = refusal(403);
     /** What becomes of an offer: the answer's body, or null where the gate refuses it. */
     UnaryOperator<String> offers = offer -> null;
 
@@ -100,7 +102,7 @@ final class Gate implements AutoCloseable {
                 out.write(this.question.getBytes(StandardCharsets.UTF_8));
             } else {
                 final String answer = this.offers.apply(request.body);
-                out.write((answer == null ? refusal(403) : text("offer-answered.http").split("\r\n\r\n")[0]
+                out.write((answer == null ? this.refusal : text("offer-answered.http").split("\r\n\r\n")[0]
                     .replaceFirst("Content-Length: \\d+", "Content-Length: " + answer.getBytes(StandardCharsets.UTF_8).length) + "\r\n\r\n" + answer).getBytes(StandardCharsets.UTF_8));
             }
         } catch (final IOException gone) {

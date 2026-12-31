@@ -64,8 +64,13 @@ final class Bot {
             Tests.same(0, number(in)); // a login's disconnect, or a status
             final byte[] text = new byte[number(in)];
             in.readFully(text);
-            Tests.same(-1, in.read());
             final JsonElement said = JsonParser.parseString(new String(text, StandardCharsets.UTF_8));
+            if (said.isJsonObject() && said.getAsJsonObject().has("translate")) { // a server's: the bot leaves by itself then
+                final StringBuilder key = new StringBuilder(said.getAsJsonObject().get("translate").getAsString());
+                said.getAsJsonObject().getAsJsonArray("with").forEach(with -> key.append('<').append(with.isJsonPrimitive() ? with.getAsString() : with.getAsJsonObject().get("text").getAsString()).append('>'));
+                return key.toString();
+            }
+            Tests.same(-1, in.read());
             return said.isJsonPrimitive() ? said.getAsString() : said.getAsJsonObject().get(wants == STATUS ? "description" : "text").getAsString();
         }
     }

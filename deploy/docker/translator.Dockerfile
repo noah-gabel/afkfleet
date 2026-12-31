@@ -78,7 +78,11 @@ RUN --network=none set -eu; \
 FROM translator AS rehearsed
 COPY --from=keeper /build/keeper/target/release/afkfleet-translator /usr/local/bin/afkfleet-translator
 COPY planted /planted
-RUN --network=none javac -encoding UTF-8 -cp /opt/translator/ViaProxy.jar -d /planted/classes /planted/Planted.java /planted/Natives.java
+RUN --network=none set -eu; \
+    javac -encoding UTF-8 -cp /opt/translator/ViaProxy.jar:/out:/tests -d /planted/classes /planted/Planted.java /planted/Natives.java /planted/Rehearsal.java; \
+    javac -encoding UTF-8 -cp /opt/translator/ViaProxy.jar -d /leaks /planted/Leaks.java; \
+    printf 'name: leaks\nauthor: afkfleet\nversion: 0.0.0\nmain: Leaks\nmin-version: 3.5.1\n' >/leaks/viaproxy.yml; \
+    jar --create --file /planted/classes/leaks.jar -C /leaks .
 USER 65532:65532
 RUN --network=none sh /planted/check.sh /runtime/bin/java /planted/classes
 
@@ -103,13 +107,15 @@ COPY --from=rehearsed /opt/translator /opt/translator
 # folders this makes get the mode too: they can be entered, not listed.
 COPY --from=rehearsed --chmod=0111 /usr/local/bin/afkfleet-translator /usr/local/bin/afkfleet-translator
 USER 65532:65532
-EXPOSE 25568
+EXPOSE 25568 25569
 # The keeper is the first process, so it can't be ended by a signal it doesn't
 # catch, and it catches none: nothing is kept here that a stop could lose.
 STOPSIGNAL SIGKILL
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --start-interval=1s --retries=3 \
-    CMD ["/usr/local/bin/afkfleet-translator", "healthcheck", "127.0.0.1:25568"]
+    CMD ["/usr/local/bin/afkfleet-translator", "healthcheck", "127.0.0.1:25568", "127.0.0.1:25569"]
 ENTRYPOINT ["/usr/local/bin/afkfleet-translator"]
+# ViaProxy is told of no server: our plugin dials each bot's own gate, and without
+# it nobody gets anywhere.
 # Java's own switches first: a bound on its heap; no core file, no report of a
 # crash (it would hold pieces of memory), no counters in a file, nobody who
 # attaches to it; and an end instead of a life without memory.
@@ -123,6 +129,6 @@ CMD ["run", "/opt/java/openjdk/bin/java", "-Xmx512M", \
      "-DskipUpdateCheck=true", \
      "-jar", "/opt/translator/ViaProxy.jar", "cli", \
      "--bind-address", "0.0.0.0:25568", \
-     "--backend-address", "agent:19132", \
+     "--backend-address", "127.0.0.1:1", \
      "--backend-version", "Bedrock 1.26.70", \
      "--auth-method", "NONE"]

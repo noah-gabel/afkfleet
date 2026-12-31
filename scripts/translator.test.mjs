@@ -293,13 +293,38 @@ describe("the translator's image", () => {
         "--bind-address",
         "0.0.0.0:25568",
         "--backend-address",
-        "agent:19132",
+        "127.0.0.1:1",
         "--backend-version",
         "Bedrock 1.26.70",
         "--auth-method",
         "NONE",
       ],
     ]);
+  });
+
+  it("is rehearsed in its build with the image's own start", () => {
+    const [, , ...image] = JSON.parse(
+      instructions(DOCKERFILE)
+        .find((instruction) => instruction.startsWith("CMD "))
+        .slice(4),
+    );
+    const rehearsed = read("translator/planted/check.sh")
+      .match(/^as_the_image\(\) \{\n\t"\$@" "\$java" ([^}]*)\n\}$/m)[1]
+      .replaceAll("\\\n", " ")
+      .match(/"[^"]*"|\S+/g)
+      .map((word) => word.replaceAll('"', ""));
+
+    assert.deepEqual(rehearsed, image);
+  });
+
+  it("is well only when both of its ports answer", () => {
+    assert.deepEqual(
+      instructions(DOCKERFILE).filter((instruction) => /^(EXPOSE|HEALTHCHECK) /.test(instruction)),
+      [
+        "EXPOSE 25568 25569",
+        'HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --start-interval=1s --retries=3 CMD ["/usr/local/bin/afkfleet-translator", "healthcheck", "127.0.0.1:25568", "127.0.0.1:25569"]',
+      ],
+    );
   });
 
   // The stack test shows what it's for: nothing else in the container can write into the keeper's log.

@@ -7,6 +7,9 @@
 #    what comes out is expected.txt's lines and no others (sorted, since Java's two outputs are two pipes, and
 #    which is read first is a matter of luck), and the translator's folder stays small. The bound: 256 KiB for
 #    all of it, our plugin's jar included, after 100,000 warnings, which are over 10 MiB where a file takes them.
+# 3. The rehearsal: ViaProxy with our plugin, started as the image starts it, and bots with made-up logins that
+#    come and go (Rehearsal.java). Nothing of a login may be in what came out, nor in any file. Once without the
+#    keeper, beside a plugin that leaks on purpose (Leaks.java), so that a search that finds nothing can't pass.
 set -eu
 java=$1
 classes=$2
@@ -33,7 +36,7 @@ run_with bare -Djava.io.tmpdir=/nowhere -cp "/opt/translator/ViaProxy.jar:$class
 status=0
 run_with bare -cp "/opt/translator/ViaProxy.jar:$classes" Planted >"$out/bare" 2>&1 || status=$?
 test "$status" = 7
-for secret in Planted_Player7 planted.example.com 192.0.2.77 eyJhbGciOiJFUzM4NCJ9 'planted chat'; do
+for secret in Planted_Player7 planted.example.com 192.0.2.77 eyJhbGciOiJFUzM4NCJ9 a1b2c3d4e5f6 'planted chat'; do
 	grep -a -q "$secret" "$out/bare" || { echo "never written: $secret" >&2; exit 1; }
 done
 test "$(wc -c <"$out/bare")" -gt 10485760
@@ -47,11 +50,71 @@ if [ "$size" -gt 256 ]; then
 	find /tmp/translator -type f -size +1k -exec ls -l '{}' + >&2
 	exit 1
 fi
-if grep -a -i -E 'planted|192\.0|eyJ|chat, for|@|xxx' "$out/kept"; then
+if grep -a -i -E 'planted|192\.0|eyJ|a1b2|chat, for|@|xxx' "$out/kept"; then
 	echo "that came out" >&2
 	exit 1
 fi
 LC_ALL=C sort "$out/kept" | diff "$here/expected.txt" - || { cat "$out/kept" >&2; exit 1; }
 
-rm -rf "$out" /tmp/translator
 echo "nothing planted came out, and the translator's folder held $size KiB"
+
+# The image's start, with this build's runtime. `just scripts-test` compares the two.
+as_the_image() {
+	"$@" "$java" -Xmx512M \
+		-XX:-CreateCoredumpOnCrash -XX:+SuppressFatalErrorMessage \
+		-XX:-UsePerfData -XX:+DisableAttachMechanism -XX:+ExitOnOutOfMemoryError \
+		-Djava.awt.headless=true \
+		-Djava.library.path=/opt/translator/native \
+		-Dlibrary.jline.path=/opt/translator/native \
+		-Dlog4j2.configurationFile=/opt/translator/log4j2.xml \
+		-DskipUpdateCheck=true \
+		-jar /opt/translator/ViaProxy.jar cli \
+		--bind-address 0.0.0.0:25568 \
+		--backend-address 127.0.0.1:1 \
+		--backend-version "Bedrock 1.26.70" \
+		--auth-method NONE
+}
+# Plays the bots and their logins beside a translator that's running, then ends it.
+#   rehearse <its process> <its output>
+rehearse() {
+	status=0
+	(cd "$out" && run_with bare -cp "/opt/translator/ViaProxy.jar:/out:/tests:$classes" \
+		afkfleet.translator.Rehearsal /protocol "$out/planted") >"$out/bots" 2>&1 || status=$?
+	for process in /proc/[0-9]*; do
+		if [ "$(cat "$process/comm" 2>/dev/null)" = java ]; then
+			kill "${process#/proc/}"
+		fi
+	done
+	wait "$1" || true
+	if [ "$status" != 0 ]; then
+		cat "$out/bots" "$2" >&2
+		echo "the rehearsal failed" >&2
+		exit 1
+	fi
+}
+
+rm -rf /tmp/translator
+mkdir -p /tmp/translator/plugins
+cp /opt/translator/viabedrock.yml /tmp/translator/
+cp /opt/translator/plugins/* "$classes/leaks.jar" /tmp/translator/plugins/
+cd /tmp/translator
+as_the_image bare >"$out/leaky" 2>&1 &
+rehearse $! "$out/leaky"
+cd /
+grep -a -q -F -f "$out/planted" "$out/leaky" || { echo "a login that was printed wasn't found" >&2; exit 1; }
+grep -r -a -q -F -f "$out/planted" /tmp/translator || { echo "a login in a file wasn't found" >&2; exit 1; }
+
+as_the_image keeper >"$out/rehearsed" 2>&1 &
+rehearse $! "$out/rehearsed"
+if grep -a -F -f "$out/planted" "$out/rehearsed"; then
+	echo "that came out" >&2
+	exit 1
+fi
+if grep -r -a -l -F -f "$out/planted" /tmp/translator; then
+	echo "a login is in that file" >&2
+	exit 1
+fi
+LC_ALL=C sort "$out/rehearsed" | sed 's/notes=[0-9]*/notes=N/' | diff "$here/rehearsed.txt" - || { cat "$out/rehearsed" >&2; exit 1; }
+echo "the rehearsal: nothing of a login came out, and no file has any"
+
+rm -rf "$out" /tmp/translator
