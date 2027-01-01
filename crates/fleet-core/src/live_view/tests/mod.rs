@@ -12,6 +12,7 @@ mod forms;
 mod golden;
 mod hidden;
 mod hostile;
+mod looking;
 mod sky;
 mod story;
 mod viewer;
