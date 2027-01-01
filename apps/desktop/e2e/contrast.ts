@@ -486,12 +486,16 @@ export function probe(
     }
     case "tabStart": {
       const pending = new Map<Element | string, string>();
-      // What's under an open window can't be reached, as it should be; with none open it has to be.
-      const hasWindow = document.querySelector("[role=dialog][aria-modal=true]") !== null;
+      // What's under the topmost window, the last on the page, can't be reached, as it should be. All that's
+      // in that window has to be, and with none open all of the page. One that's only seen closing is none.
+      const top = [...document.querySelectorAll("[role=dialog][aria-modal=true]")]
+        .filter((dialog) => dialog.closest("[data-ghost]") === null)
+        .at(-1);
       for (const element of document.querySelectorAll(
         "a[href], button, input, select, textarea, summary, [tabindex]",
       )) {
-        const isBehind = hasWindow && element.closest("[inert]") !== null;
+        const isBehind =
+          top !== undefined && !top.contains(element) && element.closest("[inert]") !== null;
         if (
           !element.matches(":disabled, [tabindex='-1'], input[type=hidden]") &&
           !isBehind &&
