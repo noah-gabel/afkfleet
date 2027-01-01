@@ -33,7 +33,7 @@ pub const MAX_MESSAGE: usize = 256 * 1024;
 pub const MAX_INFLATED: usize = MAX_MESSAGE - 1024;
 
 /// The most names in a picture. Minecraft 26.4.1 has 37,840 block states and fewer than 300
-/// kinds of entities and block entities, so vanilla never gets there; with the two marks it
+/// kinds of entities and block entities, so vanilla never gets there; with the three marks it
 /// stays below 65,536, so that a block takes two bytes at most. A state past it is told as
 /// missing.
 pub const MAX_NAMES: usize = 48 * 1024;
@@ -81,6 +81,17 @@ pub const MAX_IN_FLIGHT: usize = 8;
 /// twice the bytes of 4.
 pub const CHANGES_EVERY: Duration = Duration::from_millis(250);
 
+/// How long the viewers keep what they had of a place that closed: a block that was open is
+/// rock now, a door of stone is shut. From the moment it closes nothing of what happens behind
+/// it is told; it's taken from them only after this. So a piston that opens and closes a hall
+/// all the time costs no bytes, and the hall is hidden once it stays closed.
+pub const HIDE_AFTER: Duration = Duration::from_secs(5);
+
+/// How long the chunks of a picture wait for the agent to find all that's open around the bot,
+/// so that none is told twice. Where a server changes so much all the time that it never is,
+/// they're told as far as it was found.
+pub const FOUND_WITHIN: Duration = Duration::from_secs(1);
+
 /// The shortest time between two messages of positions; the app glides between them (S3).
 pub const MOVES_EVERY: Duration = Duration::from_millis(200);
 
@@ -116,9 +127,30 @@ pub const BURST: u32 = 512 * 1024;
 /// messages a server can cause, to 64 a second.
 pub const LEAST_COST: u32 = 1024;
 
+/// The most parts of the open space one search for it comes to, the nearest first; what's behind
+/// them counts as closed. A part is what a way through one section connects. A surface and a
+/// cave net of 25 chunks have 250, so only a world made for it has more.
+pub const MOST_PARTS: usize = 8 * 1024;
+
+/// How much work a second watching one bot may be, in units of about a microsecond on the PC they
+/// were measured on (ADR-0076). Other bots run on the same thread, and what there is to look at
+/// is the server's choice. Past it nothing of blocks or entities is told until there's time to
+/// see what's still open.
+pub const WORK_A_SECOND: u32 = 8_000;
+
+/// How much work watching one bot may be at once: a first picture takes about 9,000 units.
+pub const WORK_AT_ONCE: u32 = 12_000;
+
+/// How much work telling may take on in debt: what one message tells, and one of names before it.
+pub const WORK_IN_DEBT: u32 = 2 * WORK_A_LOOK;
+
+/// How much work looking at the world for one message may be, and as much again for telling what
+/// was found: so no message keeps the thread's other bots waiting for long.
+pub const WORK_A_LOOK: u32 = 1_500;
+
 const _: () = {
     // Deflate's stored blocks add 5 bytes to every 65,535, and a zlib frame 6 more.
     assert!(MAX_INFLATED + 5 * (MAX_INFLATED / 65_535 + 1) + 6 <= MAX_MESSAGE);
-    // The two marks and every name fit into two bytes.
-    assert!(MAX_NAMES + 2 <= 65_536);
+    // The three marks and every name fit into two bytes.
+    assert!(MAX_NAMES + 3 <= 65_536);
 };

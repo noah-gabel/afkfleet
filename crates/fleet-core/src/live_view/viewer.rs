@@ -32,6 +32,8 @@ pub enum Seen<'a> {
     Missing,
     /// Air.
     Air,
+    /// Rock, or whatever else the bot's own surroundings don't show. What's there wasn't told.
+    Hidden,
     /// This block.
     Block(&'a Name),
 }
@@ -344,6 +346,7 @@ impl Viewer {
             .map(|found| found.code(Cell::holding(at)))
         {
             None | Some(Code::AIR) => Seen::Air,
+            Some(Code::HIDDEN) => Seen::Hidden,
             Some(code) => self.name(code).map_or(Seen::Missing, Seen::Block),
         }
     }

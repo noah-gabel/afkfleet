@@ -38,13 +38,6 @@ fn chunks(told: &[Message]) -> Vec<ChunkPos> {
 }
 
 impl Rig {
-    /// The world changes a block, and the encoder hears of it.
-    fn change(&mut self, at: BlockPosition, to: Block) {
-        self.world.set(at, to);
-        self.encoder.mark_block(at);
-        self.encoder.settle();
-    }
-
     /// Makes messages until one is of the kind that's looked for.
     fn make_until(&mut self, wanted: impl Fn(&Message) -> bool) {
         while !wanted(&self.make().unwrap().message) {}
@@ -63,7 +56,8 @@ fn a_name_counts_only_once_its_message_went_out() {
     rig.tell_all();
 
     assert_eq!(rig.sees(HERE), state(7));
-    assert_eq!(*rig.world.asked.borrow(), [StateId(7); 2]);
+    // Once to know that it has one, when its cell was looked at, and for each message.
+    assert_eq!(*rig.world.asked.borrow(), [StateId(7); 3]);
 }
 
 /// Everything behind a lost message is void with it: the blocks of a lost name too.
@@ -633,7 +627,10 @@ fn what_came_and_what_left_is_told_again_after_a_loss() {
 #[test]
 fn only_so_many_messages_are_on_their_way() {
     let mut rig = Rig::new(World::of_air(2), Radius::Two);
-    while rig.make().is_some() {}
+    for _ in 0..20 {
+        rig.pass(50);
+        while rig.make().is_some() {}
+    }
     assert_eq!(rig.made.len(), MAX_IN_FLIGHT);
 
     // The fourth went out, and so did those before it.
@@ -712,7 +709,7 @@ fn a_picture_is_whole_once_every_chunk_was_told() {
     let mut rig = Rig::new(world, Radius::One);
 
     for _ in 0..3 {
-        rig.make().unwrap();
+        rig.make_soon();
         rig.send();
     }
     assert_eq!(
@@ -772,10 +769,10 @@ fn a_bot_on_the_worlds_roof_is_told_with_its_neighbours() {
     assert_eq!(rig.viewer.left_out(), (0, 0));
 }
 
-/// In a world higher than a picture, somebody at a height that isn't shown is counted, and so is
-/// a chest there.
+/// In a world higher than a picture nobody knows whether what's at a height that isn't shown
+/// could be seen: so it isn't even counted.
 #[test]
-fn whoever_is_at_a_height_that_isnt_shown_is_counted() {
+fn whoever_is_at_a_height_that_isnt_shown_is_neither_told_nor_counted() {
     let mut world = World::of_air(1);
     world.dimension = Dimension::new(kind("test:high"), 0, 64).unwrap();
     for (id, y) in [(5, 64.0), (6, 700.0), (7, -3.0), (8, 2_000.0)] {
@@ -789,7 +786,8 @@ fn whoever_is_at_a_height_that_isnt_shown_is_counted() {
     let rig = Rig::told(world, Radius::One);
 
     assert_eq!(shown_ids(&rig.viewer), [5, 7]);
-    assert_eq!(rig.viewer.left_out(), (2, 1));
+    assert_eq!(rig.viewer.left_out(), (0, 0));
+    assert_eq!(rig.viewer.block_entities().count(), 1);
 }
 
 /// The bot says by its number which of the entities it is, so that one is always there: in a
@@ -821,10 +819,12 @@ fn a_picture_thats_asked_for_waits_until_the_last_one_was_whole() {
     for _ in 0..200 {
         rig.pass(400);
         rig.encoder.begin_anew();
-        if rig.make().is_some_and(|packet| begins(&packet.message)) {
-            whole_after.push(rig.viewer.is_whole());
+        if let Some(packet) = rig.make() {
+            if begins(&packet.message) {
+                whole_after.push(rig.viewer.is_whole());
+            }
+            rig.send();
         }
-        rig.send();
     }
 
     // The first one had none before it.
@@ -843,7 +843,7 @@ fn whether_a_picture_was_whole_is_what_the_viewers_heard() {
     let says_whole =
         |message: &Message| matches!(message, Message::Moves(Moves { whole: true, .. }));
     let mut rig = Rig::new(World::of_air(1), Radius::One);
-    while !says_whole(&rig.make().unwrap().message) {
+    while !says_whole(&rig.make_soon().message) {
         rig.send();
         rig.pass(200);
     }

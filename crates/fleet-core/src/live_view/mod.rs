@@ -12,6 +12,10 @@
 //! - **Late, never wrong.** A message carries values, never steps; a name counts as told only
 //!   once its message went out; what isn't known is missing, which is never the same as air; and
 //!   at a bound the rest waits or is counted as left out.
+//! - **Only what a player standing there could see** (ADR-0076, F10). What no open side shows
+//!   from where the bot is travels as one mark, [`Code::HIDDEN`]: neither a cave nobody found
+//!   nor a fake ore of a server's anti-xray is ever told, and no mob or chest in there is
+//!   counted. What's open is the agent's to find: `space` does.
 //! - Everything a server can make large has a bound in [`caps`], and the bytes a second are held
 //!   by a [`ByteBudget`].
 //!
@@ -30,15 +34,15 @@ mod encoder;
 mod message;
 mod name;
 mod section;
+mod space;
 #[cfg(test)]
 mod tests;
 mod thing;
 mod viewer;
-mod waiting;
 
 pub use area::{Area, Cell, ChunkPos, Dimension, Radius, SectionPos};
 pub use budget::ByteBudget;
-pub use encoder::{Draft, Encoder, Listed, Scene, Ticket};
+pub use encoder::{Draft, Encoder, Listed, OpenSpace, Scene, Ticket};
 pub use message::{BlockEntities, Change, Changed, Message, Moves, Packet};
 pub use name::{Code, Name, NameError, OutlineBox};
 pub use section::{Block, Blocks, Section, StateId};

@@ -13,6 +13,10 @@ use crate::script::{BlockPosition, Identifier, Position};
 /// A state this world has no name for.
 pub(super) const NAMELESS: StateId = StateId(13);
 
+/// The states from here on are rock: one sees through every other one, as through glass, so that
+/// a test that isn't about it has nothing hidden.
+pub(super) const ROCK: u16 = 50_000;
+
 pub(super) type Place = (i32, i32, i32);
 
 pub(super) fn place(at: BlockPosition) -> Place {
@@ -29,6 +33,11 @@ pub(super) fn chunk(x: i32, z: i32) -> ChunkPos {
 
 pub(super) fn state(number: u16) -> Block {
     Block::State(StateId(number))
+}
+
+/// A kind of rock.
+pub(super) fn rock(number: u16) -> Block {
+    state(ROCK + number)
 }
 
 pub(super) fn state_name(number: u16) -> String {
@@ -74,8 +83,11 @@ pub(super) struct World {
     pub(super) chunks: BTreeMap<ChunkPos, Column>,
     pub(super) entities: BTreeMap<i32, Entity>,
     pub(super) block_entities: BTreeMap<Place, BlockEntity>,
-    /// Which names were asked for.
+    /// Which names were asked for, and of which states whether one sees through them.
     pub(super) asked: RefCell<Vec<StateId>>,
+    pub(super) asked_open: RefCell<Vec<StateId>>,
+    /// Which sections were read whole.
+    pub(super) read: RefCell<Vec<SectionPos>>,
 }
 
 impl World {
@@ -88,6 +100,8 @@ impl World {
             entities: BTreeMap::new(),
             block_entities: BTreeMap::new(),
             asked: RefCell::default(),
+            asked_open: RefCell::default(),
+            read: RefCell::default(),
         }
     }
 
@@ -137,6 +151,7 @@ impl Scene for World {
     }
 
     fn section(&self, at: SectionPos, blocks: &mut Blocks) {
+        self.read.borrow_mut().push(at);
         let Some(column) = self.chunks.get(&at.chunk) else {
             return;
         };
@@ -159,12 +174,18 @@ impl Scene for World {
         (state != NAMELESS).then(|| Name::of_state(&state_name(state.0), cube).unwrap())
     }
 
-    fn entities(&self) -> Listed<Entity> {
+    /// Of the nameless one too: that it's closed is the encoder's to know.
+    fn is_open(&self, state: StateId) -> bool {
+        self.asked_open.borrow_mut().push(state);
+        state.0 < ROCK
+    }
+
+    fn entities(&self, _: &OpenSpace<'_>) -> Listed<Entity> {
         let list = self.entities.values().cloned().collect();
         Listed { list, left_out: 0 }
     }
 
-    fn block_entities(&self) -> Listed<BlockEntity> {
+    fn block_entities(&self, _: &OpenSpace<'_>) -> Listed<BlockEntity> {
         let list = self.block_entities.values().cloned().collect();
         Listed { list, left_out: 0 }
     }
@@ -210,6 +231,13 @@ impl Rig {
         self.now += TimeDelta::milliseconds(millis);
     }
 
+    /// The world changes a block, and the encoder hears of it.
+    pub(super) fn change(&mut self, at: BlockPosition, to: Block) {
+        self.world.set(at, to);
+        self.encoder.mark_block(at);
+        self.encoder.settle();
+    }
+
     /// Makes the next message.
     pub(super) fn make(&mut self) -> Option<Packet> {
         let draft = self.encoder.next(self.now, &self.world)?;
@@ -221,6 +249,17 @@ impl Rig {
         );
         self.made.push_back(draft);
         Some(packet)
+    }
+
+    /// The next message there is, as an agent comes to it: it asks at every tick.
+    pub(super) fn make_soon(&mut self) -> Packet {
+        for _ in 0..200 {
+            if let Some(packet) = self.make() {
+                return packet;
+            }
+            self.pass(50);
+        }
+        panic!("there's nothing to tell");
     }
 
     /// The oldest message goes out, and the viewer takes it.
@@ -265,11 +304,15 @@ impl Rig {
     }
 }
 
+/// What [`seen`] says of a hidden block: a state no world has.
+pub(super) const HIDDEN: Block = Block::State(StateId(u16::MAX));
+
 /// What `viewer` has at a block's place, as a [`World`] would say it.
 pub(super) fn seen(viewer: &Viewer, at: BlockPosition) -> Block {
     match viewer.block(at) {
         Seen::Missing => Block::Missing,
         Seen::Air => Block::Air,
+        Seen::Hidden => HIDDEN,
         Seen::Block(name) => {
             let number = name.as_str().strip_prefix("test:state[number=").unwrap();
             assert_eq!(name.outline().len(), 1);
@@ -305,39 +348,32 @@ pub(super) fn assert_true(
             assert!(area.has_chunk(at) || !viewer.has_chunk(at), "{at:?}");
         }
     }
+    let truth = Truth::of(world, &area);
     for at in blocks {
-        let shown = area.has_section(SectionPos::holding(at));
+        let section = SectionPos::holding(at);
+        let shown = area.has_section(section) && world.chunks.contains_key(&section.chunk);
         let expected = match world.get(at) {
             _ if !shown => Block::Missing,
+            _ if !truth.sees(at) => HIDDEN,
             Block::State(NAMELESS) => Block::Missing,
             block => block,
         };
         assert_eq!(seen(viewer, at), expected, "{at:?}");
     }
     let name = |code: Code| viewer.name(code).unwrap().as_str().to_owned();
-    // Whoever is over the world's highest block or under its lowest is shown with the section
-    // next to it; at another height that isn't shown they're counted.
-    let bottom = world.dimension.lowest();
-    let top = bottom + i32::from(world.dimension.sections()) - 1;
-    let shown_at = |at: BlockPosition| {
-        let y = (at.y >> 4).clamp(bottom, top);
-        area.heights().any(|shown| shown == y)
-    };
-    let (entities, cut): (Vec<_>, Vec<_>) = world
+    let entities: Vec<_> = world
         .entities
         .values()
-        .map(|entity| (entity, entity.spot().at.map(|part| part.div_euclid(64))))
-        .map(|(entity, [x, y, z])| (entity, block(x, y, z)))
-        .filter(|(entity, at)| entity.id() == 1 || area.has_chunk(ChunkPos::holding(*at)))
-        .partition(|(entity, at)| entity.id() == 1 || shown_at(*at));
-    let entities: Vec<_> = entities.into_iter().map(|(entity, _)| entity).collect();
-    assert_eq!(viewer.left_out().0, u32::try_from(cut.len()).unwrap());
+        .filter(|entity| entity.id() == 1 || truth.holds(entity))
+        .collect();
+    // So few are never left out, and what's hidden isn't counted.
+    assert_eq!(viewer.left_out(), (0, 0));
     assert_eq!(viewer.entities().count(), entities.len());
     for (has, there) in viewer.entities().zip(entities) {
         assert_eq!(*has, there.coded(*has.kind()));
         assert_eq!(name(*has.kind()), there.kind().as_str());
     }
-    let shown = |one: &&BlockEntity| area.has_section(SectionPos::holding(one.at));
+    let shown = |one: &&BlockEntity| truth.sees(one.at);
     let there: BTreeSet<_> = world
         .block_entities
         .values()
@@ -349,4 +385,176 @@ pub(super) fn assert_true(
         .map(|one| (place(one.at), name(one.kind)))
         .collect();
     assert_eq!(has, there);
+}
+
+/// What of a world a player standing where its bot is could see: found cell by cell, as simply as
+/// it can be said, to hold the encoder against.
+pub(super) struct Truth {
+    /// The lowest corner of the picture with a layer of cells around it on every side, and how
+    /// many cells that is each way.
+    from: [i32; 3],
+    size: [i32; 3],
+    /// Which of them there's a way to from the bot.
+    open: Vec<bool>,
+    /// The same as a list.
+    reached: Vec<usize>,
+}
+
+impl Truth {
+    pub(super) fn of(world: &World, area: &Area) -> Self {
+        let side = i32::from(area.radius().get()) * 2 + 1;
+        let (bottom, top) = (area.heights().min().unwrap(), area.heights().max().unwrap());
+        let corner = |middle: i32| (middle - side / 2) * 16 - 1;
+        let mut truth = Self {
+            from: [
+                corner(area.center().x()),
+                bottom * 16 - 1,
+                corner(area.center().z()),
+            ],
+            size: [side * 16 + 2, (top - bottom + 1) * 16 + 2, side * 16 + 2],
+            open: Vec::new(),
+            reached: Vec::new(),
+        };
+        let [width, height, depth] = truth.size;
+        let whole = |number: i32| usize::try_from(number).unwrap();
+        let mut lets = vec![false; whole(width * height * depth)];
+        let lets_through = |block| match block {
+            Block::Missing | Block::State(NAMELESS) => false,
+            Block::Air => true,
+            Block::State(StateId(number)) => number < ROCK,
+        };
+        for at in area.chunks() {
+            let Some(column) = world.chunks.get(&at) else {
+                continue;
+            };
+            for y in 1..height - 1 {
+                for z in 0..16 {
+                    let first = block(at.x() * 16, truth.from[1] + y, at.z() * 16 + z);
+                    let first = truth.index(first).unwrap();
+                    lets[first..first + 16].fill(lets_through(column.base));
+                }
+            }
+            for ((x, y, z), one) in &column.set {
+                if let Some(index) = truth.index(block(*x, *y, *z)) {
+                    lets[index] = lets_through(*one);
+                }
+            }
+        }
+        // No block can be over the world or under it. But where the picture ends before the
+        // world does, nobody knows what's there.
+        let lowest = world.dimension.lowest();
+        let highest = lowest + i32::from(world.dimension.sections()) - 1;
+        for (y, is_end) in [(0, lowest == bottom), (height - 1, highest == top)] {
+            for z in 1..depth - 1 {
+                let first = whole((y * depth + z) * width);
+                lets[first + 1..first + whole(width) - 1].fill(is_end);
+            }
+        }
+
+        truth.open = vec![false; lets.len()];
+        let feet = world.bot.unwrap().position();
+        let [x, y, z] = [feet.x(), feet.y(), feet.z()].map(super::super::area::whole);
+        // Above the picture and below it is all one room.
+        let y = y.clamp(truth.from[1], truth.from[1] + height - 1);
+        let stands = [block(x, y, z), block(x, y + 1, z)].map(|at| truth.index(at));
+        let mut next: Vec<usize> = Vec::new();
+        next.extend(stands.into_iter().flatten().find(|index| lets[*index]));
+        let (row, layer) = (whole(width), whole(width * depth));
+        while let Some(index) = next.pop() {
+            if core::mem::replace(&mut truth.open[index], true) {
+                continue;
+            }
+            truth.reached.push(index);
+            // Of the outermost cells none lets through but those at the world's ends.
+            let (below, above) = (index.checked_sub(layer), index + layer);
+            let beside = [index - 1, index + 1, index - row, index + row, above];
+            for index in beside.into_iter().chain(below) {
+                if lets.get(index) == Some(&true) && !truth.open[index] {
+                    next.push(index);
+                }
+            }
+        }
+        truth
+    }
+
+    fn index(&self, at: BlockPosition) -> Option<usize> {
+        let steps = [
+            i64::from(at.x) - i64::from(self.from[0]),
+            i64::from(at.y) - i64::from(self.from[1]),
+            i64::from(at.z) - i64::from(self.from[2]),
+        ];
+        let size = self.size.map(i64::from);
+        let inside = steps
+            .iter()
+            .zip(size)
+            .all(|(at, size)| (0..size).contains(at));
+        let index = (steps[1] * size[2] + steps[2]) * size[0] + steps[0];
+        inside.then(|| usize::try_from(index).unwrap())
+    }
+
+    /// Every block that's to be seen, some of them twice.
+    pub(super) fn seen(&self) -> impl Iterator<Item = BlockPosition> {
+        let [width, _, depth] = self.size;
+        let place = move |index: &usize| {
+            let index = i32::try_from(*index).unwrap();
+            block(
+                self.from[0] + index % width,
+                self.from[1] + index / width / depth,
+                self.from[2] + index / width % depth,
+            )
+        };
+        let open = self.reached.iter().map(place);
+        let near = open.flat_map(|at| around(at).chain([at]));
+        near.filter(|at| self.sees(*at))
+    }
+
+    /// Whether there's a way from the bot to this cell.
+    pub(super) fn is_open(&self, at: BlockPosition) -> bool {
+        self.index(at).is_some_and(|index| self.open[index])
+    }
+
+    /// Whether the block is in the picture and has a side there's a way to.
+    pub(super) fn sees(&self, at: BlockPosition) -> bool {
+        let inside = |at: i32, way: usize| (1..self.size[way] - 1).contains(&(at - self.from[way]));
+        inside(at.x, 0)
+            && inside(at.y, 1)
+            && inside(at.z, 2)
+            && (self.is_open(at) || around(at).any(|at| self.is_open(at)))
+    }
+
+    /// Whether there's a way to one of the cells it stands in.
+    pub(super) fn holds(&self, entity: &Entity) -> bool {
+        let [x, y, z] = entity.spot().at;
+        let top = y + i32::from(entity.size()[1]).max(1) - 1;
+        let last = self.from[1] + self.size[1] - 1;
+        let cells = (y.div_euclid(64)..=top.div_euclid(64)).take(4);
+        let cells = cells.map(|y| {
+            block(
+                x.div_euclid(64),
+                y.clamp(self.from[1], last),
+                z.div_euclid(64),
+            )
+        });
+        cells.into_iter().any(|at| self.is_open(at))
+    }
+}
+
+/// The six cells beside one.
+pub(super) fn around(at: BlockPosition) -> impl Iterator<Item = BlockPosition> {
+    let steps = [
+        (-1, 0, 0),
+        (1, 0, 0),
+        (0, -1, 0),
+        (0, 1, 0),
+        (0, 0, -1),
+        (0, 0, 1),
+    ];
+    let steps = steps.into_iter();
+    steps.map(move |(x, y, z)| {
+        block(
+            at.x.saturating_add(x),
+            at.y.saturating_add(y),
+            at.z.saturating_add(z),
+        )
+    })
 }

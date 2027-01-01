@@ -7,7 +7,7 @@ use super::caps::{MAX_BOXES, MAX_NAME};
 use super::{FormError, Part};
 use crate::script::Identifier;
 
-/// What a block, an entity's kind or a block entity's kind is written as: one of the two marks,
+/// What a block, an entity's kind or a block entity's kind is written as: one of the three marks,
 /// or a name's number in this picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Code(u16);
@@ -17,8 +17,11 @@ impl Code {
     pub const MISSING: Self = Self(0);
     /// Air of any kind: nothing to draw.
     pub const AIR: Self = Self(1);
+    /// A block that no open side shows from where the bot is. What's there isn't told, and that
+    /// it may be air isn't either.
+    pub const HIDDEN: Self = Self(2);
     /// The first name's code.
-    const FIRST: u16 = 2;
+    const FIRST: u16 = 3;
 
     /// The code of the picture's name number `index`, counted from 0. `None` past what two bytes
     /// hold.
@@ -248,12 +251,14 @@ mod tests {
     };
 
     #[test]
-    fn the_two_marks_are_no_names() {
-        assert_eq!(Code::MISSING.name(), None);
-        assert_eq!(Code::AIR.name(), None);
-        assert_eq!(Code::of_name(0).and_then(Code::name), Some(0));
-        assert_eq!(Code::of_name(65_533).map(Code::get), Some(65_535));
-        assert_eq!(Code::of_name(65_534), None);
+    fn the_three_marks_are_no_names() {
+        let marks = [Code::MISSING, Code::AIR, Code::HIDDEN];
+        assert_eq!(marks.map(Code::get), [0, 1, 2]);
+        assert_eq!(marks.map(Code::name), [None; 3]);
+        let first = Code::of_name(0).unwrap();
+        assert_eq!((first.get(), first.name()), (3, Some(0)));
+        assert_eq!(Code::of_name(65_532).map(Code::get), Some(65_535));
+        assert_eq!(Code::of_name(65_533), None);
     }
 
     #[rstest]

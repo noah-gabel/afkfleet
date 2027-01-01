@@ -53,12 +53,16 @@ impl Scene for Noise {
         self.world.name(state)
     }
 
-    fn entities(&self) -> Listed<Entity> {
-        self.world.entities()
+    fn is_open(&self, _: StateId) -> bool {
+        true
     }
 
-    fn block_entities(&self) -> Listed<BlockEntity> {
-        self.world.block_entities()
+    fn entities(&self, space: &OpenSpace<'_>) -> Listed<Entity> {
+        self.world.entities(space)
+    }
+
+    fn block_entities(&self, space: &OpenSpace<'_>) -> Listed<BlockEntity> {
+        self.world.block_entities(space)
     }
 }
 
@@ -144,7 +148,12 @@ fn the_largest_chunk_fits_into_one_message() {
     encoder.enter(noise.world.dimension.clone());
     encoder.settle();
     let mut sizes = Vec::new();
-    while let Some(draft) = encoder.next(start(), &noise) {
+    let mut now = start();
+    while sizes.len() < 9 {
+        now += TimeDelta::milliseconds(50);
+        let Some(draft) = encoder.next(now, &noise) else {
+            continue;
+        };
         encoder.sent(draft.ticket());
         if matches!(
             Packet::decode(draft.bytes()).unwrap().message,
@@ -154,7 +163,6 @@ fn the_largest_chunk_fits_into_one_message() {
         }
     }
 
-    assert_eq!(sizes.len(), 9);
     assert!(
         sizes.iter().all(|size| (190_000..200_000).contains(size)),
         "{sizes:?}"
@@ -170,10 +178,11 @@ fn the_largest_chunk_fits_into_one_message() {
     }
     encoder.settle();
     let mut told = BTreeSet::new();
-    let mut now = start();
     while told.len() < 3 {
         now += TimeDelta::milliseconds(250);
-        let draft = encoder.next(now, &noise).unwrap();
+        let Some(draft) = encoder.next(now, &noise) else {
+            continue;
+        };
         encoder.sent(draft.ticket());
         assert!(draft.bytes().len() <= MAX_INFLATED);
         if let Message::Changes(changes) = Packet::decode(draft.bytes()).unwrap().message {
@@ -347,14 +356,17 @@ fn a_scene_with_twins_and_impossible_places_breaks_nothing() {
         fn name(&self, state: StateId) -> Option<Name> {
             self.0.name(state)
         }
-        fn entities(&self) -> Listed<Entity> {
+        fn is_open(&self, state: StateId) -> bool {
+            self.0.is_open(state)
+        }
+        fn entities(&self, _: &OpenSpace<'_>) -> Listed<Entity> {
             let list = vec![cow(5, 9.0), cow(5, 3.0), cow(6, 1e300), cow(7, -1e300)];
             Listed {
                 list,
                 left_out: u32::MAX,
             }
         }
-        fn block_entities(&self) -> Listed<BlockEntity> {
+        fn block_entities(&self, _: &OpenSpace<'_>) -> Listed<BlockEntity> {
             let far = block(i32::MAX, i32::MIN, i32::MAX);
             let list = vec![sign(far), sign(block(1, 64, 1)), sign(block(1, 64, 1))];
             Listed { list, left_out: 7 }
