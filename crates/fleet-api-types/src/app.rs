@@ -595,9 +595,32 @@ pub struct LoginStepResponse {
     pub expires_in: u32,
 }
 
-/// What a `restart_bot`, `reset_bot` or `resume_bot` command did, as the
-/// server's status said (ADR-0020, S73). Closed: the app's Rust side and its
-/// UI ship together.
+/// Whether a bot should run: one of the two words the `set_bot_running`
+/// command takes. Any other is refused before the command runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum BotRunAct {
+    /// The bot should run.
+    Start,
+    /// The bot should be stopped.
+    Stop,
+}
+
+/// What a bot is sent: one of the three words the `send_bot_lifecycle`
+/// command takes. Any other is refused before the command runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum BotLifecycleAct {
+    /// Its run is restarted by its agent.
+    Restart,
+    /// A failed bot tries again.
+    Reset,
+    /// A paused bot joins again.
+    Resume,
+}
+
+/// What a `send_bot_lifecycle` command did, as the server's status said
+/// (ADR-0020, S73). Closed: the app's Rust side and its UI ship together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum BotCommandEffect {
@@ -609,8 +632,8 @@ pub enum BotCommandEffect {
     Cleared,
 }
 
-/// The `restart_bot`, `reset_bot` and `resume_bot` commands' answer: the
-/// bot as it reads after the call, and what the call did (ADR-0020, S73).
+/// The `send_bot_lifecycle` command's answer: the bot as it reads after the
+/// call, and what the call did (ADR-0020, S73).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct BotCommandResponse {
     /// The bot, as `GET /bots/{id}` shows it to the caller after the call.
@@ -856,6 +879,36 @@ mod tests {
         }
         for other in [json!("Accept"), json!(true), json!({ "choose_file": "x" })] {
             assert!(serde_json::from_value::<TexturesChange>(other).is_err());
+        }
+    }
+
+    #[test]
+    fn an_act_on_a_bot_is_one_of_its_commands_own_words() {
+        let run = |word| serde_json::from_value::<BotRunAct>(word);
+        let lifecycle = |word| serde_json::from_value::<BotLifecycleAct>(word);
+
+        assert_eq!(run(json!("start")).unwrap(), BotRunAct::Start);
+        assert_eq!(run(json!("stop")).unwrap(), BotRunAct::Stop);
+        for (word, act) in [
+            ("restart", BotLifecycleAct::Restart),
+            ("reset", BotLifecycleAct::Reset),
+            ("resume", BotLifecycleAct::Resume),
+        ] {
+            assert_eq!(lifecycle(json!(word)).unwrap(), act);
+            assert!(run(json!(word)).is_err(), "{word} is the other command's");
+        }
+        for other in [
+            json!("Start"),
+            json!("delete"),
+            json!(""),
+            json!(0),
+            json!(null),
+            json!(["start"]),
+            json!({ "start": "x" }),
+            json!({ "restart": { "id": "x" } }),
+        ] {
+            assert!(run(other.clone()).is_err(), "{other}");
+            assert!(lifecycle(other.clone()).is_err(), "{other}");
         }
     }
 
