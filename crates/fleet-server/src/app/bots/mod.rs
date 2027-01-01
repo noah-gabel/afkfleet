@@ -40,7 +40,7 @@ use fleet_core::bot::{
     AssignedTo, CommandRefusal, LastReport, ShownFacts, ShownState, StreamFacts, shown,
 };
 use fleet_core::id::{AgentId, BotId};
-use fleet_core::placement::{PlaceFacts, placeable};
+use fleet_core::placement::PlacePolicy;
 use fleet_core::system::{Clock, SecureRandom};
 use fleet_core::value::AgentName;
 use tracing::{debug, error};
@@ -150,7 +150,7 @@ pub struct BotService {
     live: Arc<dyn LiveAgents>,
     events: EventBus,
     audit: AuditService,
-    allow_offline: bool,
+    policy: PlacePolicy,
     allowlist: CommandAllowlist,
     reconcile: Arc<dyn Reconcile>,
     live_hints: Arc<dyn LiveHints>,
@@ -162,9 +162,8 @@ pub struct BotService {
 impl BotService {
     /// The service over `store`, reading the time from `clock`, the live
     /// streams from `live` and their agents' answers to chat from `events`,
-    /// and minting chat requests' IDs from `random`; offline accounts' bots
-    /// qualify only when `allow_offline`. Every command needs Manage in a
-    /// mode and in chat until [`BotService::with_allowlist`] lists it, and a
+    /// and minting chat requests' IDs from `random`; which accounts' bots
+    /// qualify is `policy`'s to say. Every command needs Manage in a mode and in chat until [`BotService::with_allowlist`] lists it, and a
     /// chat line's wait is [`ChatWait::default`] until
     /// [`BotService::with_chat_wait`] sets it.
     #[must_use]
@@ -174,7 +173,7 @@ impl BotService {
         store: Arc<dyn Store>,
         live: Arc<dyn LiveAgents>,
         events: EventBus,
-        allow_offline: bool,
+        policy: PlacePolicy,
     ) -> Self {
         let audit = AuditService::new(Arc::clone(&clock), Arc::clone(&store));
         Self {
@@ -184,7 +183,7 @@ impl BotService {
             live,
             events,
             audit,
-            allow_offline,
+            policy,
             allowlist: CommandAllowlist::default(),
             reconcile: Arc::new(NoReconcile),
             live_hints: Arc::new(NoLiveHints),
@@ -321,16 +320,8 @@ impl BotService {
                 }
             }
         };
-        let qualifies = placeable(&PlaceFacts {
-            has_server: record.bot.server.is_some(),
-            desired: record.bot.desired,
-            owner_enabled: record.owner_enabled,
-            kind: record.kind,
-            status: record.status,
-            allow_offline: self.allow_offline,
-        });
         let shown = shown(ShownFacts {
-            qualifies,
+            qualifies: record.placeable(&self.policy),
             last: self.last_known(record.bot.id, record.bot.last),
             assigned,
             needs: record.needs(),

@@ -103,6 +103,18 @@ pub(super) async fn count_offline(pool: &SqlitePool) -> Result<u64, StoreError> 
     Ok(u64::try_from(count).unwrap_or_default())
 }
 
+/// How many Bedrock accounts exist.
+pub(super) async fn count_bedrock(pool: &SqlitePool) -> Result<u64, StoreError> {
+    let count = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!: i64" FROM mc_accounts WHERE edition = 'bedrock'"#
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(store_error)?;
+    // A count is never negative.
+    Ok(u64::try_from(count).unwrap_or_default())
+}
+
 /// Inserts `account`. A taken Microsoft account or offline name is
 /// [`InsertAccountError::Taken`].
 pub(super) async fn insert(

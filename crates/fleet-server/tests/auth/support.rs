@@ -1568,7 +1568,10 @@ fn bot_service(
         Arc::new(hooked.clone()),
         Arc::new(registry.clone()),
         events.clone(),
-        true,
+        fleet_core::placement::PlacePolicy {
+            allow_offline: true,
+            ..fleet_core::placement::PlacePolicy::default()
+        },
     )
     .with_allowlist(allowlist.clone())
     .with_reconcile(Arc::clone(hints) as Arc<dyn Reconcile>)

@@ -18,7 +18,7 @@ use fleet_core::bot::{BotSnapshot, BotState, DesiredRunState};
 use fleet_core::id::{AccountId, AgentId, BotId, RequestId, SessionId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
-use fleet_core::placement::{DetachReason, UnassignReason};
+use fleet_core::placement::{BedrockServers, DetachReason, PlacePolicy, UnassignReason};
 use fleet_core::system::Clock as _;
 use fleet_core::value::{
     AccountName, AgentCapacity, AgentName, AgentVersion, Gamertag, McUsername, Username, Xuid,
@@ -108,10 +108,19 @@ pub(crate) struct Settings {
     pub(crate) sweep: Duration,
     /// The reconciler's timings when it runs; it doesn't by default.
     pub(crate) reconcile: Option<ReconcileTimings>,
-    /// `[accounts] allow_offline`, as the reconciler reads it.
-    pub(crate) allow_offline: bool,
+    /// Which accounts' bots the host lets run, as the reconciler, the
+    /// session grants and the bots' service read it.
+    pub(crate) policy: PlacePolicy,
     /// The ingest's chat queue, in all and per stream.
     pub(crate) ingest: IngestBounds,
+}
+
+/// A host that allows offline accounts, and Bedrock ones on `play.example.com`.
+pub(crate) fn allowing_all() -> PlacePolicy {
+    PlacePolicy {
+        allow_offline: true,
+        bedrock: Some(BedrockServers::try_new(&["play.example.com"]).unwrap()),
+    }
 }
 
 impl Default for Settings {
@@ -122,7 +131,7 @@ impl Default for Settings {
             age: listener::CONNECTION_AGE,
             sweep: SWEEP_INTERVAL,
             reconcile: None,
-            allow_offline: true,
+            policy: allowing_all(),
             ingest: IngestBounds::default(),
         }
     }
@@ -495,7 +504,7 @@ fn grants(
         Arc::new(db.clone()),
         Arc::new(registry.clone()),
         Arc::new(minecraft.clone()),
-        settings.allow_offline,
+        settings.policy.clone(),
     )
 }
 
@@ -527,7 +536,7 @@ fn registry_of(
         Arc::new(clock.clone()),
         inbox,
         timings,
-        settings.allow_offline,
+        settings.policy.clone(),
         fleet_core::chat::ChatRate::default(),
     );
     (registry, Some((reconciler, hints)))
@@ -1038,7 +1047,7 @@ impl Port {
             Arc::new(self.db.clone()),
             Arc::new(self.registry.clone()),
             self.events.clone(),
-            true,
+            allowing_all(),
         );
         match &self.hints {
             Some(hints) => service.with_reconcile(Arc::new(hints.clone())),
@@ -1050,12 +1059,20 @@ impl Port {
     /// sessions, granting offline accounts' bots only while
     /// `allow_offline`, as serve builds them.
     pub(crate) fn grants(&self, allow_offline: bool) -> SessionGrantService {
+        self.grants_of(PlacePolicy {
+            allow_offline,
+            ..allowing_all()
+        })
+    }
+
+    /// [`Port::grants`] on a host with `policy`.
+    pub(crate) fn grants_of(&self, policy: PlacePolicy) -> SessionGrantService {
         SessionGrantService::new(
             Arc::new(self.clock.clone()),
             Arc::new(self.db.clone()),
             Arc::new(self.registry.clone()),
             Arc::new(self.minecraft.clone()),
-            allow_offline,
+            policy,
         )
         .with_metrics(self.metrics.recording().clone())
     }
@@ -1108,7 +1125,8 @@ impl Port {
     /// [`Port::bot`].
     pub(crate) async fn bot_named(&self, n: u8, name: &str) -> (AccountId, BotId) {
         let name = name.parse::<McUsername>().unwrap().into();
-        self.bot_with(n, name, AccountCredential::Offline).await
+        self.bot_with(n, Role::Member, name, AccountCredential::Offline)
+            .await
     }
 
     /// User `n`, their active Microsoft account `AfkOnline<n>` of profile
@@ -1121,7 +1139,8 @@ impl Port {
             status: AccountStatus::Active,
         };
         let name = format!("AfkOnline{n}").parse::<McUsername>().unwrap();
-        self.bot_with(n, name.into(), credential).await
+        self.bot_with(n, Role::Member, name.into(), credential)
+            .await
     }
 
     /// User `n`, their active Bedrock account `Afk Bot#<n>` and its bot, as
@@ -1133,14 +1152,17 @@ impl Port {
             status: AccountStatus::Active,
         };
         let name = Gamertag::try_from(format!("Afk Bot#{n}").as_str()).unwrap();
-        self.bot_with(n, name.into(), credential).await.1
+        self.bot_with(n, Role::Admin, name.into(), credential)
+            .await
+            .1
     }
 
-    /// User `n`, their account `name` with `credential`, and its bot `n`, as
+    /// User `n` with `role`, their account `name` with `credential`, and its bot `n`, as
     /// [`Port::bot`].
     async fn bot_with(
         &self,
         n: u8,
+        role: Role,
         name: AccountName,
         credential: AccountCredential,
     ) -> (AccountId, BotId) {
@@ -1154,7 +1176,7 @@ impl Port {
                 id: user,
                 username: Username::try_from(format!("user{n}").as_str()).unwrap(),
                 password_hash: PasswordHash::new(SecretString::from(PHC)).unwrap(),
-                role: Role::Member,
+                role,
                 created_at: now,
             })
             .await
@@ -1231,6 +1253,14 @@ impl Port {
             .owner;
         let mut tx = self.db.write().await.unwrap();
         assert!(tx.users().set_disabled(owner, disabled).await.unwrap());
+        tx.commit(setup_entry(self.clock.now())).await.unwrap();
+    }
+
+    /// Sets user `n`'s role in the database alone, telling nobody.
+    pub(crate) async fn set_role(&self, n: u8, role: Role) {
+        let user = UserId::new_v7(self.clock.now(), [n; 10]).unwrap();
+        let mut tx = self.db.write().await.unwrap();
+        assert!(tx.users().set_role(user, role).await.unwrap());
         tx.commit(setup_entry(self.clock.now())).await.unwrap();
     }
 

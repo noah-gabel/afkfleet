@@ -52,9 +52,9 @@ use fleet_server::cli::serve::{
     ControlPlane, Exit, ServerPorts, ShutdownTimeouts, app_with, grpc_port, open, serve,
 };
 use fleet_server::config::{
-    AccountsConfig, AuditConfig, AuthConfig, BackupConfig, ChatConfig, DatabaseConfig, GrpcConfig,
-    Heartbeats, HttpConfig, LogConfig, LogFormat, PkiPaths, Rate, RateLimitConfig, ServerConfig,
-    VaultConfig,
+    AccountsConfig, AuditConfig, AuthConfig, BackupConfig, BedrockConfig, ChatConfig,
+    DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, LogConfig, LogFormat, PkiPaths, Rate,
+    RateLimitConfig, ServerConfig, VaultConfig,
 };
 use fleet_server::grpc::reconciler::ReconcileTimings;
 use fleet_server::grpc::registry::AgentRegistry;
@@ -885,6 +885,7 @@ fn config(
         } else {
             ChatConfig::default()
         },
+        bedrock: BedrockConfig::default(),
         audit: AuditConfig::default(),
         grpc: Some(GrpcConfig {
             bind: grpc,

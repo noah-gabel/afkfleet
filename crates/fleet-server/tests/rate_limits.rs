@@ -930,7 +930,7 @@ fn idle_bots(db: &fleet_server::infra::sqlite::Database) -> fleet_server::app::b
         Arc::new(db.clone()),
         Arc::new(fleet_server::grpc::registry::AgentRegistry::new(clock)),
         fleet_server::app::events::EventBus::new(),
-        false,
+        fleet_core::placement::PlacePolicy::default(),
     )
 }
 

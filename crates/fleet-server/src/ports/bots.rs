@@ -26,7 +26,7 @@ use fleet_core::bot::{BotAccount, DesiredRunState, LastReport};
 use fleet_core::chat::ChatFormats;
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, UserId};
 use fleet_core::mode::ModeDefinition;
-use fleet_core::placement::{McIdentity, Needs};
+use fleet_core::placement::{McIdentity, Needs, PlaceFacts, PlacePolicy, Unplaced, placeable};
 use fleet_core::value::{ServerAddress, ServerKey};
 
 use super::accounts::ListedAccount;
@@ -82,6 +82,9 @@ pub struct BotRecord {
     pub status: AccountStatus,
     /// Whether the account's owner is enabled.
     pub owner_enabled: bool,
+    /// The role the account's owner has now: a Bedrock account's bot runs for
+    /// an Admin or the Owner alone (ADR-0074).
+    pub owner_role: Role,
     /// Its mode's steps.
     pub mode: ModeDefinition,
 }
@@ -92,6 +95,26 @@ impl BotRecord {
     #[must_use]
     pub fn needs(&self) -> Needs {
         Needs::of(self.account.edition(), self.mode.script_api())
+    }
+
+    /// Whether it may run on an agent, as `policy` has it ([`placeable`]):
+    /// the one question of the reconciler, a session's grant and a bot's page.
+    ///
+    /// # Errors
+    /// The first [`Unplaced`] reason that applies.
+    pub fn placeable(&self, policy: &PlacePolicy) -> Result<(), Unplaced> {
+        placeable(
+            &PlaceFacts {
+                server: self.bot.server.as_ref(),
+                desired: self.bot.desired,
+                owner_enabled: self.owner_enabled,
+                owner_role: self.owner_role,
+                kind: self.kind,
+                edition: self.account.edition(),
+                status: self.status,
+            },
+            policy,
+        )
     }
 
     /// The server it's meant to join, as its settings are found: without a
@@ -486,6 +509,7 @@ mod tests {
             kind: AccountKind::Microsoft,
             status: AccountStatus::Active,
             owner_enabled: true,
+            owner_role: Role::Owner,
             mode: ModeDefinition::afk(),
         }
     }

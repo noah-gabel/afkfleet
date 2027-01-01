@@ -55,7 +55,7 @@ use fleet_core::chat::ChatRate;
 use fleet_core::id::{AgentId, BotId};
 use fleet_core::placement::{
     AgentFacts, AgentPlan, BotFacts, DetachReason, Facts, Held, HoldFacts, Let, Listed, Phase,
-    PlaceFacts, ReleaseFacts, Run, StopWhy, Stopping, Untouchable, placeable, plan,
+    PlacePolicy, ReleaseFacts, Run, StopWhy, Stopping, Untouchable, plan,
 };
 use fleet_core::system::Clock;
 use fleet_core::value::ServerKey;
@@ -179,7 +179,8 @@ pub struct Reconciler {
     clock: Arc<dyn Clock>,
     inbox: HintInbox,
     timings: ReconcileTimings,
-    allow_offline: bool,
+    /// Which accounts' bots this host lets run.
+    policy: PlacePolicy,
     /// Every bot's chat rate, sent in its spec (ADR-0020, S3).
     chat_rate: ChatRate,
     /// When the task was made: the placement gate's start.
@@ -202,9 +203,8 @@ pub struct Reconciler {
 
 impl Reconciler {
     /// The reconciler of `registry`'s streams over `store`, stamping with
-    /// `clock`, hinted through `inbox`, timed by `timings`; offline accounts'
-    /// bots run only when `allow_offline`, and every bot chats at
-    /// `chat_rate`, `[rate_limits]`' setting.
+    /// `clock`, hinted through `inbox`, timed by `timings`; `policy` says
+    /// which accounts' bots may run, and every bot chats at `chat_rate`, `[rate_limits]`' setting.
     #[must_use]
     pub fn new(
         registry: AgentRegistry,
@@ -212,7 +212,7 @@ impl Reconciler {
         clock: Arc<dyn Clock>,
         inbox: HintInbox,
         timings: ReconcileTimings,
-        allow_offline: bool,
+        policy: PlacePolicy,
         chat_rate: ChatRate,
     ) -> Self {
         Self {
@@ -221,7 +221,7 @@ impl Reconciler {
             clock,
             inbox,
             timings,
-            allow_offline,
+            policy,
             chat_rate,
             started: Instant::now(),
             last_pass: Instant::now(),
@@ -347,7 +347,7 @@ impl Reconciler {
         self.welcomed.extend(views.iter().map(|view| view.agent));
         let gate_open = self.gate(&fleet.enabled_agents);
         let known = Known::new(&self.registry, &fleet, &views);
-        let bots = known.bot_facts(self.allow_offline);
+        let bots = known.bot_facts(&self.policy);
         let releases: Vec<ReleaseFacts> = fleet
             .releases
             .iter()
@@ -794,20 +794,13 @@ impl<'a> Known<'a> {
     }
 
     /// Every stored bot, as the planner sees it.
-    fn bot_facts(&self, allow_offline: bool) -> Vec<BotFacts> {
+    fn bot_facts(&self, policy: &PlacePolicy) -> Vec<BotFacts> {
         self.records
             .values()
             .map(|record| BotFacts {
                 id: record.bot.id,
                 identity: record.identity.clone(),
-                qualifies: placeable(&PlaceFacts {
-                    has_server: record.bot.server.is_some(),
-                    desired: record.bot.desired,
-                    owner_enabled: record.owner_enabled,
-                    kind: record.kind,
-                    status: record.status,
-                    allow_offline,
-                }),
+                qualifies: record.placeable(policy),
                 agent: record.bot.agent,
                 sticky: self.restore(record).is_some(),
                 needs: record.needs(),

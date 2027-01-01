@@ -27,8 +27,8 @@ use fleet_server::cli::housekeeping::Housekeeping;
 use fleet_server::cli::retention::Retention;
 use fleet_server::cli::serve::{self, App};
 use fleet_server::config::{
-    AccountsConfig, AuditConfig, AuthConfig, ChatConfig, DatabaseConfig, HttpConfig, LogConfig,
-    LogFormat, RateLimitConfig, ServerConfig, VaultConfig,
+    AccountsConfig, AuditConfig, AuthConfig, BedrockConfig, ChatConfig, DatabaseConfig, HttpConfig,
+    LogConfig, LogFormat, RateLimitConfig, ServerConfig, VaultConfig,
 };
 use fleet_server::grpc::registry::AgentRegistry;
 use fleet_server::http::rate_limit::RateLimits;
@@ -189,6 +189,7 @@ pub(crate) fn server_config_without_database(
         },
         accounts: AccountsConfig::default(),
         chat: ChatConfig::default(),
+        bedrock: BedrockConfig::default(),
         audit: AuditConfig::default(),
         grpc: None,
         metrics: None,
