@@ -1,7 +1,7 @@
 // What stands over the page: the head, and under it what the person has to know first, such as
 // a game on its way, a problem with the account, or that nothing new comes. In a small window the head's
 // name, state and Stop stay in sight as one line while the page scrolls.
-import { ChevronRightIcon, CloudOffIcon, CpuIcon } from "lucide-react";
+import { ChevronRightIcon, CpuIcon } from "lucide-react";
 import { useIsCompact } from "../frame/window";
 import { useActivity, useDoing } from "../shared/activity";
 import { BotHeader } from "../shared/bot/BotHeader";
@@ -40,14 +40,13 @@ export function Top({
   );
 }
 
-/** That nothing new comes, where that's nobody's wish: the machine is too old, or the fleet is out of reach. */
+/** That nothing new comes since its machine is too old. What's about the whole fleet stands over every page. */
 function NothingNew({ bot, told }: { bot: Bot; told: BotTold }) {
   const coming = useComing<HTMLDivElement>();
   const { quiet } = told;
-  if (quiet !== "too-old" && quiet !== "no-fleet") {
+  if (quiet !== "too-old") {
     return null;
   }
-  const Icon = quiet === "too-old" ? CpuIcon : CloudOffIcon;
   return (
     <div
       ref={coming}
@@ -56,7 +55,7 @@ function NothingNew({ bot, told }: { bot: Bot; told: BotTold }) {
       role="status"
       className="flex items-start gap-2 surface-alert"
     >
-      <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+      <CpuIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
       <p className="min-w-0 flex-1">{quietWords(told, bot)}</p>
     </div>
   );

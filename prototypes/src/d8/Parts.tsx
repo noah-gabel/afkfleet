@@ -33,6 +33,8 @@ import {
 import { KNOWN, knownAt, LANTERN, presetIdOf } from "../shared/world/madeUp";
 import type { Bot, Edition } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
+import { useNow } from "../today/now";
+import { WithoutAccount } from "../today/WithoutAccount";
 import { type Line, placeOf, triedWords, type Verdict, worksFor } from "./works";
 
 const D6_ADD = SETUP.AddBot;
@@ -43,7 +45,10 @@ export function AddBot(props: ComponentProps<typeof D6_ADD>) {
   const isMember = world.setup?.role === "Member";
   const isEarly = world.bedrock?.isEarly === true;
   // The early version: a Member's "Add a bot" has no Bedrock card at all (D8-8).
-  const hasCards = props.bot === null && !(isEarly && isMember);
+  const { offline } = useNow();
+  const hasCards = props.bot === null && (offline || !(isEarly && isMember));
+  /** One without a Microsoft account: its name is asked for, and then it goes on with that bot. */
+  const [without, setWithout] = useState<"asks" | { bot: string } | null>(null);
   const [chosen, setChosen] = useState(!hasCards);
   // Without the cards it's a Java account, whatever was chosen the last time.
   const isJava = useRef(props.bot === null && !hasCards);
@@ -57,6 +62,18 @@ export function AddBot(props: ComponentProps<typeof D6_ADD>) {
     act({ type: "bedrock", step: { do: "linking", edition } });
     setChosen(true);
   };
+  if (without === "asks") {
+    return (
+      <WithoutAccount
+        onBack={() => setWithout(null)}
+        onClose={props.onClose}
+        onAdded={(bot) => setWithout({ bot })}
+      />
+    );
+  }
+  if (without !== null) {
+    return <D6_ADD {...props} bot={without.bot} />;
+  }
   if (chosen) {
     return <D6_ADD {...props} />;
   }
@@ -99,6 +116,17 @@ export function AddBot(props: ComponentProps<typeof D6_ADD>) {
         A Microsoft account that has both can be linked once as Java and once as Bedrock: that's two
         bots.
       </p>
+      {offline ? (
+        <Button
+          data-name="without-account"
+          variant="link"
+          size="sm"
+          className="mt-auto self-start px-0!"
+          onClick={() => setWithout("asks")}
+        >
+          Add one without a Microsoft account
+        </Button>
+      ) : null}
     </Sheet>
   );
 }

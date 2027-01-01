@@ -37,7 +37,20 @@ export type End = "works" | "version" | "versions" | "nothing" | "port";
 
 /** What came of Microsoft's code in the place of an account. `yours`: the person has linked it themselves. */
 /** `no-xbox`: D8, an account that was to be linked as Bedrock and has no Xbox profile. */
-export type LinkEnd = "declined" | "expired" | "taken" | "yours" | "no-java" | "no-xbox";
+/** `banned`, `age`, `country` and `child`: Xbox lets that account play nothing online. `no-answer`: no code came. */
+export type LinkEnd =
+  | "declined"
+  | "expired"
+  | "taken"
+  | "yours"
+  | "no-java"
+  | "no-xbox"
+  | "banned"
+  | "age"
+  | "country"
+  | "child"
+  | "no-answer"
+  | "another";
 
 /** Which instance or profile a launcher starts: one from its list, or a name the person typed. */
 export interface Instance {
@@ -212,7 +225,7 @@ export const freshSetup = (role: Role, isReady: boolean): SetupWorld => ({
   // The Owner's sign-in is made on the server's host, before there's anyone to invite them.
   signIn: { is: isReady || role === "Owner" ? "finished" : "none", name: null },
   isNew: !isReady,
-  sessions: isReady ? 2 : 1,
+  sessions: isReady ? 3 : 1,
   codes: "saved",
   codesLater: false,
   codeSince: null,
@@ -301,6 +314,8 @@ export type SetupAction =
   | { do: "end"; is: End }
   | { do: "signed-in" }
   | { do: "link-end"; is: LinkEnd }
+  /** A bot without a Microsoft account, where the fleet's host allows that: a name alone. */
+  | { do: "offline"; name: string }
   | { do: "approved" }
   | { do: "refused" }
   /** So many sign-ins at Microsoft are left today. */
@@ -481,6 +496,8 @@ export function setUp(world: World, action: SetupAction): World {
       });
     case "signed-in":
       return setup.codeSince === null ? world : signedIn(world);
+    case "offline":
+      return withoutAccount(world, action.name);
     case "link-end":
       return withSetup(world, { codeSince: null, linkEnd: action.is });
     case "tries-left":
@@ -781,6 +798,43 @@ function signedIn(world: World): World {
       phrase: `linked the account ${name}${waits ? ", which waits for approval" : ""}`,
       bot: name,
     },
+  );
+}
+
+/** A bot that has no Microsoft account, only a name. */
+function withoutAccount(world: World, name: string): World {
+  const { setup } = world;
+  if (setup === null) {
+    return world;
+  }
+  const waits = setup.role !== "Owner";
+  const bot: Bot = {
+    ...newBot(name, world.playsOn, world.clock, world.bots.length),
+    ...world.fresh,
+    state: "unset",
+  };
+  return happened(
+    wanting(
+      {
+        ...withSetup(world, { codeSince: null, linked: name }),
+        bots: [...world.bots, bot],
+        accounts: [
+          ...world.accounts,
+          {
+            name,
+            edition: bot.edition,
+            tile: bot.tile,
+            state: waits ? "approval" : "linked",
+            sharedBy: null,
+            sharedWith: [],
+            isOffline: true,
+          },
+        ],
+      },
+      name,
+      "server",
+    ),
+    { kind: "account", phrase: `added ${name}, a bot without a Microsoft account`, bot: name },
   );
 }
 

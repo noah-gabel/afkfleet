@@ -114,6 +114,12 @@ export function cannotMakeSetup(world: World, what: MadeSetup): string | null {
     case "expired":
     case "taken":
     case "no-java":
+    case "banned":
+    case "age":
+    case "country":
+    case "child":
+    case "no-answer":
+    case "another":
       return setup.codeSince === null ? "Only while Microsoft's code is shown" : null;
     case "yours":
       return setup.codeSince === null
@@ -232,6 +238,12 @@ export function makeSetup(world: World, what: MadeSetup): SetupAction {
     case "taken":
     case "yours":
     case "no-java":
+    case "banned":
+    case "age":
+    case "country":
+    case "child":
+    case "no-answer":
+    case "another":
       return { do: "link-end", is: what };
     case "half-way":
       return { do: "skip-guide", to: "app" };

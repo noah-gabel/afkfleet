@@ -20,7 +20,9 @@ import { createPortal } from "react-dom";
 import { useAppWindow } from "../frame/window";
 import { grow } from "./motion/grow";
 import { sourceNow } from "./motion/pressed";
-import { Badge, Button, cx } from "./ui";
+import { Badge, Button, cx, OffContext } from "./ui";
+import { isLost } from "./world/facts";
+import { useWorld } from "./world/world";
 
 /** Where `element` stands in `box` once nothing moves any more: its layout doesn't know of the motion. */
 function restingIn(box: HTMLElement, element: HTMLElement): { left: number; top: number } {
@@ -48,6 +50,8 @@ interface SheetParts {
   wide?: boolean;
   /** It shows a secret: it closes at once, with no fade and nothing of it left on the page (D2-7). */
   secret?: boolean;
+  /** What it does happens on this PC alone: it goes on while the fleet is out of reach. */
+  local?: boolean;
   /** What stays at the sheet's foot while the rest scrolls. */
   footer?: ReactNode;
   children: ReactNode;
@@ -77,9 +81,11 @@ function OverTheApp({
   onClose,
   wide = false,
   secret = false,
+  local = false,
   footer,
   children,
 }: SheetParts) {
+  const isOff = isLost(useWorld().world) && !local;
   const { layer, hold } = useAppWindow();
   const around = useRef<HTMLDivElement>(null);
   const behind = useRef<HTMLButtonElement>(null);
@@ -230,11 +236,15 @@ function OverTheApp({
           </div>
           {/* Longer than the sheet and with nothing to press in it, it's a stop of the Tab key itself. */}
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 -outline-offset-2">
-            <CoverContext value={cover}>{children}</CoverContext>
+            <OffContext value={isOff}>
+              <CoverContext value={cover}>{children}</CoverContext>
+            </OffContext>
           </div>
           {footer === undefined ? null : (
             <div className="flex shrink-0 items-center gap-2 border-t bg-sheet px-4 py-3">
-              <CoverContext value={cover}>{footer}</CoverContext>
+              <OffContext value={isOff}>
+                <CoverContext value={cover}>{footer}</CoverContext>
+              </OffContext>
             </div>
           )}
         </div>

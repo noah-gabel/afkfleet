@@ -76,6 +76,15 @@ export type Action =
   | { type: "stop"; bot: string }
   /** D7: it leaves its server and joins again at once. */
   | { type: "restart"; bot: string }
+  /** Something about a bot is so now: its server was changed, or the bar says so. `phrase` is for the timeline. */
+  | {
+      type: "bot-is";
+      bot: string;
+      change: Partial<Bot>;
+      phrase?: string;
+      /** Nobody did it. */
+      byItself?: boolean;
+    }
   /** D9: the prototype's bar makes something happen to a server or to a preset. */
   | { type: "make-server"; what: MadeToServer }
   /** D9: an admin corrects what bots read in a shipped preset, or takes that back. */
@@ -190,6 +199,17 @@ function reduce(world: World, action: Action): World {
             kind: "bot",
             phrase: `started ${action.bot}`,
             bot: action.bot,
+          });
+    }
+    case "bot-is": {
+      const next = withBot(world, action.bot, (bot) => ({ ...bot, ...action.change }));
+      return action.phrase === undefined
+        ? next
+        : happened(next, {
+            kind: action.byItself === true ? "connection" : "bot",
+            phrase: action.phrase,
+            bot: action.bot,
+            byItself: action.byItself === true,
           });
     }
     case "restart": {
@@ -440,7 +460,7 @@ function reduce(world: World, action: Action): World {
 /** A bot that somebody starts, from `world`'s clock on, whatever it had stopped for. */
 const startsAgain =
   ({ clock, speed }: World) =>
-  ({ endedBy: _why, ...bot }: Bot): Bot => ({
+  ({ endedBy: _why, hitch: _hitch, ...bot }: Bot): Bot => ({
     ...bot,
     state: "starting",
     settlesAt: clock + SETTLES * speed,

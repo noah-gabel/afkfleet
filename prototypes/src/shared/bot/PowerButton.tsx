@@ -4,6 +4,7 @@
 // beside it, which ends a game as well.
 import { PlayIcon, RotateCwIcon, SquareIcon } from "lucide-react";
 import { useAppWindow } from "../../frame/window";
+import { NEXT_TRY, readNow, setNow } from "../../today/now";
 import { useRefusedMeanwhile } from "../locked";
 import { Become } from "../motion/Become";
 import { Button } from "../ui";
@@ -69,6 +70,23 @@ export function PowerButton({
   const Icon = on ? SquareIcon : PlayIcon;
   const does = on ? "Stop" : "Start";
   const isPlayed = asks !== undefined && bot.state === "taken";
+  /** What the fleet answers: as a rule it just happens. */
+  const press = () => {
+    const { nextPress } = readNow();
+    setNow({ nextPress: null });
+    if (nextPress === "fast") {
+      note(`That was pressed too often. You can press it again in ${NEXT_TRY} s.`);
+    } else if (nextPress === "machine" && !on) {
+      act({
+        type: "bot-is",
+        bot: bot.name,
+        change: { state: "waiting", hitch: "machine-silent", since: world.clock },
+        phrase: `started ${bot.name}`,
+      });
+    } else {
+      act({ type: on ? "stop" : "start", bot: bot.name });
+    }
+  };
   return (
     <Button
       data-name="power-button"
@@ -81,13 +99,7 @@ export function PowerButton({
       title={refused ?? undefined}
       aria-expanded={isPlayed && refused === null ? asks.isOpen : undefined}
       disabled={isLost(world)}
-      onClick={() =>
-        refused !== null
-          ? note(refused)
-          : isPlayed
-            ? asks.toggle()
-            : act({ type: on ? "stop" : "start", bot: bot.name })
-      }
+      onClick={() => (refused !== null ? note(refused) : isPlayed ? asks.toggle() : press())}
     >
       <Become as={busy ?? does}>
         {busy === null ? <Icon aria-hidden /> : null}

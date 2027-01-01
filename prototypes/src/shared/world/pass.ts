@@ -316,7 +316,8 @@ function newDay(world: World): World {
 
 /** `bot` once a start, a stop or a way back is over. */
 function settle(world: World, bot: Bot, skips: boolean): World {
-  if (bot.settlesAt > world.clock) {
+  // What's in its way doesn't pass by itself here.
+  if (bot.settlesAt > world.clock || (bot.state === "reconnecting" && bot.hitch !== undefined)) {
     return world;
   }
   const { clock } = world;

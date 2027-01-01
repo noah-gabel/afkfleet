@@ -598,7 +598,13 @@ function slotToLose(bot: Bot): number {
 export function madeFact(world: World, what: MadeFact, name: string): World {
   const { facts } = world;
   const { now } = world.life;
-  const bot = world.bots.find((one) => one.name === name);
+  // The fleet's server is every bot's.
+  if (facts !== null && what === "fleet-back") {
+    return { ...world, facts: { ...facts, lostSince: null } };
+  }
+  const bot =
+    world.bots.find((one) => one.name === name) ??
+    (what === "fleet-lost" ? world.bots[0] : undefined);
   if (facts === null || bot === undefined) {
     return world;
   }
@@ -650,7 +656,7 @@ export function madeFact(world: World, what: MadeFact, name: string): World {
       }, lost);
     }
     case "fleet-back":
-      return { ...world, facts: { ...facts, lostSince: null } };
+      return world;
     case "unread":
       return set({ unread: "120,5 Mio. Coins (+2)" });
     case "long-value":

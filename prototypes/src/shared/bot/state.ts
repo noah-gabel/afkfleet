@@ -21,13 +21,13 @@ export const STATE: Record<BotState, { word: string; tone: Tone }> = {
  * fleet, only what it was is known, and it has no state's colour.
  */
 export function stateOf(
-  { state, playedBy, unseen, gives, endedBy }: Bot,
+  { state, playedBy, unseen, gives, endedBy, hitch }: Bot,
   isLast = false,
 ): { word: string; tone: Tone } {
   const now =
     state === "stopped" && unseen === true
       ? { word: "Not started yet", tone: "neutral" as const }
-      : state === "stopped" && endedBy !== undefined
+      : state === "stopped" && (endedBy !== undefined || hitch !== undefined)
         ? {
             word: endedBy === "ban" ? "Refused by its server" : "Stopped",
             tone: "warning" as const,
@@ -70,7 +70,7 @@ export function stateSince(bot: Bot, clock: number): string {
     case "online":
       return `for ${since}`;
     case "reconnecting":
-      return "back in a moment";
+      return bot.hitch === undefined ? "back in a moment" : `for ${since}`;
     case "starting":
       return "joining the server";
     case "stopping":

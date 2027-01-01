@@ -25,7 +25,7 @@ import {
   useState,
 } from "react";
 import { useData } from "../frame/data";
-import { useTip } from "../frame/window";
+import { useAppWindow, useTip } from "../frame/window";
 import { useActivity, useDoing } from "../shared/activity";
 import { Logo, Wordmark } from "../shared/Brand";
 import { openProblem } from "../shared/bot/Problem";
@@ -49,10 +49,12 @@ import {
   ShellContext,
   useShell,
 } from "../shared/shell";
-import { Button, cx, StatusLine } from "../shared/ui";
+import { Button, cx, OffContext, StatusLine } from "../shared/ui";
 import { isLost } from "../shared/world/facts";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
+import { FleetNotice } from "../today/FleetNotice";
+import { UpdateRow } from "../today/Update";
 import { Overview } from "./Overview";
 import { useBack } from "./useBack";
 import { BotLoads, ColumnLoads, Failed, HomeLoads, PlaceLoads } from "./Waits";
@@ -107,6 +109,8 @@ export function Dock() {
   );
   const view = step?.view ?? HOME;
   const data = useData();
+  const lost = isLost(world);
+  const { note } = useAppWindow();
   /** The bot that's being added or gone on with; `bot` is null for a new one. */
   const [adding, setAdding] = useState<{ bot: string | null } | null>(null);
   // What the person chose with the fold button; until then the window's width decides.
@@ -134,10 +138,11 @@ export function Dock() {
       openMachine: (sub) => go({ at: "place", place: "admin", part: "machines", sub }),
       openServer: (sub, instead) =>
         go({ at: "place", place: "servers", part: "people", sub }, instead),
-      openLink: () => setAdding({ bot: null }),
+      openLink: () =>
+        lost ? note("Only with a connection to the fleet.") : setAdding({ bot: null }),
       openSetup: (name) => setAdding({ bot: name }),
     }),
-    [go],
+    [go, lost, note],
   );
   const bot = view.at === "bot" ? world.bots.find((one) => one.name === view.name) : undefined;
   // As wide as its lines can be read and no wider: a list ends sooner than a page of cards.
@@ -166,6 +171,9 @@ export function Dock() {
                 </Button>
               ) : null}
             </div>
+            <div className={cx("mx-auto w-full px-4 pb-3 empty:hidden", reach)}>
+              <FleetNotice isAtConnection={view.at === "place" && view.place === "connection"} />
+            </div>
             <main
               key={
                 view.at === "place" && view.place === "admin"
@@ -187,7 +195,11 @@ export function Dock() {
                       <PlaceLoads title={titleOf(view)} />
                     )
                   ) : view.at === "place" ? (
-                    <PlaceScreen place={view.place} part={view.part} sub={view.sub} />
+                    <OffContext
+                      value={lost && view.place !== "connection" && view.place !== "profile"}
+                    >
+                      <PlaceScreen place={view.place} part={view.part} sub={view.sub} />
+                    </OffContext>
                   ) : bot !== undefined ? (
                     <OpenBot bot={bot}>
                       <BotPage bot={bot} />
@@ -395,6 +407,7 @@ function Column({
               </span>
             </button>
           ))}
+          <UpdateRow row={ROW} name={NAME} isOpen={open} />
           <User place={place} />
         </nav>
       </aside>

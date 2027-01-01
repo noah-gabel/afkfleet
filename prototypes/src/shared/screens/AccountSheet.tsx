@@ -194,22 +194,31 @@ export function AccountSheet({ account, onClose }: { account: Account; onClose: 
           </Rows>
         </Block>
       )}
-      <Block
-        name="account-sign-in"
-        title="Sign-in"
-        aside={
-          manages && state === "linked" ? (
-            <Button data-name="sign-in-button" variant="outline" size="sm" onClick={signIn}>
-              Sign in again
-            </Button>
-          ) : null
-        }
-      >
-        <p className="text-muted-foreground">
-          {isOwn ? "You" : sharedBy} signed it in at Microsoft on{" "}
-          {account.linkedOn ?? "12 December"}.{state === "sign-in" ? "" : " It renews itself."}
-        </p>
-      </Block>
+      {account.isOffline ? (
+        <Block name="account-without" title="No Microsoft account">
+          <p className="text-muted-foreground">
+            It has only its name, so there's nothing to sign in. On its server anybody can join as{" "}
+            {name}.
+          </p>
+        </Block>
+      ) : (
+        <Block
+          name="account-sign-in"
+          title="Sign-in"
+          aside={
+            manages && state === "linked" ? (
+              <Button data-name="sign-in-button" variant="outline" size="sm" onClick={signIn}>
+                Sign in again
+              </Button>
+            ) : null
+          }
+        >
+          <p className="text-muted-foreground">
+            {isOwn ? "You" : sharedBy} signed it in at Microsoft on{" "}
+            {account.linkedOn ?? "12 December"}.{state === "sign-in" ? "" : " It renews itself."}
+          </p>
+        </Block>
+      )}
       <div className="mt-auto flex flex-wrap gap-2 rule-t pt-3">
         {isOwn ? null : (
           <Button
@@ -250,7 +259,10 @@ export function AccountSheet({ account, onClose }: { account: Account; onClose: 
             yes="Remove it"
             onNo={() => setAsked(null)}
             onYes={() => {
-              setGone(true);
+              setGone(!account.isOffline);
+              if (account.isOffline) {
+                onClose();
+              }
               act({ type: "setup", step: { do: "remove", bot: name } });
             }}
           >

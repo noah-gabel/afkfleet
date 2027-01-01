@@ -18,6 +18,7 @@ import { isOnSpot, postHere } from "../../shared/world/post";
 import type { Bot, JobId } from "../../shared/world/types";
 import { isNotYet, NOT_PLAYED } from "../../shared/world/viewing";
 import { useWorld } from "../../shared/world/world";
+import { JobLog } from "../../today/JobLog";
 import type { JobSetup } from "../own";
 import { CardActions } from "../shared/CardActions";
 import { Counters, Doing, TaskProblem } from "../shared/Doing";
@@ -130,6 +131,7 @@ function JobCard({ bot }: { bot: Bot }) {
                 Settings
               </Button>
             )}
+            {job.made === undefined ? null : <JobLog bot={bot} setup={setup} />}
             {/* Another bot's setup brings a receiver and prices with it. */}
             {manages ? (
               <SetUpLike

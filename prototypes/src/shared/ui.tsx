@@ -2,7 +2,15 @@
 // button, the card, the state line and a few more, on plain React and the tokens. They say what a part
 // is; what that looks like is the look's, in tokens.css.
 import { CheckIcon } from "lucide-react";
-import { type ComponentProps, type ReactNode, useEffect, useId, useRef } from "react";
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+} from "react";
 import { Moves } from "./motion/Moves";
 import { useGround } from "./motion/useGround";
 import type { Edition } from "./world/types";
@@ -31,20 +39,25 @@ const SIZE = {
   "icon-sm": "size-7 rounded-lg [&_svg]:size-3.5",
 } as const;
 
+/** Whether what's in here can't be done now, since it's the fleet's server that does it, and that's out of reach. */
+export const OffContext = createContext(false);
 /** The app's button. */
 export function Button({
   variant = "default",
   size = "default",
   className,
+  disabled,
   ...props
 }: Omit<ComponentProps<"button">, "type"> & {
   variant?: keyof typeof VARIANT;
   size?: keyof typeof SIZE;
 }) {
+  const isOff = useContext(OffContext) && (variant === "default" || variant === "destructive");
   return (
     <button
       type="button"
       className={cx(BUTTON, VARIANT[variant], SIZE[size], className)}
+      disabled={disabled === true || isOff}
       {...props}
     />
   );
@@ -267,15 +280,18 @@ export function Switch({
   label,
   on,
   onChange,
+  disabled,
   ...props
 }: Omit<ComponentProps<"button">, "type" | "onChange" | "children"> & {
   label: string;
   on: boolean;
   onChange: (on: boolean) => void;
 }) {
+  const isOff = useContext(OffContext);
   return (
     <button
       type="button"
+      disabled={disabled === true || isOff}
       data-name="switch"
       role="switch"
       aria-checked={on}

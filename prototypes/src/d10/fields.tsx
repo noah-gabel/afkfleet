@@ -1,6 +1,6 @@
 // What the forms of the Workshop are made of, beside the fields a bot's person already knows.
 import { ChevronRightIcon, GripVerticalIcon, type LucideIcon, PlusIcon, XIcon } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Field, INPUT } from "../d3/shared/fields";
 import { Moves } from "../shared/motion/Moves";
 import { Button, cx } from "../shared/ui";
@@ -16,6 +16,7 @@ export function TextField({
   hint,
   problem,
   mono = false,
+  isFirst = false,
   onChange,
 }: {
   name?: string;
@@ -27,8 +28,17 @@ export function TextField({
   hint?: ReactNode;
   problem?: string | null;
   mono?: boolean;
+  /** It's the first thing to do where it stands: it has the focus. */
+  isFirst?: boolean;
   onChange: (value: string) => void;
 }) {
+  const field = useRef<HTMLInputElement>(null);
+  const first = useRef(isFirst);
+  useEffect(() => {
+    if (first.current) {
+      field.current?.focus({ preventScroll: true });
+    }
+  }, []);
   return (
     <Field
       name={name}
@@ -39,6 +49,7 @@ export function TextField({
     >
       {({ id, describedBy, invalid }) => (
         <input
+          ref={field}
           id={id}
           type="text"
           spellCheck={false}

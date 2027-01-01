@@ -1,6 +1,9 @@
 // The one thing that's wrong with a bot, in plain words, with the way to fix it where there is one.
 import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
+import { useManages } from "../../frame/rights";
+import { ChangeServer } from "../../today/ChangeServer";
+import { HITCHES } from "../../today/hitch";
 import { useActivity } from "../activity";
 import { SignInAgain } from "../screens/SignInAgain";
 import { useShell } from "../shell";
@@ -108,11 +111,13 @@ function jobProblem(bot: Bot, world: World): string | null {
 
 /** What's wrong with `bot`'s account or its way online, and still open. */
 export function accountProblem(bot: Bot, world: World): string | null {
-  return bot.state === "refused"
-    ? "An admin refused its account."
-    : needsSignIn(bot, world) || bot.state === "waiting"
-      ? problemOf(bot, world)
-      : null;
+  return bot.hitch !== undefined
+    ? HITCHES[bot.hitch].words(bot)
+    : bot.state === "refused"
+      ? "An admin refused its account."
+      : needsSignIn(bot, world) || bot.state === "waiting"
+        ? problemOf(bot, world)
+        : null;
 }
 
 /** Why a Bedrock bot, or its job, stays stopped until its person does something. Its page says more. */
@@ -140,10 +145,13 @@ export function Problem({
   /** In a box of its own, not at a card's end. */
   boxed?: boolean;
 }) {
-  const { world } = useWorld();
+  const { world, act } = useWorld();
   const { openPlace } = useShell();
   const { Fix } = useActivity().presets;
   const [signingIn, setSigningIn] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const manages = useManages()(bot);
+  const fix = bot.hitch === undefined ? undefined : HITCHES[bot.hitch].fix;
   // On its page a job's problem stands on the job itself.
   const open = boxed ? accountProblem(bot, world) : openProblem(bot, world);
   const text = open ?? problemOf(bot, world);
@@ -177,11 +185,31 @@ export function Problem({
         </Button>
       ) : null}
       {urgent && !signIn && bot.turns?.held != null ? <Fix bot={bot} variant="outline" /> : null}
-      {bot.state === "waiting" && world.persona === "admin" ? (
+      {bot.state === "waiting" && (fix ?? "machine") === "machine" && world.persona === "admin" ? (
         <Button variant="outline" size="sm" onClick={() => openPlace("admin", "machines")}>
           See the machines
         </Button>
       ) : null}
+      {fix === "people" && world.persona === "admin" ? (
+        <Button variant="outline" size="sm" onClick={() => openPlace("admin", "people")}>
+          See the people
+        </Button>
+      ) : null}
+      {fix === "seen" && manages ? (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => act({ type: "bot-is", bot: bot.name, change: { hitch: undefined } })}
+        >
+          Seen
+        </Button>
+      ) : null}
+      {fix === "server" && manages ? (
+        <Button variant="outline" size="sm" onClick={() => setMoving(true)}>
+          Change its server
+        </Button>
+      ) : null}
+      {moving ? <ChangeServer bot={bot} onClose={() => setMoving(false)} /> : null}
       {signingIn ? <SignInAgain account={bot.name} onClose={() => setSigningIn(false)} /> : null}
     </div>
   );

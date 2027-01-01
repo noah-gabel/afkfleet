@@ -28,6 +28,26 @@ export type BotState =
   | "unset"
   /** D6: a person plays as it. */
   | "taken";
+/** What keeps a bot from being online (today/hitch.ts says it in words). */
+export type Hitch =
+  | "whitelist"
+  | "version"
+  | "multiplayer"
+  | "crashes"
+  | "unknown"
+  | "hung"
+  | "respawn"
+  | "died"
+  | "address"
+  | "silent"
+  | "sessions"
+  | "blocked"
+  | "owner"
+  | "old-machine"
+  | "machine-gone"
+  | "machine-silent"
+  | "no-offline"
+  | "bedrock-server";
 /** The jobs that come with afkfleet. */
 export type ShippedJobId = "afk" | "sell" | "auction" | "click" | "mine" | "place";
 /** A job and a background task that an admin made in the Workshop (D10). */
@@ -74,7 +94,7 @@ export interface Bot {
   tile: TileColour;
   server: ServerId;
   /** D6: what was typed for a server the app doesn't know. */
-  address?: string;
+  address?: string | undefined;
   agent: string;
   /** Whose it is, if it isn't the person's: who shared it with them. */
   sharedBy: string | null;
@@ -97,6 +117,8 @@ export interface Bot {
    * server lets it in no more.
    */
   endedBy?: "login" | "ban";
+  /** Why it isn't online though it should be, in the cases that only today's app knew. */
+  hitch?: Hitch | undefined;
   /** D6: it's `waiting` since no machine of the fleet has room for it, and not for its agent. */
   noRoom?: true;
   /** While starting, stopping or reconnecting: when that's done, on the world's clock. */
@@ -146,6 +168,8 @@ export interface Account {
   state: AccountState;
   sharedBy: string | null;
   sharedWith: readonly { who: string; may: Right }[];
+  /** It has no Microsoft account: a name alone. */
+  isOffline?: true;
   /** The day it was last signed in. */
   linkedOn?: string;
   /** With `sign-in`: who takes it no more, where that isn't just an old sign-in. */

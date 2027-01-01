@@ -10,6 +10,7 @@ import { OrderProvider } from "../shared/order";
 import { usePixels } from "../shared/pictures/Pixels";
 import type { Persona } from "../shared/world/types";
 import { WorldProvider } from "../shared/world/world";
+import { resetNow } from "../today/now";
 import { AppWindow } from "./AppWindow";
 import { Bar } from "./Bar";
 import { type Choices, SPEEDS, useChoices } from "./choices";
@@ -48,6 +49,7 @@ export function Prototype() {
   /** Starts the app anew for `one`, for a task or without. */
   const begin = (one: Persona, next: TaskId | null) => {
     resetShelf();
+    resetNow();
     setBegun((now) => ({ ...now, [one]: { run: now[one].run + 1, task: next } }));
   };
   const openTask = (next: TaskId | null) => {

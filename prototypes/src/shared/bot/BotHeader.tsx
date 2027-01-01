@@ -1,6 +1,7 @@
 // The head of a bot's page: who it is, how it is and where it plays, with playing as it and Stop.
 import { useState } from "react";
 import { useControls, useManages } from "../../frame/rights";
+import { ChangeServer } from "../../today/ChangeServer";
 import { useActivity } from "../activity";
 import { BotTile } from "../icons";
 import { Badge, cx, ScreenTitle, StatusLine } from "../ui";
@@ -33,7 +34,8 @@ export function BotHeader({
   });
   const isNew = isUnfinished(bot);
   const { word, tone } = stateOf(bot, isLost(world));
-  const whose = [stateSince(bot, world.clock), isNew ? "" : serverNameOf(bot)];
+  const since = stateSince(bot, world.clock);
+  const [moving, setMoving] = useState(false);
   return (
     <header
       data-name="bot-header"
@@ -72,7 +74,25 @@ export function BotHeader({
         >
           <StatusLine tone={tone}>{word}</StatusLine>
           <span className="text-muted-foreground">
-            {whose.filter((words) => words !== "").join(" · ")}
+            {since}
+            {isNew ? null : (
+              <>
+                {since === "" ? "" : " · "}
+                {manages && bot.state !== "taken" && !isLost(world) ? (
+                  <button
+                    type="button"
+                    data-name="change-server-button"
+                    aria-label={`${serverNameOf(bot)}: let it play somewhere else`}
+                    onClick={() => setMoving(true)}
+                    className="rounded-sm underline decoration-dotted underline-offset-4 hover:text-foreground"
+                  >
+                    {serverNameOf(bot)}
+                  </button>
+                ) : (
+                  serverNameOf(bot)
+                )}
+              </>
+            )}
           </span>
         </div>
         {isNew ? null : <presets.Line bot={bot} />}
@@ -98,6 +118,7 @@ export function BotHeader({
           You can see how {bot.name} is, but not control it. {whoCan(bot)} can change that.
         </p>
       )}
+      {moving ? <ChangeServer bot={bot} onClose={() => setMoving(false)} /> : null}
       {ends !== null && controls && bot.state === "taken" ? (
         <setup.EndsGame key={ends} bot={bot} what={ends} onDone={() => setEnds(null)} />
       ) : null}

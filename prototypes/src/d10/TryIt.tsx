@@ -325,7 +325,14 @@ function gathered(moments: readonly Moment[]): readonly (Moment & { id: number; 
 }
 
 /** What it did, the newest at the foot, which it keeps to unless somebody scrolls up. */
-function Log({ moments }: { moments: readonly Moment[] }) {
+export function Log({
+  moments,
+  tall = false,
+}: {
+  moments: readonly Moment[];
+  /** As high as the window lets it. */
+  tall?: boolean;
+}) {
   const box = useRef<HTMLOListElement>(null);
   const [follows, setFollows] = useState(true);
   const many = moments.length;
@@ -343,7 +350,10 @@ function Log({ moments }: { moments: readonly Moment[] }) {
       onScroll={({ currentTarget: list }) =>
         setFollows(list.scrollHeight - list.scrollTop - list.clientHeight < 24)
       }
-      className="flex h-72 flex-col gap-0.5 overflow-y-auto rounded-lg border bg-field p-2"
+      className={cx(
+        tall ? "min-h-40 flex-1" : "h-72",
+        "flex flex-col gap-0.5 overflow-y-auto rounded-lg border bg-field p-2",
+      )}
     >
       {many === 0 ? (
         <li className="text-muted-foreground">It does nothing yet. That may be right.</li>

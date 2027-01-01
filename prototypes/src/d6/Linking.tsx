@@ -254,6 +254,36 @@ function endOfLink(end: LinkEnd, canGo: boolean): readonly [string, string] {
         "This Microsoft account has no Xbox profile",
         `So it can't play Bedrock, and nothing was linked. If you signed in with the wrong account: ${OUT_FIRST}`,
       ];
+    case "banned":
+      return [
+        "Xbox has banned this account",
+        `It can't play online, so nothing was linked. If you signed in with the wrong account: ${OUT_FIRST}`,
+      ];
+    case "age":
+      return [
+        "Microsoft wants to know how old you are",
+        "Confirm your age on Microsoft's page for that account. Then link it again.",
+      ];
+    case "child":
+      return [
+        "This is a child's account",
+        "Somebody grown up in its Microsoft family has to allow it to play online. Then link it again.",
+      ];
+    case "country":
+      return [
+        "Xbox isn't there in this account's country",
+        "So it can't play online, and nothing was linked.",
+      ];
+    case "no-answer":
+      return [
+        "Microsoft doesn't answer right now",
+        "Nothing was linked. That's usually over in a few minutes, so try again then.",
+      ];
+    case "another":
+      return [
+        "You signed in with another account",
+        `Nothing has changed here. Your browser is signed in with that one: ${OUT_FIRST}`,
+      ];
     case "no-java":
       return [
         "This account has no Minecraft: Java Edition",

@@ -27,6 +27,8 @@ import { Locked } from "../shared/locked";
 import { PicturesContext } from "../shared/pictures/Pixels";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
+import { Broken, SilentStart } from "../today/Before";
+import { useNow } from "../today/now";
 import { Dock } from "./Dock";
 import { Home } from "./Home";
 
@@ -133,6 +135,7 @@ export function App() {
   const { world, act } = useWorld();
   const { has } = usePc();
   const { setup } = world;
+  const { isBroken, atDoor } = useNow();
   // Another PC in the bar: what was kept on the last one isn't on this one.
   const was = useRef(has);
   useEffect(() => {
@@ -144,6 +147,12 @@ export function App() {
   // The bot's eyes are the large picture until the person says otherwise.
   const [large, setLarge] = useState<Large>("eyes");
   const kept = useMemo(() => ({ large, setLarge }), [large]);
+  if (isBroken) {
+    return <Broken />;
+  }
+  if (atDoor === "silent") {
+    return <SilentStart />;
+  }
   return (
     <ActivityContext value={ACTIVITY}>
       <PicturesContext value={areOn(setup?.pictures)}>

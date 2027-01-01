@@ -13,6 +13,16 @@ import { cannotMakeSetup, type MadeSetup, makeSetup } from "../shared/world/make
 import { cannotMakeChat, type MadeChat } from "../shared/world/room";
 import { cannotMakeView, comesUp, type MadeView, PLAYED } from "../shared/world/viewing";
 import { useWorld } from "../shared/world/world";
+import {
+  cannotMakeToBot,
+  cannotMakeToFleet,
+  isNextForBot,
+  makeToBot,
+  makeToFleet,
+  TO_BOT,
+  TO_FLEET,
+} from "../today/make";
+import { useNow } from "../today/now";
 import { BarButton } from "./BarButton";
 import type { Choices, Draws } from "./choices";
 
@@ -39,8 +49,6 @@ const TOLD: readonly { what: MadeFact; label: string }[] = [
   { what: "all-lost", label: "It changed worlds: nothing is known, for 14 seconds" },
   { what: "too-old", label: "Its machine is too old for live facts" },
   { what: "new-enough", label: "Its machine was updated" },
-  { what: "fleet-lost", label: "The connection to the fleet drops" },
-  { what: "fleet-back", label: "The connection to the fleet is back" },
   { what: "unread", label: "Its balance can't be read: the server's own text" },
   { what: "long-value", label: "The balance's line is very long" },
   { what: "no-stars", label: "The sidebar has no line “Stars” any more" },
@@ -192,6 +200,12 @@ const AT_FIRST: readonly { what: MadeSetup; label: string }[] = [
   { what: "taken", label: "The account is linked in this fleet already" },
   { what: "yours", label: "It's linked already, and it's yours" },
   { what: "no-java", label: "The account has no Minecraft: Java Edition" },
+  { what: "another", label: "You sign in with another account than that one" },
+  { what: "banned", label: "Xbox has banned the account" },
+  { what: "age", label: "Microsoft wants to know the owner's age" },
+  { what: "child", label: "It's a child's account" },
+  { what: "country", label: "Xbox isn't there in the account's country" },
+  { what: "no-answer", label: "Microsoft doesn't answer" },
   { what: "few-tries", label: "You have 3 tries left at Microsoft today" },
   { what: "no-tries", label: "You have no tries left at Microsoft today" },
   { what: "at-limit", label: "You have as many accounts as you may: 10" },
@@ -229,9 +243,11 @@ export function MakeItHappen({
 }) {
   const { world, act } = useWorld();
   const { refusesNext } = useShelf();
+  const now = useNow();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   const bot = world.open;
+  const openBot = world.bots.find(({ name }) => name === bot);
   useEffect(() => {
     if (!open) {
       return;
@@ -269,6 +285,29 @@ export function MakeItHappen({
       </BarButton>
       {open ? (
         <span className="absolute top-full left-0 z-20 mt-1.5 flex max-h-[calc(100vh-8rem)] w-76 flex-col overflow-y-auto rounded-lg border border-frame-muted bg-frame p-1.5 shadow-lg">
+          {openBot === undefined ? null : (
+            <>
+              <span className="px-2 py-1 text-frame-muted">Why {openBot.name} isn't online</span>
+              <Entries
+                all={TO_BOT}
+                why={(what) => cannotMakeToBot(openBot, what)}
+                isNext={isNextForBot}
+                onMake={(what) => {
+                  makeToBot(openBot, what, world.clock, act);
+                  setOpen(false);
+                }}
+              />
+            </>
+          )}
+          <span className="px-2 py-1 text-frame-muted">To the fleet and this app</span>
+          <Entries
+            all={TO_FLEET}
+            why={(what) => cannotMakeToFleet(world, what, now)}
+            onMake={(what) => {
+              makeToFleet(what, world.me, act);
+              setOpen(false);
+            }}
+          />
           {world.bedrock === null ? null : (
             <>
               <span className="px-2 py-1 text-frame-muted">To Bedrock accounts</span>

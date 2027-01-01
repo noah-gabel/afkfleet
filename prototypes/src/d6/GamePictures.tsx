@@ -138,7 +138,7 @@ export function GamePictures({
   );
   const isLooking = phase === "looking" || phase === "checking" || phase === "loading";
   return (
-    <Sheet name="game-pictures" title="Items as in Minecraft" onClose={onClose}>
+    <Sheet local name="game-pictures" title="Items as in Minecraft" onClose={onClose}>
       {isLooking || phase === "on" ? <TheFile isFound={phase === "on"} version={version} /> : null}
       {phase === "renew" ? (
         <>

@@ -10,6 +10,8 @@ import { foundIn } from "../shared/world/found";
 import { isRefused } from "../shared/world/invitation";
 import type { Door as DoorState, SetupAction } from "../shared/world/setup";
 import { useWorld } from "../shared/world/world";
+import { readNow, setNow, useNow } from "../today/now";
+import { useCountdown } from "../today/useCountdown";
 import { ANSWERS } from "./connecting";
 import { FirstScreens } from "./FirstScreens";
 import { type Change, doorStops, type Frame, PageFrame } from "./Page";
@@ -29,6 +31,7 @@ const STOP_OF = {
 export function Door() {
   const { world, act } = useWorld();
   const { setup } = world;
+  const { atDoor } = useNow();
   if (setup === null) {
     return null;
   }
@@ -60,7 +63,34 @@ export function Door() {
         </PageFrame>
       );
     case "log-in-code":
-      return (
+      return atDoor === "codes" ? (
+        <PageFrame
+          {...frame}
+          page="codes-over"
+          name="door-codes-over"
+          title="Six digits"
+          footer={
+            <Button
+              data-name="begin-again"
+              size="lg"
+              className="flex-1"
+              onClick={() => {
+                setNow({ atDoor: null });
+                change({ step: "log-in", code: "", password: "" });
+              }}
+            >
+              Sign in again
+            </Button>
+          }
+        >
+          <Alert name="codes-over" title="The digits were wrong three times.">
+            <p>
+              Begin again with your password. Then take the digits your phone shows at that moment:
+              they change every 30 seconds.
+            </p>
+          </Alert>
+        </PageFrame>
+      ) : (
         <PageFrame
           {...frame}
           name="door-log-in-code"
@@ -410,6 +440,8 @@ function LogIn({ frame, door, change }: { frame: Frame; door: DoorState; change:
   const [phase, setPhase] = useState<"idle" | "busy" | "wrong">("idle");
   const [shown, setShown] = useState(false);
   const name = door.name.toLowerCase();
+  const { atDoor } = useNow();
+  const isBlocked = atDoor === "tries";
   const isRight =
     signIn !== undefined && signIn.is !== "none" && (signIn.name === null || signIn.name === name);
   const isMade = signIn?.is === "made";
@@ -423,6 +455,9 @@ function LogIn({ frame, door, change }: { frame: Frame; door: DoorState; change:
       } else if (isMade) {
         act({ type: "setup", step: { do: "made-sign-in" } });
       } else {
+        if (readNow().atDoor !== "codes") {
+          setNow({ atDoor: null });
+        }
         act({ type: "setup", step: { do: "door", change: { step: "log-in-code", code: "" } } });
       }
     }, ANSWERS);
@@ -443,7 +478,7 @@ function LogIn({ frame, door, change }: { frame: Frame; door: DoorState; change:
     <PageFrame
       {...frame}
       name="door-log-in"
-      title="Good to see you"
+      title={atDoor === "ended" ? "Sign in again" : "Good to see you"}
       footer={
         <>
           <Button
@@ -457,7 +492,7 @@ function LogIn({ frame, door, change }: { frame: Frame; door: DoorState; change:
             data-name="log-in"
             size="lg"
             className="flex-1"
-            disabled={!isTyped}
+            disabled={!isTyped || isBlocked}
             aria-disabled={phase === "busy"}
             onClick={() => submit()}
           >
@@ -467,6 +502,12 @@ function LogIn({ frame, door, change }: { frame: Frame; door: DoorState; change:
       }
     >
       <StepHead title={`Sign in at ${host ?? "your server"}`} />
+      {atDoor === "ended" ? (
+        <p data-name="sign-in-ended" role="status" className="surface-quiet p-3">
+          Your sign-in on this PC has ended: it was too old, or somebody ended it from another PC.
+          Your bots go on.
+        </p>
+      ) : null}
       <form className="flex flex-col gap-3" onSubmit={submit}>
         <NameField problem={null} value={door.name} onChange={(typed) => type({ name: typed })} />
         <PasswordField
@@ -480,7 +521,9 @@ function LogIn({ frame, door, change }: { frame: Frame; door: DoorState; change:
         />
         <button type="submit" hidden aria-hidden tabIndex={-1} />
       </form>
-      {phase === "wrong" ? (
+      {isBlocked ? (
+        <TooMany />
+      ) : phase === "wrong" ? (
         <Alert name="log-in-wrong" title="Name or password is wrong.">
           <p>If you've never made a sign-in there, go back and paste your invitation.</p>
         </Alert>
@@ -490,5 +533,20 @@ function LogIn({ frame, door, change }: { frame: Frame; door: DoorState; change:
         </p>
       )}
     </PageFrame>
+  );
+}
+
+/** Too many tries: nobody gets in for a while, whatever they type. */
+function TooMany() {
+  const left = useCountdown(45);
+  useEffect(() => {
+    if (left === 0) {
+      setNow({ atDoor: null });
+    }
+  }, [left]);
+  return (
+    <Alert name="too-many-tries" title="Too many tries.">
+      <p>You can try again in {left} s.</p>
+    </Alert>
   );
 }

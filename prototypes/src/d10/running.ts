@@ -25,6 +25,18 @@ function runOf(bot: Bot, setup: JobSetup, clock: number) {
   return { made, run, at: clock - began, rounds: Math.floor(since / LOOP_S) };
 }
 
+/** What it did since it began, for whoever may change it. */
+export function logOf(bot: Bot, setup: JobSetup, clock: number) {
+  const made = madeOf(setup.job);
+  if (made === null) {
+    return null;
+  }
+  const since = Math.max(0, clock - bot.since);
+  const at = since % LOOP_S;
+  const run = played(made, madeValues(setup, setup.job), LOOP_S, []);
+  return { made, since: clock - at, moments: run.moments.filter((one) => one.at <= at) };
+}
+
 /** Its sentence of now; null where it says none. */
 export function madeStatus(bot: Bot, setup: JobSetup, clock: number): string | null {
   const now = runOf(bot, setup, clock);

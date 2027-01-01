@@ -1,10 +1,11 @@
 // "What it does": the steps, or the script with everything it may send and read, and what's wrong with it.
-import { BookOpenIcon, CheckIcon, FileCodeIcon, TriangleAlertIcon } from "lucide-react";
+import { BookOpenIcon, CheckIcon, EyeIcon, FileCodeIcon, TriangleAlertIcon } from "lucide-react";
 import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { useIsCompact } from "../frame/window";
 import { Help } from "../shared/Help";
 import { Sheet } from "../shared/Sheet";
 import { Button, cx } from "../shared/ui";
+import { Sees } from "../today/Sees";
 import { asScript } from "./asScript";
 import { type Declared, DeclaredSheet } from "./Declares";
 import { Editor, type EditorHandle } from "./editor/Editor";
@@ -98,7 +99,7 @@ function ScriptRoom({
   const { made, change } = form;
   const editor = useRef<EditorHandle>(null);
   const isCompact = useIsCompact();
-  const [open, setOpen] = useState<Declared | "reference" | "examples" | null>(null);
+  const [open, setOpen] = useState<Declared | "reference" | "examples" | "sees" | null>(null);
   useImperativeHandle(ref, () => ({
     goTo: (line, column) => editor.current?.goTo(line, column),
     insert: (text) => editor.current?.insert(text),
@@ -125,7 +126,11 @@ function ScriptRoom({
             </Button>
           );
         })}
-        <span className="ml-auto flex gap-1.5">
+        <span className="ml-auto flex flex-wrap gap-1.5">
+          <Button data-name="open-sees" variant="ghost" size="sm" onClick={() => setOpen("sees")}>
+            <EyeIcon aria-hidden />
+            What a bot sees
+          </Button>
           <Button variant="ghost" size="sm" onClick={() => setOpen("examples")}>
             <FileCodeIcon aria-hidden />
             Examples
@@ -232,6 +237,8 @@ function ScriptRoom({
             change(() => next);
           }}
         />
+      ) : open === "sees" ? (
+        <Sees bot={null} onClose={() => setOpen(null)} />
       ) : (
         <DeclaredSheet {...form} of={open} onClose={() => setOpen(null)} />
       )}

@@ -1,6 +1,7 @@
 // What a person changes about their own sign-in, from their Profile: the password, 2FA on another phone, and the
 // PCs they're signed in on. The first two end every other session, as the server does.
 import { useState } from "react";
+import { Confirm } from "../d9/Confirm";
 import { useAppWindow } from "../frame/window";
 import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
@@ -13,7 +14,13 @@ import { Digits, RecoveryCodes, ScanIt } from "./TwoFactor";
 const SHORTEST = 12;
 const OTHERS_END = "Your other PCs are signed out.";
 
-export function ChangePassword({ onClose }: { onClose: () => void }) {
+export function ChangePassword({
+  onClose,
+  onChanged,
+}: {
+  onClose: () => void;
+  onChanged?: () => void;
+}) {
   const { act } = useWorld();
   const { note } = useAppWindow();
   const [typed, setTyped] = useState("");
@@ -26,6 +33,7 @@ export function ChangePassword({ onClose }: { onClose: () => void }) {
     if (isReady) {
       act({ type: "setup", step: { do: "others-out", phrase: "changed their password" } });
       note(`Your password is changed. ${OTHERS_END}`);
+      onChanged?.();
       onClose();
     }
   };
@@ -123,29 +131,40 @@ export function TwoFactorAgain({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Two of them, made up. */
+const OTHERS = [
+  "Signed in on 18 December, until 17 January. Used yesterday at 21:45",
+  "Signed in on 3 December, until 2 January. Used on 9 December",
+];
 /** The PCs the person is signed in on. The server knows when each signed in, and nothing else of it. */
 export function Sessions({ onClose }: { onClose: () => void }) {
   const { world, act } = useWorld();
   const others = (world.setup?.sessions ?? 1) - 1;
+  const [asks, setAsks] = useState(false);
   return (
     <Sheet name="sessions" title="Where you're signed in" onClose={onClose}>
       <Rows>
         <li data-key="this" data-name="session-row" className="flex items-center gap-3 p-3">
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="font-semibold">This PC</span>
-            <span className="text-note text-muted-foreground">Signed in today</span>
+            <span className="text-note text-muted-foreground">
+              Signed in today, until 22 January
+            </span>
           </span>
           <StatusLine tone="success" bare>
             Here now
           </StatusLine>
         </li>
-        {others > 0 ? (
-          <li data-key="other" data-name="session-row" className="flex items-center gap-3 p-3">
+        {OTHERS.slice(0, others).map((used) => (
+          <li
+            key={used}
+            data-key={used}
+            data-name="session-row"
+            className="flex items-center gap-3 p-3"
+          >
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="font-semibold">Another PC</span>
-              <span className="text-note text-muted-foreground">
-                Signed in on 18 December, used yesterday at 21:45
-              </span>
+              <span className="text-note text-muted-foreground">{used}</span>
             </span>
             <Button
               data-name="end-session"
@@ -161,11 +180,39 @@ export function Sessions({ onClose }: { onClose: () => void }) {
               Sign it out
             </Button>
           </li>
-        ) : null}
+        ))}
       </Rows>
       <p className="text-muted-foreground">
         If one of them isn't yours, sign it out and change your password.
       </p>
+      {others > 1 ? (
+        asks ? (
+          <Confirm
+            name="end-others"
+            yes={`Sign out ${others}`}
+            onNo={() => setAsks(false)}
+            onYes={() => {
+              act({
+                type: "setup",
+                step: { do: "others-out", phrase: "signed out every other PC of theirs" },
+              });
+              setAsks(false);
+            }}
+          >
+            Every PC but this one has to sign in again.
+          </Confirm>
+        ) : (
+          <Button
+            data-name="end-others-button"
+            variant="outline"
+            size="sm"
+            className="self-start"
+            onClick={() => setAsks(true)}
+          >
+            Sign out every PC but this one
+          </Button>
+        )
+      ) : null}
     </Sheet>
   );
 }

@@ -16,7 +16,8 @@ export interface MenuParts {
   slots: readonly (MenuButton | null)[];
   /** The button that's filled in already. */
   now: string;
-  onPick: (button: string) => void;
+  /** `at`: which slot, for whoever asks for that. */
+  onPick: (button: string, at?: number) => void;
 }
 
 export function GameMenu(props: MenuParts) {
@@ -53,7 +54,7 @@ function Slots({ title, slots, now, onPick }: MenuParts) {
               aria-label={nameOf(button, title)}
               aria-pressed={button.name === now}
               tabIndex={at === first ? 0 : -1}
-              onClick={() => onPick(button.name)}
+              onClick={() => onPick(button.name, at)}
               {...tip(button.name, "top")}
               className="relative flex aspect-square items-center justify-center surface-slot motion-fade hover:bg-accent aria-pressed:border-2 aria-pressed:border-primary"
             >
@@ -119,7 +120,7 @@ function Chest({ title, slots, now, onPick }: MenuParts) {
               aria-label={nameOf(button, title)}
               aria-pressed={button.name === now}
               tabIndex={at === first ? 0 : -1}
-              onClick={() => onPick(button.name)}
+              onClick={() => onPick(button.name, at)}
               {...tip(button.name, "top")}
               className="absolute flex items-center justify-center -outline-offset-2 hover:bg-game-menu-lit focus-visible:bg-game-menu-lit aria-pressed:bg-game-menu-lit"
               style={{

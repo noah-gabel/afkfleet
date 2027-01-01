@@ -1,10 +1,11 @@
 // Signing an account in again: the same page at Microsoft as when it was added (D6). The code is a secret: its sheet
 // closes at once and leaves nothing on the page.
 import { useEffect, useRef } from "react";
-import { MicrosoftCode, WaitsForMicrosoft } from "../../d6/Linking";
+import { LinkEnded, MicrosoftCode, WaitsForMicrosoft } from "../../d6/Linking";
 import { useAppWindow } from "../../frame/window";
 import { Sheet } from "../Sheet";
 import { Button } from "../ui";
+import { triesLeft } from "../world/setup";
 import { useWorld } from "../world/world";
 
 /** The sheet that signs `account` in again. It goes by itself once that's done. */
@@ -25,6 +26,36 @@ export function SignInAgain({ account, onClose }: { account: string; onClose: ()
       onClose();
     }
   }, [asked, account, note, onClose]);
+  const end = world.setup?.linkEnd ?? null;
+  if (end !== null && world.setup?.codeSince == null) {
+    return (
+      <Sheet
+        name="sign-in-again"
+        title={`Sign ${account} in again`}
+        onClose={onClose}
+        footer={
+          <>
+            <Button variant="outline" onClick={onClose}>
+              Close
+            </Button>
+            {triesLeft(world) > 0 ? (
+              <Button
+                data-name="get-code"
+                className="flex-1"
+                onClick={() =>
+                  act({ type: "setup", step: { do: "code", shown: true, again: account } })
+                }
+              >
+                Get a new code
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        <LinkEnded end={end} onAccounts={onClose} />
+      </Sheet>
+    );
+  }
   return (
     <Sheet
       name="sign-in-again"

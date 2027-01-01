@@ -1,9 +1,10 @@
 // The screen of a place.
+import { Connection } from "../../today/Connection";
 import { useActivity } from "../activity";
 import type { AdminPart, Place } from "../shell";
 import { Accounts } from "./Accounts";
 import { Admin } from "./Admin";
-import { Connection, Profile } from "./Profile";
+import { Profile } from "./Profile";
 import { Workshop } from "./Workshop";
 
 export function PlaceScreen({

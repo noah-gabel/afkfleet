@@ -4,6 +4,7 @@ import { TriangleAlertIcon, XIcon } from "lucide-react";
 import { StartHome } from "../d6/Welcome";
 import { Button } from "../shared/ui";
 import { useWorld } from "../shared/world/world";
+import { SafetyNews } from "../today/SafetyNews";
 
 export function Home() {
   const { world, act } = useWorld();
@@ -43,6 +44,7 @@ export function Home() {
           )}
         </section>
       )}
+      <SafetyNews />
       <StartHome />
     </>
   );
