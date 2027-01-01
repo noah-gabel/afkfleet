@@ -103,7 +103,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::tests::made_up::{byte, png, png_of};
+    use crate::made_up::{byte, png, png_of};
 
     fn pixel(picture: &Picture, x: usize, y: usize) -> [u8; 4] {
         let at = (y * 16 + x) * 4;

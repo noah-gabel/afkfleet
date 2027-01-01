@@ -2,11 +2,10 @@
 
 use std::io;
 
-use sha2::{Digest as _, Sha256};
-
+use super::assets;
 use super::jar::Endless;
-use super::made_up::{STATES, Zip, assets, blocks};
 use crate::limits::Limits;
+use crate::made_up::{STATES, Zip, blocks};
 use crate::{CacheError, JarIdentity};
 
 /// A small jar's identity and what's stored of it.
@@ -16,11 +15,6 @@ fn stored() -> (JarIdentity, Vec<u8>) {
         .file("assets/minecraft/models/block/stone.json", b"[]")
         .build();
     (JarIdentity::made_up(&jar), assets(&jar).to_cache())
-}
-
-/// `bytes` with the hash that belongs behind them.
-fn sealed(bytes: &[u8]) -> Vec<u8> {
-    [bytes, Sha256::digest(bytes).as_slice()].concat()
 }
 
 #[test]
@@ -81,22 +75,21 @@ fn a_stored_jar_of_another_version_is_told_apart_from_a_damaged_one() {
 #[test]
 fn a_stored_jar_someone_else_wrote_is_read_within_the_same_rules() {
     let (identity, stored) = stored();
-    let content = &stored[..stored.len() - 32];
-    assert!(identity.open_cache(&sealed(content)[..]).is_ok());
+    let files = &stored[44..stored.len() - 32];
+    assert_eq!(identity.sealed(files), stored);
 
     // One file more than there is, one fewer, and a name that is never kept.
-    for (at, value) in [(44, 3), (44, 1), (50, b'x')] {
-        let mut changed = content.to_vec();
+    for (at, value) in [(0, 3), (0, 1), (6, b'x')] {
+        let mut changed = files.to_vec();
         changed[at] = value;
-        let read = identity.open_cache(&sealed(&changed)[..]);
+        let read = identity.open_cache(&identity.sealed(&changed)[..]);
         assert!(matches!(read, Err(CacheError::Damaged)), "{at}");
     }
     // A name twice.
-    let mut twice = content.to_vec();
-    let first = content[48..].to_vec();
-    twice[44] = 4;
-    twice.extend(first);
-    let read = identity.open_cache(&sealed(&twice)[..]);
+    let mut twice = files.to_vec();
+    twice[0] = 4;
+    twice.extend(&files[4..]);
+    let read = identity.open_cache(&identity.sealed(&twice)[..]);
     assert!(matches!(read, Err(CacheError::Damaged)));
 }
 

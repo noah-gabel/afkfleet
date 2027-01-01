@@ -86,6 +86,9 @@ const COMMANDS: &[&str] = &[
     "app_version",
     "check_script",
     "convert_to_script",
+    "textures",
+    "change_textures",
+    "texture_pack",
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {
