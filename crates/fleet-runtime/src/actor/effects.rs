@@ -122,6 +122,15 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         self.snapshot.publish(snapshot.clone());
         info!(state = ?self.state, "the bot's state changed");
         if ended_on_its_own
+            && let Some(DisconnectReason::Transferred(transfer)) = &self.last_disconnect
+        {
+            // The server's word, like a kick's text, and for few to read.
+            debug!(
+                address = transfer.address().map(tracing::field::display),
+                "the server sent the bot to another address"
+            );
+        }
+        if ended_on_its_own
             && matches!(
                 self.state,
                 BotState::Backoff { .. } | BotState::AwaitingSession { .. }

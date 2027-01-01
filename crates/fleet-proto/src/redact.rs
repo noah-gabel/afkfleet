@@ -1,6 +1,6 @@
 //! The `Debug` and `Drop` of every generated message that holds a secret
 //! (ADR-0019), and the `Debug` of the one that holds a picture of where a bot
-//! is (ADR-0081).
+//! is (ADR-0081) and of the one that says where a server sent it (ADR-0082).
 //!
 //! The build script skips prost's derived `Debug` for them, so the derived
 //! `Debug` of the oneofs and envelopes that contain them calls these instead,
@@ -16,7 +16,7 @@ use core::fmt;
 
 use zeroize::Zeroize;
 
-use crate::generated::{BedrockSession, EnrollRequest, OnlineSession, ViewPart};
+use crate::generated::{BedrockSession, EnrollRequest, OnlineSession, Transfer, ViewPart};
 
 impl fmt::Debug for OnlineSession {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -101,6 +101,17 @@ impl fmt::Debug for ViewPart {
             .field("bytes", &data.len())
             .field("begins_picture", begins_picture)
             .field("ends_message", ends_message)
+            .finish()
+    }
+}
+
+/// Whether there's an address, never which: only the Owner and Admins may read
+/// it, like fleet-core's own `Transfer`. It's no secret, so nothing wipes it.
+impl fmt::Debug for Transfer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { address } = self;
+        f.debug_struct("Transfer")
+            .field("has_address", &address.is_some())
             .finish()
     }
 }

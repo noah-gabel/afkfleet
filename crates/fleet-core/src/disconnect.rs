@@ -13,10 +13,15 @@
 //! A proxy or a plugin can report a duplicate login in words of its own. A
 //! bot's [`ConflictTexts`] list those texts, and [`ConflictTexts::classify`]
 //! applies them on top of [`DisconnectReason::classify`] (ADR-0013).
+//!
+//! A Bedrock server can send a player on to another address. That ends the
+//! session too, as a [`Transfer`]: nothing here follows it (ADR-0082).
 
+use core::fmt;
 use std::collections::BTreeSet;
 
 use crate::text::{self, LineBreaks};
+use crate::value::ServerAddress;
 
 /// A kick's translation key, e.g. `multiplayer.disconnect.banned`.
 ///
@@ -68,6 +73,56 @@ impl Kick {
     #[must_use]
     pub fn message(&self) -> &str {
         &self.message
+    }
+}
+
+/// A server that sent the bot to another address (ADR-0082).
+///
+/// The address is the server's word, so it's checked like one a person types,
+/// and one that isn't valid counts as not named. It's never dialled: it's kept
+/// for the Owner and Admins, who may want to set it themselves. Nobody else
+/// reads it, so it's in no `Debug` output, and with that in no log line that
+/// prints a reason or a snapshot; whoever shows it asks
+/// [`address`](Self::address) for it.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Transfer {
+    address: Option<ServerAddress>,
+}
+
+impl Transfer {
+    /// A transfer to `address`, if the server named a valid one.
+    #[must_use]
+    pub const fn new(address: Option<ServerAddress>) -> Self {
+        Self { address }
+    }
+
+    /// Reads a transfer from the two texts the server sent: the host, without
+    /// brackets when it's an IPv6 address, and the port.
+    #[must_use]
+    pub fn read(raw_host: &str, raw_port: &str) -> Self {
+        let text = if raw_host.contains(':') {
+            format!("[{raw_host}]:{raw_port}")
+        } else {
+            format!("{raw_host}:{raw_port}")
+        };
+        Self::new(ServerAddress::try_from(text.as_str()).ok())
+    }
+
+    /// Where the server sent the bot, if it named a valid address. Only for
+    /// the Owner and Admins
+    /// ([`Permission::ViewBotTransfer`](crate::authz::Permission::ViewBotTransfer)).
+    #[must_use]
+    pub const fn address(&self) -> Option<&ServerAddress> {
+        self.address.as_ref()
+    }
+}
+
+/// Says whether there's an address, never which.
+impl fmt::Debug for Transfer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Transfer")
+            .field("has_address", &self.address.is_some())
+            .finish()
     }
 }
 
@@ -124,6 +179,9 @@ pub enum DisconnectReason {
     /// The server kicked the bot, and the adapter couldn't read what it said
     /// (ADR-0062): only that it was a kick is known.
     KickUnread,
+    /// The server sent the bot to another address, and the bot left instead
+    /// (ADR-0082). Only a Bedrock bot's session ends this way.
+    Transferred(Transfer),
     /// The connection closed without a reason.
     ConnectionClosed,
     /// Connecting failed.
@@ -236,6 +294,10 @@ impl DisconnectReason {
     /// transient, including a session server that couldn't confirm the join,
     /// and a server that went silent ([`LivenessTimeout`](Self::LivenessTimeout)):
     /// that says nothing about the bot's own session.
+    ///
+    /// These are a Java bot's rules, and a Java session never ends in a
+    /// [`Transfer`]. What a reason means for a Bedrock bot is for its
+    /// [`BotRules`](crate::bot::BotRules) to say (ADR-0082).
     #[must_use]
     pub fn classify(&self) -> DisconnectClass {
         match self {
@@ -257,7 +319,8 @@ impl DisconnectReason {
             | Self::SessionServerFailed { .. }
             | Self::SessionCrashed
             | Self::LivenessTimeout
-            | Self::RespawnFailed => DisconnectClass::Transient,
+            | Self::RespawnFailed
+            | Self::Transferred(_) => DisconnectClass::Transient,
         }
     }
 }
@@ -613,6 +676,10 @@ mod tests {
     #[case::liveness_timeout(DisconnectReason::LivenessTimeout, DisconnectClass::Transient)]
     #[case::respawn_failed(DisconnectReason::RespawnFailed, DisconnectClass::Transient)]
     #[case::kick_unread(DisconnectReason::KickUnread, DisconnectClass::KickUnread)]
+    #[case::transferred(
+        DisconnectReason::Transferred(Transfer::new(None)),
+        DisconnectClass::Transient
+    )]
     fn classifies_other_reasons(
         #[case] reason: DisconnectReason,
         #[case] expected: DisconnectClass,
@@ -668,6 +735,59 @@ mod tests {
         fn never_panics(key in proptest::option::of(any::<String>()), message in any::<String>()) {
             let reason = DisconnectReason::kicked(key.as_deref(), &message);
             let _ = reason.classify();
+        }
+    }
+
+    // Transfers.
+
+    #[rstest]
+    #[case::a_name("mc.example.com", "19132", Some("mc.example.com:19132"))]
+    #[case::a_name_in_capitals("MC.Example.com", "19133", Some("mc.example.com:19133"))]
+    #[case::ipv4("192.0.2.10", "19132", Some("192.0.2.10:19132"))]
+    #[case::ipv6("2001:db8::1", "19132", Some("[2001:db8::1]:19132"))]
+    #[case::no_host("", "19132", None)]
+    #[case::no_port("mc.example.com", "", None)]
+    #[case::port_zero("mc.example.com", "0", None)]
+    #[case::a_port_too_high("mc.example.com", "65536", None)]
+    #[case::a_port_in_the_host("mc.example.com:19133", "19132", None)]
+    #[case::a_scheme("https://mc.example.com", "19132", None)]
+    #[case::user_info("user@mc.example.com", "19132", None)]
+    #[case::a_line_break("mc.example.com\n", "19132", None)]
+    #[case::far_too_long(&"a".repeat(100_000), "19132", None)]
+    fn a_transfer_keeps_a_valid_address_and_no_other(
+        #[case] host: &str,
+        #[case] port: &str,
+        #[case] expected: Option<&str>,
+    ) {
+        let transfer = Transfer::read(host, port);
+
+        assert_eq!(
+            transfer.address().map(ToString::to_string).as_deref(),
+            expected
+        );
+    }
+
+    /// Only the Owner and Admins may read it, and a log line that prints a
+    /// reason or a snapshot doesn't ask who reads it.
+    #[test]
+    fn a_transfers_address_is_in_no_debug_output() {
+        let named = DisconnectReason::Transferred(Transfer::read("mc.example.com", "19133"));
+        let unnamed = DisconnectReason::Transferred(Transfer::new(None));
+
+        assert_eq!(
+            format!("{named:?}"),
+            "Transferred(Transfer { has_address: true })"
+        );
+        assert_eq!(
+            format!("{unnamed:?}"),
+            "Transferred(Transfer { has_address: false })"
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn reading_a_transfer_never_panics(host in any::<String>(), port in any::<String>()) {
+            let _ = Transfer::read(&host, &port);
         }
     }
 

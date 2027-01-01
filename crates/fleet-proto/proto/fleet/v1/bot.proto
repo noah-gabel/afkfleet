@@ -234,6 +234,16 @@ message DisconnectReason {
   // couldn't be read. A peer from before this field reads the closed
   // connection (ADR-0062).
   bool kick_unread = 11;
+  // Only with a kick without a key and a message: the server sent the bot to
+  // another address. A peer from before this field reads that kick (ADR-0082).
+  Transfer transferred = 12;
+}
+
+// A server that sent the bot to another address.
+message Transfer {
+  // The address, which came from the Minecraft server; missing when it named
+  // none that's valid. Only for the Owner and Admins, so it's never printed.
+  optional string address = 1;
 }
 
 // A kick the server sent. Its text came from the Minecraft server.

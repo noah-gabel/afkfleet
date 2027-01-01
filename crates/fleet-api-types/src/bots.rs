@@ -401,6 +401,10 @@ pub enum DisconnectKind {
     RespawnFailed,
     /// The Minecraft server kicked it, and the bot couldn't read why.
     KickUnread,
+    /// The Minecraft server sent it to another address, where it didn't go:
+    /// `transferred_to` says which. Only the Owner and Admins read this;
+    /// everyone else reads `kicked` with an empty `message`.
+    Transferred,
 }
 
 impl OpenEnum for DisconnectKind {
@@ -416,6 +420,7 @@ impl OpenEnum for DisconnectKind {
         Self::LivenessTimeout,
         Self::RespawnFailed,
         Self::KickUnread,
+        Self::Transferred,
     ];
 
     fn as_str(self) -> &'static str {
@@ -431,6 +436,7 @@ impl OpenEnum for DisconnectKind {
             Self::LivenessTimeout => "liveness_timeout",
             Self::RespawnFailed => "respawn_failed",
             Self::KickUnread => "kick_unread",
+            Self::Transferred => "transferred",
         }
     }
 }
@@ -601,19 +607,53 @@ pub struct LastDisconnect {
     #[ts(as = "Option<SessionServerFailure>", optional)]
     #[schema(value_type = Option<SessionServerFailure>, nullable = false)]
     pub session_server_failure: Option<Open<SessionServerFailure>>,
+    /// `transferred`: the address the server sent it to, when it named a
+    /// valid one. It's the server's word, and nothing ever connected there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<String>", optional)]
+    #[schema(schema_with = BoundedText::<SERVER_ADDRESS_MAX_CHARS>::schema, nullable = false)]
+    pub transferred_to: Option<BoundedText<SERVER_ADDRESS_MAX_CHARS>>,
 }
 
-impl From<&DisconnectReason> for LastDisconnect {
-    fn from(reason: &DisconnectReason) -> Self {
-        let bare = |kind: DisconnectKind| Self {
+impl LastDisconnect {
+    /// How a session ended, for a viewer who may see where a server sent the
+    /// bot (`ViewBotTransfer`): the Owner and Admins alone (ADR-0082). For
+    /// everyone else it's [`LastDisconnect::from`].
+    #[must_use]
+    pub fn with_transfer(reason: &DisconnectReason) -> Self {
+        match reason {
+            DisconnectReason::Transferred(transfer) => Self {
+                transferred_to: transfer
+                    .address()
+                    .map(|address| BoundedText::new(&address.to_string())),
+                ..Self::bare(DisconnectKind::Transferred)
+            },
+            other => Self::from(other),
+        }
+    }
+
+    /// An end that has only its kind.
+    fn bare(kind: DisconnectKind) -> Self {
+        Self {
             kind: kind.into(),
             key: None,
             message: None,
             connect_failure: None,
             restriction: None,
             session_server_failure: None,
-        };
+            transferred_to: None,
+        }
+    }
+}
+
+/// What everyone who sees the bot may read. Where a server sent it isn't:
+/// that reads as a kick without a text, down to its bytes
+/// ([`LastDisconnect::with_transfer`]).
+impl From<&DisconnectReason> for LastDisconnect {
+    fn from(reason: &DisconnectReason) -> Self {
+        let bare = Self::bare;
         match reason {
+            DisconnectReason::Transferred(_) => Self::from(&DisconnectReason::kicked(None, "")),
             DisconnectReason::Kicked(kick) => Self {
                 key: kick.key().map(|key| BoundedText::new(key.as_str())),
                 message: Some(BoundedText::new(kick.message())),
@@ -839,6 +879,7 @@ pub struct BotModeRequest {
 
 #[cfg(test)]
 mod tests {
+    use fleet_core::disconnect::Transfer;
     use rstest::rstest;
     use serde_json::json;
 
@@ -1040,6 +1081,47 @@ mod tests {
                 "key": "multiplayer.disconnect.banned",
                 "message": "You are banned from this server"
             })
+        );
+    }
+
+    /// Only the constructor for the Owner and Admins names the address; what
+    /// everyone reads is a kick without a text, byte for byte, so nobody can
+    /// tell the two apart (ADR-0082).
+    #[rstest]
+    #[case::named(
+        Transfer::read("mc.example.com", "19133"),
+        json!({ "kind": "transferred", "transferred_to": "mc.example.com:19133" })
+    )]
+    #[case::not_named(Transfer::new(None), json!({ "kind": "transferred" }))]
+    fn a_transfer_shows_its_address_only_when_its_asked_for(
+        #[case] transfer: Transfer,
+        #[case] expected: serde_json::Value,
+    ) {
+        let reason = DisconnectReason::Transferred(transfer);
+        let kick = DisconnectReason::kicked(None, "");
+
+        let to_an_admin = LastDisconnect::with_transfer(&reason);
+        let to_a_member = LastDisconnect::from(&reason);
+
+        assert_eq!(serde_json::to_value(to_an_admin).unwrap(), expected);
+        assert_eq!(
+            serde_json::to_string(&to_a_member).unwrap(),
+            serde_json::to_string(&LastDisconnect::from(&kick)).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(to_a_member).unwrap(),
+            json!({ "kind": "kicked", "message": "" })
+        );
+    }
+
+    #[rstest]
+    #[case(DisconnectReason::KickUnread)]
+    #[case(DisconnectReason::kicked(Some("multiplayer.disconnect.idling"), "Idle"))]
+    #[case(DisconnectReason::ConnectFailed { failure: CoreConnectFailure::Refused })]
+    fn every_other_end_reads_the_same_for_everyone(#[case] reason: DisconnectReason) {
+        assert_eq!(
+            LastDisconnect::with_transfer(&reason),
+            LastDisconnect::from(&reason)
         );
     }
 

@@ -1373,7 +1373,8 @@ expression: document
           "watchdog_timeout",
           "liveness_timeout",
           "respawn_failed",
-          "kick_unread"
+          "kick_unread",
+          "transferred"
         ],
         "type": "string"
       },
@@ -1872,6 +1873,10 @@ expression: document
           "session_server_failure": {
             "$ref": "#/components/schemas/SessionServerFailure",
             "description": "`session_server_failed`: why."
+          },
+          "transferred_to": {
+            "maxLength": 259,
+            "type": "string"
           }
         },
         "required": [

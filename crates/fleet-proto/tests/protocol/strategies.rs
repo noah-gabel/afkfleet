@@ -12,7 +12,7 @@ use fleet_core::bot::{
 use fleet_core::chat::{ChatFormats, ChatMessage, IncomingChat, PlayerChatKind};
 use fleet_core::disconnect::{
     AccountRestriction, ConflictKind, ConflictTexts, ConnectFailure, DisconnectReason,
-    PermanentKind, SessionServerFailure,
+    PermanentKind, SessionServerFailure, Transfer,
 };
 use fleet_core::id::{AccountId, AgentId, BotId, ChatRequestId};
 use fleet_core::live::{
@@ -522,6 +522,8 @@ pub(crate) fn disconnect_reason() -> impl Strategy<Value = DisconnectReason> {
         Just(DisconnectReason::LivenessTimeout),
         Just(DisconnectReason::RespawnFailed),
         Just(DisconnectReason::KickUnread),
+        proptest::option::of(server_address())
+            .prop_map(|address| DisconnectReason::Transferred(Transfer::new(address))),
     ]
 }
 

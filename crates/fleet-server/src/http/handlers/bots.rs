@@ -420,12 +420,16 @@ fn bot_page(viewer: &Actor, listed: &Paged<BotView, BotId>) -> Result<Json<BotPa
 
 /// A bot as `viewer` sees it (S54): its account under the accounts' field
 /// rule, its server for Control holders and above (PR #54's review), and
-/// its agent for Admins and the Owner only.
+/// its agent and where its server sent it for Admins and the Owner only.
+/// Every route that shows a bot and the live events build it here, so this is
+/// the one place that decides it.
 pub(super) fn bot_response(viewer: &Actor, view: &BotView) -> Result<BotResponse, ApiError> {
     let bot = &view.record.bot;
     let sees_agents = authorize(viewer, Permission::ViewAgents, &ResourceContext::Global).is_ok();
     let sees_server = effective_level(viewer, view.account.owner, view.account.grant)
         .is_some_and(|level| level >= GrantLevel::Control);
+    let sees_transfer =
+        authorize(viewer, Permission::ViewBotTransfer, &view.account.context()).is_ok();
     Ok(BotResponse {
         id: bot.id,
         account: account_response(viewer, &view.account)?,
@@ -436,7 +440,7 @@ pub(super) fn bot_response(viewer: &Actor, view: &BotView) -> Result<BotResponse
             .map(|server| BoundedText::new(&server.to_string())),
         mode_id: bot.mode,
         desired_state: DesiredState::from(bot.desired).into(),
-        status: bot_status(&view.shown)?,
+        status: bot_status(&view.shown, sees_transfer)?,
         agent: view
             .agent
             .as_ref()
@@ -449,8 +453,9 @@ pub(super) fn bot_response(viewer: &Actor, view: &BotView) -> Result<BotResponse
     })
 }
 
-/// What the server knows of a bot's state, as the API shows it.
-fn bot_status(shown: &ShownState) -> Result<BotStatus, ApiError> {
+/// What the server knows of a bot's state, as the API shows it; where its
+/// server sent it only to a viewer who `sees_transfer` (ADR-0082).
+fn bot_status(shown: &ShownState, sees_transfer: bool) -> Result<BotStatus, ApiError> {
     Ok(match shown {
         ShownState::Reported(snapshot) => BotStatus {
             since: Some(timestamp(snapshot.since)?),
@@ -463,7 +468,13 @@ fn bot_status(shown: &ShownState) -> Result<BotStatus, ApiError> {
                 BotState::Stopping { restart } => Some(restart),
                 _ => None,
             },
-            last_disconnect: snapshot.last_disconnect.as_ref().map(LastDisconnect::from),
+            last_disconnect: snapshot.last_disconnect.as_ref().map(|reason| {
+                if sees_transfer {
+                    LastDisconnect::with_transfer(reason)
+                } else {
+                    LastDisconnect::from(reason)
+                }
+            }),
             ..stated(BotStatusKind::Reported, LastState::from(snapshot.state))
         },
         ShownState::AwaitingReport { since } => BotStatus {

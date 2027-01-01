@@ -23,7 +23,7 @@ mod every_value {
     use fleet_core::chat::{IncomingChat, PlayerChatKind};
     use fleet_core::disconnect::{
         AccountRestriction, ConflictKind, ConnectFailure, DisconnectReason, PermanentKind,
-        SessionServerFailure,
+        SessionServerFailure, Transfer,
     };
     use fleet_proto::control::{
         AgentMessage, BotEvent, BotEventKind, ChatFailedReason, LifecycleCommand, RejectReason,
@@ -145,6 +145,27 @@ mod every_value {
         assert_eq!(alert.try_into(), Ok(BotNotification::Failed { reason }));
     }
 
+    /// Whoever doesn't know the field `transferred` must still read the
+    /// message: a server of an older release then has a kick without a text,
+    /// which is also what a Member reads (ADR-0082).
+    #[test]
+    fn an_older_peer_reads_a_transfer_as_a_kick_without_a_text() {
+        let transfer = Transfer::read("mc.example.com", "19133");
+        let mut disconnect = wire::DisconnectReason::from(DisconnectReason::Transferred(transfer));
+
+        // An older peer's decoder skips the field.
+        let marked = disconnect.transferred.take();
+
+        assert_eq!(
+            marked.unwrap().address.as_deref(),
+            Some("mc.example.com:19133")
+        );
+        assert_eq!(
+            disconnect.try_into(),
+            Ok(DisconnectReason::kicked(None, ""))
+        );
+    }
+
     /// Whoever doesn't know the field `connection_hung` must still read the
     /// message: a server or an agent of an older release then has a bot that
     /// stays stopped.
@@ -203,6 +224,8 @@ mod every_value {
             DisconnectReason::LivenessTimeout,
             DisconnectReason::RespawnFailed,
             DisconnectReason::KickUnread,
+            DisconnectReason::Transferred(Transfer::new(None)),
+            DisconnectReason::Transferred(Transfer::read("2001:db8::1", "19132")),
         ]
         .into_iter()
         .chain(

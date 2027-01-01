@@ -2,8 +2,9 @@
 //! server, so reading them cleans them again (ADR-0019).
 
 use fleet_core::disconnect::{
-    AccountRestriction, ConnectFailure, DisconnectReason, SessionServerFailure,
+    AccountRestriction, ConnectFailure, DisconnectReason, SessionServerFailure, Transfer,
 };
+use fleet_core::value::ServerAddress;
 
 use super::{enum_from_wire, required};
 use crate::generated as wire;
@@ -13,13 +14,20 @@ impl From<DisconnectReason> for wire::DisconnectReason {
     fn from(reason: DisconnectReason) -> Self {
         use wire::disconnect_reason::Reason;
         let unit = wire::Unit {};
-        // Beside what an older peer reads it as (ADR-0062).
+        // Each beside what an older peer reads it as (ADR-0062, ADR-0082).
         let kick_unread = reason == DisconnectReason::KickUnread;
+        let transferred = match &reason {
+            DisconnectReason::Transferred(transfer) => Some(wire::Transfer {
+                address: transfer.address().map(ToString::to_string),
+            }),
+            _ => None,
+        };
         let reason = match reason {
             DisconnectReason::Kicked(kick) => Reason::Kicked(wire::Kick {
                 key: kick.key().map(|key| key.as_str().to_owned()),
                 message: kick.message().to_owned(),
             }),
+            DisconnectReason::Transferred(_) => Reason::Kicked(wire::Kick::default()),
             DisconnectReason::ConnectionClosed | DisconnectReason::KickUnread => {
                 Reason::ConnectionClosed(unit)
             }
@@ -41,6 +49,7 @@ impl From<DisconnectReason> for wire::DisconnectReason {
         Self {
             reason: Some(reason),
             kick_unread,
+            transferred,
         }
     }
 }
@@ -51,6 +60,7 @@ impl TryFrom<wire::DisconnectReason> for DisconnectReason {
     fn try_from(reason: wire::DisconnectReason) -> Result<Self, ConvertError> {
         use wire::disconnect_reason::Reason;
         let kick_unread = reason.kick_unread;
+        let transferred = reason.transferred;
         let reason = match required("DisconnectReason.reason", reason.reason)? {
             // Text from a Minecraft server: an invalid key counts as none, and
             // the message is cleaned and capped again, as when the agent read it.
@@ -71,15 +81,35 @@ impl TryFrom<wire::DisconnectReason> for DisconnectReason {
             Reason::LivenessTimeout(wire::Unit {}) => Self::LivenessTimeout,
             Reason::RespawnFailed(wire::Unit {}) => Self::RespawnFailed,
         };
-        match reason {
-            reason if !kick_unread => Ok(reason),
-            Self::ConnectionClosed => Ok(Self::KickUnread),
-            _ => Err(ConvertError::new(
+        match (reason, kick_unread, transferred) {
+            (reason, false, None) => Ok(reason),
+            (Self::ConnectionClosed, true, None) => Ok(Self::KickUnread),
+            (Self::Kicked(kick), false, Some(transfer))
+                if kick.key().is_none() && kick.message().is_empty() =>
+            {
+                Ok(Self::Transferred(transfer_from_wire(&transfer)))
+            }
+            (_, _, Some(_)) => Err(ConvertError::new(
+                "DisconnectReason.transferred",
+                Problem::Unknown,
+            )),
+            (_, true, None) => Err(ConvertError::new(
                 "DisconnectReason.kick_unread",
                 Problem::Unknown,
             )),
         }
     }
+}
+
+/// Reads a transfer. Its address came from a Minecraft server: one that isn't
+/// valid counts as none, as when the agent read it, and never ends the stream.
+fn transfer_from_wire(transfer: &wire::Transfer) -> Transfer {
+    Transfer::new(
+        transfer
+            .address
+            .as_deref()
+            .and_then(|text| ServerAddress::try_from(text).ok()),
+    )
 }
 
 const fn connect_failure_to_wire(failure: ConnectFailure) -> wire::ConnectFailure {

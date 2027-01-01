@@ -476,7 +476,7 @@ mod tests {
     use crate::bot::{BotNotification, FailReason, PauseReason};
     use crate::disconnect::{
         AccountRestriction, ConflictKind, ConflictTexts, ConnectFailure, DisconnectClass,
-        DisconnectReason, PermanentKind, SessionServerFailure,
+        DisconnectReason, PermanentKind, SessionServerFailure, Transfer,
     };
     use crate::time;
     use Effect::{
@@ -744,6 +744,7 @@ mod tests {
             DisconnectReason::LivenessTimeout,
             DisconnectReason::RespawnFailed,
             DisconnectReason::KickUnread,
+            DisconnectReason::Transferred(Transfer::new(None)),
             banned(),
             not_whitelisted(),
             wrong_version(),

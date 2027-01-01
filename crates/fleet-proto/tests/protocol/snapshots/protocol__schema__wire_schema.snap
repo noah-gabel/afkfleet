@@ -168,6 +168,7 @@ message fleet.v1.DisconnectReason
   9 liveness_timeout: fleet.v1.Unit (oneof reason)
   10 respawn_failed: fleet.v1.Unit (oneof reason)
   11 kick_unread: bool
+  12 transferred: fleet.v1.Transfer
 message fleet.v1.EnrollRequest
   1 token: string
   2 name: string
@@ -353,6 +354,8 @@ message fleet.v1.StickyState
   3 kick_unread: bool
   4 connection_hung: bool
   5 kicked: bool
+message fleet.v1.Transfer
+  1 address: optional string
 message fleet.v1.UnassignBot
   1 bot_id: bytes
 message fleet.v1.Unit
@@ -513,4 +516,5 @@ service fleet.v1.AgentEnrollment
 redacted fleet.v1.BedrockSession
 redacted fleet.v1.EnrollRequest
 redacted fleet.v1.OnlineSession
+redacted fleet.v1.Transfer
 redacted fleet.v1.ViewPart

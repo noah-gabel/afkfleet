@@ -17,7 +17,7 @@ use fleet_core::id::ModeId;
 use secrecy::ExposeSecret as _;
 use serde_json::{Value, json};
 
-use super::world::{Call, NEW_PASSWORD, Over, PASSWORD, World};
+use super::world::{Call, Host, NEW_PASSWORD, Over, PASSWORD, World};
 use crate::support::service::{T0, at};
 
 /// One row: a route, the case it's asked in, and what that case arranges.
@@ -154,6 +154,11 @@ pub(crate) enum Fleet {
     WatchPlace,
     /// A watch that names no bot.
     EndWatch,
+    /// The page of a bot its Minecraft server sent elsewhere, and what it
+    /// tells of that (ADR-0082).
+    BotSentElsewhere,
+    /// The live events socket, and what it tells when that is reported.
+    SentElsewhereLive,
 }
 
 /// The rows of modes and the servers' settings.
@@ -195,15 +200,29 @@ pub(crate) enum Whose {
 }
 
 impl Row {
-    /// Whether the row's host allows Bedrock accounts.
-    pub(crate) const fn allows_bedrock(&self) -> bool {
+    /// What the row's host has on: Bedrock accounts, and the control plane.
+    pub(crate) const fn host(&self) -> Host {
+        Host {
+            bedrock: matches!(
+                self.scenario,
+                Scenario::Account(
+                    Account::StartBedrockLink { on: true }
+                        | Account::RelinkMyBedrock { on: true }
+                        | Account::ShareBedrockWithFriend
+                )
+            ),
+            agents: matches!(
+                self.scenario,
+                Scenario::Fleet(Fleet::BotSentElsewhere | Fleet::SentElsewhereLive)
+            ),
+        }
+    }
+
+    /// Whether the row opens a live events socket.
+    pub(crate) const fn opens_a_socket(&self) -> bool {
         matches!(
             self.scenario,
-            Scenario::Account(
-                Account::StartBedrockLink { on: true }
-                    | Account::RelinkMyBedrock { on: true }
-                    | Account::ShareBedrockWithFriend
-            )
+            Scenario::Socket | Scenario::Fleet(Fleet::SentElsewhereLive)
         )
     }
 
@@ -300,17 +319,20 @@ pub(crate) async fn arrange(row: &Row, world: &mut World) -> Call {
     match row.scenario {
         Scenario::Plain => Call::to(path),
         Scenario::MetricsPort => Call::to(path).over(Over::MetricsPort),
-        Scenario::Socket => {
-            let ticket = world.my_ticket().await;
-            let ticket = ticket.as_deref().unwrap_or("no-ticket");
-            Call::to(format!("{path}?ticket={ticket}")).over(Over::Socket)
-        }
+        Scenario::Socket => ticketed(path, world).await.over(Over::Socket),
         Scenario::Session(case) => session(case, path, world).await,
         Scenario::People(case) => people(case, path, world).await,
         Scenario::Account(case) => account(case, path, world).await,
         Scenario::Fleet(case) => fleet(case, path, world).await,
         Scenario::Mode(case) => mode(case, path, world).await,
     }
+}
+
+/// `path` with a ticket of the cast's session, or with none that's valid.
+async fn ticketed(path: &str, world: &World) -> Call {
+    let ticket = world.my_ticket().await;
+    let ticket = ticket.as_deref().unwrap_or("no-ticket");
+    Call::to(format!("{path}?ticket={ticket}"))
 }
 
 async fn session(case: Session, path: &str, world: &mut World) -> Call {
@@ -454,7 +476,7 @@ async fn account(case: Account, path: &str, world: &mut World) -> Call {
     }
 }
 
-async fn fleet(case: Fleet, path: &str, world: &World) -> Call {
+async fn fleet(case: Fleet, path: &str, world: &mut World) -> Call {
     let bot = at_id(path, &world.bot);
     match case {
         Fleet::Agent => Call::to(at_id(path, &world.agent)),
@@ -510,6 +532,14 @@ async fn fleet(case: Fleet, path: &str, world: &World) -> Call {
             "bots": [{ "bot_id": world.bot.to_string(), "parts": ["vitals", "place"] }],
         })),
         Fleet::EndWatch => Call::to(path).with(json!({ "bots": [] })),
+        Fleet::BotSentElsewhere => {
+            world.bot_sent_elsewhere().await;
+            Call::to(bot).telling()
+        }
+        Fleet::SentElsewhereLive => {
+            world.bot_sent_elsewhere().await;
+            ticketed(path, world).await.over(Over::LiveEvent)
+        }
     }
 }
 
@@ -686,6 +716,7 @@ fn fleet_rows() -> Vec<Row> {
         GET "/api/v1/audit" "" => Plain;
         GET "/api/v1/bots" "" => Plain;
         GET "/api/v1/bots/{id}" "" => F::Bot;
+        GET "/api/v1/bots/{id}" "a bot its server sent elsewhere" => F::BotSentElsewhere;
         PATCH "/api/v1/bots/{id}" "" => F::BotWith(r#"{ "server_address": "mc.example.com" }"#);
         PUT "/api/v1/bots/{id}/mode" "a mode with an allowlisted command" => F::BotMode { off_allowlist: false };
         PUT "/api/v1/bots/{id}/mode" "a mode with a command off the allowlist" => F::BotMode { off_allowlist: true };
@@ -702,6 +733,7 @@ fn fleet_rows() -> Vec<Row> {
         GET "/api/v1/bots/{id}/screen" "a bot that isn't online" => F::Bot;
         POST "/api/v1/events/ticket" "" => Plain;
         GET "/api/v1/events" "an upgrade with the session's ticket" => Socket;
+        GET "/api/v1/events" "then a bot its server sent elsewhere" => F::SentElsewhereLive;
         PUT "/api/v1/events/watch" "a bot's vitals and inventory" => F::WatchBot;
         PUT "/api/v1/events/watch" "a bot's vitals and place" => F::WatchPlace;
         PUT "/api/v1/events/watch" "no bot, which ends the watch" => F::EndWatch;

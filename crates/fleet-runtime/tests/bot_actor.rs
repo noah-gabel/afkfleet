@@ -20,7 +20,7 @@ use fleet_core::bot::{
 };
 use fleet_core::chat::{ChatMessage, IncomingChat};
 use fleet_core::disconnect::{
-    ConflictKind, ConflictTexts, ConnectFailure, DisconnectReason, PermanentKind,
+    ConflictKind, ConflictTexts, ConnectFailure, DisconnectReason, PermanentKind, Transfer,
 };
 use fleet_core::id::BotId;
 use fleet_core::mc::{
@@ -1641,6 +1641,28 @@ async fn an_old_sessions_slow_teardown_never_ends_a_newer_session() {
     assert!(matches!(bot.state(), BotState::Online { .. }));
     assert!(!new.is_torn_down());
     assert_eq!(bot.connects(), 2);
+}
+
+// --- A server that sends the bot elsewhere (ADR-0082) ---
+
+/// The address is the server's word: the agent's log holds it at `debug`
+/// alone, and the bot connects to no address but its own.
+#[tokio::test(start_paused = true)]
+async fn where_a_server_sent_the_bot_is_logged_at_debug_and_never_dialled() {
+    let levels = Levels::default();
+    let _guard = tracing::subscriber::set_default(levels.clone());
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+    let sent = DisconnectReason::Transferred(Transfer::read("elsewhere.example.com", "19133"));
+
+    emit(&controller, SessionEvent::Disconnected(sent.clone()));
+    settle().await;
+    assert_eq!(bot.last_disconnect(), Some(sent));
+    advance(secs(3_600)).await;
+
+    assert_eq!(levels.of("elsewhere.example.com"), [Level::DEBUG]);
+    for connect in bot.connector.connects() {
+        assert!(!connect.server.to_string().contains("elsewhere"));
+    }
 }
 
 // --- Respawn ---

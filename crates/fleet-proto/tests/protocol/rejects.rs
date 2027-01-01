@@ -515,25 +515,66 @@ fn a_bot_state_is_refused(#[case] wire: wire::BotState, #[case] expected: Conver
 #[case::no_state(|s: &mut wire::BotSnapshot| s.state = None, error("BotSnapshot.state", Problem::Missing))]
 #[case::no_time(|s: &mut wire::BotSnapshot| s.since_unix_ms = None, error("BotSnapshot.since_unix_ms", Problem::Missing))]
 #[case::time_out_of_range(|s: &mut wire::BotSnapshot| s.since_unix_ms = Some(i64::MIN), error("BotSnapshot.since_unix_ms", Problem::OutOfRange))]
-#[case::empty_disconnect(|s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: None, kick_unread: false }), error("DisconnectReason.reason", Problem::Missing))]
+#[case::empty_disconnect(|s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: None, kick_unread: false, transferred: None }), error("DisconnectReason.reason", Problem::Missing))]
 #[case::connect_failure_unknown(
-    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: Some(wire::disconnect_reason::Reason::ConnectFailed(7)), kick_unread: false }),
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: Some(wire::disconnect_reason::Reason::ConnectFailed(7)), kick_unread: false, transferred: None }),
     error("DisconnectReason.connect_failed", Problem::Unknown)
 )]
 #[case::restriction_unspecified(
-    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: Some(wire::disconnect_reason::Reason::AccountRestricted(0)), kick_unread: false }),
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: Some(wire::disconnect_reason::Reason::AccountRestricted(0)), kick_unread: false, transferred: None }),
     error("DisconnectReason.account_restricted", Problem::Missing)
 )]
 #[case::session_server_failure_unknown(
-    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: Some(wire::disconnect_reason::Reason::SessionServerFailed(-1)), kick_unread: false }),
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: Some(wire::disconnect_reason::Reason::SessionServerFailed(-1)), kick_unread: false, transferred: None }),
     error("DisconnectReason.session_server_failed", Problem::Unknown)
 )]
 #[case::an_unread_kick_that_is_read(
     |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
         reason: Some(wire::disconnect_reason::Reason::Kicked(wire::Kick { key: None, message: "x".to_owned() })),
         kick_unread: true,
+        transferred: None,
     }),
     error("DisconnectReason.kick_unread", Problem::Unknown)
+)]
+#[case::a_transfer_beside_a_closed_connection(
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
+        reason: Some(wire::disconnect_reason::Reason::ConnectionClosed(wire::Unit {})),
+        kick_unread: false,
+        transferred: Some(wire::Transfer { address: None }),
+    }),
+    error("DisconnectReason.transferred", Problem::Unknown)
+)]
+#[case::a_transfer_that_is_an_unread_kick(
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
+        reason: Some(wire::disconnect_reason::Reason::ConnectionClosed(wire::Unit {})),
+        kick_unread: true,
+        transferred: Some(wire::Transfer { address: None }),
+    }),
+    error("DisconnectReason.transferred", Problem::Unknown)
+)]
+#[case::a_transfer_marked_as_an_unread_kick(
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
+        reason: Some(wire::disconnect_reason::Reason::Kicked(wire::Kick::default())),
+        kick_unread: true,
+        transferred: Some(wire::Transfer { address: None }),
+    }),
+    error("DisconnectReason.transferred", Problem::Unknown)
+)]
+#[case::a_transfer_beside_a_kick_with_a_text(
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
+        reason: Some(wire::disconnect_reason::Reason::Kicked(wire::Kick { key: None, message: "x".to_owned() })),
+        kick_unread: false,
+        transferred: Some(wire::Transfer { address: None }),
+    }),
+    error("DisconnectReason.transferred", Problem::Unknown)
+)]
+#[case::a_transfer_beside_a_kick_with_a_key(
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
+        reason: Some(wire::disconnect_reason::Reason::Kicked(wire::Kick { key: Some("x".to_owned()), message: String::new() })),
+        kick_unread: false,
+        transferred: Some(wire::Transfer { address: None }),
+    }),
+    error("DisconnectReason.transferred", Problem::Unknown)
 )]
 fn a_snapshot_is_refused(
     #[case] mutate: fn(&mut wire::BotSnapshot),
