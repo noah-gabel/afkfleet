@@ -191,13 +191,15 @@ describe("the release's images", () => {
     }
   });
 
-  it("are all built and tested by the Stack workflow when what they're made of changes", () => {
+  it("are all built and tested by the Stack workflow when what they're made of or the tests change", () => {
     const paths = read(".github/workflows/stack.yml")
       .match(/^ {4}paths:\n((?: {6}- .*\n)+)/m)[1]
       .match(/"[^"]+"/g);
 
     assert.ok(paths.includes('"deploy/**"'));
     assert.ok(paths.includes('"translator/**"'));
+    assert.ok(paths.includes('"crates/fleet-integration/tests/integration/smoke/**"'));
+    assert.ok(paths.includes('".config/nextest.toml"'));
   });
 });
 
@@ -349,7 +351,13 @@ describe("the translator's image", () => {
     ]);
   });
 
-  it("has its build's shell script checked like the operators'", () => {
-    assert.ok(recipe("sh-check")[0].split(" ").includes("translator/planted/check.sh"));
+  it("has its build's shell scripts checked like the operators'", () => {
+    const planted = readdirSync(join(ROOT, "translator/planted"));
+    const scripts = planted.filter((file) => file.endsWith(".sh")).sort();
+
+    assert.deepEqual(scripts, ["check.sh", "copied.sh"]);
+    for (const script of scripts) {
+      assert.ok(recipe("sh-check")[0].split(" ").includes(`translator/planted/${script}`), script);
+    }
   });
 });
