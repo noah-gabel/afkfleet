@@ -5,6 +5,7 @@ import type { GrantLevel } from "../generated/GrantLevel";
 import type { GrantResponse } from "../generated/GrantResponse";
 import type { LinkFlowResponse } from "../generated/LinkFlowResponse";
 import type { LinkStartedResponse } from "../generated/LinkStartedResponse";
+import type { MeResponse } from "../generated/MeResponse";
 import { me } from "./fixtures";
 
 /** The signed-in user's ID, as `me()` answers it. */
@@ -33,6 +34,17 @@ export function account(n: number, changes: Partial<AccountResponse> = {}): Acco
     ...changes,
   };
 }
+
+/** A Bedrock account's name here: a made-up gamertag, with a space and a `#`. */
+export const BEDROCK_NAME = "Afk Bot#1234";
+
+/** Account `n`, a Bedrock one, linked by the signed-in user, active, which they manage. */
+export function bedrockAccount(n: number, changes: Partial<AccountResponse> = {}): AccountResponse {
+  return account(n, { name: BEDROCK_NAME, edition: "bedrock", ...changes });
+}
+
+/** An Admin on a host that allows Bedrock accounts, as `/me` says it. */
+export const LINKS_BEDROCK: MeResponse = { ...me("admin"), may_link_bedrock: true };
 
 /** Account `n` as a View or Control grantee sees it: no owner, no time. */
 export function seenBelowManage(

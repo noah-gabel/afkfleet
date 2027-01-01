@@ -11,7 +11,6 @@ import { Card } from "../../../components/ui/card";
 import type { AccountResponse } from "../../../generated/AccountResponse";
 import { EDITION, editionLabel } from "../../../lib/edition";
 import type { AccountWrites } from "../hooks/useAccountWrites";
-import { accountActions } from "../permissions";
 import { ACCOUNT_LABEL, accessLabel, accountLine, kindLabel } from "../texts";
 import { ReauthPrompt } from "./ReauthPrompt";
 import { ReviewActions } from "./ReviewActions";
@@ -56,11 +55,7 @@ export function AccountCard({
       <StatusLine tone={line.tone}>{line.text}</StatusLine>
       <Facts facts={cardFacts(account, viewer)} place="card" />
       <div className={`${ABOVE_LINK} flex flex-col gap-2 empty:hidden`}>
-        <ReauthPrompt
-          account={account}
-          canLinkAgain={accountActions(account).linkAgain}
-          place="card"
-        />
+        <ReauthPrompt account={account} place="card" />
         {review === undefined ? null : <ReviewActions account={account} writes={review} />}
       </div>
     </Card>

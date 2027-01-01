@@ -27,12 +27,13 @@ import { EDITION, editionLabel } from "../../../lib/edition";
 import { formatTime } from "../../../lib/time";
 import { useAccountWrites } from "../hooks/useAccountWrites";
 import { useAwaitingApproval } from "../hooks/useAwaitingApproval";
-import { accountActions } from "../permissions";
+import { accountActions, bedrockOutOfReach } from "../permissions";
 import {
   ACCOUNT_LABEL,
   accessLabel,
   accountLine,
   alreadyGone,
+  BEDROCK_SERVERS,
   deleted,
   deleteQuestion,
   kindLabel,
@@ -77,7 +78,7 @@ export function AccountScreen({ id }: { id: string }) {
       </main>
     );
   }
-  const actions = accountActions(data);
+  const actions = accountActions(data, user);
   const reviewable = (awaiting.data ?? []).some((item) => item.id === data.id);
   const linked = linkedByName(data, user?.id);
   const facts: Fact[] = [
@@ -91,12 +92,12 @@ export function AccountScreen({ id }: { id: string }) {
   ];
   const line = accountLine(data.status);
   return (
-    <main className={cn("flex flex-col p-4", actions.share ? undefined : "max-w-2xl")}>
+    <main className={cn("flex flex-col p-4", actions.access ? undefined : "max-w-2xl")}>
       <div
         data-slot="account-columns"
         className={cn(
           "grid items-start gap-3",
-          actions.share && "@min-[53rem]/content:grid-cols-[minmax(18rem,2fr)_3fr]",
+          actions.access && "@min-[53rem]/content:grid-cols-[minmax(18rem,2fr)_3fr]",
         )}
       >
         <section aria-labelledby={nameId} className="min-w-0">
@@ -108,6 +109,9 @@ export function AccountScreen({ id }: { id: string }) {
               <StatusLine tone={line.tone}>{line.text}</StatusLine>
             </div>
             <Facts facts={facts} place="screen" />
+            {data.edition === "bedrock" ? (
+              <p className="text-sm text-muted-foreground">{BEDROCK_SERVERS}</p>
+            ) : null}
             {data.status === "pending" && !reviewable ? (
               <p className="text-sm">{PENDING_NOTE}</p>
             ) : null}
@@ -118,7 +122,7 @@ export function AccountScreen({ id }: { id: string }) {
                 onGone={() => void navigate({ to: "/accounts", replace: true })}
               />
             ) : null}
-            <ReauthPrompt account={data} canLinkAgain={actions.linkAgain} place="screen" />
+            <ReauthPrompt account={data} place="screen" />
             {actions.linkAgain && data.status === "active" ? (
               <Button asChild size="sm" variant="outline" className="self-start">
                 <Link to="/accounts/$id/link-again" params={{ id: data.id }}>
@@ -129,7 +133,12 @@ export function AccountScreen({ id }: { id: string }) {
             {actions.delete || actions.leave ? (
               <div data-slot="account-foot" className="flex flex-col gap-3 border-t pt-3">
                 {actions.delete ? (
-                  <DeleteAction id={data.id} name={data.name} writes={writes} />
+                  <DeleteAction
+                    id={data.id}
+                    name={data.name}
+                    gone={bedrockOutOfReach(data, user)}
+                    writes={writes}
+                  />
                 ) : null}
                 {actions.leave ? (
                   <LeaveAction id={data.id} name={data.name} writes={writes} />
@@ -138,20 +147,24 @@ export function AccountScreen({ id }: { id: string }) {
             ) : null}
           </Card>
         </section>
-        {actions.share ? <AccessSection account={data} writes={writes} /> : null}
+        {actions.access ? (
+          <AccessSection account={data} canShare={actions.share} writes={writes} />
+        ) : null}
       </div>
     </main>
   );
 }
 
-/** Delete, with its question and failure. */
+/** Delete, with its question and failure; `gone`: the viewer couldn't link it again. */
 function DeleteAction({
   id,
   name,
+  gone,
   writes,
 }: {
   id: string;
   name: string;
+  gone: boolean;
   writes: ReturnType<typeof useAccountWrites>;
 }) {
   const api = useApiClient();
@@ -188,7 +201,7 @@ function DeleteAction({
       {asking ? (
         <Alert>
           <AlertDescription className="flex flex-col gap-2 text-foreground">
-            <p>{deleteQuestion(name)}</p>
+            <p>{deleteQuestion(name, gone)}</p>
             <div className="flex gap-2">
               <Button type="button" variant="destructive" disabled={writes.busy} onClick={remove}>
                 Delete account

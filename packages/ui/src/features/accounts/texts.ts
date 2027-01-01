@@ -4,9 +4,11 @@
 import type { Tone } from "../../components/StatusLine";
 import type { AccountKind } from "../../generated/AccountKind";
 import type { AccountStatus } from "../../generated/AccountStatus";
+import type { Edition } from "../../generated/Edition";
 import type { GrantLevel } from "../../generated/GrantLevel";
 import type { LinkFlowState } from "../../generated/LinkFlowState";
 import type { RefusalReason } from "../../generated/RefusalReason";
+import type { UserRole } from "../../generated/UserRole";
 
 /** The link screen's warning, in the user's own words (ADR-0018). */
 export const LINK_WARNING =
@@ -15,6 +17,17 @@ export const LINK_WARNING =
 /** The link screen's first words, for a new link. */
 export const LINK_INTRO =
   "Get a code, enter it on Microsoft's page, and sign in with the account that owns Minecraft: Java Edition.";
+
+/** The link screen's first words once Bedrock is chosen. */
+export const BEDROCK_INTRO =
+  "Get a code, enter it on Microsoft's page, and sign in with the account you play Minecraft Bedrock with.";
+
+/** What a Bedrock account is for (D8-8): where one is linked, on its page and at its bot's server. */
+export const BEDROCK_SERVERS = "A Bedrock account is only for servers that allow bots.";
+
+/** Beside it where one is linked (D8-1): one Microsoft account may have a bot in each edition. */
+export const BEDROCK_SAME_PLAYER =
+  "On some servers your Java bot and your Bedrock bot may be the same player, so only one of them can be online there.";
 
 /** The link screen's first words, for linking `name` again. */
 export function linkAgainIntro(name: string): string {
@@ -35,6 +48,16 @@ export const START_OFFLINE = "Offline accounts don't link through Microsoft.";
 export const START_LIMITED =
   "Can't start a link now. Your last one may be finishing, or today's limit is reached.";
 export const START_BUSY = "Can't start a link now. The server is busy or Microsoft is unreachable.";
+
+/** A Bedrock account can't be linked here: the host doesn't allow them (any more). */
+export const BEDROCK_OFF = "Bedrock accounts not allowed.";
+/** The same for a Member with a Bedrock account from before, whom nothing tells what the host allows. */
+export const BEDROCK_ADMINS = "Only an Admin or the Owner can link a Bedrock account.";
+
+/** Why a Bedrock account can't be linked by someone with `role` whom the server doesn't let. */
+export function bedrockRefused(role: UserRole): string {
+  return role === "member" ? BEDROCK_ADMINS : BEDROCK_OFF;
+}
 
 /** A start that failed some other way. */
 export function startFailed(detail: string): string {
@@ -130,8 +153,48 @@ export function reasonText(reason: RefusalReason, name: string): string {
       return "Xbox refused this account.";
     case "profile_mismatch":
       return `Sign-in belongs to another profile than ${name}. Nothing changed.`;
+    case "no_bedrock_player":
+      return "Open Minecraft Bedrock once with this account, then try again.";
+    case "bedrock_banned":
+      return "Banned from Minecraft Bedrock.";
     default:
       return `Refused (${reason}).`;
+  }
+}
+
+/** Why an account that worked before is refused now: what its link would say, but for what it did. */
+export function stoppedText(reason: RefusalReason, name: string): string {
+  return reason === "profile_mismatch"
+    ? `Its sign-in belongs to another profile than ${name}.`
+    : reasonText(reason, name);
+}
+
+/** After a ban, which only its end helps against. */
+const AFTER_THE_BAN = "Link it again once the ban is over.";
+/** After a refusal with nothing to do about it, at a new link. */
+const ANOTHER_ACCOUNT = "Try another account.";
+
+/**
+ * What to do after `reason`, where its own text doesn't say it: the same for a link that ended and for
+ * an account that stopped later; `otherwise` where the reason asks for nothing in particular.
+ */
+export function stepAfter(
+  reason: RefusalReason | undefined,
+  otherwise: string | undefined,
+): string | undefined {
+  switch (reason) {
+    case "no_profile":
+    case "xbox_no_xbox_profile":
+    case "no_bedrock_player":
+      return undefined;
+    case "xbox_adult_verification":
+    case "xbox_child_account":
+      return THEN_LINK_AGAIN;
+    case "xbox_banned":
+    case "bedrock_banned":
+      return AFTER_THE_BAN;
+    default:
+      return otherwise;
   }
 }
 
@@ -141,14 +204,18 @@ export const NO_LONGER_ACCEPTED = "Microsoft no longer accepts its sign-in.";
 export const ASK_MANAGER = "Ask whoever manages it to link it again.";
 /** The account screen's prompt for a Manage holder, after the first sentence. */
 export const LINK_IT_AGAIN = "Link it again.";
-/** The account screen's prompt for a refused account, after its reason. */
+/** The same where the reason names something to do first. */
 export const THEN_LINK_AGAIN = "Then link it again.";
 
-/** A finished or running link flow's line; `name` is the account's when it's known. */
+/**
+ * A finished or running link flow's line; `name` is the account's when it's known. Who links a Bedrock
+ * account runs the server or helps to, so its failure points to the server's log.
+ */
 export function flowText(
   state: LinkFlowState,
   details: {
     readonly again: boolean;
+    readonly edition: Edition;
     readonly name: string | undefined;
     readonly accountStatus: AccountStatus | undefined;
     readonly reason: RefusalReason | undefined;
@@ -171,12 +238,21 @@ export function flowText(
       return "This Minecraft account is already linked.";
     case "over_quota":
       return START_OVER_QUOTA;
-    case "refused":
-      return details.reason === undefined
-        ? "Refused."
-        : reasonText(details.reason, details.name ?? "the account");
+    case "refused": {
+      const why =
+        details.reason === undefined
+          ? "Refused."
+          : reasonText(details.reason, details.name ?? "the account");
+      const step =
+        details.edition === "bedrock"
+          ? stepAfter(details.reason, details.again ? undefined : ANOTHER_ACCOUNT)
+          : undefined;
+      return step === undefined ? why : `${why} ${step}`;
+    }
     case "failed":
-      return "Link failed.";
+      return details.edition === "bedrock"
+        ? "Link failed. The server's log says why."
+        : "Link failed.";
     case "linked":
       if (details.again) {
         return `${name} linked again.`;
@@ -225,8 +301,10 @@ export const NOT_WAITING = "No longer waiting for approval.";
 export const PENDING_NOTE =
   "Waits for an Admin's or the Owner's approval. No bot can use it until then.";
 export const NOT_FOUND = "Account not found or not available to you.";
-export function deleteQuestion(name: string): string {
-  return `Delete ${name}? Its stored sign-in and every grant go with it. You can link it again later.`;
+/** What asking before deleting says; `gone` for an account the viewer couldn't link again. */
+export function deleteQuestion(name: string, gone: boolean): string {
+  const after = gone ? "You can't link it again yourself." : "You can link it again later.";
+  return `Delete ${name}? Its stored sign-in and every grant go with it. ${after}`;
 }
 export function deleted(name: string): string {
   return `${name} deleted.`;
@@ -248,6 +326,8 @@ export const NOBODY_ELSE = "Nobody else has access.";
 /** The caller's own row: Leave is their way out, not Revoke (ADR-0020, U83). */
 export const YOU = "You";
 export const PENDING_NOT_SHARED = "Can't share a link waiting for approval.";
+/** In place of the sharing form, and for the server's refusal (ADR-0074, E17). */
+export const BEDROCK_NOT_SHARED = "Bedrock accounts can't be shared.";
 export const TOO_MANY_NAMES = "Too many names for now.";
 export const ACCESS_HINTS: Readonly<Record<"view" | "control" | "manage", string>> = {
   view: "Sees its bot and chat.",
