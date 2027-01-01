@@ -391,6 +391,7 @@ async fn the_document_lists_exactly_the_api_routes(
             ("/api/v1/accounts", "get"),
             ("/api/v1/accounts/awaiting-approval", "get"),
             ("/api/v1/accounts/link", "post"),
+            ("/api/v1/accounts/link/bedrock", "post"),
             ("/api/v1/accounts/link/{flow_id}", "get"),
             ("/api/v1/accounts/offline", "post"),
             ("/api/v1/accounts/{id}", "delete"),

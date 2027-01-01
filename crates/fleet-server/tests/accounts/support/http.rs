@@ -398,6 +398,17 @@ impl Server {
         .await
     }
 
+    /// `POST /api/v1/accounts/link/bedrock` as `by`.
+    pub(crate) async fn start_bedrock_link(&self, by: &Person) -> Seen {
+        self.request(
+            Method::POST,
+            "/api/v1/accounts/link/bedrock",
+            Some(&by.access),
+            None,
+        )
+        .await
+    }
+
     /// `GET /api/v1/accounts/link/{flow}` as `by`.
     pub(crate) async fn status(&self, by: &Person, flow: &str) -> Seen {
         self.request(
@@ -453,8 +464,7 @@ impl Server {
     }
 
     /// Adds account `n` of `owner` directly, which plays Bedrock as
-    /// `gamertag` and is `xuid(n)`, in `status`, its envelope all `n`: no
-    /// route links one yet.
+    /// `gamertag` and is `xuid(n)`, in `status`, its envelope all `n`.
     pub(crate) async fn add_bedrock_account(
         &self,
         owner: UserId,
@@ -605,6 +615,9 @@ pub(crate) struct HttpSetup {
     server: Server,
     pub(crate) clock: ManualClock,
     pub(crate) fake: Arc<FakeMicrosoftAuth>,
+    /// The Bedrock sign-in, and the keys it signs in with.
+    pub(crate) bedrock: Arc<FakeBedrockAuth>,
+    pub(crate) keys: Arc<CountedKeys>,
     pub(crate) pace: Arc<FakePace>,
 }
 
@@ -665,7 +678,8 @@ impl HttpSetup {
         Self::on(options, config, Some(ca)).await
     }
 
-    async fn on(
+    /// The setup on a host with this configuration.
+    pub(crate) async fn on(
         options: SqliteConnectOptions,
         config: ServerConfig,
         ca: Option<CertificateAuthority>,
@@ -673,14 +687,16 @@ impl HttpSetup {
         let clock = ManualClock::new(at(T0));
         let random = SeededRandom::new(21);
         let fake = Arc::new(FakeMicrosoftAuth::new());
+        let bedrock = Arc::new(FakeBedrockAuth::new());
+        let keys = Arc::new(CountedKeys::new(22));
         let pace = Arc::new(FakePace::new(Arc::new(clock.clone())));
         let ports = ServerPorts {
             clock: Arc::new(clock.clone()),
             limiter_clock: Arc::new(clock.clone()),
             random: Arc::new(random),
             microsoft: fake.clone(),
-            bedrock: Arc::new(FakeBedrockAuth::new()),
-            bedrock_keys: Arc::new(CountedKeys::new(22)),
+            bedrock: bedrock.clone(),
+            bedrock_keys: keys.clone(),
             pace: pace.clone(),
             reconcile: ReconcileTimings::default(),
             metrics: Metrics::prometheus(),
@@ -696,6 +712,8 @@ impl HttpSetup {
             .await,
             clock,
             fake,
+            bedrock,
+            keys,
             pace,
         }
     }

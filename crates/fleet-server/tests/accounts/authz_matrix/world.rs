@@ -245,6 +245,7 @@ pub(crate) struct World {
     server: Server,
     clock: ManualClock,
     fake: Arc<FakeMicrosoftAuth>,
+    fake_bedrock: Arc<FakeBedrockAuth>,
     pace: Arc<FakePace>,
     /// The link flows' pollers this world holds in their first wait.
     gates: Vec<PaceGate>,
@@ -271,13 +272,20 @@ mod n {
     pub(super) const CAST: u8 = 9;
     pub(super) const ACCOUNT: u8 = 1;
     pub(super) const PENDING: u8 = 5;
+    pub(super) const BEDROCK: u8 = 6;
     pub(super) const AGENT: u8 = 1;
 }
 
 impl World {
     /// A fresh world named `name` (its database's file) where `cast` asks
-    /// and the holder has the role `holder_role`.
-    pub(crate) async fn start(shared: &Shared, name: &str, cast: Cast, holder_role: Role) -> Self {
+    /// and the holder has the role `holder_role`, on a host that allows
+    /// Bedrock accounts or doesn't.
+    pub(crate) async fn start(
+        shared: &Shared,
+        name: &str,
+        (cast, holder_role): (Cast, Role),
+        bedrock: bool,
+    ) -> Self {
         let file = shared.dir.path().join(format!("{name}.db"));
         // An empty file is an empty database: the server's own connect
         // never creates one.
@@ -285,13 +293,14 @@ impl World {
         let options = SqliteConnectOptions::new().filename(&file);
         let clock = ManualClock::new(at(T0));
         let fake = Arc::new(FakeMicrosoftAuth::new());
+        let fake_bedrock = Arc::new(FakeBedrockAuth::new());
         let pace = Arc::new(FakePace::new(Arc::new(clock.clone())));
         let ports = ServerPorts {
             clock: Arc::new(clock.clone()),
             limiter_clock: Arc::new(clock.clone()),
             random: Arc::new(SeededRandom::new(21)),
             microsoft: fake.clone(),
-            bedrock: Arc::new(FakeBedrockAuth::new()),
+            bedrock: fake_bedrock.clone(),
             bedrock_keys: Arc::new(CountedKeys::new(22)),
             pace: pace.clone(),
             reconcile: ReconcileTimings::default(),
@@ -305,6 +314,7 @@ impl World {
             },
             None,
         );
+        config.bedrock.enabled = bedrock;
         config.chat.command_allowlist = CommandAllowlist::try_new(&["/spawn"]).unwrap();
         let passwords: Arc<dyn Passwords> = shared.passwords.clone();
         let server = Server::start_from(
@@ -319,6 +329,7 @@ impl World {
             server,
             clock,
             fake,
+            fake_bedrock,
             pace,
             gates: Vec::new(),
             file,
@@ -681,6 +692,24 @@ impl World {
             USER_CODE,
             at(T0 + 900_000),
         ))));
+    }
+
+    /// The same for the next Bedrock link flow's start.
+    pub(crate) fn expect_bedrock_link(&mut self) {
+        self.gates.push(self.pace.hold_next());
+        self.fake_bedrock
+            .script_start(Script::Answer(Ok(device_flow(
+                "device-code",
+                USER_CODE,
+                at(T0 + 900_000),
+            ))));
+    }
+
+    /// A Bedrock account of `owner`.
+    pub(crate) async fn bedrock_account(&self, owner: UserId) -> AccountId {
+        self.server
+            .add_bedrock_account(owner, n::BEDROCK, "Afk Bot#1234", AccountStatus::Active)
+            .await
     }
 
     /// Starts a link flow as `by`, through the route: its ID.

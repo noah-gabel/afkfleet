@@ -13,6 +13,7 @@
 //! - [`redaction`]: no code, token, name or UUID in any log or `Debug`.
 //! - [`relink`]: linking an account again (P9.6).
 //! - [`bedrock`]: a Bedrock account's link, and linking one again (P18.56).
+//! - [`bedrock_http`]: its route, and who learns that there is one.
 //! - [`http`]: the routes, through the real router and serve's wiring.
 //!
 //! Time isn't paused: sqlx's worker threads would make paused timeouts fire
@@ -20,6 +21,7 @@
 //! and every call is bounded.
 
 mod bedrock;
+mod bedrock_http;
 mod caps;
 mod commit;
 mod finish;
