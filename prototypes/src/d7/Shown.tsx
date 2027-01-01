@@ -196,8 +196,8 @@ export function ShownMap({
   says?: boolean;
   onSpot: (off: { side: string; blocks: number } | null) => void;
 }) {
-  const now = useRef({ stream, onSpot });
-  now.current = { stream, onSpot };
+  const now = useRef({ stream, onSpot, says });
+  now.current = { stream, onSpot, says };
   const { place } = useDrawn(
     stream,
     (element) => {
@@ -208,6 +208,7 @@ export function ShownMap({
           view: at.current,
           // A map costs little, so a slow PC has all of it.
           reach: now.current.stream.asked,
+          fills: !now.current.says,
           isStill: isStill(element),
         }),
         (off) => now.current.onSpot(off),

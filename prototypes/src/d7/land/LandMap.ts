@@ -19,6 +19,8 @@ export interface MapAsked {
   scene: Scene | null;
   view: MapView;
   reach: number;
+  /** The small map can't be moved, so what's known fills it: no empty strip beside the ground. */
+  fills: boolean;
   isStill: boolean;
 }
 
@@ -97,7 +99,7 @@ export class LandMap {
 
   private readonly draw = (time: number) => {
     this.frame = requestAnimationFrame(this.draw);
-    const { scene, view, reach, isStill } = this.ask();
+    const { scene, view, reach, fills, isStill } = this.ask();
     const { clientWidth: wide, clientHeight: high } = this.place;
     if (scene === null || wide === 0 || time - this.last < 1_000 / RATE - 4) {
       return;
@@ -116,10 +118,11 @@ export class LandMap {
     this.survey(land, scene, reach);
     const part = isStill || !view.isEased || this.is === null ? 1 : 1 - Math.exp(-passed * 9);
     const was = this.is ?? view;
+    const size = fills ? Math.max(view.scale, this.filling(scene, wide, high)) : view.scale;
     this.is = {
       x: was.x + (view.x - was.x) * part,
       z: was.z + (view.z - was.z) * part,
-      scale: was.scale + (view.scale - was.scale) * part,
+      scale: was.scale + (size - was.scale) * part,
     };
     const { scale } = this.is;
     const [cx, cz] = [scene.bot.x + this.is.x, scene.bot.z + this.is.z];
@@ -163,6 +166,13 @@ export class LandMap {
     this.canvas.dataset.frames = String(Number(this.canvas.dataset.frames ?? 0) + 1);
     this.place.dataset.late = scene.late.toFixed(1);
   };
+
+  /** How large a block has to be for the ground to reach every edge, with the bot in the middle. */
+  private filling({ bot }: Scene, wide: number, high: number): number {
+    const beside = Math.min(bot.x - this.west, this.west + this.ground.width - bot.x);
+    const above = Math.min(bot.z - this.north, this.north + this.ground.height - bot.z);
+    return Math.max(wide / 2 / beside, high / 2 / above);
+  }
 
   private isKnown(x: number, z: number): boolean {
     return (
