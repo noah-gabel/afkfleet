@@ -3,9 +3,9 @@ package afkfleet.translator;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -24,16 +24,19 @@ final class Session implements StorableObject {
     private static final long TICK_MS = 50;
     private static final int NONE = -1;
 
-    /** What the bot expects in a slot, and which of its questions stands behind the click. */
-    record Expected(HashedItem item, int ask) {
+    /** What the bot expects in a slot, which of its questions stands behind the click, and the last number it had heard by then. */
+    record Expected(HashedItem item, int ask, int heard) {
     }
 
     private record Act(Consumer<Runnable> does, boolean question) {
     }
 
     final UserConnection user;
-    /** The last content's number: a whole content has a new one. */
+    /** The number of what the bot was told last of its menu: each content and each slot has a new one, as on a Java server. */
     int revision;
+    /** The one of the last whole content, and of each slot that was told alone since. */
+    private int whole;
+    private final Map<Integer, Integer> alone = new HashMap<>();
     /** Requests are numbered -1, -3, -5…, as a Bedrock client's are. */
     int request = 1;
     /** What the bot expects of its clicks, by slot (-1: the cursor), until the question behind them is answered. */
@@ -42,10 +45,12 @@ final class Session implements StorableObject {
     int asks;
     /** The last act that Geyser refused, or behind which a click couldn't be sent, until the bot is told. */
     private int refused = NONE;
-    /** The bot's own slots came for an open menu, and the menu's content hasn't followed yet. */
-    boolean ownDirty;
-    /** The slots the server changed while an answer was still to come: the bot is told with it. */
-    final Set<Integer> changed = new HashSet<>();
+    /** The slots of the open menu that aren't as the bot was told: it hears of them with the next answer, or before. */
+    final Set<Integer> changed = new TreeSet<>();
+    /** Something of the bot's own was told with an open menu or not at all: once there's none it hears of all it has. */
+    boolean own;
+    /** The number that the bot named with its last click: so much it had heard by then. */
+    int heard;
     /** The bot's acts, in its order: the next one starts when the one before is done. */
     private final Deque<Act> acts = new ArrayDeque<>();
     /** The one that came last. */
@@ -58,7 +63,7 @@ final class Session implements StorableObject {
     private int rests;
     private boolean busy;
     final Answers answers = new Answers(this);
-    final Undo undo = new Undo();
+    final Requests requests = new Requests(this);
     final Unread unread = new Unread(this);
 
     private Session(final UserConnection user) {
@@ -100,13 +105,36 @@ final class Session implements StorableObject {
     }
 
     /** What the bot expects of a click. The question behind it is the one that comes next. */
-    void expects(final Menu menu, final Map<Integer, HashedItem> slots, final HashedItem carried, final int ask) {
+    void expects(final Menu menu, final Map<Integer, HashedItem> slots, final HashedItem carried, final int ask, final int heard) {
         slots.forEach((slot, item) -> {
             if (slot >= 0 && slot < menu.slots() + Screens.OWN) {
-                this.expected.put(slot, new Expected(item, ask));
+                this.expected.put(slot, new Expected(item, ask, heard));
             }
         });
-        this.expected.put(Screens.CURSOR, new Expected(carried, ask));
+        this.expected.put(Screens.CURSOR, new Expected(carried, ask, heard));
+    }
+
+    /** The bot is told a whole content now, by this number. */
+    int tells() {
+        this.changed.clear();
+        this.alone.clear();
+        this.whole = ++this.revision;
+        return this.whole;
+    }
+
+    /** It's told of one slot alone, by this number. */
+    int tells(final int slot) {
+        this.changed.remove(slot);
+        this.alone.put(slot, ++this.revision);
+        return this.revision;
+    }
+
+    /**
+     * Whether the bot was told of a slot what it hadn't heard as it clicked. Then it shows that, and no longer what its
+     * click makes of the slot. A Java server finds that out by the number too, and answers with the whole content.
+     */
+    boolean crossed(final int slot, final Expected expected) {
+        return Math.max(this.whole, this.alone.getOrDefault(slot, 0)) > expected.heard();
     }
 
     /** A click of the bot's didn't become what it expects: the act with this number, or what would have come behind it. */
@@ -125,6 +153,7 @@ final class Session implements StorableObject {
     void newScreen() {
         this.expected.clear();
         this.changed.clear();
+        this.alone.clear();
         this.refused = NONE;
     }
 

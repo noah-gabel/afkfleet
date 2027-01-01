@@ -180,8 +180,8 @@ final class UnreadTests {
                     });
                 }
             });
-            same(1L, said.lines().filter(line -> line.contains("couldn't be read")).count());
-            same(false, said.contains("planted"));
+            // The log puts a word of its own before each line.
+            same(List.of("afkfleet: a packet that couldn't be read was dropped"), said.lines().map(line -> line.substring(Math.max(0, line.indexOf("afkfleet:")))).toList());
         });
     }
 

@@ -1,6 +1,7 @@
 package afkfleet.translator;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +79,7 @@ final class ClicksTests {
         });
         test("a slot the server changed since isn't put back", () -> {
             final Play play = with(false);
+            play.late = true;
             clicks(play, CLICKS.get(0));
             final Stack other = play.gold(7);
             play.menuSlot(0, other);
@@ -85,28 +87,26 @@ final class ClicksTests {
             same("0:7#" + other.number(), play.held().split(" ")[0]);
             same(false, play.held().contains("cursor"));
         });
-        test("of two requests on one slot each is taken back alone", () -> {
-            for (final boolean both : new boolean[] {true, false}) {
-                final Play play = with(false);
-                final String before = play.held();
-                clicks(play, CLICKS.get(0));
-                clicks(play, CLICKS.get(3));
-                final String after = play.held();
-                play.refuses(both ? -1 : -3);
-                if (both) {
-                    same(after.split(" 3:")[1], play.held().split(" 3:")[1]); // the second one's slots are its own
-                    play.refuses(-3);
-                    same(before, play.held());
-                } else {
-                    same(true, play.held().endsWith("cursor:64#-1"));
-                }
-            }
+        test("nothing is clicked on that Geyser hasn't answered for", () -> {
+            final Play play = with(false);
+            play.late = true;
+            clicks(play, CLICKS.get(0));
+            play.asks();
+            final String before = play.held();
+            clicks(play, CLICKS.get(3)); // with the stack that the first one has taken, if Geyser lets it
+            clicks(play, new Click("", false, 0, 2, 2, 0, "")); // and on the slot where it lay
+            play.asks();
+            same(List.of("-1: take 64 menu 0 > cursor 0"), play.sent().stream().filter(line -> line.startsWith("-")).toList());
+            same(before, play.held());
+            play.accepts(-1);
+            play.follows();
+            same(List.of("all 1:5 2:1 4:10 55:1 56:2 cursor:64", "answer", "all 1:5 2:1 4:10 55:1 56:2 cursor:64", "answer"), play.told());
         });
         test("a stack that is put back has the server's newest name for it", () -> {
             final Play play = with(false);
             clicks(play, CLICKS.get(0));
-            clicks(play, CLICKS.get(3));
             play.names(-1, ContainerEnumName.CursorContainer, 0, 64, 900);
+            clicks(play, CLICKS.get(3));
             play.refuses(-3);
             same(true, play.held().endsWith("cursor:64#900"));
             clicks(play, CLICKS.get(3));
@@ -119,19 +119,45 @@ final class ClicksTests {
             for (final int number : new int[] {-99, 0, 7, 100, Integer.MIN_VALUE}) {
                 play.accepts(number);
                 play.refuses(number);
-                play.names(number, ContainerEnumName.LevelEntityContainer, 0, 1, 5);
-                play.names(number, ContainerEnumName.LevelEntityContainer, 255, 1, 5);
+                for (final int slot : new int[] {0, 1, 255}) {
+                    play.names(number, ContainerEnumName.LevelEntityContainer, slot, 1, 5);
+                }
             }
             same(before, play.held());
         });
-        test("of a server that answers no request only so many are kept", () -> {
+        test("a refusal of a request that isn't known any more is a no to what is out", () -> {
             final Play play = with(false);
-            for (int click = 0; click < 1000; click++) {
-                clicks(play, CLICKS.get(click % 2 == 0 ? 0 : 3));
-                play.shows(Map.of(0, play.diamonds(64)));
-                play.cursor(null);
+            clicks(play, CLICKS.get(0));
+            play.asks();
+            play.refuses(-99);
+            play.follows();
+            final List<String> told = play.told();
+            same(2, told.size());
+            same(true, told.get(0).startsWith("all "));
+            same("answer", told.get(1));
+        });
+        test("to a server that answers no request only so many go out", () -> {
+            final Play play = with(false);
+            for (int request = 1; request < Requests.KEPT; request++) {
+                play.session.requests.goes(new Requests.Request(-1000 - request, 0, 0, List.of()));
             }
-            same(Undo.KEPT, play.session.undo.kept());
+            play.late = true;
+            clicks(play, CLICKS.get(0));
+            same(1, play.sent().size());
+            clicks(play, CLICKS.get(1));
+            same(List.of(), play.sent());
+            same(Requests.KEPT, play.session.requests.kept());
+        });
+        test("a request that Geyser never answered counts for nothing once the server has answered behind it", () -> {
+            final Play play = with(false);
+            play.late = true;
+            final String before = play.held();
+            clicks(play, CLICKS.get(0));
+            play.asks();
+            play.follows();
+            same(before, play.held());
+            same(List.of("all 0:64 1:5 2:1 4:10 55:1 56:2", "answer"), play.told());
+            same(0, play.session.requests.kept());
         });
         bounds();
     }
@@ -159,10 +185,30 @@ final class ClicksTests {
                 clicks(play, CLICKS.get(3));
                 same(List.of(), play.sent());
                 play.follows();
-                same(List.of("answer"), play.told());
+                same(List.of("answer", "own 37:1 38:2"), play.told());
                 play.hasClosed();
                 play.opens(Map.of(0, play.diamonds(1)));
                 same("OPEN_SCREEN", play.told().get(0));
+            }
+        });
+        test("a menu that a click in another one opens is the bot's, with its content, in one batch or not", () -> {
+            for (final int between : new int[] {0, 60}) {
+                final Play play = with(false);
+                clicks(play, CLICKS.get(0));
+                play.asks();
+                play.sent();
+                play.closes();
+                play.passes(between);
+                play.opens(Map.of(4, play.gold(3), 26, play.gold(1)));
+                play.follows();
+                same(List.of("CONTAINER_CLOSE", "OPEN_SCREEN", "all 4:3 26:1 55:1 56:2", "answer"), play.told());
+                play.sent();
+                play.clicks(4, 0, 0, Map.of(4, Play.NOTHING), play.gold(3));
+                same(List.of("-3: take 3 menu 4 > cursor 0"), play.sent());
+                play.accepts(-3);
+                play.asks();
+                play.follows();
+                same(List.of("answer"), play.told());
             }
         });
         test("one that never fitted is closed before the bot sees it, and told", () -> {
@@ -215,7 +261,7 @@ final class ClicksTests {
                 play.told();
                 play.sent();
             }
-            same(0, play.session.undo.kept());
+            same(0, play.session.requests.kept());
             same(0, play.session.answers.waiting());
             same(0, play.session.expected.size());
             same(0, play.session.changed.size());

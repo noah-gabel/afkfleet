@@ -6,6 +6,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import com.viaversion.viaversion.api.minecraft.item.HashedItem;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
@@ -157,9 +158,13 @@ final class Shifts implements Consumer<Runnable> {
 
     /** The one click that shows what the menu does. */
     private void first() {
-        final One one = this.left.poll();
-        final Place from = Screens.place(this.session.inventory(), this.menu, one.slot());
+        final Place from = Screens.place(this.session.inventory(), this.menu, this.left.peek().slot());
         final Place cursor = Screens.cursor(this.menu);
+        if (this.session.requests.touches(from) || this.session.requests.touches(cursor) || this.session.requests.full()) {
+            this.session.rest(); // Geyser answers soon
+            return;
+        }
+        final One one = this.left.poll();
         if (from.item().isEmpty()) {
             this.session.refuse(this.session.answers.sent());
             this.go();
@@ -177,14 +182,7 @@ final class Shifts implements Consumer<Runnable> {
                 } else {
                     this.menu.letsIn = true;
                 }
-                for (final Move put : puts) {
-                    if (!cursor.item().isEmpty()) {
-                        Clicks.move(this.session, Clicks.PUT, Math.min(put.count(), cursor.item().amount()), cursor, put.to());
-                    }
-                }
-                if (!cursor.item().isEmpty()) { // what had no room
-                    Clicks.move(this.session, Clicks.PUT, cursor.item().amount(), cursor, from);
-                }
+                this.putDown(cursor, puts, from);
                 this.session.rest();
             }
             this.down = true;
@@ -192,13 +190,44 @@ final class Shifts implements Consumer<Runnable> {
         });
     }
 
-    /** As many whole stacks as a tick has clicks for, and one at least. */
+    /**
+     * Puts the cursor's stack down where the bot sees it go, and what has no room there back where it was, but nothing
+     * onto another item that the server has put there meanwhile. All of it in one request: between two the server could
+     * change what the cursor holds.
+     */
+    private void putDown(final Place cursor, final List<Move> puts, final Place from) {
+        final List<Move> moves = new ArrayList<>();
+        int left = cursor.item().amount();
+        for (final Move put : Stream.concat(puts.stream(), Stream.of(new Move(Clicks.PUT, left, cursor, from))).toList()) {
+            final BedrockItem there = put.to().item();
+            final int count = Math.min(put.count(), left);
+            if (count > 0 && (there.isEmpty() || Clicks.stacks(cursor.item(), there))) {
+                moves.add(new Move(Clicks.PUT, count, cursor, put.to()));
+                left -= count;
+            }
+        }
+        if (!moves.isEmpty()) {
+            // Geyser makes a right-click for each item, unless it's the whole stack.
+            final int all = cursor.item().amount();
+            Clicks.request(this.session, moves, moves.stream().mapToInt(move -> move.count() == all ? 1 : move.count()).sum(), false);
+        }
+    }
+
+    /**
+     * As many whole stacks as a tick has clicks for, and one at least. But never onto a stack that Geyser hasn't
+     * answered for yet: it couldn't tell it from another item that the server has put there meanwhile.
+     */
     private void slotToSlot() {
         int spent = 0;
+        boolean early = false;
         while (!this.left.isEmpty() && this.lets(this.left.peek())) {
             final One one = this.left.peek();
             final Place from = Screens.place(this.session.inventory(), this.menu, one.slot());
             final List<Move> moves = this.moves(one, from, from);
+            early = this.session.requests.full() || this.session.requests.touches(from) || moves.stream().anyMatch(move -> this.session.requests.touches(move.to()));
+            if (early) {
+                break;
+            }
             int clicks = 0;
             int stack = from.item().amount();
             for (final Move move : moves) {
@@ -211,12 +240,12 @@ final class Shifts implements Consumer<Runnable> {
             this.left.poll();
             if (!moves.isEmpty()) {
                 this.sources.add(new Source(one.slot(), from.item()));
-                Clicks.move(this.session, moves, clicks);
+                Clicks.request(this.session, moves, clicks, false);
                 spent += clicks;
             }
         }
         this.down = true;
-        if (spent > 0) {
+        if (spent > 0 || early) {
             this.session.rest();
         }
         this.go();

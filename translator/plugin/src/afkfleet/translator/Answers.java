@@ -171,7 +171,7 @@ final class Answers {
         statistics.write(Types.VAR_INT, 0); // none: the bot reads none of them
         statistics.send(BedrockProtocol.class);
         if (more) {
-            Screens.whole(this.session, this.session.menu());
+            Screens.all(this.session);
         }
     }
 
@@ -185,9 +185,12 @@ final class Answers {
         return this.sent;
     }
 
-    /** Whether what the server shows waits for an answer: one that is to come while the menu is open. */
+    /**
+     * Whether what the server shows waits for an answer: one that is to come while the menu is open. Between two stacks
+     * of a batch the server may have answered for all that went out, but the bot shows the whole batch as done.
+     */
     boolean keepsBack() {
-        return this.open() && !this.held();
+        return (this.open() || !this.session.expected.isEmpty()) && !this.held();
     }
 
     /** Whether the question is held until the menu is closed. */
@@ -271,7 +274,7 @@ final class Answers {
             this.askForStatistics();
         } else if (this.held()) {
             if (!this.session.changed.isEmpty()) {
-                Screens.whole(this.session, this.session.menu()); // kept back until now
+                Screens.all(this.session); // kept back until now
             }
             if (!this.watches) {
                 this.watches = true;
@@ -300,13 +303,13 @@ final class Answers {
     // --- What the server says by itself, which counts only where the distance doesn't answer -------
 
     /** Geyser took a request, or refused it: then the server never hears of its clicks. */
-    void taken(final Undo.Request request, final boolean refused) {
-        this.handed = Math.max(this.handed, request.last);
+    void taken(final Requests.Request request, final boolean refused) {
+        this.handed = Math.max(this.handed, request.last());
         if (refused) {
             this.echoedCursor = true;
             this.echoedMenu = true;
-            if (this.byItself() && this.corrected() == request.first - 1) {
-                this.later(request.last);
+            if (this.byItself() && this.corrected() == request.first() - 1) {
+                this.later(request.last());
             }
         }
     }
@@ -509,6 +512,7 @@ final class Answers {
         if (acts >= 0) {
             this.know(true);
             this.asked &= acts < this.askedBehind;
+            this.session.requests.over(acts);
             this.through(acts);
         } else if (acts == Question.OWN) {
             if (first) {
@@ -576,7 +580,9 @@ final class Answers {
             closed.write(Types.BYTE, (byte) ModalFormCancelReason.UserClosed.getValue());
             closed.sendToServer(BedrockProtocol.class);
             answers.form = null;
-            answers.through(answers.forms.poll().acts);
+            final int acts = answers.forms.poll().acts;
+            session.requests.over(acts);
+            answers.through(acts);
         };
     }
 

@@ -334,14 +334,15 @@ final class AnswersTests {
             same(List.of("slot 0:64", "cursor:0", "cursor:0", "cursor:0", "cursor:0", "cursor:0"), play.told());
             play.closes();
             play.statistics();
-            same(List.of("CONTAINER_CLOSE", "answer"), play.told());
+            same(List.of("CONTAINER_CLOSE", "answer", "own"), play.told());
         });
         test("once the menu holds nothing of the bot's the question goes out", () -> {
             for (final boolean taken : new boolean[] {true, false}) {
-                final Play play = keeps();
+                final Play play = keeps(!taken);
                 if (taken) {
                     play.menuSlot(0, null); // the server took it
                 } else {
+                    play.accepts(-1);
                     play.refuses(-3);
                 }
                 play.passes(2000);
@@ -362,7 +363,13 @@ final class AnswersTests {
 
     /** At a silent server: a stack of the bot's lies in the open menu, and the click that put it there has no answer yet. */
     private static Play keeps() throws Exception {
+        return keeps(false);
+    }
+
+    /** `late`: so has Geyser. */
+    private static Play keeps(final boolean late) throws Exception {
         final Play play = Play.silent();
+        play.late = late;
         final Stack stack = play.diamonds(64);
         play.gives(Map.of(9, stack));
         play.opens(Map.of());
@@ -388,7 +395,7 @@ final class AnswersTests {
             play.sees(10); // what the proxy told the next server for the bot
             same(0, play.answers());
             play.follows();
-            same(List.of("tells 0201", "answer"), play.told());
+            same(List.of("tells 0201", "answer", "own"), play.told()); // nobody knows whether the old server read the click
         });
         test("statistics from the old world answer nothing in the new one", () -> {
             final Play play = Play.silent();

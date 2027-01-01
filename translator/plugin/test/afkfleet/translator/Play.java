@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -24,6 +25,7 @@ import com.viaversion.viaversion.exception.CancelException;
 import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ServerboundPackets26_3;
 import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.raphimc.viabedrock.api.model.entity.ClientPlayerEntity;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
@@ -71,6 +73,51 @@ final class Play {
     private final List<String> told = new ArrayList<>();
     private int stacks = 100;
     private int asked;
+    /** The requests that Geyser hasn't answered yet. It does so before it says anything else, if it isn't `late`. */
+    private final List<Integer> unanswered = new ArrayList<>();
+    boolean late;
+    /** The open menu's number at the server. */
+    int menu = MENU;
+    /** The number of the last content or slot of a menu's that came to the bot: its next click names it. */
+    int number;
+    /** Whoever plays the server, or the bot, instead of the test's own lines. */
+    Consumer<Object> server = sent -> { };
+    Consumer<Heard> bot = heard -> { };
+
+    /** A place that a request names, and the number it calls the stack there by. */
+    record Spot(String container, int slot, int number) {
+        @Override
+        public String toString() {
+            return this.container + " " + this.slot;
+        }
+    }
+
+    record Step(String action, int count, Spot from, Spot to) {
+        @Override
+        public String toString() {
+            return this.action + (this.action.equals("swap") ? "" : " " + this.count) + " " + this.from + (this.to == null ? "" : " > " + this.to);
+        }
+    }
+
+    /** "-3: take 64 menu 0 > cursor 0", and a comma between two actions. */
+    record Asked(int number, List<Step> steps) {
+        @Override
+        public String toString() {
+            return this.number + ": " + String.join(", ", this.steps.stream().map(Step::toString).toList());
+        }
+    }
+
+    /** What the bot is told: its kind, of which window, by which number, from which slot on, and the items ({@link #code}). */
+    record Heard(ClientboundPackets26_4 kind, int window, int number, int slot, int[] items) {
+    }
+
+    /** The bot's side closes a window: -1 is "not now". */
+    record Close(int window) {
+    }
+
+    /** What lies in a slot now: Geyser's word in its answer to a request. */
+    record Named(ContainerEnumName container, int slot, int count, int number) {
+    }
 
     Play() {
         this.channel.freezeTime();
@@ -128,6 +175,11 @@ final class Play {
     /** Step by step, as a later timer may be set by an earlier one. */
     void passes(final int millis) {
         for (int left = millis; left > 0; left -= 10) {
+            try {
+                this.prompt();
+            } catch (final Exception fault) {
+                throw new IllegalStateException(fault);
+            }
             this.channel.advanceTimeBy(Math.min(left, 10), TimeUnit.MILLISECONDS);
             this.channel.runPendingTasks();
         }
@@ -145,28 +197,41 @@ final class Play {
         this.sees(this.asked);
     }
 
+    /** Geyser answers what it was asked, if it isn't late. */
+    private void prompt() throws Exception {
+        this.drain();
+        while (!this.late && !this.unanswered.isEmpty()) {
+            this.accepts(this.unanswered.get(0));
+        }
+    }
+
     /** A chest's window, and what's in its slots. */
     void opens(final Map<Integer, Stack> items) throws Exception {
         this.opens(27, items);
     }
 
     void opens(final int slots, final Map<Integer, Stack> items) throws Exception {
+        this.window();
+        this.content(this.menu, slots, items);
+    }
+
+    /** A chest's window, whose content is still to come. */
+    void window() throws Exception {
         this.from(ClientboundBedrockPackets.CONTAINER_OPEN, packet -> {
-            packet.writeByte(MENU).writeByte(ContainerType.CONTAINER.getValue());
+            packet.writeByte(this.menu).writeByte(ContainerType.CONTAINER.getValue());
             BedrockTypes.BLOCK_POSITION.write(packet, new BlockPosition(1, 2, 3));
             BedrockTypes.VAR_LONG.write(packet, -1L);
         });
-        this.content(MENU, slots, items);
     }
 
     /** All of the menu, anew. */
     void shows(final Map<Integer, Stack> items) throws Exception {
-        this.content(MENU, 27, items);
+        this.content(this.menu, 27, items);
     }
 
     /** The menu with another number of slots, all empty. */
     void shows(final int slots) throws Exception {
-        this.content(MENU, slots, Map.of());
+        this.content(this.menu, slots, Map.of());
     }
 
     /** The bot's own slots, with another number of them. */
@@ -179,7 +244,7 @@ final class Play {
         this.content(OWN, 36, items);
     }
 
-    private void content(final int id, final int size, final Map<Integer, Stack> items) throws Exception {
+    void content(final int id, final int size, final Map<Integer, Stack> items) throws Exception {
         this.from(ClientboundBedrockPackets.INVENTORY_CONTENT, packet -> {
             BedrockTypes.UNSIGNED_VAR_INT.write(packet, id);
             BedrockTypes.UNSIGNED_VAR_INT.write(packet, size);
@@ -192,7 +257,7 @@ final class Play {
     }
 
     void menuSlot(final int slot, final Stack item) throws Exception {
-        this.slot(MENU, slot, item);
+        this.slot(this.menu, slot, item);
     }
 
     void ownSlot(final int slot, final Stack item) throws Exception {
@@ -222,6 +287,7 @@ final class Play {
     }
 
     private void responds(final int request, final int result) throws Exception {
+        this.unanswered.remove((Integer) request);
         this.from(ClientboundBedrockPackets.ITEM_STACK_RESPONSE, packet -> {
             BedrockTypes.UNSIGNED_VAR_INT.write(packet, 1);
             packet.writeByte(result);
@@ -236,19 +302,26 @@ final class Play {
 
     /** Its yes to a request, with the new number of one stack that the request touched. */
     void names(final int request, final ContainerEnumName container, final int slot, final int count, final int number) throws Exception {
+        this.names(request, List.of(new Named(container, slot, count, number)));
+    }
+
+    void names(final int request, final List<Named> named) throws Exception {
+        this.unanswered.remove((Integer) request);
         this.from(ClientboundBedrockPackets.ITEM_STACK_RESPONSE, packet -> {
             BedrockTypes.UNSIGNED_VAR_INT.write(packet, 1);
             packet.writeByte(0);
             BedrockTypes.VAR_INT.write(packet, request);
             packet.writeBoolean(true);
-            BedrockTypes.UNSIGNED_VAR_INT.write(packet, 1);
-            BedrockTypes.FULL_CONTAINER_NAME.write(packet, new FullContainerName(container, null));
-            BedrockTypes.UNSIGNED_VAR_INT.write(packet, 1);
-            packet.writeByte(slot).writeByte(slot).writeByte(count).writeBoolean(true);
-            BedrockTypes.VAR_INT.write(packet, number);
-            Game.string(packet, "");
-            packet.writeBoolean(false);
-            BedrockTypes.VAR_INT.write(packet, 0);
+            BedrockTypes.UNSIGNED_VAR_INT.write(packet, named.size());
+            for (final Named one : named) {
+                BedrockTypes.FULL_CONTAINER_NAME.write(packet, new FullContainerName(one.container(), null));
+                BedrockTypes.UNSIGNED_VAR_INT.write(packet, 1);
+                packet.writeByte(one.slot()).writeByte(one.slot()).writeByte(one.count()).writeBoolean(true);
+                BedrockTypes.VAR_INT.write(packet, one.number());
+                Game.string(packet, "");
+                packet.writeBoolean(false);
+                BedrockTypes.VAR_INT.write(packet, 0);
+            }
         });
     }
 
@@ -258,12 +331,16 @@ final class Play {
     }
 
     private void closes(final ContainerType kind) throws Exception {
-        this.from(ClientboundBedrockPackets.CONTAINER_CLOSE, packet -> packet.writeByte(MENU).writeByte(kind.getValue()).writeBoolean(true));
+        this.from(ClientboundBedrockPackets.CONTAINER_CLOSE, packet -> packet.writeByte(this.menu).writeByte(kind.getValue()).writeBoolean(true));
     }
 
     /** What Geyser sends back for the bot's own close. */
     void hasClosed() throws Exception {
-        this.from(ClientboundBedrockPackets.CONTAINER_CLOSE, packet -> packet.writeByte(MENU).writeByte(ContainerType.NONE.getValue()).writeBoolean(false));
+        this.hasClosed(this.menu);
+    }
+
+    void hasClosed(final int window) throws Exception {
+        this.from(ClientboundBedrockPackets.CONTAINER_CLOSE, packet -> packet.writeByte(window).writeByte(ContainerType.NONE.getValue()).writeBoolean(false));
     }
 
     void statistics() throws Exception {
@@ -287,12 +364,45 @@ final class Play {
 
     /** Any packet of a server's. What ViaBedrock makes of it goes on to the bot. */
     PacketWrapper from(final ClientboundBedrockPackets kind, final Consumer<ByteBuf> content) throws Exception {
-        final PacketWrapper packet = Game.from(this.user, kind, content);
-        this.drain();
+        if (kind != ClientboundBedrockPackets.ITEM_STACK_RESPONSE) {
+            this.prompt();
+        }
+        final PacketWrapper[] got = new PacketWrapper[1];
+        this.loops(() -> {
+            got[0] = Game.from(this.user, kind, content);
+            this.drain();
+            this.passed(kind, got[0]);
+        });
+        return got[0];
+    }
+
+    /** What's left of the packet goes to the bot itself, behind whatever the plugin said meanwhile. */
+    private void passed(final ClientboundBedrockPackets kind, final PacketWrapper packet) throws Exception {
         if (!packet.isCancelled() && kind != ClientboundBedrockPackets.CHUNK_RADIUS_UPDATED) {
             this.told.add(String.valueOf(packet.getPacketType()));
+            if (packet.getPacketType() instanceof ClientboundPackets26_4 itself && PASSED.contains(itself)) {
+                final ByteBuf bytes = Unpooled.buffer();
+                packet.writeToBuffer(bytes);
+                Types.VAR_INT.readPrimitive(bytes); // its kind again
+                this.hears(itself, bytes);
+            }
         }
-        return packet;
+    }
+
+    /** As a netty thread does it: a timer that is due by now runs behind the packet, never in the middle of it. */
+    private void loops(final Tests.Test packet) throws Exception {
+        final Exception[] fault = new Exception[1];
+        this.channel.eventLoop().execute(() -> {
+            try {
+                packet.run();
+            } catch (final Exception thrown) {
+                fault[0] = thrown;
+            }
+        });
+        this.channel.runPendingTasks();
+        if (fault[0] != null) {
+            throw fault[0];
+        }
     }
 
     private static void item(final ByteBuf to, final Stack item) {
@@ -312,9 +422,15 @@ final class Play {
 
     /** A click, what the bot expects in the slots it changes, and on the cursor. */
     void clicks(final int slot, final int button, final int mode, final Map<Integer, Stack> expected, final Stack carried) throws Exception {
+        this.clicks(this.menu, this.number, slot, button, mode, expected, carried);
+    }
+
+    /** One in the window that the bot has open, by the number that it heard last. */
+    void clicks(final int window, final int heard, final int slot, final int button, final int mode, final Map<Integer, Stack> expected, final Stack carried) throws Exception {
+        this.prompt();
         this.says(ServerboundPackets26_3.CONTAINER_CLICK, packet -> {
-            packet.write(Types.VAR_INT, MENU);
-            packet.write(Types.VAR_INT, 1);
+            packet.write(Types.VAR_INT, window);
+            packet.write(Types.VAR_INT, heard);
             packet.write(Types.SHORT, (short) slot);
             packet.write(Types.BYTE, (byte) button);
             packet.write(Types.VAR_INT, mode);
@@ -345,7 +461,7 @@ final class Play {
 
     private static HashedItem hashed(final Stack item) {
         return item.count() == 0 ? HashedStructuredItem.empty()
-            : new HashedStructuredItem(BedrockProtocol.MAPPINGS.getJavaItems().get(KINDS.get(item.kind())), item.count());
+            : new HashedStructuredItem(java(item.kind()), item.count());
     }
 
     /** The question behind each act of the bot's. */
@@ -354,7 +470,11 @@ final class Play {
     }
 
     void leaves() throws Exception {
-        this.says(ServerboundPackets26_3.CONTAINER_CLOSE, packet -> packet.write(Types.VAR_INT, MENU));
+        this.leaves(this.menu);
+    }
+
+    void leaves(final int window) throws Exception {
+        this.says(ServerboundPackets26_3.CONTAINER_CLOSE, packet -> packet.write(Types.VAR_INT, window));
     }
 
     void selects(final int slot) throws Exception {
@@ -386,15 +506,18 @@ final class Play {
         final PacketWrapper packet = PacketWrapper.create(kind, this.user);
         content.accept(packet);
         packet.resetReader();
-        try {
-            Game.protocol().transform(Direction.SERVERBOUND, State.PLAY, packet);
-        } catch (final CancelException dropped) {
-            packet.cancel();
-        }
+        this.loops(() -> {
+            try {
+                Game.protocol().transform(Direction.SERVERBOUND, State.PLAY, packet);
+            } catch (final CancelException dropped) {
+                packet.cancel();
+            }
+            this.drain();
+            if (!packet.isCancelled()) {
+                this.sent.add(packet.getPacketType() == ServerboundBedrockPackets.COMMAND_REQUEST ? packet.get(BedrockTypes.STRING, 0) : String.valueOf(packet.getPacketType()));
+            }
+        });
         this.drain();
-        if (!packet.isCancelled()) {
-            this.sent.add(packet.getPacketType() == ServerboundBedrockPackets.COMMAND_REQUEST ? packet.get(BedrockTypes.STRING, 0) : String.valueOf(packet.getPacketType()));
-        }
     }
 
     // --- What came of it --------------------------------------------------------------------------
@@ -437,6 +560,10 @@ final class Play {
         return (int) this.told().stream().filter("answer"::equals).count();
     }
 
+    /** What ViaBedrock itself says to the bot of its slots. */
+    private static final Set<ClientboundPackets26_4> PASSED = Set.of(ClientboundPackets26_4.CONTAINER_SET_CONTENT, ClientboundPackets26_4.CONTAINER_SET_SLOT,
+        ClientboundPackets26_4.CONTAINER_CLOSE);
+
     private void drain() {
         for (ByteBuf packet; (packet = Game.toServer(this.user)) != null;) {
             final ServerboundBedrockPackets kind = ServerboundBedrockPackets.getPacket(Types.VAR_INT.readPrimitive(packet));
@@ -444,12 +571,26 @@ final class Play {
                 case REQUEST_CHUNK_RADIUS -> {
                     this.asked = BedrockTypes.VAR_INT.read(packet);
                     this.sent.add("asks for " + this.asked);
+                    this.server.accept(this.asked);
                 }
-                case COMMAND_REQUEST -> this.sent.add(BedrockTypes.STRING.read(packet));
-                case ITEM_STACK_REQUEST -> this.sent.add(request(packet));
+                case COMMAND_REQUEST -> {
+                    final String command = BedrockTypes.STRING.read(packet);
+                    this.sent.add(command);
+                    this.server.accept(command);
+                }
+                case ITEM_STACK_REQUEST -> {
+                    final Asked request = request(packet);
+                    this.unanswered.add(request.number());
+                    this.sent.add(request.toString());
+                    this.server.accept(request);
+                }
                 case INVENTORY_TRANSACTION -> this.sent.add("drops");
                 case MODAL_FORM_RESPONSE -> this.sent.add("closes the form");
-                case CONTAINER_CLOSE -> this.sent.add("closes " + packet.readByte());
+                case CONTAINER_CLOSE -> {
+                    final Close close = new Close(packet.readByte());
+                    this.sent.add("closes " + close.window());
+                    this.server.accept(close);
+                }
                 case MOB_EQUIPMENT, INTERACT, LOADING_SCREEN -> {
                     // ViaBedrock's own, beside what the plugin does.
                 }
@@ -457,69 +598,111 @@ final class Play {
             }
         }
         for (ByteBuf packet; (packet = Game.toBot(this.user)) != null;) {
-            final ClientboundPackets26_4 kind = ClientboundPackets26_4.values()[Types.VAR_INT.readPrimitive(packet)];
-            switch (kind) {
-                case AWARD_STATS -> this.told.add("answer");
-                case CONTAINER_SET_CONTENT -> this.told.add(content(packet));
-                case CONTAINER_SET_SLOT -> {
-                    Types.VAR_INT.readPrimitive(packet);
-                    Types.VAR_INT.readPrimitive(packet);
-                    this.told.add("slot " + packet.readShort() + ":" + count(VersionedTypes.V26_4.item.read(packet)));
-                }
-                case SET_CURSOR_ITEM -> this.told.add("cursor:" + count(VersionedTypes.V26_4.item.read(packet)));
-                case CUSTOM_PAYLOAD -> {
-                    if (Types.STRING.read(packet).equals(Talk.CHANNEL)) {
-                        final byte[] message = new byte[packet.readableBytes()];
-                        packet.readBytes(message);
-                        this.told.add("tells " + HexFormat.of().formatHex(message));
-                    }
-                }
-                default -> this.told.add(kind.name());
+            final String line = this.hears(ClientboundPackets26_4.values()[Types.VAR_INT.readPrimitive(packet)], packet);
+            if (!line.isEmpty()) {
+                this.told.add(line);
             }
         }
     }
 
-    /** "-3: take 64 menu 0 > cursor 0", and a comma between two actions. */
-    private static String request(final ByteBuf packet) {
+    /** One packet to the bot, as a line. */
+    private String hears(final ClientboundPackets26_4 kind, final ByteBuf packet) {
+        switch (kind) {
+            case AWARD_STATS -> {
+                this.bot.accept(new Heard(kind, 0, 0, 0, new int[0]));
+                return "answer";
+            }
+            case CONTAINER_SET_CONTENT -> {
+                return this.content(packet);
+            }
+            case CONTAINER_SET_SLOT -> {
+                final int window = Types.VAR_INT.readPrimitive(packet);
+                final int number = Types.VAR_INT.readPrimitive(packet);
+                final int slot = packet.readShort();
+                final Item item = VersionedTypes.V26_4.item.read(packet);
+                this.number = window == 0 ? this.number : number;
+                this.bot.accept(new Heard(kind, window, number, slot, new int[] {code(item)}));
+                return "slot " + slot + ":" + count(item);
+            }
+            case SET_CURSOR_ITEM -> {
+                final Item item = VersionedTypes.V26_4.item.read(packet);
+                this.bot.accept(new Heard(kind, 0, 0, 0, new int[] {code(item)}));
+                return "cursor:" + count(item);
+            }
+            case CONTAINER_CLOSE, OPEN_SCREEN -> {
+                this.bot.accept(new Heard(kind, Types.VAR_INT.readPrimitive(packet), 0, 0, new int[0]));
+                return kind.name();
+            }
+            case CUSTOM_PAYLOAD -> {
+                if (!Types.STRING.read(packet).equals(Talk.CHANNEL)) {
+                    return "";
+                }
+                final byte[] message = new byte[packet.readableBytes()];
+                packet.readBytes(message);
+                return "tells " + HexFormat.of().formatHex(message);
+            }
+            default -> {
+                return kind.name();
+            }
+        }
+    }
+
+    private static Asked request(final ByteBuf packet) {
         BedrockTypes.UNSIGNED_VAR_INT.read(packet); // requests
         final int number = BedrockTypes.VAR_INT.read(packet);
-        final List<String> actions = new ArrayList<>();
+        final List<Step> steps = new ArrayList<>();
         for (int left = BedrockTypes.UNSIGNED_VAR_INT.read(packet); left > 0; left--) {
             BedrockTypes.UNSIGNED_VAR_INT.read(packet);
             final int action = packet.readByte();
-            final String count = action == 2 ? "" : " " + packet.readByte();
-            final String from = place(packet);
-            actions.add(List.of("take", "put", "swap", "drop").get(action) + count + " " + from + (action == 3 ? "" : " > " + place(packet)));
+            final int count = action == 2 ? 0 : packet.readByte();
+            final Spot from = spot(packet);
+            steps.add(new Step(List.of("take", "put", "swap", "drop").get(action), count, from, action == 3 ? null : spot(packet)));
             if (action == 3) {
                 packet.readBoolean();
             }
         }
-        return number + ": " + String.join(", ", actions);
+        return new Asked(number, steps);
     }
 
-    private static String place(final ByteBuf packet) {
+    private static Spot spot(final ByteBuf packet) {
         final String name = switch (BedrockTypes.FULL_CONTAINER_NAME.read(packet).name()) {
-            case LevelEntityContainer -> "menu ";
-            case CursorContainer -> "cursor ";
-            case HotbarContainer, InventoryContainer -> "own ";
-            default -> "? ";
+            case LevelEntityContainer -> "menu";
+            case CursorContainer -> "cursor";
+            case HotbarContainer, InventoryContainer -> "own";
+            default -> "?";
         };
-        final int slot = packet.readByte();
-        packet.readIntLE(); // the stack's number
-        return name + slot;
+        return new Spot(name, packet.readByte(), packet.readIntLE());
     }
 
-    /** "all 0:64 30:5 cursor:1", without what's empty. */
-    private static String content(final ByteBuf packet) {
-        Types.VAR_INT.readPrimitive(packet);
-        Types.VAR_INT.readPrimitive(packet);
-        final StringBuilder all = new StringBuilder("all");
+    /** "all 0:64 30:5 cursor:1", without what's empty, or "own 36:1" for the bot's inventory without a menu. */
+    private String content(final ByteBuf packet) {
+        final int window = Types.VAR_INT.readPrimitive(packet);
+        final int number = Types.VAR_INT.readPrimitive(packet);
+        this.number = window == 0 ? this.number : number;
+        final StringBuilder all = new StringBuilder(window == 0 ? "own" : "all");
         final Item[] items = VersionedTypes.V26_4.itemArray.read(packet);
+        final int[] codes = new int[items.length + 1];
         for (int slot = 0; slot < items.length; slot++) {
             all.append(items[slot].isEmpty() ? "" : " " + slot + ":" + items[slot].amount());
+            codes[slot] = code(items[slot]);
         }
         final Item cursor = VersionedTypes.V26_4.item.read(packet);
+        codes[items.length] = code(cursor);
+        this.bot.accept(new Heard(ClientboundPackets26_4.CONTAINER_SET_CONTENT, window, number, 0, codes));
         return all.append(cursor.isEmpty() ? "" : " cursor:" + cursor.amount()).toString();
+    }
+
+    /** An item as a number: its kind here, and how many. 0: none. */
+    static int code(final Stack item) {
+        return item == null || item.count() == 0 ? 0 : item.kind() * 100 + item.count();
+    }
+
+    private static int code(final Item item) {
+        return item.isEmpty() ? 0 : KINDS.keySet().stream().filter(kind -> java(kind) == item.identifier()).findFirst().orElse(99) * 100 + item.amount();
+    }
+
+    private static int java(final int kind) {
+        return BedrockProtocol.MAPPINGS.getJavaItems().get(KINDS.get(kind));
     }
 
     private static int count(final Item item) {

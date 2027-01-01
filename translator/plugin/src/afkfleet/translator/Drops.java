@@ -80,7 +80,7 @@ final class Drops {
             session.act(done -> {
                 final BedrockItem held = own.getItem(slot);
                 // The bot's clicks before it may have changed what it holds: only what it meant goes.
-                if (!held.isEmpty() && own.getSelectedHotbarSlot() == slot && held.amount() == meant.amount() && Clicks.stacks(held, meant)) {
+                if (!held.isEmpty() && own.getSelectedHotbarSlot() == slot && Requests.same(held, meant) && !session.requests.touches(Screens.own(session.inventory(), 27 + slot))) {
                     session.answers.said();
                     send(session, own, slot, held, count(action, held.amount()));
                 } else {
