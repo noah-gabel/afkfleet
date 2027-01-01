@@ -45,7 +45,7 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **No `Debug`, error or log line has a part of an offer, an answer or a query.** An error names the rule that broke and a count. A new type that carries one joins its module's `no_debug_…` test.
 - **The translator is refused through `Serving::refuse` alone,** which stores why the gate ends before it sends the status: the status may be lost. An end without a status is stored right after its connection closed.
 - **A relay's peer gets nothing but STUN until it has sent STUN itself** (K19), and one address `Limits::unanswered` of it at most, over all of the gate's relays to it: a server's answer may name a stranger. What a relay decides about a datagram is in `Flow`, apart from its sockets.
-- **What must hold for any bytes is in `tests/gate/bodies.rs`:** a new rule is added there too. A test of whole gates is in `gate/over_loopback.rs`, against the servers of `gate/servers.rs`, and reaches nothing beyond loopback. It takes the limits of `servers::patient`, and sets only the one it's about, so that a machine that stands still for a while gives the same end.
+- **What must hold for any bytes is in fleet-fuzz's `gate` module:** a new rule is added there too. A test of whole gates is in `gate/over_loopback.rs`, against the servers of `gate/servers.rs`, and reaches nothing beyond loopback. It takes the limits of `servers::patient`, and sets only the one it's about, so that a machine that stands still for a while gives the same end.
 
 ## fleet-script and Rhai (ADR-0036, ADR-0040)
 - **Only `fleet-script` names a Rhai type.** Everything else uses its own: `Program`, `Instance`, `Action`, `CompileError`, `ScriptError`. fleet-core's `script` module holds what doesn't depend on the language.

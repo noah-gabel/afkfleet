@@ -1,6 +1,6 @@
-//! The two fuzz targets' bodies: plain functions over bytes that panic when a
-//! rule breaks, over the public API alone. They wait here for `fleet-fuzz`,
-//! whose bodies are library code: so no `unwrap`, `expect` or `panic!`.
+//! The two targets over the gate to a Bedrock server (P18.55; ADR-0073): the
+//! server's answer, which a stranger writes, and the translator's offer,
+//! which carries the bot's login. Both over the gate's public API alone.
 
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -91,7 +91,10 @@ fn rules(policy: &TargetPolicy) -> Option<AddressRules> {
 
 /// `gate_answer`: whatever a server answers, only addresses that may be
 /// dialled are, and the translator gets none but the gate's.
-pub(crate) fn gate_answer(data: &[u8]) {
+///
+/// # Panics
+/// When a property breaks.
+pub fn gate_answer(data: &[u8]) {
     let limits = Limits::default();
     let answer = match Answer::read(data, &limits) {
         Ok(answer) => answer,
@@ -117,7 +120,7 @@ pub(crate) fn gate_answer(data: &[u8]) {
                 Vec::new()
             }
         };
-        written(&answer, &relays, &limits);
+        names_ours_alone(&answer.written(&relays), &relays, &limits);
     }
 }
 
@@ -151,14 +154,17 @@ fn dialled(judged: &Judged, policy: &TargetPolicy, reached: IpAddr, limits: &Lim
         .collect()
 }
 
-/// Holds the text the translator gets.
-fn written(answer: &Answer, relays: &[Relay], limits: &Limits) {
-    let text = answer.written(relays);
+/// Holds `text`, the answer as the translator gets it: lines the gate knows,
+/// `relays` as its only addresses, and the same text when it's read again.
+fn names_ours_alone(text: &str, relays: &[Relay], limits: &Limits) {
     assert!(text.starts_with("v=0\r\n") && text.ends_with("\r\n"));
     let lines: Vec<&str> = text.split_terminator("\r\n").collect();
     for line in &lines {
         assert!(!line.contains(char::is_control));
-        assert!(ANSWERS_LINES.iter().any(|known| line.starts_with(known)));
+        assert!(
+            ANSWERS_LINES.iter().any(|known| line.starts_with(known)),
+            "a line that isn't the gate's"
+        );
     }
     let named: Vec<String> = lines
         .iter()
@@ -177,16 +183,19 @@ fn written(answer: &Answer, relays: &[Relay], limits: &Limits) {
             )
         })
         .collect();
-    assert_eq!(named, ours);
+    assert_eq!(named, ours, "an address that isn't the gate's");
 
     let again = Answer::read(text.as_bytes(), limits)
         .map(|again| (again.candidates().len(), again.written(relays)));
-    assert_eq!(again, Ok((relays.len(), text)));
+    assert_eq!(again, Ok((relays.len(), text.to_owned())));
 }
 
 /// `gate_offer`: whatever the translator sends, no address of its own goes to
 /// a server, and the login's lines go as they came.
-pub(crate) fn gate_offer(data: &[u8]) {
+///
+/// # Panics
+/// When a property breaks.
+pub fn gate_offer(data: &[u8]) {
     let limits = Limits::default();
     let offer = match Offer::read(data, &limits) {
         Ok(offer) => offer,
@@ -198,7 +207,12 @@ pub(crate) fn gate_offer(data: &[u8]) {
     assert!((1..=limits.named_addresses).contains(&offer.ports().len()));
     assert!(!offer.ports().contains(&0));
 
-    let sent = offer.text().expose_secret();
+    goes_on(data, offer.text().expose_secret());
+}
+
+/// Holds `sent`, what goes to the server of the offer `data`: no line that
+/// could name an address, and the login's lines as they came.
+fn goes_on(data: &[u8], sent: &str) {
     assert!(sent.ends_with("\r\n"));
     let lines: Vec<&str> = sent.split_terminator("\r\n").collect();
     // Each line's end may have become one byte longer.
@@ -219,7 +233,7 @@ pub(crate) fn gate_offer(data: &[u8]) {
             }
             _ => false,
         };
-        assert!(names_no_address, "a line that isn't the gate's");
+        assert!(names_no_address, "a line that could name an address");
         assert!(line.starts_with("a=") || written_anew.insert(*line));
     }
     let came = String::from_utf8_lossy(data);
@@ -229,6 +243,186 @@ pub(crate) fn gate_offer(data: &[u8]) {
     let the_logins = |line: &&str| THE_LOGINS.iter().any(|name| line.starts_with(name));
     assert_eq!(
         came.filter(the_logins).collect::<Vec<_>>(),
-        lines.iter().copied().filter(the_logins).collect::<Vec<_>>()
+        lines.iter().copied().filter(the_logins).collect::<Vec<_>>(),
+        "a line of the login's that changed"
     );
+}
+
+/// An answer as a server writes it, with `candidates`.
+fn an_answer(candidates: &[&str]) -> String {
+    a_description("passive", "a=identity:SERVERIDENTITY", candidates)
+}
+
+/// An offer as the translator writes it, with its own address in it.
+fn an_offer() -> String {
+    a_description(
+        "actpass",
+        "a=identity:172.30.9.3/LOGINTOKEN+==",
+        &["a=candidate:1 1 UDP 7 172.30.9.3 40000 typ host"],
+    )
+}
+
+fn a_description(setup: &str, identity: &str, candidates: &[&str]) -> String {
+    let fingerprint = ["0A"; 32].join(":");
+    let mut text = format!(
+        "v=0\r\no=rtc 1 0 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\n\
+         a=ice-options:ice2,trickle\r\n{identity}\r\n\
+         m=application 19133 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 10.0.0.9\r\n\
+         a=mid:0\r\na=sendrecv\r\na=sctp-port:5000\r\na=max-message-size:262144\r\n\
+         a=ice-ufrag:WxYz\r\na=ice-pwd:zyxwvutsrqponmlkjihgfe\r\na=setup:{setup}\r\n\
+         a=fingerprint:sha-256 {fingerprint}\r\n"
+    );
+    for candidate in candidates {
+        text.push_str(candidate);
+        text.push_str("\r\n");
+    }
+    text
+}
+
+/// The seeds of the target `name`; `None` for a name that isn't one of these
+/// two.
+#[must_use]
+pub fn seeds(name: &str) -> Option<Vec<Vec<u8>>> {
+    let texts = match name {
+        // One address each server may name; every class of address, more than
+        // once; and none at all.
+        "gate_answer" => vec![
+            an_answer(&["a=candidate:1 1 UDP 7 8.8.8.8 19132 typ host"]),
+            an_answer(&[
+                "a=candidate:1 1 UDP 9 10.0.0.7 19132 typ host",
+                "a=candidate:2 1 UDP 8 8.8.4.4 19132 typ srflx raddr 10.0.0.9 rport 9",
+                "a=candidate:3 1 UDP 7 172.30.9.2 19132 typ host",
+                "a=candidate:4 1 UDP 6 ::ffff:172.30.9.3 19132 typ host",
+                "a=candidate:5 1 UDP 5 169.254.169.254 80 typ host",
+                "a=candidate:6 1 UDP 4 2606:4700::1111 65535 typ relay",
+                "a=candidate:7 1 TCP 3 8.8.8.8 19132 typ host",
+                "a=candidate:8 1 UDP 2 paper 19132 typ host",
+                "a=candidate:9 1 UDP 1 8.8.4.4 19132 typ host",
+            ]),
+            an_answer(&[]),
+        ],
+        "gate_offer" => vec![an_offer(), an_offer().replace("\r\n", "\n")],
+        _ => return None,
+    };
+    Some(texts.into_iter().map(String::into_bytes).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without this a target could check nothing: every text refused.
+    #[test]
+    fn the_seeds_are_read() {
+        let limits = Limits::default();
+
+        for seed in seeds("gate_answer").unwrap() {
+            assert!(Answer::read(&seed, &limits).is_ok());
+        }
+        for seed in seeds("gate_offer").unwrap() {
+            assert!(Offer::read(&seed, &limits).is_ok());
+        }
+    }
+
+    /// The addresses of the second seed, as judged for a server at `reached`.
+    fn judged(reached: IpAddr) -> Judged {
+        let limits = Limits::default();
+        let answer = Answer::read(&seeds("gate_answer").unwrap()[1], &limits).unwrap();
+        rules(&policy().unwrap())
+            .unwrap()
+            .judge(answer.candidates(), reached, &limits)
+            .unwrap()
+    }
+
+    #[test]
+    fn a_server_on_a_private_address_may_name_a_private_one() {
+        let judged = judged(SERVERS[1]);
+
+        let relays = dialled(&judged, &policy().unwrap(), SERVERS[1], &Limits::default());
+
+        assert_eq!(relays.len(), judged.targets.len());
+    }
+
+    #[test]
+    #[should_panic(expected = "an address the server may not name")]
+    fn a_private_address_from_a_public_server_fails() {
+        let judged = judged(SERVERS[1]);
+
+        dialled(&judged, &policy().unwrap(), SERVERS[0], &Limits::default());
+    }
+
+    /// What the translator gets for the first seed, with one relay.
+    fn written() -> (String, Vec<Relay>) {
+        let answer = Answer::read(&seeds("gate_answer").unwrap()[0], &Limits::default()).unwrap();
+        let relays = vec![Relay {
+            priority: 7,
+            address: SocketAddr::new(AGENT, 51_000),
+        }];
+        (answer.written(&relays), relays)
+    }
+
+    #[test]
+    fn a_written_answer_passes() {
+        let (text, relays) = written();
+
+        names_ours_alone(&text, &relays, &Limits::default());
+    }
+
+    #[test]
+    #[should_panic(expected = "an address that isn't the gate's")]
+    fn an_answer_with_a_servers_own_address_fails() {
+        let (text, relays) = written();
+
+        names_ours_alone(
+            &format!("{text}a=candidate:2 1 UDP 7 8.8.8.8 19132 typ host\r\n"),
+            &relays,
+            &Limits::default(),
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "a line that isn't the gate's")]
+    fn an_answer_with_an_unknown_line_fails() {
+        let (text, relays) = written();
+
+        names_ours_alone(
+            &format!("{text}a=rtcp:9 IN IP4 10.0.0.9\r\n"),
+            &relays,
+            &Limits::default(),
+        );
+    }
+
+    /// What goes to the server of the first offer.
+    fn sent() -> (String, String) {
+        let came = an_offer();
+        let offer = Offer::read(came.as_bytes(), &Limits::default()).unwrap();
+        let sent = offer.text().expose_secret().to_owned();
+        (came, sent)
+    }
+
+    #[test]
+    fn an_offer_as_the_gate_sends_it_passes() {
+        let (came, sent) = sent();
+
+        goes_on(came.as_bytes(), &sent);
+    }
+
+    #[test]
+    #[should_panic(expected = "a line that could name an address")]
+    fn an_offer_that_names_the_translator_fails() {
+        let (came, sent) = sent();
+
+        goes_on(
+            came.as_bytes(),
+            &format!("{sent}a=candidate:1 1 UDP 7 172.30.9.3 40000 typ host\r\n"),
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "a line of the login's that changed")]
+    fn an_offer_whose_login_changed_fails() {
+        let (came, sent) = sent();
+
+        goes_on(came.as_bytes(), &sent.replace("LOGINTOKEN", "LOGINTOKEM"));
+    }
 }

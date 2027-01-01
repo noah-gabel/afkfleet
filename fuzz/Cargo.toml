@@ -118,6 +118,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "gate_answer"
+path = "fuzz_targets/gate_answer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gate_offer"
+path = "fuzz_targets/gate_offer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "agent_metrics"
 path = "fuzz_targets/agent_metrics.rs"
 test = false

@@ -27,6 +27,7 @@ pub fn seeds(name: &str) -> Vec<Vec<u8>> {
     if let Some(seeds) = crate::menu::seeds(name)
         .or_else(|| crate::minecraft::seeds(name))
         .or_else(|| crate::bedrock::seeds(name))
+        .or_else(|| crate::gate::seeds(name))
     {
         return seeds;
     }

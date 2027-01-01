@@ -2785,6 +2785,7 @@ dependencies = [
  "fleet-proto",
  "fleet-script",
  "fleet-server",
+ "fleet-testkit",
  "garde",
  "proptest",
  "prost",
