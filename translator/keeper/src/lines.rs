@@ -126,6 +126,7 @@ const PLUGIN: &[(Level, &str)] = &[
         Level::Warn,
         "a server sent a batch that is too large or cut short",
     ),
+    (Level::Info, "packets that a bot has no use for are dropped"),
     (Level::Warn, "a server put a bot off"),
     (Level::Warn, "a server sent a bot to another address"),
 ];

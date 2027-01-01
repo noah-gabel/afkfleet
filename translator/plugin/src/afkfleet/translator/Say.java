@@ -12,6 +12,7 @@ enum Say {
     UNCLAIMED("nobody came for a login"),
     STRANGER("a connection without a login was refused"),
     BATCH("a server sent a batch that is too large or cut short"),
+    USELESS("packets that a bot has no use for are dropped"),
     KICKED("a server put a bot off"),
     MOVED("a server sent a bot to another address");
 

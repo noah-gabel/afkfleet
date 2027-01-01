@@ -11,12 +11,12 @@ ERROR held back, the first of its kind: fault that nobody handled
 ERROR held back, the first of its kind: fault that nobody handled (IllegalStateException)
 ERROR held back, the first of its kind: packet that failed while it was translated
 ERROR the translator ended with code 7
-INFO held back since the last report: warnings=100162 notes=12
+INFO held back since the last report: warnings=100168 notes=18
 INFO the translator listens
 INFO the translator listens
 INFO the translator starts
 WARN 100000 times: unknown sound
-WARN 30 times: words the plugin doesn't have
+WARN 36 times: words the plugin doesn't have
 WARN 54 times: line of the Java runtime's own
 WARN 6 times: ViaProxy's, of an unknown kind
 WARN 6 times: a login was refused

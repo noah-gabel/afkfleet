@@ -13,12 +13,7 @@ import java.util.Objects;
 import java.util.concurrent.ForkJoinPool;
 
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
-import com.viaversion.viaversion.api.protocol.packet.State;
-import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMapping;
-import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMappings;
-import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
 import net.raphimc.viabedrock.api.util.ServerBlacklist;
-import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.AuthenticationType;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.PlayerActionAction;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
@@ -39,13 +34,13 @@ public final class Tests {
         System.setOut(new PrintStream(PRINTED, true, StandardCharsets.UTF_8));
         System.setErr(System.out);
         claims();
-        sounds();
         drops();
         test("Java's shared pool has one thread here, so nothing can wait on it unseen", () -> same(1, ForkJoinPool.getCommonPoolParallelism()));
         QuestionTests.add();
         AnswersTests.add();
         ClicksTests.add();
         ShiftsTests.add();
+        UnreadTests.add();
         EndingTests.add();
         Gate.protocol = Path.of(args[0]);
         LoginTests.add(Gate.protocol);
@@ -154,39 +149,6 @@ public final class Tests {
         return claims;
     }
 
-    private static void sounds() {
-        final List<ClientboundBedrockPackets> all = List.of(ClientboundBedrockPackets.values());
-        test("every packet with a sound is on the list, and nothing else", () ->
-            same(all.stream().filter(packet -> packet.name().contains("SOUND")).toList(), Sounds.ALL));
-        test("a sound is dropped as it is, and nothing of it is read", () -> {
-            final PacketMappings table = table(all, PacketWrapper::resetReader);
-            Sounds.drop(table);
-            for (final ClientboundBedrockPackets packet : all) {
-                if (packet.name().contains("SOUND")) {
-                    same(packet + " [cancel]", packet + " " + calls(table, packet));
-                }
-            }
-        });
-        test("a sound that nothing was registered for is dropped too", () -> {
-            final PacketMappings table = PacketMappings.arrayMappings();
-            Sounds.drop(table);
-            for (final ClientboundBedrockPackets packet : all) {
-                if (packet.name().contains("SOUND")) {
-                    same(packet + " [cancel]", packet + " " + calls(table, packet));
-                }
-            }
-        });
-        test("every other packet keeps its handler", () -> {
-            final PacketMappings table = table(all, PacketWrapper::resetReader);
-            Sounds.drop(table);
-            for (final ClientboundBedrockPackets packet : all) {
-                if (!packet.name().contains("SOUND")) {
-                    same(packet + " [resetReader]", packet + " " + calls(table, packet));
-                }
-            }
-        });
-    }
-
     private static void drops() {
         test("the drop key lets go of one item, with Ctrl of the whole stack", () -> {
             same(1, Drops.count(PlayerActionAction.DROP_ITEM, 64));
@@ -250,26 +212,6 @@ public final class Tests {
                 calls.add(method.getName());
                 return method.getReturnType() == void.class ? null : read;
             });
-    }
-
-    /** A table with one handler for all of `packets`, as ViaVersion keeps one for a protocol. */
-    private static PacketMappings table(final List<ClientboundBedrockPackets> packets, final PacketHandler handler) {
-        final PacketMappings table = PacketMappings.arrayMappings();
-        for (final ClientboundBedrockPackets packet : packets) {
-            table.addMapping(State.PLAY, packet.getId(), PacketMapping.of(packet.getId(), handler));
-        }
-        return table;
-    }
-
-    /** What is done with such a packet, by the methods' names. */
-    private static List<String> calls(final PacketMappings table, final ClientboundBedrockPackets packet) throws Exception {
-        final List<String> calls = new ArrayList<>();
-        final PacketWrapper wrapper = wrapper(calls, null);
-        final PacketMapping mapping = table.mappedPacket(State.PLAY, packet.getId());
-        if (mapping != null) {
-            mapping.handler().handle(wrapper);
-        }
-        return calls;
     }
 
     static void same(final Object wanted, final Object got) {

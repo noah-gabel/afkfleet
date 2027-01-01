@@ -318,7 +318,7 @@ final class EndingTests {
                 ClientboundBedrockPackets.SERVER_TO_CLIENT_HANDSHAKE)) {
                 ours(down, kind);
             }
-            for (final ClientboundBedrockPackets kind : Sounds.ALL) {
+            for (final ClientboundBedrockPackets kind : Unread.USELESS.keySet()) {
                 ours(down, kind);
             }
             final PacketMappings up = Handlers.table(Game.protocol(), "serverboundMappings");

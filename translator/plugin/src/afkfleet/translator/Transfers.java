@@ -27,6 +27,7 @@ final class Transfers {
         return wrapper -> {
             final String host = Hosts.host(wrapper.read(BedrockTypes.STRING));
             final int port = wrapper.read(BedrockTypes.UNSIGNED_SHORT_LE);
+            Session.of(wrapper.user()).unread.tell();
             wrapper.setPacketType(switch (wrapper.user().getProtocolInfo().getServerState()) {
                 case LOGIN -> ClientboundLoginPackets.LOGIN_DISCONNECT;
                 case CONFIGURATION -> ClientboundConfigurationPackets26_4.DISCONNECT;

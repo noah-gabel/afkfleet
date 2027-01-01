@@ -62,6 +62,7 @@ final class Kicks {
         wrapper.resetReader();
         before.handle(wrapper); // it finds the packet of the connection's state, and writes words of its own
         wrapper.clearPacket();
+        Session.of(wrapper.user()).unread.tell();
         final String plain = words.replaceAll("§.", "");
         final Reason reason = Reason.of(number, plain);
         write(wrapper, reason == null

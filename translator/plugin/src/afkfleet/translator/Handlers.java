@@ -43,7 +43,7 @@ final class Handlers {
         hear("BEFORE_PLAY_STATE_WHITELIST", ClientboundBedrockPackets.TRANSFER);
         wrap(down, ClientboundBedrockPackets.NETWORK_SETTINGS, old -> Current::login);
         wrap(down, ClientboundBedrockPackets.SERVER_TO_CLIENT_HANDSHAKE, old -> Handshake::answer);
-        Sounds.drop(down);
+        Unread.drop(down);
         protocol.registerClientbound(ClientboundBedrockPackets.ITEM_STACK_RESPONSE, null, Clicks::answered, true);
 
         final PacketMappings up = table(protocol, "serverboundMappings");

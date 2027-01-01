@@ -3,6 +3,7 @@ package afkfleet.translator;
 import java.net.SocketAddress;
 import java.security.KeyPair;
 
+import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.protocol.version.ProtocolVersion;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
@@ -54,7 +55,16 @@ final class BotConnection extends BedrockProxyConnection {
      */
     @Override
     public void kickClient(final String words) {
+        this.lastCounts();
         super.kickClient(this.ending().words());
+    }
+
+    /** What the plugin remembers belongs to the thread of the server's side. From any other one its last counts are lost. */
+    private void lastCounts() {
+        final UserConnection user = this.getUserConnection();
+        if (user != null && user.has(Session.class) && user.getChannel().eventLoop().inEventLoop()) {
+            user.get(Session.class).unread.tell();
+        }
     }
 
     private Ending ending() {

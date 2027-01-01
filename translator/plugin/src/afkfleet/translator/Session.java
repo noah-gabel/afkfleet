@@ -56,6 +56,7 @@ final class Session implements StorableObject {
     private boolean busy;
     final Answers answers = new Answers(this);
     final Undo undo = new Undo();
+    final Unread unread = new Unread(this);
 
     private Session(final UserConnection user) {
         this.user = user;
