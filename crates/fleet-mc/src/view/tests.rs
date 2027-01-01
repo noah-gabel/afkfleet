@@ -2,7 +2,7 @@
 //! handlers of the server's packets (Plan.md P18.9; ADR-0076, ADR-0080).
 
 use core::time::Duration;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use azalea::app::App;
@@ -794,6 +794,29 @@ fn another_watch_begins_anew_and_knows_what_has_to_wait() {
     assert!(stage.viewer.is_whole());
     assert_eq!(stage.sees(TOP), "stone");
     assert_eq!(stage.sees(UNDER), "hidden");
+}
+
+/// The way to the app gives a watch another number after a pause and behind a look that failed:
+/// at any moment, before the last picture is half told, and one look after the other.
+#[test]
+fn another_number_begins_another_picture_at_any_moment() {
+    let mut stage = Stage::watched(&[(UNDER, BlockKind::DiamondOre)]);
+    let mut pictures = BTreeSet::new();
+
+    for number in 2..12 {
+        stage.ask.watch = number;
+        let first = look_at(stage.app.world_mut(), stage.bot, &stage.ask).unwrap();
+        assert_eq!(first.place(), 0);
+        assert!(pictures.insert(first.picture()), "a number is there twice");
+        // Said too late: it's about none of the next one's messages.
+        stage.ask.fates = vec![(first.ticket(), Fate::Lost)];
+    }
+    stage.ask.watch = 12;
+    stage.viewer = Viewer::new();
+    stage.passes(A_PICTURE);
+
+    assert!(stage.viewer.is_whole());
+    assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["stone", "hidden"]);
 }
 
 /// So much opened at once that it isn't kept: the section is missing until the server has said

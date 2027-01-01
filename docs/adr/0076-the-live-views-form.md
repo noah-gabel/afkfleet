@@ -35,7 +35,7 @@ The app draws the blocks and entities around a bot. Only the agent has them, a M
 - **A viewer that falls behind all the time makes everyone's picture begin anew,** as soon as each is whole, and after 30 s where one isn't by then. Whoever builds the hand-over decides when a message is dropped, and may let a viewer go that never keeps up.
 - **A server that changes everything all the time gets a late view,** not a wrong one: the bound is the budget's.
 - **A bot in a closed room shows its room and the ground far above, and nothing between.** A cave whose only way in leads around outside the picture is hidden. A bot that's put into rock where its own cell is a fake hole would show that hole, and a server with `update-radius: 0` shows players its fakes too: nothing on the agent's side can tell either.
-- **What F10 costs the bot's thread,** in made-up worlds of 25 chunks and 24 sections, release build, the least of 3 to 15 runs on the development PC, deflated at level 6. The first picture is the same bytes without anti-xray, in mode 1, and in mode 2 with and without air among the fakes:
+- **What F10 costs the bot's thread,** in made-up worlds (a real one: ADR-0080) of 25 chunks and 24 sections, release build, the least of 3 to 15 runs on the development PC, deflated at level 6. The first picture is the same bytes without anti-xray, in mode 1, and in mode 2 with and without air among the fakes:
 
   | First picture | Before: plain / mode 1 / mode 2 | Now, all modes | Time before | Time now |
   |---|---|---|---|---|

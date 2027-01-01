@@ -13,12 +13,22 @@ fleet-mc reads azalea's world for the form. F10 holds only while every open cell
 - **R3. What nobody could read counts as said.** Behind a packet with blocks that azalea can't decode, what opened around then stays as it was until it closes or its chunk goes; behind one about entities' looks, everyone the bot knows is left out until their looks are told again.
 - **R4. Invisible players are left out, of the words and the counts too, and no setting shows them** (the user's decision, D7). **Two additions are the first mate's:** invisible mobs are left out as well, and so is an invisible player with armour or an item in hand, whom the game does show by those pieces: the form carries neither yet, and a box with a name would say more than the game. To be looked at again when armour travels (P18.19). Whoever comes near waits as an opening does, since their looks come behind them.
 - **R5. The two lists of states are in doubt no,** and held against Paper's own table: `crates/fleet-mc/src/view/paper.txt` names its version and the number of states. A new Minecraft version makes the lists' tests red until the table is written anew (`just test-slow` writes it to `target/paper.txt`).
-- **R6. A bot nobody watches costs nothing.** All of it is one component that the first look brings and 15 s without a look take away. Only then do its systems run.
+- **R6. A bot nobody watches costs nothing.** All of it is one component that the first look brings and 15 s without a look take away. Only then do its systems run. **A watch's number stands for one run of messages:** its first picture's number comes from it. So whoever watches takes another number after 10 s without a look and behind a look that failed, and may at any moment, halfway through a picture too. What the world still owes an opening holds for the next number as well.
 - **R7. fleet-mc names `parking_lot` 0.13,** azalea's own version and nothing else of it: the trait through which azalea says what it would go back to (R2) has one of its locks in a signature.
 
 ## Consequences
-- **Held on a Paper server,** without anti-xray, in mode 1, and in mode 2 with holes among the fakes (`slow_view_…`): no block that was shown at any moment near the bot, and none of the whole picture at each step's end, differs from the server's own word. With F10 switched off the same view shows the fakes, which is the control.
-- **Not covered:** a server tick whose packets reach the bot more than 3 of its ticks apart. A server with `update-radius: 0` never says what's true behind a mined block, so its own players see the fakes there, and so does the view: Paper calls that setting one for tests.
+- **Held on a Paper server,** without anti-xray, in mode 1, and in mode 2 with holes among the fakes (`slow_view_…`): no block that was shown at any moment near the bot, and none of the whole picture at each step's end, differs from the server's own word. With F10 switched off the same view shows the fakes, which is the control. A relay between the bot and the server brings about what a good line hides: a tick's packets that come one at a time, and an answer held back while a watch begins anew. Without R1, or without R2, fakes show there.
+- **What it costs there,** two chunks to every side, optimized but with debug assertions, one run a mode on the development PC:
+
+  | | Deflated | The bot's thread |
+  |---|---|---|
+  | First picture, on the surface; whole after 0.5 to 1.4 s | 57 to 71 KB | 18 to 26 ms, the worst message 4.4 ms |
+  | A room in the rock | 15 KB | 11 to 13 ms |
+  | A second standing still / walking | | 0.7 / 0.9 ms |
+  | A second beside a farm with 150 changes a tick | 6 KB | 1.6 ms |
+
+  The sizes don't depend on the mode. A generated surface has many more states than ADR-0076's made-up hills, so its picture is larger.
+- **Not covered:** a server tick whose packets reach the bot more than 3 of its ticks apart. A server with `update-radius: 0` never says what's true behind a mined block, so its own players see the fakes there, and so does the view.
 - **A closed door or trapdoor doesn't hide the room behind it,** since it doesn't fill its block. Paper doesn't fake anything there either.
 - **At a bound the view knows less, never something wrong:** past 16 × 1,024 openings at once a section is missing until its word is in, and past 4,096 newcomers everybody waits.
 

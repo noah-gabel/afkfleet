@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
-use fleet_core::live_view::caps::{BURST, PICTURE_EVERY};
+use fleet_core::live_view::caps::BURST;
 use fleet_core::live_view::{Fate, Radius, Seen, Ticket, ViewAsk, Viewer};
 use fleet_core::mc::{SessionEvent, SessionHandle as _};
 use fleet_core::mode::GameAction;
@@ -204,8 +204,6 @@ fn deflated(message: &[u8]) -> usize {
 /// A viewer behind a session, and all it was ever shown near the bot since the step began.
 struct Follower {
     number: u64,
-    /// Whether the next look asks for a picture from its beginning.
-    anew: bool,
     fates: Vec<(Ticket, Fate)>,
     viewer: Viewer,
     /// How many pictures have begun.
@@ -222,7 +220,6 @@ impl Follower {
     fn new(number: u64) -> Self {
         Self {
             number,
-            anew: false,
             fates: Vec::new(),
             viewer: Viewer::new(),
             pictures: 0,
@@ -233,12 +230,19 @@ impl Follower {
         }
     }
 
+    /// Watches under another number from now on, as whoever lost track does: all around the bot
+    /// is read anew.
+    fn begins_anew(&mut self) {
+        self.number += 1;
+        self.viewer = Viewer::new();
+    }
+
     /// Asks for the next message and shows it. Whether there was one.
     async fn look(&mut self, session: &McSession) -> bool {
         let ask = ViewAsk {
             watch: self.number,
             radius: Radius::Two,
-            anew: core::mem::take(&mut self.anew),
+            anew: false,
             fates: core::mem::take(&mut self.fates),
         };
         let Some(draft) = within("a look", session.view(ask)).await.unwrap() else {
@@ -389,13 +393,6 @@ impl Scenario {
         taken
     }
 
-    async fn follows_for(&mut self, time: Duration) {
-        let begun = Instant::now();
-        while begun.elapsed() < time {
-            self.follows(1).await;
-        }
-    }
-
     /// Follows the view until it's whole, in this dimension.
     async fn until_whole(&mut self, dimension: &str) -> Duration {
         self.until("a whole picture", |viewer| {
@@ -534,9 +531,8 @@ async fn the_room(it: &mut Scenario) {
 /// Through the three blocks of rock in the east: the one in the middle and all around it may be
 /// fakes until the one before it goes.
 ///
-/// At the first of them somebody asks for a new picture while the bot has mined the block and the
-/// server hasn't answered: all around it is read anew then, and the bot's own world has a hole
-/// there already.
+/// At the first of them the watch begins anew while the bot has mined the block and the server
+/// hasn't answered: all around it is read then, and the bot's own world has a hole there already.
 async fn mining_into_a_cave(it: &mut Scenario) {
     it.rcon(&format!(
         "item replace entity {NAME} hotbar.0 with \
@@ -545,8 +541,7 @@ async fn mining_into_a_cave(it: &mut Scenario) {
     .await;
     it.rcon(&format!("effect give {NAME} minecraft:haste 600 2 true"))
         .await;
-    // A picture begins only so long after the last one.
-    it.follows_for(PICTURE_EVERY).await;
+    it.follows(20).await;
     let before = it.truth().await;
     it.begins();
     let left = Input::Mouse(MouseButton::Left);
@@ -557,9 +552,9 @@ async fn mining_into_a_cave(it: &mut Scenario) {
             it.relay.hands_on(Pace::Not);
             let pictures = it.follower.pictures;
             it.perform(GameAction::Press(left)).await;
-            it.follows(4).await;
-            it.perform(GameAction::Release(left)).await;
-            it.follower.anew = true;
+            // Until the bot has taken it for mined, whatever the server makes of it.
+            it.follows(15).await;
+            it.follower.begins_anew();
             it.follows(UNANSWERED).await;
             assert_eq!(it.follower.pictures, pictures + 1);
             it.relay.hands_on(Pace::OneAtATime);
