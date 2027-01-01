@@ -11,13 +11,14 @@
 //!   listens on can't pass for a wall.
 //! - **All it does reach** is the agent, at the ports the agent opens to
 //!   everybody: its metrics, and a new one would be told here.
-//! - **From the outside:** the agent reaches the translator's port. The server,
-//!   Caddy, the host and a container of nobody's don't.
+//! - **From the outside:** the agent reaches the translator's two ports, the
+//!   bots' and the logins'. The server, Caddy, the host and a container of
+//!   nobody's reach neither.
 //! - **What it runs with:** no root, no capability, a read-only root, its limits,
 //!   none of `.env`, no mount and no published port.
 //! - **What it writes:** players log in with a made-up name through a made-up
-//!   address, the translator fails to reach a server for each, and neither is
-//!   in its log or in a file. (The image's build tries every way out Java has.)
+//!   address, the translator refuses each, since no login was handed over for
+//!   it, and neither is in its log or in a file. (The image's build tries every way out Java has.)
 //! - **What it could write, taken over:** code in it runs as the keeper's user
 //!   and among its processes. It writes to Java's own output, of which the
 //!   keeper lets nothing out, and can't open the keeper's. Docker's log stays
@@ -50,8 +51,10 @@ const PROJECT: &str = "afkfleet-smoke-bedrock";
 const HOST: &str = "afkfleet-smoke-bedrock-host";
 /// Where it listens, on the host's addresses on the stack's two networks alone.
 const HOST_PORT: u16 = 28_080;
-/// The translator's port.
+/// The translator's port for the bots.
 const PORT: u16 = 25_568;
+/// Its port for their logins.
+const LOGIN_PORT: u16 = 25_569;
 /// A login's made-up name and address, which the translator is told and must
 /// keep to itself.
 const NAME: &str = "Planted_Player7";
@@ -306,15 +309,17 @@ fn check_what_it_runs_with(stack: &mut Stack, ids: &Containers, holes: &mut Hole
     holes.unless(networks == [&format!("{PROJECT}_bedrock")], || {
         format!("it's on {networks:?}")
     });
-    // The image sets two of its own, so none at all would mean that nothing was read.
-    let settings = inspected
+    // Its base image's two, and none that switches anything of ours.
+    let settings: Vec<&str> = inspected
         .pointer("/Config/Env")
-        .unwrap_or(&Value::Null)
-        .to_string();
-    holes.unless(
-        settings.contains("S7_LABEL=0") && !settings.contains("AFKFLEET"),
-        || "it was given other settings than its image's".to_owned(),
-    );
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|setting| setting.as_str()?.split('=').next())
+        .collect();
+    holes.unless(settings == ["PATH", "SSL_CERT_FILE"], || {
+        format!("it was given the settings {settings:?}")
+    });
 
     let seen = shell(
         stack,
@@ -515,14 +520,14 @@ fn check_what_it_reaches(stack: &mut Stack, ids: &Containers, holes: &mut Holes)
 
 /// From the outside: the agent and nobody else.
 fn check_the_way_in(stack: &mut Stack, ids: &Containers, holes: &mut Holes) {
-    let by_name = [format!("translator:{PORT}")];
+    let by_name = [PORT, LOGIN_PORT].map(|port| format!("translator:{port}"));
     let from_agent = open(stack, ids, Joins::Network(&ids.agent), &by_name);
     holes.unless(from_agent == by_name, || {
-        "the agent doesn't reach the translator".to_owned()
+        format!("the agent reaches the translator at {from_agent:?} alone")
     });
     let mut targets: Vec<String> = addresses(&inspect(stack, &ids.translator))
         .iter()
-        .map(|address| format!("{address}:{PORT}"))
+        .flat_map(|address| [PORT, LOGIN_PORT].map(|port| format!("{address}:{port}")))
         .collect();
     targets.extend(by_name);
     for (who, joins) in [
@@ -571,16 +576,16 @@ fn login() -> String {
 
 /// Players log in, and what the translator says and keeps of it is counts.
 fn check_what_it_writes(stack: &mut Stack, ids: &Containers, holes: &mut Holes) {
-    // Each waits for the translator's answer, which names no server to anybody else.
+    // Each waits for the translator's answer, which is the plugin's fixed text.
     let script = format!(
-        "for login in $(seq {LOGINS}); do ( ( printf '{}'; sleep 15 ) | nc -w 15 translator {PORT} | tr -cd ' -~' | grep -q 'Connect failed' && echo answered ) & done; wait",
+        "for login in $(seq {LOGINS}); do ( ( printf '{}'; sleep 15 ) | nc -w 15 translator {PORT} | tr -cd ' -~' | grep -q 'afkfleet-translator: no login' && echo answered ) & done; wait",
         login()
     );
     let answers = shell(stack, ids, Joins::Network(&ids.agent), &script);
     assert_eq!(
         answers.lines().count(),
         LOGINS,
-        "each login fails for want of a server"
+        "a player without a login is refused"
     );
 
     let said = stack.ok(
@@ -589,8 +594,8 @@ fn check_what_it_writes(stack: &mut Stack, ids: &Containers, holes: &mut Holes) 
     );
     holes.unless(
         said.lines()
-            .any(|line| line.ends_with("server that couldn't be reached (ConnectException)")),
-        || format!("the translator didn't say what failed:\n{said}"),
+            .any(|line| line.ends_with("a connection without a login was refused")),
+        || format!("the translator didn't say whom it refused:\n{said}"),
     );
     let not_the_keepers: Vec<&str> = said
         .lines()
