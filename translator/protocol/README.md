@@ -132,7 +132,7 @@ Plugin messages inside the bot's own Java connection, so they come in order with
 
 | Direction | First byte | Then | When |
 |---|---|---|---|
-| to the agent | 1 | the window's kind by ViaBedrock's name (`ANVIL`), at most 32 letters | the server opened a window that isn't a chest, and it was closed again |
+| to the agent | 1 | the window's kind by ViaBedrock's name (`ANVIL`), at most 32 letters | the server opened a window that isn't a chest, or a chest whose content doesn't fit it, and it was closed again |
 | to the agent | 2 | 0 not known yet, 1 yes, 2 no | whether the server answers the plugin's question behind a click, at each change |
 | to the agent | 3 | how many entries (1 byte, 1 to 32), then for each the kind's number (1 byte) and its count since the last such message (4 bytes, stops at the largest number) | packets were dropped: at most once a minute, only the kinds that had any, and once more before an ending the plugin writes |
 | to the agent | 4 | nothing | the bot is being put into another world, maybe on another server: right before the new world |

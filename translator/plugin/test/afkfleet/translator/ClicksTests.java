@@ -1,8 +1,11 @@
 package afkfleet.translator;
 
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
+import com.viaversion.viaversion.exception.InformativeException;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerEnumName;
 import afkfleet.translator.Play.Stack;
 
@@ -144,6 +147,43 @@ final class ClicksTests {
             play.menuSlot(27, play.diamonds(1));
             same(before, play.held());
             same(List.of(), play.told());
+        });
+        test("a content that doesn't fit its window closes it, and the bot hears so", () -> {
+            for (final int slots : new int[] {0, 26, 28, 54}) {
+                final Play play = with(true);
+                play.asks();
+                play.sent();
+                play.shows(slots);
+                same(List.of("CONTAINER_CLOSE"), play.told());
+                same(List.of("closes 5"), play.sent());
+                clicks(play, CLICKS.get(3));
+                same(List.of(), play.sent());
+                play.follows();
+                same(List.of("answer"), play.told());
+                play.hasClosed();
+                play.opens(Map.of(0, play.diamonds(1)));
+                same("OPEN_SCREEN", play.told().get(0));
+            }
+        });
+        test("one that never fitted is closed before the bot sees it, and told", () -> {
+            final Play play = Play.answering();
+            play.opens(54, Map.of());
+            same(List.of("tells 01" + HexFormat.of().formatHex("CONTAINER".getBytes(StandardCharsets.US_ASCII))), play.told());
+            same(List.of("closes 5"), play.sent());
+        });
+        test("nobody guesses what the bot has: its own slots come whole, or the connection ends", () -> {
+            for (final int slots : new int[] {0, 35, 37, 40}) {
+                for (final boolean menu : new boolean[] {true, false}) {
+                    final Play play = menu ? with(false) : Play.answering();
+                    String fault = "none";
+                    try {
+                        play.gives(slots);
+                    } catch (final InformativeException unfit) {
+                        fault = "a fault";
+                    }
+                    same(slots + " a fault", slots + " " + fault);
+                }
+            }
         });
         test("no stack grows past what Java has", () -> {
             final Play play = with(true);

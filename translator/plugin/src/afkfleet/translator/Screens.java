@@ -139,11 +139,15 @@ final class Screens {
             final BedrockItem[] items = wrapper.passthrough(rewriter.newItemArrayType());
             final InventoryTracker inventory = session.inventory();
             final Menu menu = session.menu();
-            if ((byte) id == inventory.getInventoryContainer().containerId() && menu != null) {
+            final boolean own = (byte) id == inventory.getInventoryContainer().containerId();
+            if (own && items.length != OWN) {
+                throw new IllegalArgumentException("not the bot's slots"); // and nobody would know what it has
+            }
+            if (own && menu != null) {
                 wrapper.cancel();
                 final BedrockItem[] mine = inventory.getInventoryContainer().getItems();
                 inventory.getInventoryContainer().setItems(items);
-                for (int slot = 0; slot < Math.min(OWN, items.length); slot++) {
+                for (int slot = 0; slot < OWN; slot++) {
                     changed(session, menu, mine[slot], items[slot], own(menu, slot));
                 }
                 // Geyser sends the menu's own content next; if it doesn't, the bot gets both now.
@@ -155,17 +159,19 @@ final class Screens {
                 });
             } else if (menu != null && (byte) id == menu.containerId()) {
                 wrapper.cancel();
-                final BedrockItem[] old = menu.getItems();
-                if (items.length == menu.size()) {
-                    for (int slot = 0; slot < items.length; slot++) {
-                        menu.isNow(slot, items[slot]);
-                    }
-                    for (int slot = 0; slot < menu.slots(); slot++) {
-                        changed(session, menu, old[slot], items[slot], slot);
-                    }
-                    show(session, menu, items);
-                    session.answers.menuCame();
+                if (items.length != menu.size()) {
+                    shut(session, menu);
+                    return;
                 }
+                final BedrockItem[] old = menu.getItems();
+                for (int slot = 0; slot < items.length; slot++) {
+                    menu.isNow(slot, items[slot]);
+                }
+                for (int slot = 0; slot < menu.slots(); slot++) {
+                    changed(session, menu, old[slot], items[slot], slot);
+                }
+                show(session, menu, items);
+                session.answers.menuCame();
             } else {
                 wrapper.resetReader();
                 before.handle(wrapper);
@@ -176,6 +182,19 @@ final class Screens {
                 }
             }
         };
+    }
+
+    /** The server's content doesn't fit its window, so nobody knows what is in it: it's closed on both sides. */
+    private static void shut(final Session session, final Menu menu) {
+        final boolean held = session.answers.held();
+        session.inventory().markPendingClose(menu);
+        if (menu.rows > 0) {
+            PacketFactory.sendJavaContainerClose(session.user, menu.javaContainerId());
+        } else {
+            Talk.closed(session.user, menu.type());
+        }
+        PacketFactory.sendBedrockContainerClose(session.user, menu.containerId(), ContainerType.NONE);
+        session.answers.menuClosed(held);
     }
 
     /**

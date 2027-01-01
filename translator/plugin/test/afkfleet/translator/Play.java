@@ -145,19 +145,33 @@ final class Play {
         this.sees(this.asked);
     }
 
-    /** A chest's window with so many slots, and what's in them. */
+    /** A chest's window, and what's in its slots. */
     void opens(final Map<Integer, Stack> items) throws Exception {
+        this.opens(27, items);
+    }
+
+    void opens(final int slots, final Map<Integer, Stack> items) throws Exception {
         this.from(ClientboundBedrockPackets.CONTAINER_OPEN, packet -> {
             packet.writeByte(MENU).writeByte(ContainerType.CONTAINER.getValue());
             BedrockTypes.BLOCK_POSITION.write(packet, new BlockPosition(1, 2, 3));
             BedrockTypes.VAR_LONG.write(packet, -1L);
         });
-        this.shows(items);
+        this.content(MENU, slots, items);
     }
 
     /** All of the menu, anew. */
     void shows(final Map<Integer, Stack> items) throws Exception {
         this.content(MENU, 27, items);
+    }
+
+    /** The menu with another number of slots, all empty. */
+    void shows(final int slots) throws Exception {
+        this.content(MENU, slots, Map.of());
+    }
+
+    /** The bot's own slots, with another number of them. */
+    void gives(final int slots) throws Exception {
+        this.content(OWN, slots, Map.of());
     }
 
     /** All of the bot's own slots: 0 to 8 are its hotbar. */
