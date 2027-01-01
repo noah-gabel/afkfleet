@@ -1,6 +1,6 @@
 # D7: the live view, and playing as a bot
 
-- **Status:** decided, 2027-01-01 (D7-1, D7-2): option C with the bot's eyes large and the map small, and playing as a state of the bot's page. The user can still object to what the design track settled itself (the list in "The decision").
+- **Status:** decided, 2027-01-01 (D7-1, D7-2): option C with the bot's eyes large and the map small, and playing as a state of the bot's page. What the design track settled itself stands with the user's two changes (D7-3).
 - **Date:** 2026-12-29
 - **Builds on:** [D4](D4-bot-page.md) (the page is a band and four rooms; the live view has a room of its own, starts when the room is opened and needs Manage: D4-1, D4-2, D4-8, D4-10), [D6](D6-setup.md) ("Play as this bot", your Minecraft, the saved entry, who plays and "Take it back": D6-3, D6-4, D6-7, D6-27, D6-28), [D3](D3-modes.md) (a job has a spot and waits while the bot isn't on it), [D2](D2-look-and-motion.md), and the build track's spikes [S1](../spikes/S1.md) (the takeover), [S3](../spikes/S3.md) (the live view) and [S7](../spikes/S7.md) (a Bedrock bot).
 - **Prototype:** `prototypes/`, "D7 · Live view and playing": the decided room alone. Options A and B and the screen of its own were tried and aren't offered any more.
@@ -351,6 +351,7 @@ On 2027-01-01, after the user had tried the mended build. The words are in [deci
 - **D7-1. Option C, with one change:** "the bot's eyes are the big picture and the map is the small one, by default. A click on the small one swaps them, and the app remembers my choice. If a PC can't draw the eyes view, the map is big."
 - **D7-2. What the map may show:** "The map shows only what's open to the sky or to the bot, never ores or caves inside rock, because servers send fake blocks there."
 - **Everything else** was left to the design track: "For D7's other questions, take your own recommendation and list them, so I can object."
+- **D7-3. The list, with two changes:** "The view pauses only when its window can't be seen, for example minimised. On a second monitor it keeps running while I do something else." And: "\"Are you still watching?\" comes after 60 minutes, not 10."
 
 ### The room, as decided
 - **Two pictures, always.** What the bot sees is the large one at first, about two thirds of the room. The map is the small one beside it.
@@ -368,10 +369,10 @@ Built into the prototype on 2027-01-01 by the design track itself (T-10). A, B a
 - **A PC that can't draw in 3D** has the map as wide as the room, with "This PC can't draw what BerryBot sees, so the map has the whole room." under it.
 - **The box behind "?"** is one for both pictures. It has the map's signs and the sentence "The map shows only what's open to the sky or to BerryBot. Nothing inside rock is drawn: servers send made-up blocks there."
 - **What the prototype doesn't show:** its farm has no closed cave, so D7-2 is said and not seen. The choice is kept until "Start over", not over a restart.
-- **Checked:** `pnpm typecheck`, `npx biome ci prototypes`, `pnpm mine` and `pnpm single` ("Nothing of Mojang's in it"), each exit 0. `node scripts/look-d7.mjs` in the user's own file at 800×600 in dark and in the friends' file at 1100×720 in light, "Nothing failed.": the two pictures, the swap and that it's kept over another room, the "?" box, the filled window, the task once, somebody else playing, a PC that can't draw in 3D, a slow PC, a Bedrock bot, and a person with Control. Three pictures looked at. The long checks of the rounds before weren't run again; their steps for C no longer fit.
+- **Checked:** `pnpm typecheck`, `npx biome ci prototypes`, `pnpm mine` and `pnpm single` ("Nothing of Mojang's in it"), each exit 0. `node scripts/look-d7.mjs` in the user's own file at 800×600 in dark and in the friends' file at 1100×720 in light, "Nothing failed.": the two pictures, the swap and that it's kept over another room, the "?" box, the filled window, the task once, somebody else playing, a PC that can't draw in 3D, a slow PC, a Bedrock bot, and a person with Control. Three pictures looked at. After D7-3 the check ran once more in the user's own file. The long checks of the rounds before weren't run again; their steps for C no longer fit.
 
 ### What the design track settled itself
-Each is the recommendation the user was given with the build on 2026-12-31. The numbers are the questions below.
+Each is the recommendation the user was given with the build on 2026-12-31, but the row for questions 9 and 25, which is the user's own (D7-3). The numbers are the questions below.
 
 | Question | Settled |
 |---|---|
@@ -382,7 +383,7 @@ Each is the recommendation the user was given with the build on 2026-12-31. The 
 | 6 | "Try again in a moment", no waiting line |
 | 7 | "Play as this bot" on a bot that waits for a free place is offered and says why not |
 | 8 | Without Minecraft: Java Edition on the PC the button stays and says what's missing |
-| 9, 25 | The view pauses after a minute in the background, and asks "Are you still watching?" after 10 minutes |
+| 9, 25 | **The user's:** the view pauses only while its window can't be seen, such as minimised, and goes on behind another window or on a second monitor. "Are you still watching?" comes after 60 minutes |
 | 10 | Who's near stands in words under the pictures |
 | 11 | A bot left away from its spot counts among those that need somebody; nothing reminds later |
 | 12, 29 | "Use where it stands now" is one press with "Undo" for 2 minutes; Undo gives the old spot back, and the page says again that the bot is away from it |
@@ -502,5 +503,7 @@ The list as it stood before the decision. What the decided room and playing need
 16. Below Manage the chat of a time somebody played is one line with who played, from when to when.
 17. On a Bedrock bot the room and the button's place each say in one sentence that this isn't in this version. Nothing is offered, and no picture is asked for.
 18. Nothing that arrives moves what's under the pointer. The notice about a game keeps its height from "on its way" to its end.
+19. The view goes on while its window can be seen, also when the person works in another window or the app stands on a second monitor. It pauses after a minute only while the window is minimised or hidden, and comes back by itself.
+20. "Are you still watching?" comes after 60 minutes without a touch, and the view ends 30 seconds later.
 
 **The task a friend must manage without help:** "BerryBot stands in its farm. Is anybody near it? Then play as it for a moment, leave it somewhere else, and give it back. Does it go on selling?"
