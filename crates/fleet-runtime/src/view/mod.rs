@@ -15,6 +15,9 @@
 //!   nobody can say (a look that failed, a session that ended, a pause longer than the session
 //!   keeps its encoder), the next look carries another number and the picture begins anew
 //!   ([`ViewAsk::watch`]).
+//! - **What a look makes while a message is lost is lost with it.** The session didn't know yet, so
+//!   it stands behind the lost one, where a viewer would stand still. Only what begins a picture
+//!   stands behind nothing.
 //! - **A bot that can't be read has no picture,** never an old one: without a session and after a
 //!   look that failed, whoever watches is told [`ViewNews::Nothing`].
 //!
@@ -75,6 +78,8 @@ struct Slot {
     /// The number the session's encoder goes by, and when it was asked last.
     encoder: u64,
     asked: Option<Instant>,
+    /// How often a message was lost, and all behind it.
+    losses: u64,
     /// The messages nobody has said yet what became of, each with its size, oldest first. The
     /// encoder makes no more than [`MAX_IN_FLIGHT`](fleet_core::live_view::caps::MAX_IN_FLIGHT).
     out: Vec<(Ticket, usize)>,
@@ -142,6 +147,13 @@ impl Drop for Watched {
     }
 }
 
+/// For whom a look asked, and what was lost by then.
+#[derive(Clone, Copy)]
+struct Asker {
+    watch: u64,
+    losses: u64,
+}
+
 /// What the reader does next.
 enum Turn {
     /// Nothing, until something changes.
@@ -162,6 +174,14 @@ impl Slot {
     /// The watch `number`, if it's still the bot's.
     fn of(&mut self, number: u64) -> Option<&mut Watched> {
         self.watched.as_mut().filter(|_| number == self.watches)
+    }
+
+    /// Who asks now.
+    const fn asker(&self) -> Asker {
+        Asker {
+            watch: self.watches,
+            losses: self.losses,
+        }
     }
 
     /// The time the budget goes by.
@@ -196,6 +216,7 @@ impl Slot {
     /// Every message of the watch before is lost, whatever it still says of them, and the next
     /// one begins anew.
     fn hand_over(&mut self) {
+        self.drop_waiting();
         let lost = self.out.drain(..).map(|(ticket, _)| (ticket, Fate::Lost));
         self.fates.extend(lost);
         self.anew = true;
@@ -221,26 +242,47 @@ impl Slot {
         })
     }
 
-    /// A message was made for the watch `number`.
-    fn made(&mut self, number: u64, draft: Draft) {
+    /// What waits is never taken.
+    fn drop_waiting(&mut self) {
+        let waiting = self.watched.as_mut().and_then(|one| one.waiting.take());
+        if let Some(ViewNews::Message(draft)) = waiting {
+            self.nobody_gets(draft.bytes().len());
+        }
+    }
+
+    /// A message of `size` bytes goes nowhere, so it costs next to nothing.
+    fn nobody_gets(&mut self, size: usize) {
+        self.budget.deflated(size, 0);
+    }
+
+    /// A message was made for `asker`.
+    fn made(&mut self, asker: Asker, draft: Draft) {
         let size = draft.bytes().len();
         let now = self.now();
         self.budget.spend(size, now);
         let ticket = draft.ticket();
         let begins = draft.place() == 0;
-        match self.of(number) {
+        let is_void = asker.losses != self.losses && !begins;
+        match self.of(asker.watch) {
+            Some(_) if is_void => {
+                self.nobody_gets(size);
+                self.fates.push((ticket, Fate::Lost));
+            }
             Some(watched) if begins || watched.last == Last::Picture => {
                 watched.put(ViewNews::Message(draft));
                 self.out.push((ticket, size));
             }
             // The rest of a picture this watch never saw the beginning of: its own begins once
-            // that one has been told. As nobody gets it, it costs next to nothing.
+            // that one has been told.
             Some(_) => {
-                self.budget.deflated(size, 0);
+                self.nobody_gets(size);
                 self.fates.push((ticket, Fate::Sent));
             }
             // Another watch took its place meanwhile, or nobody watches.
-            None => self.fates.push((ticket, Fate::Lost)),
+            None => {
+                self.nobody_gets(size);
+                self.fates.push((ticket, Fate::Lost));
+            }
         }
     }
 
@@ -260,9 +302,8 @@ impl Slot {
         };
         let lost = (self.out.drain(at..)).map(|(ticket, _)| (ticket, Fate::Lost));
         self.fates.extend(lost);
-        if let Some(watched) = &mut self.watched {
-            watched.waiting = None;
-        }
+        self.losses = self.losses.saturating_add(1);
+        self.drop_waiting();
     }
 }
 
@@ -281,6 +322,7 @@ impl ViewSlot {
                     reader: None,
                     encoder: rng.random(),
                     asked: None,
+                    losses: 0,
                     out: Vec::new(),
                     fates: Vec::new(),
                     anew: false,
@@ -348,7 +390,102 @@ impl fmt::Debug for ViewSlot {
 
 #[cfg(test)]
 mod tests {
+    use fleet_core::live_view::caps::LEAST_COST;
+    use fleet_core::live_view::{Dimension, Encoder};
+    use fleet_testkit::mc::FakeWorld;
+    use rstest::rstest;
+
     use super::*;
+
+    /// A picture's beginning and a message behind it that costs more than the least.
+    fn a_beginning_and_a_large_one() -> (Draft, Draft) {
+        let mut encoder = Encoder::new(Radius::One, &mut StdRng::seed_from_u64(1));
+        encoder.enter(Dimension::new("overworld".parse().unwrap(), -4, 24).unwrap());
+        encoder.settle();
+        let world = FakeWorld::default();
+        let mut drafts = (0..100).filter_map(|tick| {
+            let now = DateTime::<Utc>::UNIX_EPOCH + tick * VIEW_PACE;
+            let draft = encoder.next(now, &world)?;
+            encoder.sent(draft.ticket());
+            Some(draft)
+        });
+        let least = usize::try_from(2 * LEAST_COST).unwrap();
+        let first = drafts.next().unwrap();
+        (first, drafts.find(|one| one.bytes().len() > least).unwrap())
+    }
+
+    /// How many messages of the least cost the bot may still send.
+    fn left(slot: &Slot) -> usize {
+        let (mut budget, now) = (slot.budget.clone(), slot.now());
+        core::iter::from_fn(|| budget.wait(now).is_zero().then(|| budget.spend(0, now))).count()
+    }
+
+    /// What keeps a message from whoever watches.
+    #[derive(Debug, Clone, Copy)]
+    enum Meanwhile {
+        /// The one before it is lost while the look runs.
+        LostBefore,
+        /// It waited already.
+        LostWhileItWaits,
+        /// Another watch begins while the look runs.
+        AnotherWatch,
+        AnotherWatchWhileItWaits,
+    }
+
+    #[rstest]
+    #[tokio::test(start_paused = true)]
+    async fn what_nobody_gets_costs_next_to_nothing(
+        #[values(
+            Meanwhile::LostBefore,
+            Meanwhile::LostWhileItWaits,
+            Meanwhile::AnotherWatch,
+            Meanwhile::AnotherWatchWhileItWaits
+        )]
+        meanwhile: Meanwhile,
+    ) {
+        let (first, large) = a_beginning_and_a_large_one();
+        let slot = ViewSlot::new(1);
+        let _reader = slot.reader();
+        let mut watch = slot.watch(Radius::One);
+        let asked = || slot.shared.lock().asker();
+        let made = |asker, draft| slot.shared.lock().made(asker, draft);
+        let before = asked();
+        let lost = first.ticket();
+        made(before, first);
+        let taken = watch.next().await;
+        let full = left(&slot.shared.lock());
+
+        let _other = match meanwhile {
+            Meanwhile::LostBefore => {
+                watch.lost(lost);
+                made(before, large);
+                None
+            }
+            Meanwhile::LostWhileItWaits => {
+                made(before, large);
+                watch.lost(lost);
+                None
+            }
+            Meanwhile::AnotherWatch => {
+                let other = slot.watch(Radius::One);
+                made(before, large);
+                Some(other)
+            }
+            Meanwhile::AnotherWatchWhileItWaits => {
+                made(before, large);
+                Some(slot.watch(Radius::One))
+            }
+        };
+
+        assert!(matches!(taken, Some(ViewNews::Message(_))));
+        assert_eq!(left(&slot.shared.lock()), full - 1);
+        let waits = |slot: &Slot| {
+            slot.watched
+                .as_ref()
+                .is_some_and(|one| one.waiting.is_some())
+        };
+        assert!(!waits(&slot.shared.lock()));
+    }
 
     /// The last session's reader may still run when the next one's begins: what it ends with is
     /// no word about the new one.

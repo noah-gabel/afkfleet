@@ -9,7 +9,7 @@ use tokio::sync::watch as changes;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
-use super::{Shared, Turn, VIEW_PACE};
+use super::{Asker, Shared, Turn, VIEW_PACE};
 
 /// One session's reader of the bot's view, run by the bot's actor.
 ///
@@ -61,9 +61,9 @@ impl ViewReader {
         loop {
             // Seen before the slot is read, so nothing that comes after it is missed.
             self.changed.mark_unchanged();
-            let (watch, turn) = {
+            let (asker, turn) = {
                 let mut slot = self.shared.lock();
-                (slot.watches, slot.turn())
+                (slot.asker(), slot.turn())
             };
             match turn {
                 Turn::Rest => {
@@ -74,7 +74,7 @@ impl ViewReader {
                 Turn::Wait => {}
                 Turn::Ask(ask) => {
                     if let Some(draft) = self.look(session, ask).await {
-                        self.made(watch, draft);
+                        self.made(asker, draft);
                         continue;
                     }
                 }
@@ -106,11 +106,11 @@ impl ViewReader {
         }
     }
 
-    /// Hands on a message made for the watch `number`, unless a later reader took over.
-    fn made(&self, number: u64, draft: Draft) {
+    /// Hands on a message made for `asker`, unless a later reader took over.
+    fn made(&self, asker: Asker, draft: Draft) {
         let mut slot = self.shared.lock();
         if slot.reader == Some(self.number) {
-            slot.made(number, draft);
+            slot.made(asker, draft);
         }
     }
 }

@@ -6,7 +6,7 @@ use core::time::Duration;
 
 use fleet_core::disconnect::DisconnectReason;
 use fleet_core::live_view::caps::{BURST, BYTES_A_SECOND, PICTURE_EVERY};
-use fleet_core::live_view::{Block, Draft, Fate, Radius, Seen, StateId, Ticket, Viewer};
+use fleet_core::live_view::{Block, Draft, Fate, Radius, Seen, Standing, StateId, Ticket, Viewer};
 use fleet_core::mc::{SessionError, SessionEvent};
 use fleet_core::script::BlockPosition;
 use fleet_runtime::{FleetError, VIEW_PACE, ViewNews, ViewWatch};
@@ -132,6 +132,14 @@ fn fates(controller: &SessionController) -> Vec<(Ticket, Fate)> {
         .collect()
 }
 
+/// The messages the session was told are lost.
+fn void(controller: &SessionController) -> Vec<Ticket> {
+    (fates(controller).into_iter())
+        .filter(|(_, fate)| *fate == Fate::Lost)
+        .map(|(ticket, _)| ticket)
+        .collect()
+}
+
 // --- A picture and its changes ---
 
 #[tokio::test(start_paused = true)]
@@ -207,10 +215,59 @@ async fn what_is_lost_is_told_again_and_so_is_what_waited_behind_it() {
     assert_eq!(follower.told.first(), Some(&Some(0)));
     assert!(follower.viewer.is_whole());
     assert_eq!(follower.sees(), fake_state_name(StateId(2)));
-    let lost = (fates(&controller).iter())
-        .filter(|(_, fate)| *fate == Fate::Lost)
-        .count();
-    assert_eq!(lost, 2);
+    assert_eq!(void(&controller).len(), 2);
+}
+
+/// A look that runs while a message is lost knows nothing of that: what it makes stands behind
+/// the lost one, and a viewer that got it would stand still.
+#[tokio::test(start_paused = true)]
+async fn what_a_look_makes_while_a_message_is_lost_is_told_again_from_there() {
+    let harness = Setup::new().start().await;
+    let controller = online(&harness, world(2)).await;
+    let mut follower = Follower::of(&harness).await;
+    follower.follows(A_MOMENT).await;
+    follower.told.clear();
+    controller.delay_view(ms(300));
+    controller.show_world(world(3));
+
+    let lost = follower.takes().await;
+    advance(ms(100)).await;
+    let asks = controller.asks().len();
+    follower.watch.lost(lost.ticket());
+    settle().await;
+    assert_eq!(controller.asks().len(), asks, "the look still runs");
+    follower.follows(secs(3)).await;
+
+    assert_eq!(follower.told.first(), Some(&Some(lost.place())));
+    assert_eq!(follower.viewer.standing(), Standing::Following);
+    assert_eq!(follower.sees(), fake_state_name(StateId(3)));
+    assert_eq!(void(&controller).len(), 2);
+}
+
+/// What begins a picture stands behind nothing, so it goes out whatever was lost meanwhile.
+#[tokio::test(start_paused = true)]
+async fn a_picture_that_begins_while_a_message_is_lost_is_told() {
+    let harness = Setup::new().start().await;
+    let controller = online(&harness, world(2)).await;
+    let mut follower = Follower::of(&harness).await;
+    follower.follows(PICTURE_EVERY).await;
+    follower.told.clear();
+    controller.delay_view(ms(300));
+    controller.show_world(world(3));
+    advance(secs(1)).await;
+
+    // While the message waits, so the look behind it asks for the picture.
+    follower.watch.anew();
+    let lost = follower.takes().await;
+    advance(ms(100)).await;
+    follower.watch.lost(lost.ticket());
+    follower.follows(secs(5)).await;
+
+    assert_ne!(lost.place(), 0);
+    assert_eq!(follower.told.first(), Some(&Some(0)));
+    assert!(follower.viewer.is_whole());
+    assert_eq!(follower.sees(), fake_state_name(StateId(3)));
+    assert_eq!(void(&controller), [lost.ticket()]);
 }
 
 /// Somebody who comes later gets a picture from its beginning, and the first viewer goes on.
