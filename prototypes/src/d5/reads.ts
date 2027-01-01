@@ -5,7 +5,7 @@ import { useManages } from "../frame/rights";
 import { count } from "../shared/format";
 import { type Read, type RoomLine, type RuleSet, readAll } from "../shared/world/chatRules";
 import { withoutPlayed } from "../shared/world/played";
-import { loadedOf, type Mine, mineOf, PAGE, setOf } from "../shared/world/room";
+import { loadedOf, PAGE, setOf } from "../shared/world/room";
 import type { Bot, Edition, ServerId, World } from "../shared/world/types";
 import { PLAYED } from "../shared/world/viewing";
 import { useWorld } from "../shared/world/world";
@@ -159,13 +159,4 @@ export function usePaused(reads: readonly Read[]) {
     [reads, held, world.me],
   );
   return { shown, isPaused: held !== null, fresh: reads.length - shown.length, setPaused };
-}
-
-/** What the person set for themself, and how to change it. */
-export function useMine(): [Mine, (change: Partial<Mine>) => void] {
-  const { world, act } = useWorld();
-  return [
-    mineOf(world, true),
-    (change) => act({ type: "chat", step: { do: "mine", isKept: true, change } }),
-  ];
 }

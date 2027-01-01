@@ -245,7 +245,7 @@ function OffItsSpot({ bot }: { bot: Bot }) {
     // D7: who has just played left it there, and nobody but them knows whether it comes back. The place that
     // became its spot can still be taken back, though the bot is on its spot by then.
     const isOn = isOnSpot(turns);
-    const comes = view.walk?.isHome === true || turns.away?.backAt != null;
+    const comes = turns.away?.backAt != null;
     return isOn && !hasHere ? null : (
       <div data-name="off-its-spot" role="status" className="flex flex-col gap-2 surface-alert">
         <p>

@@ -3,7 +3,7 @@
 - **Status:** decided and done, 2027-01-01 (D5-18): the user tried the mended build and called it "perfect the way it is". Earlier: decided in its main lines, 2026-12-30. Three options were built and seen by two reviewers. **The architecture review broke the draft's guard against forged lines,** so a second round rebuilt them with another rule and added a fourth option, and two more reviewers saw that. **The user chose option B (D5-10) and said what the chat does in it (D5-1 to D5-17).** The third round built that once, by the design track itself (T-10).
 - **Date:** 2026-12-29
 - **Builds on:** [D1](D1-structure.md) ("Servers" is two screens by role; Admin), [D2](D2-look-and-motion.md) (look 2, motion 2, "Pause updates", the moment "a line is added"), [D3](D3-modes.md) (lines of one kind in a row are grouped; "What it sent and read"), [D9](D9-presets.md) (a preset holds the chat classes; shipped, corrected by an admin, or a person's own), [D4](D4-bot-page.md) (the chat is a room of the bot's page), the build track's spikes [S2](../spikes/S2.md) and [S7](../spikes/S7.md) (what a Bedrock bot's chat looks like).
-- **Prototype:** `prototypes/`, "D5 · Chat": the one decided chat. The build with options A, B, C and D is kept as a file of its own, outside git.
+- **Prototype:** `prototypes/`, the room "Chat" on a bot's page, with the task "Read the chat": the one decided chat. The build with options A, B, C and D is kept as a file of its own, outside git.
 
 ## The problem
 On a busy server most of a bot's chat isn't for the bot: adverts, votes, other people's sales, auctions, players talking to each other. Between them are the few lines a person opens the chat for:
@@ -404,9 +404,13 @@ Built on 2026-12-31 by the design track itself, without a coder or reviewers (T-
 10. **Twelve colours and sixteen icons** to choose from, and a chip's name of at most 16 characters.
 11. **Today's chat formats become the rules for a player's line** by themselves (said on 2026-12-30).
 
+### Built when the topics were joined (2027-01-01)
+Three things were decided and not in the prototype until then:
+- **"How a player's line looks",** for admins, on each server under "Servers" (D5-7). It lists the forms afkfleet knows, each with its newest line, and under them the forms it guesses from lines nobody is named for. Adding or removing one shows first which lines of the chat change.
+- **The share sheet's sentence:** "Whoever sees AfkBot1 reads its whole chat, with payments and private messages." (D5-11, D5-12)
+- **A private preset's kinds** for somebody who only sees the bot: their names and colours, and not which lines are of which kind (D5-15).
+
 ### Not built in the prototype
-- **Servers → "How a player's line looks"** for admins, with the lines that would change shown first (D5-7). It's decided; the prototype only says where it would be.
-- **Somebody with View on a shared bot,** the share sheet's sentence about who reads the chat (D5-11, D5-12), and a private preset's kinds (D5-15).
 - **A server whose players' lines can look like anything,** where every payment's chip would be outlined.
 - **A paid broadcast that prints a player's text alone:** it would be filled, and D5-17's sentence is true of it, since it does look exactly like the server's message.
 

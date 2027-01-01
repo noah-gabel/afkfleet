@@ -8,9 +8,9 @@ Nobody who reads this needs the conversations it came from. What there is, and i
 1. **This file** says what was decided, in the user's words where they're quoted. Begin with the tables below. Then read the topics in the order of the screens, which isn't the order they stand in: D1 (where things are), D2 (how it looks and moves), D4 (a bot's page), D3 (what a bot does), D5 (its chat), D7 (its live view, and playing as it), D6 (the first run and "Add a bot"), D9 (server presets), D8 (Bedrock accounts).
 2. **A topic's own document** has the problem, every option with why it wasn't chosen, what building and reviewing it showed, the acceptance criteria, and one task a person must manage without help.
 3. **[needs.md](needs.md)** says what each screen needs from the server, the bots' machines and the app's own side, and what it shows while that's missing. Where it and [`docs/ui-contract.md`](../ui-contract.md) disagree about what exists, the contract is right.
-4. **The prototype** shows all of it with made-up data, to click through: the folder `prototypes/` on the branch `design/work`. It isn't on `main`, and nothing of it ships. Its README says how to build its one HTML file and what each topic's task is.
+4. **The prototype** shows all of it as one app with made-up data, to click through: the folder `prototypes/` on the branch `design/work`. It isn't on `main`, and nothing of it ships. Its README says how to build its one HTML file, which five tasks it has, and what's only pretended.
 
-**Where the prototype and this file disagree, this file is right.** The topics aren't joined into one app yet: D1's, D3's and D4's still have the options that weren't chosen in the bar, and an older topic's screens don't show what a later one decided.
+**Where the prototype and this file disagree, this file is right.** Since 2027-01-01 the prototype has the chosen options alone, and every screen shows what the later topics decided. What was settled on the way is under [T-12](#t-12-one-prototype-that-feels-like-the-finished-app-2027-01-01).
 
 **An entry marked "the design track's reading", "not asked" or "settled by the design track" is not the user's word.** It stands unless the user objects.
 
@@ -22,22 +22,22 @@ Nobody who reads this needs the conversations it came from. What there is, and i
 - **A job** is what a bot does all the time (AFK, Sell, Auction and so on). **A background task** takes turns with it (a payout, eating). **A quick action** is one press ("Sell now").
 - **The band and the rooms** are the two parts of a bot's page (D4): what never scrolls away, and under it Job, Inventory, Chat and Live view.
 - **Look 2 and motion 2** are the look and the motion style chosen in D2, out of three each.
-- **T-1 to T-11** are decisions for the whole track; **D1-1** and so on belong to a topic. The topics are numbered as they were planned and stand here as they were decided: D1, D3, D2, D9, D6, D4, D5, D7, D8.
+- **T-1 to T-12** are decisions for the whole track; **D1-1** and so on belong to a topic. The topics are numbered as they were planned and stand here as they were decided: D1, D3, D2, D9, D6, D4, D5, D7, D8.
 
 ## Where each topic stands
 What is decided, where it's written, and where it can be tried.
 
 | Topic | Stands | Its decisions | Its document | In the prototype |
 |---|---|---|---|---|
-| D1, structure and navigation | Decided | D1-1 to D1-11 | [D1-structure.md](D1-structure.md) | "D1 · Structure", option E, "Rail and list" |
-| D2, the look and the motion | Decided | D2-1 to D2-10 | [D2-look-and-motion.md](D2-look-and-motion.md) | Look 2 and motion 2, the prototype's defaults everywhere |
-| D3, what a bot does | Decided | D3-1 to D3-15 | [D3-modes.md](D3-modes.md) | "D3 · What a bot does", option A |
-| D9, server presets | Decided | D9-1 to D9-14 | [D9-presets.md](D9-presets.md) | "D9 · Presets" |
-| D6, the first run | Decided | D6-1 to D6-31 | [D6-setup.md](D6-setup.md) | "D6 · First run" |
-| D4, the bot's page | Decided | D4-1 to D4-13 | [D4-bot-page.md](D4-bot-page.md) | "D4 · The bot's page", option C |
-| D5, the chat | Decided | D5-1 to D5-18 | [D5-chat.md](D5-chat.md) | "D5 · Chat" |
-| D7, the live view and playing as a bot | Decided | D7-1 to D7-3, and the list between them | [D7-view-and-takeover.md](D7-view-and-takeover.md) | "D7 · Live view and playing" |
-| D8, Bedrock accounts | Decided, and its look inside the app's own screens approved (D8-10) | D8-1 to D8-10 | [D8-bedrock.md](D8-bedrock.md) | "D8 · Bedrock accounts" |
+| D1, structure and navigation | Decided | D1-1 to D1-11 | [D1-structure.md](D1-structure.md) | The column and the overview |
+| D2, the look and the motion | Decided | D2-1 to D2-10 | [D2-look-and-motion.md](D2-look-and-motion.md) | Every screen |
+| D3, what a bot does | Decided | D3-1 to D3-15 | [D3-modes.md](D3-modes.md) | The room "Job" on a bot's page; task 2, "Give a job" |
+| D9, server presets | Decided | D9-1 to D9-14 | [D9-presets.md](D9-presets.md) | "Servers" |
+| D6, the first run | Decided | D6-1 to D6-31 | [D6-setup.md](D6-setup.md) | The bar's "A new friend"; task 1, "Get in" |
+| D4, the bot's page | Decided | D4-1 to D4-13 | [D4-bot-page.md](D4-bot-page.md) | Any bot's page; task 4, "Fix it" |
+| D5, the chat | Decided | D5-1 to D5-18 | [D5-chat.md](D5-chat.md) | The room "Chat"; task 3, "Read the chat" |
+| D7, the live view and playing as a bot | Decided | D7-1 to D7-3, and the list between them | [D7-view-and-takeover.md](D7-view-and-takeover.md) | The room "Live view"; task 5, "Play as a bot" |
+| D8, Bedrock accounts | Decided, and its look inside the app's own screens approved (D8-10) | D8-1 to D8-10 | [D8-bedrock.md](D8-bedrock.md) | MossyFox7's page, "Add a bot", and a machine's page under "Admin" |
 
 What the build track has to deliver for all of it is in [needs.md](needs.md).
 
@@ -66,7 +66,9 @@ An entry stays where it was written. These are the ones that no longer stand as 
 - **The name of the app on Microsoft's real page,** where an account is linked (D6). Nobody has looked at the real page.
 - **Which servers get a preset that ships, and who looks at a preset somebody proposes** (D9).
 - **With the build track:** who writes down that a job was tried with a Bedrock bot (D8-10); whether a sign-in can tell that an account doesn't own Bedrock Edition; whether the name a server shows for a bot can be read (D8-5); whether a Bedrock bot can drop items and ride minecarts.
-- **Still to come in the track itself:** the topics joined into one prototype, its tasks tried by friends, what they got stuck on, and the plan for building the interface once.
+- **Which theme a new PC starts in** (D2-3), whether a bot that only stands AFK has the three quick actions (D4's list), and D4's five points under "Proposed, not built yet".
+- **The job's line stands twice in the room "Job"** (T-12).
+- **Still to come in the track itself:** the joined prototype tried by the user and by friends, what they got stuck on, and the plan for building the interface once.
 
 ## For the whole track
 
@@ -131,6 +133,25 @@ Said with D8's decision. D8's two options had been built as a small world of the
 - **Chosen, in the user's words:** "I couldn't judge its look, because it isn't the redesign." and "From now on, always show a new topic inside the real redesign."
 - **What it binds:** a topic's prototype is built into the screens that are decided: D1's rail and list, D2's look and motion, D4's page with its band and rooms, D6's "Add a bot". A topic's own screens are only what the topic adds. D8's option C is rebuilt that way first (D8-7).
 - **Said again the same day:** "Lighter from now on: no reviewers, a short check before I play, at most two options per topic." (T-10).
+
+### T-12. One prototype that feels like the finished app (2027-01-01)
+Said when all nine topics were decided.
+- **Chosen, in the user's words:** "One prototype that feels like the finished app, and a plan for building it." And about its quality: "Calm, clear and polished, like a good Apple app, with real Minecraft items and textures in my own file. A friend who can't code knows on every screen what's going on and what to press next."
+- **How:** "Follow D2's look and motion everywhere: the same spacing, sizes, colors and buttons, and the same word for the same thing on every screen." "Show what a screen looks like when it's empty, loading, or something failed." "Take away before you add: a text or button nobody needs goes."
+- **What it binds:** the real interface is built from the joined prototype. What's the same there is the same in the app.
+
+**Settled by the design track while it joined them, not asked.** Each stands unless the user objects.
+- **One word for one thing.** The computers bots run on are "Machines" on every screen (D1's "Agents"). "Sign in" and "Sign out". "Leave" for giving up a bot somebody shares; "Give it back" only for the end of a game. A right is said as "may see it", "may control it", "may manage it".
+- **One filled button.** A sheet has its main button at the right, filled, and "Cancel" or "Back" beside it. A sheet with nothing to decide has only its X. What a page offers in its head ("Add a bot", "New preset") is outlined, so that the filled button is always what comes next.
+- **Widths.** A page of settings or a list is at most 54 rem wide, the overview and a bot's page at most 98 rem, in the middle of the window. The overview has one, two or three cards beside each other.
+- **Empty, loading, failed.** While something loads, its page stands there in grey shapes, with what's known already (its title, the bot's name). If the fleet's server doesn't answer, one card says "This didn't load", that the bots go on without the app, and "Try again". An empty place says what comes there and has the button that fills it.
+- **The overview:** a bot that needs somebody comes first, and its card says what happened and has the button that helps. The strip over the cards is hidden while there's one bot alone.
+- **The band names a payout whose end isn't known** ("Its last payout needs your word") and leads to the question.
+- **"Pause updates" stands in the head of what it pauses,** the timeline and the audit log.
+- **Changing the password, setting up 2FA again and new recovery codes** ask for the password first, in the same sheet. Under "Sessions" stands when each was signed in and last used, and "Sign out the others".
+- **On a card in a small window** the badge "Shared" is left out; the bot's page has it.
+
+**Two decisions that don't sit well together,** given to the user with a picture: the job's line stands in the band (D4-1, and D4-13: "the band never changes") and again in the card "Job" right under it when that room is open (D3). Built as decided.
 
 ## D1: structure and navigation
 
@@ -926,12 +947,12 @@ Said with T-10, among the user's decisions for D5. It replaces D5-5's first sent
 - **"To the bot"** is a chip of its own, for private messages and mentions together, and the only chip whose count stands out.
 - **A line that fits no kind** has no chip and is only under "All".
 - **Twelve colours and sixteen icons** to choose from; a chip's name has at most 16 characters.
-- **Decided, and not built in the prototype:** Servers → "How a player's line looks" for admins (D5-7); the share sheet's sentence (D5-11, D5-12); a private preset's kinds for somebody with View (D5-15).
+- **Decided, and built when the topics were joined (2027-01-01):** Servers → "How a player's line looks" for admins (D5-7); the share sheet's sentence (D5-11, D5-12); a private preset's kinds for somebody with View (D5-15).
 
 ### D5-18. The chat is done as built (2027-01-01)
 Said after the user had tried the mended build, with the list above in hand.
 - **Chosen, in the user's words:** "D5: perfect the way it is. Done."
-- **What it binds:** the mended build is D5's design, and the list above is decided as written. What's decided and not built in the prototype (its last line) is built with the app.
+- **What it binds:** the mended build is D5's design, and the list above is decided as written. Its last line has been in the prototype since the topics were joined.
 
 ## D7: the live view, and playing as a bot
 

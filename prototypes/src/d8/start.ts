@@ -4,6 +4,7 @@
 // stands AFK there, and MossyFox was linked for the same server and never started. The friend's account isn't
 // linked yet: that's the task.
 import { PLAIN_JOBS, planOfJobs } from "../d3/a/plan";
+import { timeOfDay } from "../shared/format";
 import { freshBedrock, OWN_BEDROCK, OWN_JAVA } from "../shared/world/bedrock";
 import { factsAtStart } from "../shared/world/facts";
 import { KNOWN, type KnownServer, LANTERN, presetIdOf } from "../shared/world/madeUp";
@@ -11,7 +12,7 @@ import type { Details, OwnPreset } from "../shared/world/presets";
 import { newBot } from "../shared/world/seed";
 import { pickOf } from "../shared/world/servers";
 import { freshTurns } from "../shared/world/turns";
-import type { Account, Bot, World } from "../shared/world/types";
+import type { Account, Bot, FleetEvent, World } from "../shared/world/types";
 
 /** Who made the made-up servers' presets and shared them with the fleet. */
 const MAKER = "kim";
@@ -35,6 +36,25 @@ const accountOf = ({ name, edition, tile }: Bot): Account => ({
   sharedBy: null,
   sharedWith: [],
 });
+
+/** What the person did with them: linked both yesterday, and started one two hours ago. */
+function done(who: string, clock: number): readonly FleetEvent[] {
+  const one = (day: number, time: string, kind: "account" | "bot", does: string, bot: string) => ({
+    id: 0,
+    day,
+    time,
+    kind,
+    subject: who,
+    phrase: `${does} ${bot}`,
+    who,
+    bot,
+  });
+  return [
+    one(0, timeOfDay(clock - 2 * 3_600), "bot", "started", OWN_BEDROCK),
+    one(1, "18:52", "account", "linked the Bedrock account", OWN_BEDROCK),
+    one(1, "18:40", "account", "linked the account", OWN_JAVA),
+  ];
+}
 
 /** The preset of a made-up server that Bedrock players can join: it has what a shop server's has. */
 const presetOf = ({ name, address }: KnownServer, details: Details): OwnPreset => ({
@@ -84,6 +104,7 @@ export function withBedrock(world: World): World {
     ...known,
     bots: [...world.bots, twin, java],
     accounts: [...world.accounts, accountOf(twin), accountOf(java)],
+    events: [...world.events, ...done(world.me, clock)],
     facts: {
       ...facts,
       bots: {

@@ -352,7 +352,7 @@ function LookThrough({
                 data-name="look-through-bot"
                 aria-pressed={bot === chosen}
                 onClick={() => onChoose(bot.name)}
-                className="flex items-center gap-2 surface-choice px-2.5 py-1.5"
+                className="flex items-center gap-2 surface-choice bg-muted px-2.5 py-1.5"
               >
                 <BotTile name={bot.name} colour={bot.tile} size="sm" />
                 <span className="font-mono font-semibold">{bot.name}</span>

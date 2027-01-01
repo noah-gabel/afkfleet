@@ -150,9 +150,6 @@ function whereWords(bot: Bot, after: After, { manages, isNamed }: Reader): strin
           : `${name} is on its spot. Its job goes on in a few seconds.`;
     case "none":
       return `${name} is free again. It goes on where you left it.`;
-    case "walking":
-      // How far it still is changes with every step.
-      return `${name} walks back to its spot. Its job goes on once it's there.`;
     case "off":
       return manages
         ? `${name} is ${offWords(bot)}. ${waits}`
@@ -239,7 +236,7 @@ export function resultOf(bot: Bot, view: ViewWorld, reader: Reader): Result | nu
       : null,
     offersAgain: ["off", "world", "tool"].includes(after) || how === "not-mine",
     offersMove: after === "tool",
-    isWell: ["spot", "none", "walking"].includes(after) && how !== "not-mine",
+    isWell: ["spot", "none"].includes(after) && how !== "not-mine",
   };
 }
 

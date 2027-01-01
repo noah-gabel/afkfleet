@@ -33,8 +33,6 @@ export interface Walk {
   to: Spot;
   since: number;
   takes: number;
-  /** It walks back to its spot by itself, and is there only at the end. */
-  isHome: boolean;
 }
 
 /** What the job is in the middle of when the person's game is there: it joins once that's done. */

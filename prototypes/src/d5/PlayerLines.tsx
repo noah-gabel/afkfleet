@@ -118,7 +118,7 @@ function Forms({ server, bot }: { server: ServerId; bot: Bot }) {
                 key={rule.id}
                 data-key={rule.id}
                 data-name="form-row"
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3"
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3"
               >
                 <span className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
                   <span className="font-mono font-semibold">{inWords(rule.pattern)} …</span>
@@ -153,7 +153,7 @@ function Forms({ server, bot }: { server: ServerId; bot: Bot }) {
                 key={pattern}
                 data-key={pattern}
                 data-name="maybe-row"
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3"
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3"
               >
                 <span className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
                   <span className="truncate font-mono">{last}</span>

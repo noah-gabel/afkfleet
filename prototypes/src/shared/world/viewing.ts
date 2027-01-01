@@ -151,9 +151,9 @@ const isInHole = (bot: Bot): boolean =>
  * How a bot is that somebody has given back: where, and whether its job can go on. `none`: its job has no spot,
  * so it goes on anywhere.
  */
-export type After = "spot" | "none" | "walking" | "off" | "world" | "tool" | "gone" | "stopped";
+export type After = "spot" | "none" | "off" | "world" | "tool" | "gone" | "stopped";
 
-export function afterOf(bot: Bot, view: ViewWorld): After {
+export function afterOf(bot: Bot, _view: ViewWorld): After {
   const { turns } = bot;
   if (bot.state !== "online" || turns === null) {
     return bot.state === "stopped" || bot.state === "stopping" ? "stopped" : "gone";
@@ -164,9 +164,6 @@ export function afterOf(bot: Bot, view: ViewWorld): After {
   }
   if (turns.world !== post.world) {
     return "world";
-  }
-  if (view.walk?.isHome === true) {
-    return "walking";
   }
   if (!isOnSpot(turns)) {
     return "off";
@@ -519,7 +516,6 @@ function walks(world: World, to: Spot): World {
           to,
           since: world.life.now,
           takes: Math.max(0.1, Math.hypot(to.x - from.x, to.z - from.z) / PACE),
-          isHome: false,
         },
       });
 }
@@ -1131,15 +1127,8 @@ export function viewTick(world: World, before: World): World {
     });
   }
   const { walk } = view;
-  if (walk?.isHome === true && bot?.state !== "online") {
-    // It was stopped or taken on the way: it stands where it had got to.
-    const at = walkedTo(walk, now);
-    next = withView(
-      withTurns(next, (turns) => ({ ...turns, at })),
-      { walk: null },
-    );
-  } else if (walk !== null && now >= walk.since + walk.takes) {
-    next = withView(walk.isHome ? withTurns(next, putBack) : next, { walk: null });
+  if (walk !== null && now >= walk.since + walk.takes) {
+    next = withView(next, { walk: null });
   }
   if (bot?.turns?.world !== was?.turns?.world) {
     next = withView(next, { changingUntil: now + LASTS.changing });

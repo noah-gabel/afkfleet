@@ -1,6 +1,6 @@
 // Goes through the app step by step and takes pictures on the way: `node scripts/walk.mjs "who=user&w=1100" <step>…`.
-// A step is `n:name` or `n:name:2` (a part's name, and which of them), `b:words` (a button in front), `l:words` (the last such one), `o:words` (outside
-// the app), `m:words` ("Make it happen"), `t:text`, `k:Key`, `w:ms` or `s:name` (a picture into target/shots/walk).
+// A step is `n:name` or `n:name::2` (a part's name, and which of them), `b:words` (a button in front), `l:words` (the last such one), `o:words` (outside
+// the app), `m:words` ("Make it happen"), `t:text`, `k:Key`, `w:ms`, `h:data=failed` (another choice in the address) or `s:name` (a picture into target/shots/walk).
 // At the end it says what can be pressed. `FILE=friends` takes the friends' file.
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -29,6 +29,11 @@ for (const step of steps) {
       await page.locator('[data-slot="make-it-happen"]').getByRole("button", { name: what }).first().click(quick);
     } else if (is === "l") await app(page).getByRole("button", { name: what }).filter({ visible: true }).last().click(quick);
     else if (is === "t") await page.keyboard.type(what);
+    else if (is === "h") await page.evaluate((more) => {
+const all = new URLSearchParams(location.hash.slice(1));
+      for (const [key, value] of new URLSearchParams(more)) all.set(key, value);
+      location.hash = all.toString();
+    }, what);
     else if (is === "k") await page.keyboard.press(what);
     else if (is === "w") await page.waitForTimeout(Number(what));
     else if (is === "s") await app(page).screenshot({ path: join(out, `${what}.png`) });
