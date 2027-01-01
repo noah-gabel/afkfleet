@@ -81,12 +81,15 @@ final class Shifts implements Consumer<Runnable> {
         this.done = done;
         this.session.batch = this;
         this.session.later(2, this::go); // the rest of the tick's clicks is on its way
-        this.session.later(Session.PATIENCE_MS, () -> {
-            if (!this.over) { // the bot has stopped waiting: nothing goes out behind its back
-                this.session.refuse(this.session.answers.sent());
-                this.end();
-            }
-        });
+        this.session.later(Session.PATIENCE_MS, this::leaves); // the bot has stopped waiting: nothing goes out behind its back
+    }
+
+    /** It's over, whatever was still to go. */
+    void leaves() {
+        if (!this.over) {
+            this.session.refuse(this.session.answers.sent());
+            this.end();
+        }
     }
 
     /** How many stacks are still to go. */

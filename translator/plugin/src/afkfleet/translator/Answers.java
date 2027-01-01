@@ -13,6 +13,7 @@ import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ServerboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
+import net.raphimc.viabedrock.protocol.data.enums.Dimension;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.CommandOriginType;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ModalFormCancelReason;
 import net.raphimc.viabedrock.protocol.model.CommandOriginData;
@@ -92,6 +93,8 @@ final class Answers {
     private Boolean answers;
     /** How many worlds the bot was in. */
     private int worlds;
+    /** The bot has just come into one: nothing is asked until the distance is tried, as the statistics may close a menu. */
+    private boolean moving;
     private int retries;
     private boolean soon;
 
@@ -126,7 +129,7 @@ final class Answers {
             wrapper.cancel();
             final Session session = Session.of(wrapper.user());
             final int ask = ++session.asks;
-            session.act(done -> {
+            session.question(done -> {
                 session.answers.owe(ask);
                 done.run();
             });
@@ -253,7 +256,7 @@ final class Answers {
 
     /** Asks for what waits, if nothing is asked yet. */
     void ask() {
-        if (this.waiting.isEmpty()) {
+        if (this.waiting.isEmpty() || this.moving) {
             return;
         }
         if (this.byDistance()) {
@@ -432,12 +435,23 @@ final class Answers {
         this.tryLater(time + 1);
     }
 
-    /** The bot is in another world, and behind a proxy maybe on another server. */
+    /**
+     * The bot is put into another world: on the same server, or behind a proxy on another one, which look the same.
+     * The agent hears of it before anything of the new world. An address to go to isn't in this packet, but in one of
+     * its own ({@link Transfers}), which ends the connection.
+     */
     static PacketHandler world(final PacketHandler before) {
         return wrapper -> {
-            final Answers answers = Session.of(wrapper.user()).answers;
+            final Session session = Session.of(wrapper.user());
+            final int world = wrapper.passthrough(BedrockTypes.VAR_INT);
+            if (world < 0 || world >= Dimension.values().length) {
+                throw new IllegalArgumentException("no such world");
+            }
+            wrapper.resetReader();
+            Talk.moves(session.user);
             before.handle(wrapper);
-            answers.worldChanged();
+            session.answers.worldChanged();
+            session.leaves();
         };
     }
 
@@ -452,9 +466,11 @@ final class Answers {
         this.forms.forEach(old -> old.acts = 0);
         this.form = null;
         this.know(null);
+        this.moving = true;
         final int world = ++this.worlds;
         this.session.later(MOVED_MS, () -> {
             if (world == this.worlds) {
+                this.moving = false;
                 this.tryFirst();
             }
         });
@@ -517,7 +533,7 @@ final class Answers {
     // --- The statistics ---------------------------------------------------------------------------
 
     private void askForStatistics() {
-        if (this.form != null || this.forms.size() == FORMS) {
+        if (this.moving || this.form != null || this.forms.size() == FORMS) {
             return;
         }
         final Form asked = new Form();

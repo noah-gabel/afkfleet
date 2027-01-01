@@ -28,6 +28,9 @@ final class Session implements StorableObject {
     record Expected(HashedItem item, int ask) {
     }
 
+    private record Act(Consumer<Runnable> does, boolean question) {
+    }
+
     final UserConnection user;
     /** The last content's number: a whole content has a new one. */
     int revision;
@@ -44,7 +47,7 @@ final class Session implements StorableObject {
     /** The slots the server changed while an answer was still to come: the bot is told with it. */
     final Set<Integer> changed = new HashSet<>();
     /** The bot's acts, in its order: the next one starts when the one before is done. */
-    private final Deque<Consumer<Runnable>> acts = new ArrayDeque<>();
+    private final Deque<Act> acts = new ArrayDeque<>();
     /** The one that came last. */
     Consumer<Runnable> last;
     /** How many clicks a tick may take, as the agent said last. 0: it said nothing of it. */
@@ -127,9 +130,27 @@ final class Session implements StorableObject {
 
     /** Puts an act at the queue's end. It calls its `done` within {@link #PATIENCE_MS}, once or more often. */
     void act(final Consumer<Runnable> act) {
-        this.last = act;
+        this.act(new Act(act, false));
+    }
+
+    /** One of the bot's questions, which gets its answer whatever becomes of the acts before it. */
+    void question(final Consumer<Runnable> question) {
+        this.act(new Act(question, true));
+    }
+
+    private void act(final Act act) {
+        this.last = act.does();
         this.acts.add(act);
         this.next();
+    }
+
+    /** The bot is put into another world, maybe on another server. What still waits was meant for this one, and never goes out. */
+    void leaves() {
+        this.acts.removeIf(act -> !act.question());
+        this.last = null;
+        if (this.batch != null) {
+            this.batch.leaves();
+        }
     }
 
     private void next() {
@@ -143,7 +164,7 @@ final class Session implements StorableObject {
                     this.next();
                 }
             };
-            this.acts.poll().accept(done);
+            this.acts.poll().does().accept(done);
         }
     }
 }

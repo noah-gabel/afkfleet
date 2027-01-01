@@ -3,6 +3,8 @@ package afkfleet.translator;
 import java.util.List;
 import java.util.Map;
 
+import com.viaversion.viaversion.exception.InformativeException;
+import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.PlayerActionAction;
 import afkfleet.translator.Play.Stack;
 
@@ -401,6 +403,101 @@ final class AnswersTests {
             play.passes(1000);
             play.follows();
             same(1, play.answers());
+        });
+        test("what waits in the queue is thrown away at a move", () -> {
+            final Play play = Play.answering();
+            final Stack one = play.diamonds(64);
+            final Stack two = play.diamonds(64);
+            play.gives(Map.of(0, play.gold(5), 9, one, 10, two));
+            play.opens(Map.of());
+            play.shifts(27, 0, one);
+            play.shifts(28, 1, two);
+            play.drops(PlayerActionAction.DROP_ITEM);
+            play.takes(54, play.gold(5));
+            play.passes(10);
+            same(List.of("-1: take 64 own 9 > cursor 0", "asks for 10"), play.sent());
+            play.moves(1);
+            play.follows();
+            play.passes(1000);
+            play.follows();
+            play.passes(10_000);
+            same(List.of("closes 5"), play.sent().stream().filter(line -> !line.startsWith("asks for")).toList());
+            play.opens(Map.of(0, one)); // and there the bot goes on
+            play.takes(0, one);
+            same(List.of("-3: take 64 menu 0 > cursor 0"), play.sent());
+        });
+        test("each question that was out still gets its answer", () -> {
+            final Play play = Play.answering();
+            final Stack stack = play.diamonds(64);
+            play.gives(Map.of(9, stack));
+            play.line("one");
+            play.asks();
+            play.opens(Map.of());
+            play.shifts(27, 0, stack);
+            play.asks();
+            play.asks();
+            play.passes(10);
+            same(0, play.answers());
+            play.moves(1);
+            play.passes(1000);
+            play.follows();
+            play.passes(1000);
+            play.follows();
+            same(3, play.answers());
+        });
+        test("the agent is told before the new world", () -> {
+            final Play play = Play.answering();
+            play.opens(Map.of());
+            play.told();
+            play.moves(1);
+            final List<String> told = play.told();
+            same("tells 04", told.get(0));
+            same(true, told.contains("RESPAWN"));
+            same(1L, told.stream().filter("tells 04"::equals).count());
+            play.moves(0); // a move into the same kind of world is two of them
+            same("tells 04", play.told().get(0));
+        });
+        test("a move is no transfer, and a transfer is no move", () -> {
+            final Play moved = Play.answering();
+            moved.moves(1);
+            same(false, moved.told().contains("DISCONNECT"));
+            final Play sent = Play.answering();
+            sent.from(ClientboundBedrockPackets.TRANSFER, packet -> {
+                Game.string(packet, "mc.example.com");
+                packet.writeShortLE(19132).writeBoolean(true);
+            });
+            same(List.of("DISCONNECT"), sent.told());
+        });
+        test("a move to no world that there is ends the connection, and is told to nobody", () -> {
+            for (final int world : new int[] {-1, 3, Integer.MAX_VALUE}) {
+                final Play play = Play.answering();
+                String fault = "none";
+                try {
+                    play.moves(world);
+                } catch (final InformativeException none) {
+                    fault = "a fault";
+                }
+                same("a fault", fault);
+                same(List.of(), play.told());
+            }
+        });
+        test("right after a move no question closes the bot's new menu", () -> {
+            final Play play = Play.silent();
+            play.moves(1);
+            final Stack stack = play.diamonds(64);
+            play.opens(Map.of(0, stack));
+            play.sent();
+            play.takes(0, stack);
+            play.asks();
+            play.passes(990);
+            same(List.of("-1: take 64 menu 0 > cursor 0"), play.sent());
+            play.passes(10);
+            same(List.of("asks for 5"), play.sent());
+            play.follows(); // that may still be what an old question got
+            play.passes(1000);
+            play.follows();
+            same(1, play.answers());
+            same(false, play.sent().contains(STATISTICS));
         });
     }
 }
