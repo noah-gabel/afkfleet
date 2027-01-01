@@ -37,7 +37,7 @@ copied() {
 	keeper sh "$here/copied.sh" "$out/read" "$@"
 }
 squeezed() {
-	LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C tr -c -d 'a-z0-9\n'
+	LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -c -d 'a-z0-9\n'
 }
 # The warnings of libraries that the keeper has no name for, sorted, and masked: a build's log is public. A line with
 # anything planted in it, in whatever case and colours, keeps no word. In the others only plain words stay, and # is
