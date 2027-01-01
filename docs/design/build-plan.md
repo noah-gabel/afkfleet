@@ -1,6 +1,6 @@
 # The plan for building the new interface
 
-- **Status:** proposed on 2027-01-01. Merging this file is the user's go. The Build session builds it, and moves what it starts into `Plan.md`.
+- **Status:** approved: the user merged it on 2027-01-01 (#249), and their friends' test changed nothing. The Build session builds it, and moves what it starts into `Plan.md`.
 - **In total: 75 pull requests, in eight stages.** After number 21 the new interface replaces today's. Numbers 23 to 75 bring what today's app can't do yet, one thing at a time.
 - **What to build** is in [decisions.md](decisions.md), **what each screen needs** in [needs.md](needs.md), **where each part of today's app goes** in [from-todays-app.md](from-todays-app.md). This file only says in which order.
 - **Not counted:** what `Plan.md` has already planned for Bedrock (G1 and after) and for the live view's way to the app. It goes first where it touches the same files.
@@ -38,7 +38,7 @@
 | 8 | The Inventory room | What a bot carries, live, and each item's window | 7 |
 | 9 | The Job room, with today's modes as jobs | Change a bot's job; its timeline; for Admins the script's log and "What a bot sees" | 7 |
 | 10 | The Chat room, without kinds yet | Read and write in the new chat | 7 |
-| 11 | The Live view room | Watch through the bot's eyes, and the map | 7, the live view's way (`Plan.md`) |
+| 11 | The Live view room | Watch through the bot's eyes, and the map; a bot's owner sees who watches (`Plan.md`) | 7, the live view's way (`Plan.md`) |
 | 12 | Servers, for Admins | The fleet's servers, kick messages and player lines in windows | 5 |
 | 13 | Accounts: the short list and the account's window | Share a bot, sign in again, remove or leave | 5 |
 | 14 | Admin: people, invites, approvals | Invite and approve somebody | 5 |
@@ -167,18 +167,11 @@ Four lanes that share no files. **Inside a lane one at a time, except the screen
 | F | 45, 55, 65 | 56 to 61, 64 |
 | G | 63, 67, 73, 75 | 62, 66, 69 to 72, 74, 46, 34 |
 
-## What comes late because the friends' test could still change it
-What the friends find goes into this table and into the numbers named here. Nothing else waits for them.
+## What the friends' test changed: nothing
+The user's friends have tried the prototype. **They like the design and have no new points** (the user, 2027-01-01). So no number waits for them any more, and none changes: 6, 7, 19, 20, 32, 33, 40, 49, 50, 55 and 63 are built as they're designed.
 
-| Their task | Could change | So |
-|---|---|---|
-| 1, get in | 19, 20, 55 | The last screens before the switch |
-| 2, give a job | 32, 33, 40 | After the switch. What's under them (23 to 31, 39) stays the same |
-| 3, read the chat | 49, 50 | After the switch. 10 is only the plain chat |
-| 4, fix it | The sentences and buttons of 6 and 7 | Built early, with every sentence in one file, and put right before 21 |
-| 5, play as a bot | 63 | Nearly the last |
-
-**Safe to start now:** 1 to 5, 8, 9, 11 to 18, and everything in the lanes of the server, the agent and this PC. Jobs are made by Admins alone, so stage 7 waits for what the user finds and not for the friends.
+- **19 and 20 needn't come last** in stage 1. Each can start as soon as its "first" is there.
+- **The order of everything else stays:** it follows from what has to be there first.
 
 ## What only the user can do
 - Merge each pull request, and look at the new interface in `just dev-app` before number 21.
