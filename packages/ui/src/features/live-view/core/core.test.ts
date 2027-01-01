@@ -4,9 +4,11 @@ import { AIR, HIDDEN, MARKS, WHOLE_WITHIN } from "../form/caps";
 import type { Message } from "../form/message";
 import { SPOT_GROUND, SPOT_HIDDEN, SPOT_MISSING, SPOT_WALL, spotAt } from "../map/raster";
 import { UNKNOWN, UNSEEN } from "../mesh/quads";
+import { MAX_STATES } from "../pack/pack";
 import { farm } from "../testing/farm";
 import { MADE_UP, packFor, WITHOUT_A_JAR } from "../testing/packs";
 import { bounds, type Quad, quadsOf } from "../testing/quads";
+import { Random } from "../testing/random";
 import { there } from "../testing/there";
 import { CUBE, type MadeUpWorld, movesOf, tellWorld } from "../testing/world";
 import { Telling } from "../testing/writer";
@@ -27,11 +29,12 @@ class Page {
       if (message.kind === "sections") {
         const sections = this.turns.get(message.turn) ?? new Map<string, MadeSection>();
         this.turns.set(message.turn, sections);
-        for (const one of message.made) {
-          sections.set(one.key, one);
-        }
+        // In the order of `Eyes.sections`: what goes first, then what's made.
         for (const key of message.gone) {
           expect(sections.delete(key), `${key} went, and was never there`).toBe(true);
+        }
+        for (const one of message.made) {
+          sections.set(one.key, one);
         }
       } else if (message.kind === "show") {
         this.shown = message.turn;
@@ -272,6 +275,62 @@ describe("Core", () => {
   });
 
   describe("textures", () => {
+    it("sends no more pictures than the graphics card takes", () => {
+      const page = new Page(undefined, 4);
+      page.take(...tellWorld(plain(), new Telling(), MARKS));
+      page.dress(packFor(page.last("names")?.names ?? []));
+      page.work();
+      // The pack has nine.
+      expect(page.last("textures")).toMatchObject({ textures: "shown", count: 4 });
+      expect(page.last("textures")?.pixels).toEqual(
+        packFor(page.last("names")?.names ?? []).slice(-9 * 1024, -5 * 1024),
+      );
+    });
+
+    it("never takes a pack for the list of names it asked with for another list", () => {
+      const page = new Page();
+      // No game has so many names: after such a picture the list begins anew.
+      const names = [
+        { text: "minecraft:grass_block[snowy=false]", outline: [CUBE] },
+        ...Array.from({ length: MAX_STATES / 2 }, (_, n) => ({
+          text: `example:b${n}`,
+          outline: [],
+        })),
+      ];
+      const state = (_: number, y: number) =>
+        y < 16 ? "minecraft:grass_block[snowy=false]" : "air";
+      page.take(...tellWorld(plain({ names, state }), new Telling(1), MARKS));
+      page.work();
+      const old = page.last("names")?.names ?? [];
+      page.take(...tellWorld(plain(), new Telling(2), MARKS));
+      page.dress(packFor(old));
+      page.work();
+      expect(page.shown).toBe(2);
+      // It's asked for the new names, and until that's answered stone has no grass's picture.
+      expect(page.count("textures")).toBe(0);
+      expect(page.faces.every(({ quad }) => quad.picture === -1)).toBe(true);
+      expect(page.last("names")?.names).toEqual(["minecraft:stone", "minecraft:cow"]);
+      page.dress(packFor(page.last("names")?.names ?? []));
+      page.work();
+      expect(page.last("textures")?.textures).toBe("shown");
+      expect(page.faces.every(({ quad }) => quad.picture === 0)).toBe(true);
+    });
+
+    it("asks again for another jar while an answer is on its way, which then counts for nothing", () => {
+      const page = new Page();
+      page.take(...tellWorld(plain(), new Telling(), MARKS));
+      const names = page.last("names")?.names ?? [];
+      page.core.handle({ kind: "ask_again" });
+      // One question at a time: the first answer ends the first question.
+      expect(page.count("names")).toBe(1);
+      page.dress(packFor(names, WITHOUT_A_JAR));
+      expect(page.count("textures")).toBe(0);
+      expect(page.count("names")).toBe(2);
+      page.dress(packFor(names));
+      expect(page.last("textures")).toMatchObject({ textures: "shown", count: 9 });
+      expect(page.count("names")).toBe(2);
+    });
+
     it("asks for all names once, and for the longer list when more came meanwhile", () => {
       const page = new Page();
       const telling = new Telling();
@@ -637,6 +696,198 @@ describe("Core", () => {
       );
       expect(quads).toBeLessThanOrEqual(40_000);
       expect(page.faces.some(({ quad }) => quad.picture === UNKNOWN)).toBe(true);
+    });
+
+    /** How far each section is from the bot, the left-out ones and the ones that are shown. */
+    const farOf = (page: Page, { x, y, z }: MadeUpWorld["bot"], area: number) => {
+      const far = { shown: [] as number[], leftOut: [] as number[] };
+      for (let cx = -area; cx <= area; cx += 1) {
+        for (let cz = -area; cz <= area; cz += 1) {
+          const shown = page.sections.has(`${cx},0,${cz}`);
+          const way = (cx * 16 + 8 - x) ** 2 + (8 - y) ** 2 + (cz * 16 + 8 - z) ** 2;
+          far[shown ? "shown" : "leftOut"].push(way);
+        }
+      }
+      return far;
+    };
+
+    /** Makes everything anew, which changes nothing if all of it was up to date. */
+    const upToDate = (page: Page) => {
+      const before = new Map(page.sections);
+      page.core.handle({ kind: "reach", chunks: 2 });
+      page.work();
+      expect([...page.sections.keys()].sort()).toEqual([...before.keys()].sort());
+      for (const [key, { solid }] of page.sections) {
+        // By hand: `toEqual` takes seconds for so many numbers.
+        const was = before.get(key)?.solid;
+        expect(solid.length, key).toBe(was?.length);
+        expect(
+          solid.findIndex((number, n) => number !== was?.[n]),
+          key,
+        ).toBe(-1);
+      }
+    };
+
+    it("lets none go for another that's as near", () => {
+      const page = new Page(40_000);
+      page.take(...tellWorld(board(16), new Telling(), MARKS));
+      page.work();
+      // The four beside the bot's are all as near, and not all of them have room.
+      const gone = page.heard.flatMap((one) => (one.kind === "sections" ? one.gone : []));
+      expect(gone).toEqual([]);
+      upToDate(page);
+    });
+
+    it("leaves out the farthest when one beside the bot is made anew, never that one", () => {
+      const page = new Page(40_000);
+      const telling = new Telling();
+      page.take(...tellWorld(board(16), telling, MARKS));
+      page.work();
+      const first = [...page.sections.keys()];
+      // All beside the bot goes, so that there's room for a farther one; and then it comes back.
+      page.take(telling.tell({ kind: "chunk", at: { x: 0, z: 0 }, sections: [] }));
+      page.work();
+      expect([...page.sections.keys()].filter((key) => !first.includes(key))).not.toEqual([]);
+      const cells = Array.from({ length: 4096 }, (_, cell): [number, number] => [cell, MARKS]);
+      const odd = ([cell]: [number, number]) => ((cell >> 8) + (cell >> 4) + cell) & 1;
+      page.take(telling.tell(change(0, cells.filter(odd))));
+      page.work();
+      const { shown, leftOut } = farOf(page, board(16).bot, 1);
+      expect(Math.max(...shown)).toBeLessThanOrEqual(Math.min(...leftOut));
+      expect(page.sections.has("0,0,0")).toBe(true);
+      upToDate(page);
+    });
+
+    it("shows what the bot walks to, and leaves out what it walks away from", () => {
+      const page = new Page(40_000);
+      const telling = new Telling();
+      const world = board(16);
+      page.take(...tellWorld(world, telling, MARKS));
+      page.work();
+      for (const [x, z] of [
+        [-8, -8],
+        [24, -8],
+        [24, 24],
+        [-15, 31],
+      ] as const) {
+        const bot = { ...world.bot, x, z };
+        page.take(telling.tell(movesOf({ bot, entities: [] })));
+        page.work();
+        const { shown, leftOut } = farOf(page, bot, 1);
+        expect(shown.length).toBeGreaterThan(2);
+        expect(Math.max(...shown)).toBeLessThanOrEqual(Math.min(...leftOut));
+        expect(page.last("standing")?.leftOut.sections).toBe(leftOut.length);
+        upToDate(page);
+      }
+    });
+
+    /** Every other block of a chunk's lowest section, or none but the first. */
+    const filled = (x: number, z: number, full: boolean) => {
+      const cells = Array.from({ length: 4096 }, (_, cell) => cell);
+      const odd = (cell: number) => ((cell >> 8) + (cell >> 4) + cell) & 1;
+      const codes = cells.map((cell) => ((full ? odd(cell) : cell === 0) ? MARKS : AIR));
+      const now = { cells: Uint16Array.from(cells), codes: Uint16Array.from(codes) };
+      return { chunk: { x, z }, y: 0, now };
+    };
+
+    it("tells of none that came and went in one turn of work", () => {
+      // Beside the bot's stands N; M is farther, and Z, beside N, the farthest. M grows, so that Z
+      // goes; then N borders on something unknown and grows, so that M goes.
+      const [n, m, z] = ["1,0,0", "-1,0,0", "1,0,1"];
+      const state = (x: number, y: number, z: number) => {
+        const [cx, cz] = [x >> 4, z >> 4];
+        const full = (cx === 1 && cz >= 0) || (cx === 0 && cz === 0);
+        const only = x === -16 && y === 0 && z === 0;
+        return only || (full && (x + y + z) & 1) ? "minecraft:stone" : "air";
+      };
+      const world = plain({ sections: 1, state, bot: { ...plain().bot, x: 9 } });
+      const grows: Message = { kind: "changes", changes: [filled(-1, 0, true)] };
+      const open = (most?: number) => {
+        const page = new Page(most);
+        const telling = new Telling();
+        page.take(...tellWorld(world, telling, MARKS));
+        page.work();
+        expect([...page.sections.keys()].sort()).toEqual([m, "0,0,0", n, z].sort());
+        page.take(telling.tell(grows));
+        return page;
+      };
+      const roomy = open();
+      roomy.work();
+      const faces = (key: string) => there(roomy.sections.get(key)).solid.length / 32;
+      // Room for all of it but the farthest, and for no face more.
+      const page = open(faces(n) + faces(m) + faces("0,0,0"));
+      const before = page.count("sections");
+      page.core.work(1);
+      expect(page.count("sections")).toBe(before + 1);
+      const shown = ["0,0,0", n, m, z].map((key) => page.sections.has(key));
+      expect(shown).toEqual([true, true, false, false]);
+      expect(page.last("standing")?.leftOut.sections).toBe(2);
+    });
+
+    it("tries what it left out again only when the agent told something more", () => {
+      const page = new Page(40_000);
+      const telling = new Telling();
+      page.take(...tellWorld(board(16), telling, MARKS));
+      page.work();
+      page.take(telling.tell({ kind: "changes", changes: [filled(0, 0, false)] }));
+      page.work();
+      const around = [...page.sections.keys()].filter((key) => key !== "0,0,0");
+      expect(around).toHaveLength(3);
+      const shown = () => around.filter((key) => page.sections.has(key)).length;
+      // The bot's is full again, and the three beside it are nearly empty from now on. One goes for
+      // the bot's all the same: who goes is settled by what's shown, so that it always ends.
+      const changes = around.map((key) => {
+        const [x = 0, , z = 0] = key.split(",").map(Number);
+        return filled(x, z, false);
+      });
+      page.take(telling.tell({ kind: "changes", changes: [filled(0, 0, true), ...changes] }));
+      page.work();
+      expect([page.sections.has("0,0,0"), shown()]).toEqual([true, 2]);
+      page.take(telling.tell(movesOf({ bot: { ...board(16).bot, yaw: 9 }, entities: [] })));
+      page.work();
+      expect([page.sections.has("0,0,0"), shown()]).toEqual([true, 3]);
+    });
+
+    it("holds its bound and ends, whatever changes and wherever the bot goes", () => {
+      const random = new Random(7);
+      const page = new Page(20_000);
+      const telling = new Telling();
+      const world = board(16);
+      page.take(...tellWorld(world, telling, MARKS));
+      page.work();
+      for (let n = 0; n < 40; n += 1) {
+        if (random.chance(0.5)) {
+          const bot = { ...world.bot, x: random.from(-16, 31), z: random.from(-16, 31) };
+          page.take(telling.tell(movesOf({ bot, entities: [] })));
+        } else {
+          const code = random.chance(0.5) ? AIR : MARKS;
+          const cells = new Map(
+            Array.from({ length: random.from(1, 900) }, () => [random.below(4096), code] as const),
+          );
+          const chunk = { x: random.from(-1, 1), z: random.from(-1, 1) };
+          const sorted = [...cells].sort(([one], [other]) => one - other);
+          const now = {
+            cells: Uint16Array.from(sorted, ([cell]) => cell),
+            codes: Uint16Array.from(sorted, ([, one]) => one),
+          };
+          page.take(telling.tell({ kind: "changes", changes: [{ chunk, y: 0, now }] }));
+        }
+        let slices = 0;
+        // Now one section a turn, now all at once.
+        const until = random.chance(0.5) ? 0 : 1;
+        while (page.core.work(until) && slices < 500) {
+          slices += 1;
+        }
+        expect(slices).toBeLessThan(500);
+        const quads = [...page.sections.values()].reduce(
+          (sum, { solid }) => sum + solid.length / 32,
+          0,
+        );
+        expect(quads).toBeLessThanOrEqual(20_000);
+        const empty = page.last("standing")?.leftOut.sections ?? 0;
+        expect(page.sections.size + empty).toBe(9);
+      }
+      expect(page.standing).toBe("current");
     });
 
     it("shows it once there's room again", () => {

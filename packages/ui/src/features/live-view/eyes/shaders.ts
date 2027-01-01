@@ -15,7 +15,8 @@ void main() {
   at = vec2(paint.xy) / 1024.0;
   picture = place.w;
   tint = vec4(paint.z & 255, (paint.z >> 8) & 255, paint.w & 255, (paint.w >> 8) & 255) / 255.0;
-  // Where it is in the world, for the looks of what's no block: they go on from section to section.
+  // Where it is from a section's corner near the bot, for the looks of what's no block: they go on
+  // from section to section.
   spot = (modelMatrix * vec4(corner, 1.0)).xyz;
   vec4 seen = modelViewMatrix * vec4(corner, 1.0);
   far = length(seen.xyz);

@@ -1,5 +1,10 @@
 // The bot's eyes, drawn with three.js (ADR-0078). Only this folder knows it, and it's loaded when a
 // view is opened. It draws when it's told to, never by itself.
+//
+// **The graphics card counts from a corner near the bot, never from the world's middle:** its
+// numbers have 32 bits, and near the world's border those know only every second block. Sections
+// stand where they do in the world, in a group that's moved back by that corner; everything else
+// gets its place from there before it's handed on.
 import {
   BoxGeometry,
   BufferAttribute,
@@ -53,9 +58,20 @@ const NEAREST = 0.1;
 const FARTHEST = 200;
 /** What one sees through is drawn from this much on. */
 const THIN = 0.01;
-/** A section's middle, and how far its corners are from it. */
+/** A section's length in blocks, its middle, and how far its corners are from it. */
+const SECTION = 16;
 const MIDDLE = new Vector3(8, 8, 8);
 const AROUND = 14;
+
+/** The corners of every quad there can be in a section: 0 1 2, 0 2 3, and so on. */
+function cornersOfQuads(): BufferAttribute {
+  const corners = new Uint32Array(MAX_SECTION_QUADS * 6);
+  const turns = [0, 1, 2, 0, 2, 3] as const;
+  for (let n = 0; n < corners.length; n += 1) {
+    corners[n] = Math.floor(n / 6) * 4 + (turns[(n % 6) as 0] ?? 0);
+  }
+  return new BufferAttribute(corners, 1);
+}
 
 /** What the development page shows, and a test asks. */
 export interface EyesInfo {
@@ -101,12 +117,18 @@ export class Eyes {
   private readonly boxes: InstancedMesh<BoxGeometry, ShaderMaterial>;
   private readonly boxTones = new InstancedBufferAttribute(new Float32Array(3 * MAX_ENTITIES), 3);
   private readonly labels = new Labels();
-  /** All pictures' sections. */
+  /** All pictures' sections, at their places in the world. */
   private readonly blocks = new Group();
+  /** The corner the card counts from: whole sections, so that what goes on over them stays. */
+  private readonly origin = new Vector3();
   private readonly turns = new Map<number, Turn>();
   private shown = 0;
-  /** 0 1 2, 0 2 3 for every quad: one list all sections share, as long as the longest needs. */
-  private corners = new BufferAttribute(new Uint32Array(0), 1);
+  /**
+   * One list that all sections share, 1.5 MB. three.js frees a geometry's list with the geometry,
+   * whoever else goes by it. So it's the sky's, which is there as long as the eyes are, and a
+   * section gives it back before it goes.
+   */
+  private readonly corners = cornersOfQuads();
   private ink: Ink | undefined;
   private size = { width: 0, height: 0, ratio: 0 };
   private drawn = 0;
@@ -200,7 +222,7 @@ export class Eyes {
         .filter(({ quads }) => quads.length > 0)
         .map(({ quads, material }) => {
           const mesh = new Mesh(this.geometry(quads), material);
-          mesh.position.set(section.x * 16, section.y * 16, section.z * 16);
+          mesh.position.set(section.x, section.y, section.z).multiplyScalar(SECTION);
           mesh.matrixAutoUpdate = false;
           mesh.updateMatrix();
           turn.group.add(mesh);
@@ -213,6 +235,7 @@ export class Eyes {
   private drop(turn: Turn, key: string): void {
     for (const mesh of turn.meshes.get(key) ?? []) {
       turn.group.remove(mesh);
+      mesh.geometry.setIndex(null);
       mesh.geometry.dispose();
     }
     turn.meshes.delete(key);
@@ -239,15 +262,6 @@ export class Eyes {
 
   private geometry(quads: Int16Array<ArrayBuffer>): BufferGeometry {
     const count = quads.length / (4 * CORNER);
-    if (this.corners.count < count * 6) {
-      const room = Math.min(MAX_SECTION_QUADS, Math.max(4096, count * 2));
-      const corners = new Uint32Array(room * 6);
-      for (let quad = 0; quad < room; quad += 1) {
-        const at = quad * 4;
-        corners.set([at, at + 1, at + 2, at, at + 2, at + 3], quad * 6);
-      }
-      this.corners = new BufferAttribute(corners, 1);
-    }
     const buffer = new InterleavedBuffer(quads, CORNER);
     const geometry = new BufferGeometry();
     for (const [name, offset] of [
@@ -287,6 +301,9 @@ export class Eyes {
     const geometry = new BufferGeometry();
     const all = new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]);
     geometry.setAttribute("position", new BufferAttribute(all, 3));
+    // Its one triangle is the list's first, 0 1 2.
+    geometry.setIndex(this.corners);
+    geometry.setDrawRange(0, 3);
     const sky = new Mesh(
       geometry,
       new ShaderMaterial({
@@ -319,12 +336,21 @@ export class Eyes {
     this.below.value = (seen ? this.tones.unknown : this.coverOf(covered)).value;
     if (moment !== undefined) {
       const { bot, look } = moment;
-      this.camera.position.set(bot.x, bot.y + moment.eyes, bot.z);
+      const { origin } = this;
+      origin.set(bot.x, bot.y, bot.z).divideScalar(SECTION).floor().multiplyScalar(SECTION);
+      this.blocks.position.copy(origin).negate();
+      const entities = moment.entities.map((one) => ({
+        ...one,
+        x: one.x - origin.x,
+        y: one.y - origin.y,
+        z: one.z - origin.z,
+      }));
+      this.camera.position.set(bot.x, bot.y + moment.eyes, bot.z).sub(origin);
       // The game's 0 looks south, and its numbers grow to the west; here 0 looks north.
       this.camera.rotation.y = Math.PI - radians(look.yaw);
       this.camera.rotation.x = -radians(look.pitch);
-      this.place(moment.entities);
-      this.labels.place(moment.entities, this.camera, { width, height });
+      this.place(entities);
+      this.labels.place(entities, this.camera, { width, height });
     }
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
@@ -352,6 +378,7 @@ export class Eyes {
   private readonly spot = new Vector3();
   private readonly extent = new Vector3();
 
+  /** Puts a box where each of them is, counted from the origin. */
   private place(entities: readonly SceneEntity[]): void {
     const { ink, boxes } = this;
     const all = ink === undefined ? [] : entities.slice(0, MAX_ENTITIES);

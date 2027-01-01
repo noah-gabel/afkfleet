@@ -238,6 +238,28 @@ describe("MapCanvas", () => {
     ).toEqual({ at: [0, 0, 320, 320], moved: false });
   });
 
+  it("is zoomed by turns of a wheel that are as small as a touchpad's", () => {
+    const TURNED = 1.0015;
+    const turnedBy = (...turns: number[]) => {
+      const { strokes, canvas } = drawn(mapOf(SPOT_GROUND), moment([]), {
+        large: true,
+        first: (one) => {
+          for (const pixels of turns) {
+            one.zoom(TURNED ** pixels);
+          }
+        },
+      });
+      return { wide: blocksAt(strokes)?.[2] ?? 0, moved: canvas.moved };
+    };
+    const slowly = (pixels: number, count: number) => Array<number>(count).fill(pixels);
+    const closer = turnedBy(...slowly(1, 300));
+    expect(closer.wide).toBeCloseTo(320 * TURNED ** 300, 3);
+    expect(closer.moved).toBe(true);
+    expect(turnedBy(...slowly(-6, 50)).wide).toBeCloseTo(320 / TURNED ** 300, 3);
+    // As far back as it went: it goes with the bot again.
+    expect(turnedBy(...slowly(6, 50), ...slowly(-6, 50))).toEqual({ wide: 320, moved: false });
+  });
+
   it("makes its blocks only once while the marks and the bot move", () => {
     const { strokes, canvas } = drawn(mapOf(SPOT_GROUND), moment([]));
     const images = () => strokes.filter(({ call }) => call === "putImageData").length;

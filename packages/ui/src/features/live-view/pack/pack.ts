@@ -239,9 +239,9 @@ export class Pack {
     return [this.bytes[at] ?? 0, this.bytes[at + 1] ?? 0, this.bytes[at + 2] ?? 0];
   }
 
-  /** All pictures' pixels, one picture behind the other, in a buffer of their own. */
-  pixels(): Uint8Array<ArrayBuffer> {
-    return this.bytes.slice(this.picturesAt);
+  /** The first pictures' pixels, one picture behind the other, in a buffer of their own. */
+  pixels(pictures: number): Uint8Array<ArrayBuffer> {
+    return this.bytes.slice(this.picturesAt, this.picturesAt + pictures * PICTURE);
   }
 
   /** What a picture looks like from far away: the colour its covering pixels have on average. */

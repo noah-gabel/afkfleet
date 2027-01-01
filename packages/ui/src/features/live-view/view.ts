@@ -23,6 +23,8 @@ const ratioNow = () => Math.min(FINEST, Math.max(1, globalThis.devicePixelRatio 
 
 const CALM = "(prefers-reduced-motion: reduce)";
 
+const SILENT: LiveViewState["picture"] = { kind: "silent" };
+
 /** Where the two canvases go. */
 export interface Places {
   readonly eyes: HTMLElement;
@@ -102,6 +104,8 @@ export class View {
   private readonly watching: Watching;
   private window: boolean | undefined;
   private silence: ReturnType<typeof setTimeout> | undefined;
+  /** The agent's next word is late. Only the agent ends that, never what the core makes. */
+  private silent = false;
   private lost = false;
   private covered = false;
   private away = false;
@@ -297,7 +301,7 @@ export class View {
     switch (message.kind) {
       case "standing":
         this.told = message.picture;
-        this.become({ picture: message.picture, leftOut: message.leftOut });
+        this.become({ picture: this.pictureNow(), leftOut: message.leftOut });
         break;
       case "names":
         this.fetch(message.names);
@@ -369,15 +373,19 @@ export class View {
   /** A message came: the next is due soon. */
   private listen(): void {
     clearTimeout(this.silence);
-    if (this.state.picture.kind === "silent") {
-      this.become({ picture: this.told });
-    }
+    this.silent = false;
+    this.become({ picture: this.pictureNow() });
     this.silence = setTimeout(() => {
-      const { kind } = this.told;
-      if (kind === "current" || kind === "building" || kind === "renewing") {
-        this.become({ picture: { kind: "silent" } });
-      }
+      this.silent = true;
+      this.become({ picture: this.pictureNow() });
     }, SILENT_AFTER);
+  }
+
+  /** How the picture stands by the core's word, unless the agent's silence says more. */
+  private pictureNow(): LiveViewState["picture"] {
+    const { kind } = this.told;
+    const fresh = kind === "current" || kind === "building" || kind === "renewing";
+    return this.silent && fresh ? SILENT : this.told;
   }
 
   private become(change: Partial<LiveViewState>): void {

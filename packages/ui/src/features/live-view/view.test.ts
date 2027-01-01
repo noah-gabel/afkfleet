@@ -295,6 +295,22 @@ describe("View", () => {
       expect(state()?.picture.kind).toBe("current");
     });
 
+    it("is silent however much the core makes by itself, until the agent is heard again", async () => {
+      const { view, says, state } = opened();
+      view.take(Uint8Array.of(1));
+      says(standing("current"));
+      await vi.advanceTimersByTimeAsync(SILENT_AFTER);
+      // Another jar's pack came, so all of it is made anew.
+      says(standing("renewing"));
+      expect(state()?.picture.kind).toBe("silent");
+      says(standing("current"));
+      expect(state()?.picture.kind).toBe("silent");
+      await vi.advanceTimersByTimeAsync(5 * SILENT_AFTER);
+      expect(state()?.picture.kind).toBe("silent");
+      view.take(Uint8Array.of(1));
+      expect(state()?.picture.kind).toBe("current");
+    });
+
     it("stays behind however long nothing comes: that says more than silence", async () => {
       const { view, says, state } = opened();
       view.take(Uint8Array.of(1));

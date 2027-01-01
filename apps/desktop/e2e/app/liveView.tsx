@@ -27,7 +27,11 @@ import { Telling } from "../../../../packages/ui/src/features/live-view/testing/
 import type { ViewInfo } from "../../../../packages/ui/src/features/live-view/view";
 import { LIVE_VIEW_HOOK } from "./marker";
 
-/** `far` is the farm again, where a bot's base might be. */
+/**
+ * Where `far` is: the farm again, in the last chunks before the world's border. A number of 32 bits
+ * knows only every second block there.
+ */
+const FAR = [29_999_936, 640, -29_999_936] as const;
 const WORLDS = ["farm", "far", "hills", "terrain", "golden"] as const;
 type WorldName = (typeof WORLDS)[number];
 
@@ -35,10 +39,10 @@ const madeUp = (world: WorldName): MadeUpWorld =>
   world === "terrain" || world === "hills"
     ? terrain(world === "terrain")
     : world === "far"
-      ? shifted(farm(MARKS), [48_221, 645, -70_422])
+      ? shifted(farm(MARKS), FAR)
       : farm(MARKS);
 
-/** What a spec does with the page. */
+/** What a spec does with the page. Every place in it is the farm's, also where that's far away. */
 export interface LiveViewHook {
   /** Every state so far, the newest last. */
   readonly states: LiveViewState[];
@@ -54,6 +58,8 @@ export interface LiveViewHook {
   move(bot: Partial<Bot>, jumped?: boolean): void;
   /** Tells that a block of the farm is gone. */
   dig(x: number, y: number, z: number): void;
+  /** Puts a stone into the farm and takes it away, in turn, and draws after each time. */
+  rebuild(times: number): Promise<void>;
   /** Tells a message that never arrives. */
   lose(): void;
   /** Tells another release's message. */
@@ -96,6 +102,8 @@ class Agent implements LiveViewHook {
   private picture = 0;
   private telling = new Telling();
   private world: MadeUpWorld = farm(MARKS);
+  /** Where the farm is that was played last. */
+  private from: readonly [number, number, number] = [0, 0, 0];
   private readonly prepared = new Map<WorldName, Uint8Array[]>();
 
   info() {
@@ -114,10 +122,13 @@ class Agent implements LiveViewHook {
     this.picture += 1;
     this.telling = new Telling(this.picture);
     this.world = madeUp(world);
+    this.from = world === "far" ? FAR : [0, 0, 0];
+    const [dx, , dz] = this.from;
+    const gone = without.map(([x, z]) => [x + dx / 16, z + dz / 16] as const);
     const messages =
       world === "golden"
         ? STORY.map(([, bytes]) => bytes)
-        : tellWorld({ ...this.world, without }, this.telling, MARKS);
+        : tellWorld({ ...this.world, without: gone }, this.telling, MARKS);
     this.prepared.set(world, messages);
     return messages.reduce((sum, { length }) => sum + length, 0);
   }
@@ -134,17 +145,36 @@ class Agent implements LiveViewHook {
   }
 
   move(bot: Partial<Bot>, jumped = false): void {
-    this.world = { ...this.world, bot: { ...this.world.bot, ...bot } };
+    const [dx, dy, dz] = this.from;
+    const was = this.world.bot;
+    const { x = was.x - dx, y = was.y - dy, z = was.z - dz } = bot;
+    this.world = { ...this.world, bot: { ...was, ...bot, x: x + dx, y: y + dy, z: z + dz } };
     this.tell(movesOf(this.world, { jumped, seen: [] }));
   }
 
   dig(x: number, y: number, z: number): void {
+    this.put([x, y, z], AIR);
+  }
+
+  private put(place: readonly [number, number, number], code: number): void {
+    const [x = 0, y = 0, z = 0] = place.map((at, axis) => at + (this.from[axis] ?? 0));
     const cell = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15);
-    const now = { cells: Uint16Array.of(cell), codes: Uint16Array.of(AIR) };
+    const now = { cells: Uint16Array.of(cell), codes: Uint16Array.of(code) };
     this.tell({
       kind: "changes",
       changes: [{ chunk: { x: x >> 4, z: z >> 4 }, y: y >> 4, now }],
     });
+  }
+
+  async rebuild(times: number): Promise<void> {
+    const stone = MARKS + this.world.names.findIndex(({ text }) => text === "minecraft:stone");
+    for (let n = 0; n < times; n += 1) {
+      const before = this.info()?.eyes?.drawn;
+      this.put([8, 64, 8], n % 2 === 0 ? stone : AIR);
+      while (this.info()?.eyes?.drawn === before) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+    }
   }
 
   lose(): void {

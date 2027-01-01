@@ -60,7 +60,7 @@ function describePack(pack: Pack, bytes: Uint8Array, names: readonly string[]): 
       );
     }
   });
-  const pixels = pack.pixels();
+  const pixels = pack.pixels(pack.pictures);
   for (let picture = 0; picture < pack.pictures; picture += 1) {
     const pixel = (n: number) =>
       `[${[...pixels.subarray(picture * 1024 + n * 4, picture * 1024 + n * 4 + 4)].join(", ")}]`;

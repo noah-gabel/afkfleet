@@ -18,8 +18,8 @@ const agentOf = (page: Page) =>
   page.evaluateHandle((name) => Reflect.get(window, name) as LiveViewHook, LIVE_VIEW_HOOK);
 
 /** Lets the page's agent do something. */
-async function agent<T>(page: Page, does: (agent: LiveViewHook) => T): Promise<T> {
-  return (await (await agentOf(page)).evaluate(does)) as T;
+async function agent<T>(page: Page, does: (agent: LiveViewHook) => T): Promise<Awaited<T>> {
+  return (await (await agentOf(page)).evaluate(does)) as Awaited<T>;
 }
 
 const eyesOf = (page: Page) => page.locator('[data-slot="live-view-eyes"]');
@@ -69,6 +69,34 @@ async function still(page: Page): Promise<number> {
 }
 
 type Colour = readonly [number, number, number];
+
+/** How many pixels of a picture are others in another one. */
+async function different(page: Page, one: Buffer, other: Buffer): Promise<number> {
+  return page.evaluate(
+    async (pictures) => {
+      const [a = [], b = []] = await Promise.all(
+        pictures.map(async (data) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${data}`;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext("2d");
+          context?.drawImage(image, 0, 0);
+          return context?.getImageData(0, 0, canvas.width, canvas.height).data ?? [];
+        }),
+      );
+      let count = 0;
+      for (let at = 0; at < a.length; at += 4) {
+        const same = [0, 1, 2].every((n) => Math.abs((a[at + n] ?? 0) - (b[at + n] ?? 0)) <= 3);
+        count += same ? 0 : 1;
+      }
+      return count;
+    },
+    [one.toString("base64"), other.toString("base64")],
+  );
+}
 
 /** The colours at places of a picture, told in parts of its width and height. */
 async function colours(
@@ -305,6 +333,180 @@ test("a bot far away sees the same, and nothing in the page says where it is", a
   const [eyes, map, farEyes, farMap] = seen;
   expect(farEyes).toEqual(eyes);
   expect(farMap).toEqual(map);
+});
+
+test("at the world's border everything is drawn where it stands, as in the world's middle", async ({
+  page,
+}) => {
+  const steps = [
+    (view: LiveViewHook) => view.move({ x: 0.5, z: 5.5 }, true),
+    (view: LiveViewHook) => view.move({ x: 0.75, z: 5.75, yaw: 30, pitch: 25 }, true),
+    (view: LiveViewHook) => view.move({ x: 15.5, z: 15.25, yaw: 75 }, true),
+    (view: LiveViewHook) => view.move({ x: 16.5, z: 15.25, yaw: 75 }, true),
+  ] as const;
+  const pictures: Buffer[][] = [];
+  for (const play of [
+    (view: LiveViewHook) => {
+      view.prepare("farm", [[0, 1]]);
+      view.play("farm");
+    },
+    (view: LiveViewHook) => {
+      view.prepare("far", [[0, 1]]);
+      view.play("far");
+    },
+  ]) {
+    await opened(page);
+    // A chunk isn't there yet: its lines go on from block to block.
+    await agent(page, play);
+    await stands(page, "current");
+    const taken: Buffer[] = [];
+    for (const step of steps) {
+      await agent(page, step);
+      await still(page);
+      taken.push(await eyesOf(page).locator("canvas").screenshot());
+    }
+    pictures.push(taken);
+  }
+  const [near = [], far = []] = pictures;
+  const others = await Promise.all(
+    near.map((picture, n) => different(page, picture, far[n] ?? Buffer.of())),
+  );
+  // A line's edge may fall on the next pixel.
+  expect(Math.max(...others), `${others}`).toBeLessThan(50);
+});
+
+test("what isn't known keeps its lines in place when the bot walks into the next section", async ({
+  page,
+}) => {
+  await opened(page);
+  await agent(page, (view) => {
+    view.prepare("farm", [[0, 1]]);
+    view.play("farm");
+  });
+  await stands(page, "current");
+  const taken: Buffer[] = [];
+  // A step over the corner that the card counts from, so small that it moves next to nothing: ten
+  // times as long, it changes 900 pixels anywhere.
+  for (const step of [
+    (view: LiveViewHook) => view.move({ x: 15.9999, z: 5.5, yaw: 30 }, true),
+    (view: LiveViewHook) => view.move({ x: 16.0001, z: 5.5, yaw: 30 }, true),
+  ]) {
+    await agent(page, step);
+    await still(page);
+    taken.push(await eyesOf(page).locator("canvas").screenshot());
+  }
+  const [before = Buffer.of(), behind = Buffer.of()] = taken;
+  expect(await different(page, before, behind)).toBeLessThan(200);
+});
+
+/** Before the page runs: a graphics card that takes only four pictures at once. */
+function smallCard(): void {
+  const { getParameter, texStorage3D } = WebGL2RenderingContext.prototype;
+  Object.assign(WebGL2RenderingContext.prototype, {
+    getParameter(this: WebGL2RenderingContext, name: number): unknown {
+      return name === this.MAX_ARRAY_TEXTURE_LAYERS ? 4 : Reflect.apply(getParameter, this, [name]);
+    },
+    texStorage3D(this: WebGL2RenderingContext, ...all: Parameters<typeof texStorage3D>): void {
+      const layers = all[5];
+      // What's too much is refused whole, by the real card's own error.
+      all[5] = layers > 4 ? 2 ** 24 : layers;
+      Reflect.apply(texStorage3D, this, all);
+    },
+  });
+}
+
+test("a graphics card that takes fewer pictures than the pack has draws the others flat", async ({
+  page,
+}) => {
+  await page.addInitScript(smallCard);
+  await opened(page, "farm");
+  await expect.poll(() => agent(page, (view) => view.states.at(-1)?.textures)).toBe("shown");
+  await still(page);
+  const eyes = page.getByRole("application", { name: "What AfkBot1 sees" });
+  // To the hut's wall, of stone.
+  await agent(page, (view) => view.move({ yaw: 180 }, true));
+  await still(page);
+  const all = await colours(page, eyes, GRID);
+  expect(all.filter((one) => one.every((part) => part < 12))).toEqual([]);
+});
+
+/** Before the page runs: counts what the page's graphics cards hold. */
+function countBuffers(): void {
+  const made = { lists: 0 };
+  /** The buffers that weren't given back, and their sizes. */
+  const held = new Map<WebGLBuffer, number>();
+  /** The list of corners each living set of bindings goes by: it's kept as long as they are. */
+  const listOf = new Map<WebGLVertexArrayObject | null, WebGLBuffer | null>();
+  let bound: WebGLVertexArrayObject | null = null;
+  let filled: WebGLBuffer | null = null;
+  const real = { ...Object.getOwnPropertyDescriptors(WebGL2RenderingContext.prototype) };
+  const over = (name: string, hear: (given: unknown[], answer: unknown) => void) => {
+    const was = real[name as "bindBuffer"].value as (...all: unknown[]) => unknown;
+    Object.defineProperty(WebGL2RenderingContext.prototype, name, {
+      value(this: WebGL2RenderingContext, ...all: unknown[]) {
+        const answer = Reflect.apply(was, this, all);
+        hear(all, answer);
+        return answer;
+      },
+    });
+  };
+  const LIST = 0x8893;
+  over("bindVertexArray", ([one]) => {
+    bound = one as WebGLVertexArrayObject | null;
+  });
+  over("deleteVertexArray", ([one]) => listOf.delete(one as WebGLVertexArrayObject));
+  over("bindBuffer", ([kind, one]) => {
+    filled = one as WebGLBuffer | null;
+    if (kind === LIST) {
+      listOf.set(bound, filled);
+    }
+  });
+  over("bufferData", ([kind, data]) => {
+    made.lists += kind === LIST ? 1 : 0;
+    if (filled !== null) {
+      held.set(filled, (data as ArrayBufferView).byteLength);
+    }
+  });
+  const gone = new Map<WebGLBuffer, number>();
+  over("deleteBuffer", ([one]) => {
+    const size = held.get(one as WebGLBuffer);
+    if (size !== undefined) {
+      held.delete(one as WebGLBuffer);
+      gone.set(one as WebGLBuffer, size);
+    }
+  });
+  const sum = (sizes: Iterable<number>) => [...sizes].reduce((all, size) => all + size, 0);
+  Object.defineProperty(window, "buffers", {
+    value: () => ({
+      lists: made.lists,
+      held: held.size,
+      bytes: sum(held.values()),
+      // Given back, and still kept by bindings that go by them.
+      dead: sum([...new Set(listOf.values())].map((one) => (one && gone.get(one)) ?? 0)),
+    }),
+  });
+}
+
+test("a section that's made anew hundreds of times leaves nothing on the graphics card", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(countBuffers);
+  const buffers = () =>
+    page.evaluate(() =>
+      (
+        Reflect.get(window, "buffers") as () => Record<"lists" | "held" | "bytes" | "dead", number>
+      )(),
+    );
+  await opened(page, "farm");
+  await agent(page, (view) => view.rebuild(10));
+  await still(page);
+  const before = await buffers();
+  await agent(page, (view) => view.rebuild(300));
+  await still(page);
+  expect(await buffers()).toEqual(before);
+  await page.getByRole("button", { name: "Close the view" }).click();
+  await expect.poll(buffers).toMatchObject({ held: 0, bytes: 0, dead: 0 });
 });
 
 test("nothing is drawn while nothing moves, and a step is glided", async ({ page }) => {

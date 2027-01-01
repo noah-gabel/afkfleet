@@ -198,6 +198,7 @@ export class Looks {
   private looks: Look[] = [];
   private names: readonly Name[] = [];
   private listed: string[] = [];
+  private lists = 0;
   private numbers = new Map<string, number>();
   /** The sides on which each code hides a neighbour's face: read for every side of every block. */
   readonly hides = new Uint8Array(OUTSIDE + 1);
@@ -222,11 +223,17 @@ export class Looks {
     return this.listed;
   }
 
+  /** Which list `texts` is: a number in one list means another state in the next. */
+  get list(): number {
+    return this.lists;
+  }
+
   /** Another picture's names, which may grow. */
   start(names: readonly Name[]): void {
     if (this.listed.length > MAX_STATES / 2) {
       // No game has so many: they'd never all fit into one pack.
       this.listed = [];
+      this.lists += 1;
       this.numbers.clear();
       this.dressed = undefined;
     }

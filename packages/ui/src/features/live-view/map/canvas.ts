@@ -25,6 +25,8 @@ const HIGH = 40;
 /** How much closer and farther one can look than that. */
 const CLOSEST = 8;
 const FARTHEST = 0.5;
+/** Far less than any turn of a wheel, and more than what rounding makes of many. */
+const ROUNDED = 1e-6;
 
 /** A block of a world: where the bot's job is done. */
 export interface Spot {
@@ -123,8 +125,9 @@ export class MapCanvas {
   /** Looks closer, or from farther: a block gets `times` as large. */
   zoom(times: number): void {
     const closer = Math.min(CLOSEST, Math.max(FARTHEST, this.closer * times));
-    // What comes back to where it began is no change of the person's any more.
-    this.closer = Math.abs(closer - 1) < 0.01 ? 1 : closer;
+    // What comes back to where it began is no change of the person's any more, whatever the numbers
+    // were rounded to. The smallest turn is one: a touchpad's are of a pixel or two.
+    this.closer = Math.abs(closer - 1) < ROUNDED ? 1 : closer;
   }
 
   /** Goes with the bot again. */

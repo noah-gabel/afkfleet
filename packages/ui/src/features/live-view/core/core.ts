@@ -44,6 +44,32 @@ interface Built {
   readonly highest: number;
 }
 
+/** What a turn of work changes on the page: a section is in one of the two at most. */
+class Slice {
+  readonly made = new Map<string, MadeSection>();
+  readonly gone = new Set<string>();
+
+  make(section: MadeSection): void {
+    this.made.set(section.key, section);
+    this.gone.delete(section.key);
+  }
+
+  drop(key: string): void {
+    this.made.delete(key);
+    this.gone.add(key);
+  }
+}
+
+/** A question for a pack: for how many names of which list. Its answer is for no other. */
+interface Question {
+  readonly list: number;
+  readonly names: number;
+  /** It waits for its answer. */
+  readonly open: boolean;
+  /** Another pack may be there since it was asked, so its answer counts for nothing. */
+  readonly old: boolean;
+}
+
 export class Core {
   private readonly to: Surroundings;
   private readonly pictures: Pictures;
@@ -51,8 +77,8 @@ export class Core {
   private readonly mesher: Mesher;
   private readonly world: World;
   private readonly most: number;
-  /** Whether faces are wanted: without them there's the map alone. */
-  private readonly faces: boolean;
+  /** How many pictures the graphics card takes. With none there's the map alone. */
+  private readonly takes: number;
   /** The picture's number towards the page, and the one of `pictures` it shows. */
   private turn = 0;
   private shownTurn = 0;
@@ -61,9 +87,13 @@ export class Core {
   private readonly queue = new Map<string, SectionPos>();
   private readonly built = new Map<string, Built>();
   private readonly tooMany = new Map<string, SectionPos>();
+  /** The sections of this picture that the page has. */
+  private readonly sent = new Set<string>();
   private quads = 0;
-  private asking = false;
-  private askedFor = 0;
+  /** The section the bot was in when the left-out ones were last looked at. */
+  private botIn: string | undefined;
+  /** The newest question. There's one at a time. */
+  private question: Question | undefined;
   private textures: Extract<FromCore, { kind: "textures" }> | undefined;
   private mapIsOld = false;
   private mapMade = Number.NEGATIVE_INFINITY;
@@ -81,7 +111,7 @@ export class Core {
   ) {
     this.to = to;
     this.most = most;
-    this.faces = pictures > 0;
+    this.takes = pictures;
     this.pictures = new Pictures(marks);
     this.looks = new Looks(marks);
     this.mesher = new Mesher(this.looks, pictures);
@@ -108,7 +138,7 @@ export class Core {
         this.dress(message.bytes);
         break;
       case "ask_again":
-        this.askedFor = 0;
+        this.question = this.question?.open === true ? { ...this.question, old: true } : undefined;
         this.ask();
         break;
       case "reach":
@@ -142,10 +172,31 @@ export class Core {
       this.bot = viewer.bot;
       this.moves += 1;
       this.sceneIsOld = true;
+      this.tryNearer();
       const standing = this.standing();
       this.mapIsOld ||= standing !== undefined && this.map?.isFor(standing) !== true;
     }
     this.ask();
+  }
+
+  /** What was left out is tried again once the bot is nearer to it than to what's shown. */
+  private tryNearer(): void {
+    const { bot } = this.pictures.shown;
+    const isIn = bot && [bot.x, bot.y, bot.z].map((one) => Math.floor(one / 16)).join();
+    if (this.tooMany.size === 0 || isIn === this.botIn) {
+      return;
+    }
+    this.botIn = isIn;
+    const far = this.farness();
+    let farthest = 0;
+    for (const { at, quads } of this.built.values()) {
+      farthest = quads > 0 ? Math.max(farthest, far(at)) : farthest;
+    }
+    for (const [left, at] of this.tooMany) {
+      if (far(at) < farthest) {
+        this.queue.set(left, at);
+      }
+    }
   }
 
   /** What's drawn: the agent's area, or less of it on a PC that draws slowly. */
@@ -188,6 +239,7 @@ export class Core {
     this.queue.clear();
     this.built.clear();
     this.tooMany.clear();
+    this.sent.clear();
     this.quads = 0;
     this.waits = waits;
     // The last one's map says nothing of who's where in this one.
@@ -211,17 +263,25 @@ export class Core {
 
   /** Asks for a pack for all names so far, once at a time. */
   private ask(): void {
-    const names = this.looks.texts;
-    if (!this.asking && names.length !== this.askedFor) {
-      this.asking = true;
-      this.askedFor = names.length;
-      this.to.send({ kind: "names", names: [...names] }, []);
+    const { texts, list } = this.looks;
+    const { question } = this;
+    const asked = question?.list === list ? question.names : 0;
+    if (question?.open !== true && texts.length !== asked) {
+      this.question = { list, names: texts.length, open: true, old: false };
+      this.to.send({ kind: "names", names: [...texts] }, []);
     }
   }
 
   private dress(bytes: Uint8Array | null): void {
-    this.asking = false;
-    const pack = bytes === null ? undefined : Pack.read(bytes, this.askedFor);
+    const { question } = this;
+    if (question === undefined || question.old || question.list !== this.looks.list) {
+      // The answer to another question: its states' numbers, or its jar, aren't the ones of now.
+      this.question = undefined;
+      this.ask();
+      return;
+    }
+    this.question = { ...question, open: false };
+    const pack = bytes === null ? undefined : Pack.read(bytes, question.names);
     const before = this.looks.pack;
     if (pack !== undefined || before !== undefined) {
       const lowest = this.looks.dress(pack);
@@ -250,8 +310,11 @@ export class Core {
   }
 
   private tell(textures: Textures, pack: Pack | undefined): void {
-    const pixels = pack?.pixels() ?? new Uint8Array(0);
-    const message = { kind: "textures", textures, pixels, count: pack?.pictures ?? 0 } as const;
+    // Faces with a later picture are drawn flat (`Mesher`), and a card refuses them all for one
+    // that's too many.
+    const count = Math.min(pack?.pictures ?? 0, this.takes);
+    const pixels = pack?.pixels(count) ?? new Uint8Array(0);
+    const message = { kind: "textures", textures, pixels, count } as const;
     if (this.waits) {
       this.textures = message;
     } else {
@@ -261,23 +324,19 @@ export class Core {
 
   /** Works until `until`, and answers whether something is left to do. */
   work(until: number): boolean {
-    const made: MadeSection[] = [];
-    const gone: string[] = [];
-    if (!this.faces) {
+    const slice = new Slice();
+    if (this.takes === 0) {
       this.queue.clear();
     }
     while (this.queue.size > 0) {
       const [key, at] = this.nearest();
       this.queue.delete(key);
-      this.make(key, at, made, gone);
+      this.make(key, at, slice);
       if (this.to.now() >= until) {
         break;
       }
     }
-    if (made.length > 0 || gone.length > 0) {
-      const buffers = made.flatMap(({ solid, blended }) => [solid.buffer, blended.buffer]);
-      this.to.send({ kind: "sections", turn: this.turn, made, gone }, buffers);
-    }
+    this.tellSections(slice);
     const done = this.queue.size === 0;
     if (done && this.waits) {
       this.show(false);
@@ -290,17 +349,34 @@ export class Core {
     return !done;
   }
 
-  /** The waiting section that's nearest to the bot. */
-  private nearest(): [string, SectionPos] {
+  private tellSections({ made, gone }: Slice): void {
+    const lost = [...gone].filter((key) => this.sent.delete(key));
+    if (made.size > 0 || lost.length > 0) {
+      const sections = [...made.values()];
+      for (const key of made.keys()) {
+        this.sent.add(key);
+      }
+      const buffers = sections.flatMap(({ solid, blended }) => [solid.buffer, blended.buffer]);
+      this.to.send({ kind: "sections", turn: this.turn, made: sections, gone: lost }, buffers);
+    }
+  }
+
+  /** What says how far a section is from the bot: a number that only grows with it. */
+  private farness(): (at: SectionPos) => number {
     const { bot, area } = this.pictures.shown;
     const x = bot === undefined ? (area?.center.x ?? 0) : bot.x / 16 - 0.5;
     const z = bot === undefined ? (area?.center.z ?? 0) : bot.z / 16 - 0.5;
     const y = bot === undefined ? 4 : bot.y / 16 - 0.5;
+    return (at) => (at.x - x) ** 2 + (at.y - y) ** 2 + (at.z - z) ** 2;
+  }
+
+  /** The waiting section that's nearest to the bot. */
+  private nearest(): [string, SectionPos] {
+    const farness = this.farness();
     let best: [string, SectionPos] | undefined;
     let least = Number.POSITIVE_INFINITY;
     for (const entry of this.queue) {
-      const at = entry[1];
-      const far = (at.x - x) ** 2 + (at.y - y) ** 2 + (at.z - z) ** 2;
+      const far = farness(entry[1]);
       if (far < least) {
         least = far;
         best = entry;
@@ -309,19 +385,43 @@ export class Core {
     return best ?? ["", { x: 0, y: 0, z: 0 }];
   }
 
-  private make(key: string, at: SectionPos, made: MadeSection[], gone: string[]): void {
+  /**
+   * Whose faces go so that `quads` more have room at `at`: the farthest ones, and nobody who's as
+   * near. Nothing if all of them together wouldn't be enough.
+   */
+  private goneFor(at: SectionPos, quads: number): readonly [string, Built][] | undefined {
+    let over = this.quads + quads - this.most;
+    if (over <= 0) {
+      return [];
+    }
+    const farness = this.farness();
+    const own = farness(at);
+    const going: [string, Built][] = [];
+    const farther = [...this.built]
+      .filter(([, one]) => one.quads > 0 && farness(one.at) > own)
+      .sort(([, one], [, other]) => farness(other.at) - farness(one.at));
+    for (const entry of farther) {
+      going.push(entry);
+      over -= entry[1].quads;
+      if (over <= 0) {
+        return going;
+      }
+    }
+    return undefined;
+  }
+
+  private make(key: string, at: SectionPos, slice: Slice): void {
     const before = this.built.get(key);
     const wasTooMuch = this.tooMany.delete(key);
     const meshed = this.mesher.mesh(this.world, at);
     this.quads -= before?.quads ?? 0;
     if (meshed === undefined) {
       this.built.delete(key);
-      if ((before?.quads ?? 0) > 0) {
-        gone.push(key);
-      }
+      slice.drop(key);
       return;
     }
-    const fits = this.quads + meshed.quads <= this.most;
+    const going = this.goneFor(at, meshed.quads);
+    const fits = going !== undefined;
     const quads = fits ? meshed.quads : 0;
     this.quads += quads;
     this.built.set(key, { at, quads, highest: meshed.highest });
@@ -333,9 +433,18 @@ export class Core {
       this.queueBeside(at);
     }
     if (quads > 0) {
-      made.push({ key, ...at, solid: meshed.solid, blended: meshed.blended });
-    } else if ((before?.quads ?? 0) > 0) {
-      gone.push(key);
+      slice.make({ key, ...at, solid: meshed.solid, blended: meshed.blended });
+    } else {
+      slice.drop(key);
+    }
+    for (const [farKey, far] of going ?? []) {
+      // It comes back only when the agent told something: see `take`.
+      this.queue.delete(farKey);
+      this.quads -= far.quads;
+      this.built.set(farKey, { ...far, quads: 0 });
+      this.tooMany.set(farKey, far.at);
+      slice.drop(farKey);
+      this.queueBeside(far.at);
     }
   }
 
