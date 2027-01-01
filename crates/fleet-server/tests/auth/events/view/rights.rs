@@ -1,8 +1,9 @@
-//! What ends a live view with its viewer's rights (ADR-0081, W5): every way to
+//! What ends a live view with its viewer's rights (ADR-0081, W9): every way to
 //! lose them, and the gate before each frame. What holds: **once the request
 //! that took the right away is answered, no frame made later goes out,** however
 //! many commits come meanwhile and however slowly they're read.
 
+use core::cell::Cell;
 use core::time::Duration;
 
 use fleet_api_types::live_view::LiveViewClose;
@@ -163,14 +164,15 @@ async fn the_view_of_a_bot_whose_account_is_deleted_ends(
     assert_eq!(next(&mut socket).await, closed(LiveViewClose::NotAllowed));
 }
 
-/// What a viewer read until their view ended.
-async fn read_to_the_end(socket: &mut Socket) -> (Vec<u16>, Frame) {
+/// What a viewer read until their view ended; `so_far` counts along.
+async fn read_to_the_end(socket: &mut Socket, so_far: &Cell<u16>) -> (Vec<u16>, Frame) {
     let mut read = Vec::new();
     loop {
         match next(socket).await {
             Frame::Message(data) => read.push(u16::from_be_bytes([data[0], data[1]])),
             end => return (read, end),
         }
+        so_far.set(so_far.get() + 1);
     }
 }
 
@@ -180,6 +182,9 @@ async fn read_to_the_end(socket: &mut Socket) -> (Vec<u16>, Frame) {
 async fn nothing_behind_the_answer(options: SqliteConnectOptions, storm: bool) {
     const ROUNDS: u16 = 12;
     const BEHIND: u16 = 30;
+    // So that on a slow machine nobody is overtaken, and no agent too fast.
+    const AHEAD: u16 = 64;
+    const MOST: u16 = 4_000;
     let setup = setup(options).await;
     let watched = watched(&setup).await;
     let (bot, by) = (watched.bot, &watched.manager);
@@ -188,6 +193,7 @@ async fn nothing_behind_the_answer(options: SqliteConnectOptions, storm: bool) {
 
     for round in 0..ROUNDS {
         if round > 0 {
+            setup.clock.advance(Duration::from_secs(10));
             setup
                 .share(
                     watched.account,
@@ -199,16 +205,19 @@ async fn nothing_behind_the_answer(options: SqliteConnectOptions, storm: bool) {
         }
         let mut socket = watching(&setup, &served, by, bot).await;
         setup.view_begins(&stream, bot, &0_u16.to_be_bytes());
-        let answered = core::cell::Cell::new(None);
-        let sent = core::cell::Cell::new(1_u16);
+        let answered = Cell::new(None);
+        let sent = Cell::new(1_u16);
+        let so_far = Cell::new(0);
         let sending = async {
             loop {
                 let n = sent.get();
-                if answered
-                    .get()
-                    .is_some_and(|answered| n >= answered + BEHIND)
-                {
-                    break;
+                match answered.get() {
+                    Some(answered) if n >= answered + BEHIND => break,
+                    None if n >= MOST.min(so_far.get() + AHEAD) => {
+                        sleep(Duration::from_millis(1)).await;
+                        continue;
+                    }
+                    _ => {}
                 }
                 setup.view_sends(&stream, bot, &n.to_be_bytes(), false);
                 sent.set(n + 1);
@@ -225,9 +234,9 @@ async fn nothing_behind_the_answer(options: SqliteConnectOptions, storm: bool) {
                 commit_anything(&setup).await;
             }
         };
-        let both =
-            async { tokio::join!(sending, revoking, committing, read_to_the_end(&mut socket)) };
-        let ((), (), (), (read, end)) = timeout(PATIENCE, both).await.expect("it ends");
+        let reading = read_to_the_end(&mut socket, &so_far);
+        let all = async { tokio::join!(sending, revoking, committing, reading) };
+        let ((), (), (), (read, end)) = timeout(PATIENCE, all).await.expect("it ends");
 
         let answered = answered.get().unwrap();
         assert_eq!(end, closed(LiveViewClose::NotAllowed), "round {round}");
