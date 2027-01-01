@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ApiClient } from "../../api/ApiClient";
@@ -20,6 +20,7 @@ import { limited } from "../../test/retryWait";
 import { atAccount, atScreen } from "../../test/signedIn";
 import { cacheText, refusal } from "../../test/signIn";
 import {
+  beforeMicrosoft,
   CODE_COPIED,
   couldntOpen,
   LINK_GONE,
@@ -27,6 +28,7 @@ import {
   LINK_NOT_MICROSOFTS,
   LINK_WARNING,
   NOTHING_TO_OPEN,
+  pendingNote,
   reasonText,
   START_BUSY,
   START_LIMITED,
@@ -85,15 +87,29 @@ async function getCode(app: Awaited<ReturnType<typeof linkScreen>>["app"]) {
   await screen.findByText(USER_CODE);
 }
 
+/** What has to stand over every button that leads to Microsoft's page, for a Java account. */
+const BEFORE =
+  "Microsoft will show an official Minecraft app, not afkfleet. That's expected, because afkfleet signs in the way the game does. Only enter a code that your own afkfleet shows you.";
+
+/** Whether `BEFORE` and the warning are read before the button `name`. */
+function saidBefore(name: string): boolean {
+  const button = screen.getByRole("button", { name });
+  return [BEFORE, LINK_WARNING].every((text) => {
+    const said = screen.getByText(text);
+    return (said.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  });
+}
+
 describe("the link screen", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("shows the warning first and starts nothing before Get a code", async () => {
+  it("says what Microsoft will show and the warning first, and starts nothing before Get a code", async () => {
     const { app } = await linkScreen({});
 
-    expect(screen.getByText(LINK_WARNING)).toBeDefined();
+    expect(beforeMicrosoft("java")).toBe(BEFORE);
+    expect(saidBefore("Get a code")).toBe(true);
     expect(screen.getByText(LINK_INTRO)).toBeDefined();
     expect(calls(app, "startLink")).toBe(0);
     await app.user.click(screen.getByRole("link", { name: "Back to accounts" }));
@@ -101,12 +117,12 @@ describe("the link screen", () => {
     expect(calls(app, "startLink")).toBe(0);
   });
 
-  it("shows the code with the warning, and opens Microsoft's page once by itself", async () => {
+  it("shows the code with both, and opens Microsoft's page once by itself", async () => {
     const { app } = await linkScreen({});
 
     await getCode(app);
 
-    expect(screen.getByText(LINK_WARNING)).toBeDefined();
+    expect(saidBefore("Open Microsoft's page")).toBe(true);
     expect(calls(app, "openVerificationLink")).toBe(1);
     expect(
       await screen.findByText(/^Enter the code on Microsoft's page\. Works until /),
@@ -131,7 +147,7 @@ describe("the link screen", () => {
     });
     app.runtime.queryClient.setQueryData(["accounts", "one", accountId(5)], account(5));
     await getCode(app);
-    await screen.findByText(/^Enter the code/);
+    const line = (await screen.findByText(/^Enter the code/)).closest("[role=status]");
 
     await time.advance(2000);
     expect(
@@ -139,11 +155,15 @@ describe("the link screen", () => {
     ).toBeDefined();
     await time.advance(2000);
 
-    expect(
-      await screen.findByText(
-        "AfkBot5 linked. Waits for an Admin's or the Owner's approval before a bot can use it.",
-      ),
-    ).toBeDefined();
+    const said = await screen.findByText("AfkBot5 is now connected to afkfleet");
+    const done = said.closest("[role=status]") as HTMLElement;
+    // One element from the first state to the last: a new one's words may never be read out.
+    expect(done).toBe(line);
+    expect(within(done).getByText("Edition: Java")).toBeDefined();
+    expect(within(done).getByText(pendingNote("java"))).toBeDefined();
+    expect(done.querySelector("[data-slot=drawn-head]")).not.toBeNull();
+    expect(screen.queryByText(BEFORE)).toBeNull();
+    expect(screen.queryByText(LINK_WARNING)).toBeNull();
     expect(screen.queryByText(USER_CODE)).toBeNull();
     expect(screen.queryByRole("button", { name: "Copy code" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open Microsoft's page" })).toBeNull();
@@ -157,12 +177,13 @@ describe("the link screen", () => {
     expect(app.path()).toBe(`/accounts/${accountId(5)}`);
   });
 
-  it("says an Owner's link is linked, without waiting for approval", async () => {
+  it("says an Owner's account is connected, without waiting for approval", async () => {
     const { app } = await linkScreen({ linkStatus: statuses(linked(5, "active")) });
 
     await app.user.click(screen.getByRole("button", { name: "Get a code" }));
 
-    expect(await screen.findByText("AfkBot5 linked.")).toBeDefined();
+    expect(await screen.findByText("AfkBot5 is now connected to afkfleet")).toBeDefined();
+    expect(screen.queryByText(/approval/)).toBeNull();
   });
 
   it("says a flow that's gone is gone, stops reading and offers a new code", async () => {
@@ -189,6 +210,7 @@ describe("the link screen", () => {
     const { app } = await linkScreen({ linkStatus: statuses(ended, WAITING) });
     await app.user.click(screen.getByRole("button", { name: "Get a code" }));
     expect(await screen.findByText(text)).toBeDefined();
+    expect(saidBefore("Get a new code")).toBe(true);
 
     await app.user.click(screen.getByRole("button", { name: "Get a new code" }));
 
@@ -205,6 +227,7 @@ describe("the link screen", () => {
     await app.user.click(screen.getByRole("button", { name: "Get a code" }));
 
     expect(await screen.findByText(text)).toBeDefined();
+    expect(screen.queryByText(BEFORE)).toBeNull();
     expect(screen.queryByRole("button", { name: "Get a new code" })).toBeNull();
     expect(screen.getByRole("link", { name: "Back to accounts" })).toBeDefined();
   });
@@ -354,9 +377,11 @@ describe("the link screen", () => {
           "Sign in with the Microsoft account that owns AfkBot1. Another account is refused.",
         ),
       ).toBeDefined();
+      await waitFor(() => expect(saidBefore("Get a code")).toBe(true));
       await app.user.click(screen.getByRole("button", { name: "Get a code" }));
 
-      expect(await screen.findByText("AfkBot1 linked again.")).toBeDefined();
+      expect(await screen.findByText("AfkBot1 is now connected to afkfleet")).toBeDefined();
+      expect(screen.getByText("Edition: Java")).toBeDefined();
       expect(app.fake.calls.find((call) => call.method === "relinkAccount")?.args).toEqual([
         accountId(1),
       ]);
@@ -397,7 +422,7 @@ describe("the link screen", () => {
       const { app, time } = await linkScreen({ linkStatus: statuses(WAITING, linked(5)) });
       await getCode(app);
       await time.advance(2000);
-      await screen.findByText(/ linked/);
+      await screen.findByText(/ is now connected to afkfleet$/);
 
       expect(cacheText(app)).not.toContain(USER_CODE);
     });

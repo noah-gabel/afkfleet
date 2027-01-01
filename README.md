@@ -92,3 +92,6 @@ afkfleet is **a hobby project** I'm building for my friends with Claude Code. I 
 [GPL-3.0-or-later](LICENSE). Copyright (C) 2026 the afkfleet contributors.
 
 afkfleet is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+### Additional permission under GNU GPL version 3 section 7
+If you modify this Program, or any covered work, by linking or combining it with the Microsoft Edge WebView2 Loader, as Microsoft publishes it in its WebView2 SDK, containing parts covered by the terms of that SDK's license (BSD-3-Clause), the licensors of this Program grant you additional permission to convey the resulting work. This permission covers that loader and nothing else.

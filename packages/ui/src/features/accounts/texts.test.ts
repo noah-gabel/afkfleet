@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import type { AccountKind } from "../../generated/AccountKind";
 import type { AccountStatus } from "../../generated/AccountStatus";
+import type { Edition } from "../../generated/Edition";
 import type { GrantLevel } from "../../generated/GrantLevel";
 import type { RefusalReason } from "../../generated/RefusalReason";
 import {
   accessLabel,
   accountLine,
   badgeNumber,
+  beforeMicrosoft,
   kindLabel,
   LINK_WARNING,
   reasonText,
@@ -58,7 +60,18 @@ describe("the account texts", () => {
 
   it("warn on the link screen in the user's own words (ADR-0018)", () => {
     expect(LINK_WARNING).toBe(
-      "Only enter a code you started yourself here. Never enter a code someone sent you, it would hand them your Minecraft account.",
+      "Never enter a code someone sent you, it would hand them your Minecraft account.",
+    );
+  });
+
+  it.each([
+    ["java", "Microsoft will show an official Minecraft app, not afkfleet."],
+    ["bedrock", 'Microsoft will show "Minecraft for Android".'],
+    ["console" as Edition, "Microsoft will show an official Minecraft app, not afkfleet."],
+    [undefined, "Microsoft will show an official Minecraft app, not afkfleet."],
+  ] as const)("say what Microsoft's page will show for %s", (edition, first) => {
+    expect(beforeMicrosoft(edition)).toBe(
+      `${first} That's expected, because afkfleet signs in the way the game does. Only enter a code that your own afkfleet shows you.`,
     );
   });
 });

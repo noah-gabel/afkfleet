@@ -19,15 +19,25 @@ import {
   USER_CODE,
   WAITING,
 } from "../../test/accounts";
-import { me } from "../../test/fixtures";
+import { deferred, me } from "../../test/fixtures";
 import { fakeTime } from "../../test/renderApp";
 import { limited } from "../../test/retryWait";
 import { atAccount, atScreen } from "../../test/signedIn";
 import { cacheText, refusal } from "../../test/signIn";
-import { LINK_INTRO, LINK_WARNING, START_LIMITED, START_OVER_QUOTA, START_PENDING } from "./texts";
+import {
+  beforeMicrosoft,
+  LINK_INTRO,
+  LINK_WARNING,
+  START_LIMITED,
+  START_OVER_QUOTA,
+  START_PENDING,
+} from "./texts";
 
 const BEDROCK_INTRO =
   "Get a code, enter it on Microsoft's page, and sign in with the account you play Minecraft Bedrock with.";
+/** What has to stand over every button that leads to Microsoft's page, for a Bedrock account. */
+const BEFORE =
+  'Microsoft will show "Minecraft for Android". That\'s expected, because afkfleet signs in the way the game does. Only enter a code that your own afkfleet shows you.';
 const NOT_YET =
   "No bot can play on a Bedrock account yet. That comes with a later version of afkfleet.";
 const ONLY_WHERE_ALLOWED = "A Bedrock account is only for servers that allow bots.";
@@ -116,7 +126,7 @@ describe("linking a Bedrock account", () => {
 
       expect(screen.queryAllByRole("radio")).toEqual([]);
       expect(screen.getByText(LINK_INTRO)).toBeDefined();
-      expect(document.body.innerHTML).not.toMatch(/bedrock/i);
+      expect(document.body.innerHTML).not.toMatch(/bedrock|android/i);
       await app.user.click(screen.getByRole("button", { name: "Get a code" }));
 
       expect(await screen.findByText(USER_CODE)).toBeDefined();
@@ -131,13 +141,26 @@ describe("linking a Bedrock account", () => {
       expect(screen.getByText(BEDROCK_INTRO)).toBeDefined();
       expect(screen.queryByText(LINK_INTRO)).toBeNull();
       expect(screen.getByText(LINK_WARNING)).toBeDefined();
+      expect(screen.getByText(BEFORE)).toBeDefined();
       await app.user.click(screen.getByRole("button", { name: "Get a code" }));
 
       expect(await screen.findByText(USER_CODE)).toBeDefined();
       expect(screen.getByText(BEDROCK_INTRO)).toBeDefined();
+      expect(screen.getByText(BEFORE)).toBeDefined();
       expect(calls(app, "startBedrockLink")).toBe(1);
       expect(calls(app, "startLink")).toBe(0);
       expect(cacheText(app)).not.toContain(USER_CODE);
+    });
+
+    it("names the app that Microsoft will show for the edition that's chosen", async () => {
+      const { app } = await linkScreen();
+
+      expect(screen.getByText(beforeMicrosoft("java"))).toBeDefined();
+      expect(screen.queryByText(BEFORE)).toBeNull();
+      await app.user.click(screen.getByRole("radio", { name: "Bedrock" }));
+
+      expect(screen.getByText(BEFORE)).toBeDefined();
+      expect(screen.queryByText(beforeMicrosoft("java"))).toBeNull();
     });
 
     it("says before the press that no bot can play on one yet, what it's for and who it may be", async () => {
@@ -279,7 +302,9 @@ describe("linking a Bedrock account", () => {
 
     await getBedrockCode(app);
 
-    expect(await screen.findByText(`${BEDROCK_NAME} linked.`)).toBeDefined();
+    expect(await screen.findByText(`${BEDROCK_NAME} is now connected to afkfleet`)).toBeDefined();
+    expect(screen.getByText("Edition: Bedrock")).toBeDefined();
+    expect(document.querySelector("[data-slot=drawn-head]")).not.toBeNull();
   });
 
   it("doesn't promise a bot to an account that waits for its approval", async () => {
@@ -293,25 +318,44 @@ describe("linking a Bedrock account", () => {
 
     await getBedrockCode(app);
 
-    expect(
-      await screen.findByText(
-        `${BEDROCK_NAME} linked. Waits for an Admin's or the Owner's approval.`,
-      ),
-    ).toBeDefined();
+    expect(await screen.findByText(`${BEDROCK_NAME} is now connected to afkfleet`)).toBeDefined();
+    expect(screen.getByText("Waits for an Admin's or the Owner's approval.")).toBeDefined();
   });
 
   describe("again", () => {
     it("goes through the account's own call, without a choice", async () => {
       const { app } = await linkAgain(bedrockAccount(1), {
-        linkStatus: async () => ({ ...linked(1, "active"), name: BEDROCK_NAME }),
+        linkStatus: async () => ({
+          ...linked(1, "active"),
+          name: BEDROCK_NAME,
+          edition: "bedrock",
+        }),
       });
 
       expect(screen.queryAllByRole("radio")).toEqual([]);
+      expect(await screen.findByText(BEFORE)).toBeDefined();
       await app.user.click(screen.getByRole("button", { name: "Get a code" }));
 
-      expect(await screen.findByText(`${BEDROCK_NAME} linked again.`)).toBeDefined();
+      expect(await screen.findByText(`${BEDROCK_NAME} is now connected to afkfleet`)).toBeDefined();
+      expect(screen.getByText("Edition: Bedrock")).toBeDefined();
       expect(calls(app, "relinkAccount")).toBe(1);
       expect(calls(app, "startBedrockLink")).toBe(0);
+    });
+
+    it("names no app at Microsoft until the account is read, and never the wrong one", async () => {
+      const read = deferred<AccountResponse>();
+      const time = fakeTime();
+      await atAccount(
+        accountId(1),
+        { account: () => read.promise },
+        { again: true, advanceTimers: time.advanceTimers, user: LINKS_BEDROCK },
+      );
+
+      expect(await screen.findByText(beforeMicrosoft(undefined))).toBeDefined();
+      expect(screen.queryByText(BEFORE)).toBeNull();
+      read.resolve(bedrockAccount(1));
+
+      expect(await screen.findByText(BEFORE)).toBeDefined();
     });
 
     it.each<[RefusalReason, string]>([
@@ -372,7 +416,7 @@ describe("linking a Bedrock account", () => {
       );
 
       expect(screen.getByRole("button", { name: "Get a code" })).toBeDefined();
-      expect(document.body.innerHTML).not.toMatch(/bedrock/i);
+      expect(document.body.innerHTML).not.toMatch(/bedrock|android/i);
     });
   });
 });

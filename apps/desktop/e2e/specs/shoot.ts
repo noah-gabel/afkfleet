@@ -8,7 +8,7 @@
 import type { Page } from "@playwright/test";
 
 import { expect, test, unanswered } from "../fixtures";
-import { SHOT_ANNOTATION, SMALL, slug } from "../shots";
+import { SHOT_ANNOTATION, SMALL, shotsFolder, slug } from "../shots";
 import { inScheme } from "./scheme";
 
 /** What a row asks of its shots. */
@@ -164,7 +164,9 @@ async function inBothThemes(page: Page, name: string, options: ShotOptions): Pro
     expect(await problems(page, options), `${name} in ${scheme}`).toEqual([]);
     await expect(page).toHaveScreenshot(`${name}-${scheme}.png`);
     // What the run shot, for the orphans' check (e2e/orphans-reporter.ts).
-    test.info().annotations.push({ type: SHOT_ANNOTATION, description: `${name}-${scheme}.png` });
+    const { annotations, file, project } = test.info();
+    const folder = shotsFolder(project.testDir, file);
+    annotations.push({ type: SHOT_ANNOTATION, description: `${folder}/${name}-${scheme}.png` });
   }
 }
 

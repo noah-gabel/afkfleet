@@ -5,7 +5,10 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./api": "./src/api/index.ts",
     "./generated/*": "./src/generated/*.ts",
+    "./next": "./src/next/index.ts",
+    "./next/styles.css": "./src/next/styles.css",
     "./styles.css": "./src/styles.css"
   },
   "imports": {
@@ -16,7 +19,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.next.json",
     "test": "vitest run"
   },
   "dependencies": {

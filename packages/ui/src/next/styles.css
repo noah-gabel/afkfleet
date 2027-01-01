@@ -1,0 +1,77 @@
+/*
+ * The new interface's stylesheet (ADR-0083): Tailwind CSS 4 over this folder alone, so nothing of
+ * today's interface gets in, and today's stylesheet leaves this folder out. The look comes with
+ * number 2 of docs/design/build-plan.md; until then it has the few colours that the empty window
+ * needs, from today's theme.
+ *
+ * The rules are today's (../styles.css), and scripts/theme-guard.mjs holds them here too: every
+ * colour is a token in both `:root` and `.dark`, every corner comes from `--radius`, Tailwind's own
+ * palette and corners are reset, and a font is a file of its own.
+ */
+@import "tailwindcss" source(".");
+@import "@fontsource-variable/geist/wght.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/600.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --color-*: initial;
+  --radius-*: initial;
+  --font-*: initial;
+  --font-sans: "Geist Variable", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, monospace;
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-ring: var(--ring);
+}
+
+:root {
+  color-scheme: light;
+  /* The new interface's mark again, for a stylesheet that imports this one (scripts/next-guard.mjs). */
+  --afkfleet-next-interface: 1;
+  --radius: 0.5rem;
+  --background: #f4f5f6;
+  --foreground: #16191c;
+  --muted-foreground: #4e545b;
+  --ring: #2f6291;
+  /* The same in both themes: a QR code scans on its own light. */
+  --qr-background: #fff;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #0f1113;
+  --foreground: #e9ebee;
+  --muted-foreground: #a8aeb5;
+  --ring: #8fbde3;
+  --qr-background: #fff;
+}
+
+/* Until the bundled script sets `.light` or `.dark`: nothing but the page's canvas shows yet. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    color-scheme: dark;
+    --background: #0f1113;
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* Every focus stop's indicator, outside every layer so that nothing beats it (ADR-0020, S107). */
+:focus-visible:not([tabindex="-1"], [data-focus-indicator="cells"]) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

@@ -1,0 +1,31 @@
+# 0083. Two interfaces side by side, and the switch between them
+
+- **Status:** Accepted. The switch stands on today's interface until number 21 of [the build plan](../design/build-plan.md)
+- **Date:** 2027-01-01
+- **Related:** [The build plan](../design/build-plan.md), number 1; [ADR-0017](0017-fleet-client-and-desktop-conventions-and-phase-8-refinements.md) (the desktop app and its e2e build); [ADR-0020](0020-bot-operations-and-phase-11-refinements.md), S92, S97 and S130 (the theme, the contrast checks, the screenshots)
+
+## Context
+The new interface takes about twenty pull requests until it can do what today's does. Until then every release has to be today's app, and the maintainer wants to see the new one grow. A long-lived branch would drift away from `main`; half-built screens behind a setting would ship.
+
+## Decision
+**Both interfaces are in `main`, and which one a build has is decided by the page it's built from.** Nothing at run time can change it: no setting, no key, no address.
+
+- **I1. Where it is.** The new interface is `packages/ui/src/next`, with its own root, routes and stylesheet. It uses today's layer under the screens: the client, the queries, the live updates, the session, the checks, the theme's choice. `app/createRuntime.ts` builds that layer for both, and each brings its router. What both share on purpose and would count as a screen stands in one list by its file's name (the live view, ADR-0078).
+- **I2. The switch.** The app's page (`apps/desktop/src/main.tsx`) has today's interface, so every build and every release does. `just dev-app next` starts the same app with another dev server's page (`apps/desktop/next`): its configuration changes that one command, so the CSP, the window, its rights and the identifier are the app's own.
+- **I3. The check on releases** (`scripts/next-guard.mjs`). The page that the installer embeds is refused when one of its modules is the new interface's, an import the bundler threw away included, or when one of its files holds the new interface's mark, which its code and its styles carry. Without the second, Tailwind would put the new classes into today's styles with no import at all. It runs inside the page's build, so there's no installer with anything of it: on a PC, in CI's `tauri-build` job and at a tag. `just scripts-test` and `just e2e` run it too, and a test plants each kind of leak in the real build.
+- **I4. The sources stay apart** (`scripts/next-imports.mjs`): today's interface never imports from the new one, and the new one never shows a screen of today's, however far down the import is.
+- **I5. A place is a folder.** `next/places/<place>/` with its route, one line in `places/index.ts`, and its rows in `apps/desktop/e2e/specs/next/<place>.rows.spec.ts`, with their screenshots in a folder of their own. So several places can be built at once.
+- **I6. The same gates.** The new interface has an e2e build beside today's, over the same fake server and under the release CSP; its rows hold the same contrast and focus checks, and its stylesheet the same rules of `scripts/theme-guard.mjs`.
+
+**From here on today's interface gets fixes only.** A security fix goes into the shared layer, or into both.
+
+## How number 21 turns it, and the way back
+- `apps/desktop/src/main.tsx` and `packages/ui/src/main.tsx` take the new interface. The check on releases then looks for today's instead, and `just dev-app` needs no word.
+- The colour that Rust gives the window before the page is there has to become the new interface's. Until then `just dev-app next` opens with a short flash of today's grey.
+- That release changes nothing on the server or in what the app stores. So going back is installing the version before by hand, which number 21 tries once.
+- Number 22 deletes today's screens, once a release with the new ones has proved itself.
+
+## Alternatives considered
+- **A flag in one page,** set at build time: both interfaces would be in one module graph, and only the bundler's tree shaking would keep the new one out. A page of its own brings nothing that has to be taken out again.
+- **A hidden setting,** so friends could try it: unfinished screens in a release, and a second path through every login.
+- **A branch until it's done:** conflicts with every change to the shared layer, and one pull request nobody can read.

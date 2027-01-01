@@ -11,9 +11,29 @@ import type { RefusalReason } from "../../generated/RefusalReason";
 import type { UserRole } from "../../generated/UserRole";
 import { BEDROCK_NOT_YET } from "../../lib/edition";
 
-/** The link screen's warning, in the user's own words (ADR-0018). */
+/**
+ * The app that Microsoft's page names, by the edition: fleet-server signs in with the game's own client
+ * IDs, so that page never names afkfleet. Only what the maintainer has read there stands here: Android's
+ * on 2027-01-01. Java's joins once they have read it, and until then the sentence names no app.
+ * `scripts/microsoft-names.test.mjs` holds a name to the client ID it belongs to.
+ */
+const MICROSOFT_NAMES: Readonly<Record<string, string | undefined>> = {
+  bedrock: "Minecraft for Android",
+};
+
+/**
+ * What's said right before somebody goes to Microsoft's page, in the maintainer's words: the same
+ * wherever an account is linked or signed in again. Without an edition yet, it names no app either.
+ */
+export function beforeMicrosoft(edition: Edition | undefined): string {
+  const name = edition === undefined ? undefined : MICROSOFT_NAMES[edition];
+  const shown = name === undefined ? "an official Minecraft app, not afkfleet" : `"${name}"`;
+  return `Microsoft will show ${shown}. That's expected, because afkfleet signs in the way the game does. Only enter a code that your own afkfleet shows you.`;
+}
+
+/** And what somebody else's code would do, in the user's own words (ADR-0018). */
 export const LINK_WARNING =
-  "Only enter a code you started yourself here. Never enter a code someone sent you, it would hand them your Minecraft account.";
+  "Never enter a code someone sent you, it would hand them your Minecraft account.";
 
 /** The link screen's first words, for a new link. */
 export const LINK_INTRO =
@@ -215,7 +235,6 @@ export function flowText(
     readonly again: boolean;
     readonly edition: Edition;
     readonly name: string | undefined;
-    readonly accountStatus: AccountStatus | undefined;
     readonly reason: RefusalReason | undefined;
     readonly until: string | undefined;
   },
@@ -252,15 +271,7 @@ export function flowText(
         ? "Link failed. The server's log says why."
         : "Link failed.";
     case "linked":
-      if (details.again) {
-        return `${name} linked again.`;
-      }
-      if (details.accountStatus !== "pending") {
-        return `${name} linked.`;
-      }
-      return details.edition === "bedrock"
-        ? `${name} linked. ${WAITS_FOR_APPROVAL}`
-        : `${name} linked. Waits for an Admin's or the Owner's approval before a bot can use it.`;
+      return `${name} is now connected to afkfleet`;
     default:
       return `The server reports "${state}".`;
   }
