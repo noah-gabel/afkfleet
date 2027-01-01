@@ -59,6 +59,7 @@ mod signing;
 #[cfg(test)]
 mod testing;
 mod unread;
+mod view;
 
 pub use config::McConfig;
 pub use connector::{AzaleaConnector, McSession};

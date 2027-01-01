@@ -30,6 +30,7 @@ use crate::live;
 use crate::menu::Games;
 use crate::script;
 use crate::signing::{self, Decision, Kind, SigningState};
+use crate::view;
 
 /// How much longer than the driver's own wait for azalea's runner
 /// [`disconnect`](McSession::disconnect) waits for the driver to end, before
@@ -536,9 +537,18 @@ impl SessionHandle for McSession {
         }
     }
 
-    /// Nothing yet: the reader of the bot's world comes next.
-    fn view(&self, _: ViewAsk) -> impl Future<Output = Result<Option<Draft>, SessionError>> + Send {
-        core::future::ready(Ok(None))
+    /// A bot that isn't in a world has nothing to show, which is an answer.
+    fn view(
+        &self,
+        ask: ViewAsk,
+    ) -> impl Future<Output = Result<Option<Draft>, SessionError>> + Send {
+        let next = self.call(move |client| Ok(view::look(client, &ask)));
+        async move {
+            match next.await {
+                Err(SessionError::NotInWorld) => Ok(None),
+                answer => answer,
+            }
+        }
     }
 
     fn set_guards(&self, guards: Guards) -> impl Future<Output = Result<(), SessionError>> + Send {

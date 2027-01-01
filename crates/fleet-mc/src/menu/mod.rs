@@ -167,9 +167,15 @@ use crate::actions::in_game;
 use crate::events::{BridgeControl, MenuReport, render_within};
 use crate::unread::Unread;
 
-/// The OS's monotonic clock, from the moment a bot's [`Menus`] are made.
+/// The OS's monotonic clock, from the moment it's made.
 #[derive(Debug)]
-struct Monotonic(Instant);
+pub(crate) struct Monotonic(Instant);
+
+impl Monotonic {
+    pub(crate) fn new() -> Self {
+        Self(Instant::now())
+    }
+}
 
 impl Stopwatch for Monotonic {
     fn elapsed(&self) -> Duration {
@@ -292,7 +298,7 @@ impl Menus {
             desk: SignDesk::new(),
             inventory_state: StateId::new(0),
             screen: None,
-            clock: Box::new(Monotonic(Instant::now())),
+            clock: Box::new(Monotonic::new()),
             reports,
             kept: None,
             closing: false,

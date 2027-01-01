@@ -316,15 +316,26 @@ pub(crate) fn read(world: &World, bot: Entity, parts: LiveParts) -> LiveFacts {
 
 /// Where the bot is and where it looks, once the server has placed it.
 fn place(world: &World, bot: Entity) -> Option<Place> {
+    let (position, look) = standing(world, bot)?;
+    let dimension = identifier(&world.get::<WorldName>(bot)?.to_string());
+    Place::try_new(position, look.y_rot(), look.x_rot(), dimension).ok()
+}
+
+/// The bot's feet and its look, while they're known: once the server has placed it in a world,
+/// and as long as nobody missed a word about that.
+pub(crate) fn standing(
+    world: &World,
+    bot: Entity,
+) -> Option<(fleet_core::script::Position, LookDirection)> {
+    // While the server configures the bot anew it's in no world.
+    world.get::<InGameState>(bot)?;
     if world.get::<Placement>(bot)?.arriving != Arriving::Placed
         || world.get::<Told>(bot)?.moved_unread
     {
         return None;
     }
     let position = feet(world.get::<Position>(bot)?)?;
-    let look = world.get::<LookDirection>(bot)?;
-    let dimension = identifier(&world.get::<WorldName>(bot)?.to_string());
-    Place::try_new(position, look.y_rot(), look.x_rot(), dimension).ok()
+    Some((position, *world.get::<LookDirection>(bot)?))
 }
 
 #[cfg(test)]

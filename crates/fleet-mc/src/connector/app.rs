@@ -31,6 +31,7 @@ use crate::riding::RidingPlugin;
 use crate::script::ScriptPlugin;
 use crate::signing::SigningPlugin;
 use crate::unread::{UnreadLogPlugin, UnreadPlugin};
+use crate::view::ViewPlugin;
 
 /// The channel azalea's `LocalPlayerEvents` sends a session's events on. The
 /// session loop drains it into the bounded bridge at once.
@@ -104,6 +105,8 @@ fn build_app_on<E: SystemExecutor + 'static>(
         LivePlugin,
         // The server's sidebar, as a player sees it (Plan.md P18.11).
         HudPlugin,
+        // Its world as pictures, while someone watches (ADR-0076).
+        ViewPlugin,
     ));
     give_events_to_the_bot(&mut app, events);
     extra(&mut app);
@@ -159,6 +162,9 @@ fn single_threaded<E: SystemExecutor + 'static>(
 }
 
 #[cfg(test)]
+pub(crate) use self::tests::session_app;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::io;
@@ -170,6 +176,11 @@ mod tests {
     use tokio::sync::mpsc::error::TryRecvError;
 
     use crate::signing::SigningState;
+
+    /// The App of a session that plays nowhere, for the tests of what runs in it.
+    pub(crate) fn session_app() -> App {
+        build_app(stamps(), event_channel().0, signing(), respawns(), |_| {})
+    }
 
     fn stamps() -> Arc<LivenessStamps> {
         Arc::new(LivenessStamps::new(Instant::now()))

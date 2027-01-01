@@ -42,6 +42,8 @@ use tracing::warn;
 pub(crate) use self::app::event_channel;
 #[cfg(test)]
 pub(crate) use self::app::placed;
+#[cfg(test)]
+pub(crate) use self::app::session_app;
 use self::driver::{ClientSlot, Driver, Worlds};
 use self::items::ItemTable;
 pub use self::session::McSession;
