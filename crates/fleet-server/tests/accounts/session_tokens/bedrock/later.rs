@@ -180,6 +180,54 @@ async fn a_fault_that_isnt_the_accounts_backs_it_off_and_is_asked_again(
     );
 }
 
+/// Each step asks another service, and a limit at any of them is the
+/// server's.
+#[sqlx::test(migrations = false)]
+async fn a_429_at_any_step_makes_another_account_wait(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = Setup::new(options).await;
+    let other = link(&setup, 9).await;
+    for n in 1..=3 {
+        let limited = link(&setup, n).await;
+        match n {
+            1 => setup
+                .bedrock
+                .script_refresh(Script::Answer(Err(RefreshError::Failed(
+                    Failure::RateLimited,
+                )))),
+            2 => {
+                script_refresh(&setup, n);
+                setup.bedrock.script_session(Script::Answer(Err(no_session(
+                    Endpoint::XboxSisu,
+                    BedrockSessionError::Failed(Failure::RateLimited),
+                ))));
+            }
+            _ => {
+                script_session(&setup, n);
+                setup
+                    .bedrock
+                    .script_token(Script::Answer(Err(MultiplayerError::Failed(
+                        Failure::RateLimited,
+                    ))));
+            }
+        }
+        login(&setup, limited).await.unwrap_err();
+        let before = asked(&setup).len();
+
+        let waits = login(&setup, other).await;
+
+        assert!(
+            matches!(waits, Err(SessionTokenError::BackingOff { .. })),
+            "step {n}: {waits:?}"
+        );
+        assert_eq!(asked(&setup).len(), before, "step {n}");
+        // Longer than the longest pause.
+        setup.clock.advance(Duration::from_hours(1));
+    }
+}
+
 /// The services limit the server, not an account: whoever hears it first,
 /// both editions wait. A login that works ends the pause's run.
 #[sqlx::test(migrations = false)]
