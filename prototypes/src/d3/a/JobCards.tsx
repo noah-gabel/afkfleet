@@ -275,7 +275,7 @@ function OffItsSpot({ bot }: { bot: Bot }) {
       <p>
         {inWorld
           ? `${bot.name} isn't where its job belongs, so it clicks and sells nothing. ${NO_WAY_BACK}`
-          : "The server has put it into another world, so it waits. If it doesn't get back by itself, bring it back, or take it over."}
+          : "The server has put it into another world, so it waits. If it doesn't get back by itself, play as it to bring it back."}
       </p>
       {inWorld && controls ? (
         <Button

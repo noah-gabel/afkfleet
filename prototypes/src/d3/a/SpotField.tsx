@@ -23,7 +23,7 @@ export const axis = (value: number) => String(Math.round(value * 10) / 10).repla
 export const placeWords = ({ world, spot }: { world: string; spot: Spot }) =>
   `${world}, x\u00a0${axis(spot.x)} y\u00a0${axis(spot.y)} z\u00a0${axis(spot.z)}`;
 
-export const NO_WAY_BACK = "The bot doesn't walk back by itself. Bring it back, or take it over.";
+export const NO_WAY_BACK = "The bot doesn't walk back by itself: play as it to bring it back.";
 
 export function SpotField({
   bot,

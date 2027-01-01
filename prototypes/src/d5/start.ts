@@ -82,6 +82,8 @@ const STORY: readonly Coming[] = [
   // The server sends it to everybody, the bot itself among them.
   { t: -904, level: 1, kind: "chat", from: HEARD_BY, text: "back in an hour", only: HEARD_BY },
   { t: -700, level: 1, ...DONE_BY_PLAYER },
+  // Written through a plugin nobody has told afkfleet about: a form to add under "Players' lines".
+  system(95, "(Trade) Trader22: selling 3 stacks of stone"),
   {
     t: -WHISPERED_AGO,
     level: 1,

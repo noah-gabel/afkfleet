@@ -37,6 +37,9 @@ export function startApp(persona: Persona, role: NewRole): World {
 
 /** What the third bot of the fourth task waits for: its last payout's answer was one its preset doesn't know. */
 const IN_DOUBT = "BerryBot";
+/** That answer, and what the server would have said if the preset knew it. */
+const ANSWER = "Transfer to Trader22 done: 300M";
+const KNOWN_ANSWER = "You paid Trader22 300,00M";
 
 /** What went wrong while kim was away: three bots, each with something else and a way out of its own. */
 function whileAway(world: World): World {
@@ -44,8 +47,33 @@ function whileAway(world: World): World {
     .find(({ name }) => name === IN_DOUBT)
     ?.turns?.plan.tasks.find(({ kind }) => kind === "payout");
   const kicked = bedrockDone(world, { do: "kick", bot: OWN_BEDROCK, words: "short" });
+  const { chat } = kicked;
   return {
     ...kicked,
+    // Its timeline and its chat tell the same story as the question on its page.
+    events: kicked.events.map((one) =>
+      one.kind === "payout" && one.bot === IN_DOUBT && one.day === 0
+        ? {
+            ...one,
+            phrase:
+              "stopped its payouts: the server's answer to the last one wasn't one its preset knows",
+          }
+        : one,
+    ),
+    chat:
+      chat === null
+        ? null
+        : {
+            ...chat,
+            rooms: {
+              ...chat.rooms,
+              [IN_DOUBT]: (chat.rooms[IN_DOUBT] ?? []).map((line) =>
+                line.text === `[Bank] ${KNOWN_ANSWER}`
+                  ? { ...line, text: `[Bank] ${ANSWER}` }
+                  : line,
+              ),
+            },
+          },
     accounts: kicked.accounts.map((one) =>
       one.name === "AfkBot1" ? { ...one, state: "sign-in" } : one,
     ),
@@ -56,12 +84,22 @@ function whileAway(world: World): World {
             ...bot,
             turns: {
               ...bot.turns,
+              exchanges: bot.turns.exchanges.map((one) =>
+                one.kind === "paid" && one.detail === KNOWN_ANSWER
+                  ? {
+                      ...one,
+                      kind: "unsure",
+                      text: "An answer to a payout its preset doesn't know",
+                      detail: ANSWER,
+                    }
+                  : one,
+              ),
               unsure: {
                 key: payout.key,
                 at: world.clock - 6 * 60,
                 money: 300_000_000,
                 to: "Trader22",
-                said: "Transfer to Trader22 done: 300M",
+                said: ANSWER,
                 from: null,
                 left: false,
               },

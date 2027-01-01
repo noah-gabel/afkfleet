@@ -345,7 +345,7 @@ export function SetUpJob({
         : steps.length > 1
           ? { mark: `Step ${at.step + 1} of ${steps.length}` }
           : {})}
-      wide={step !== "others"}
+      wide
       onClose={onClose}
       footer={
         <>

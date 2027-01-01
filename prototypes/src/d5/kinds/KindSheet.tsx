@@ -4,13 +4,12 @@
 import { useState } from "react";
 import { INPUT } from "../../d3/shared/fields";
 import { ONLY_THE_NAME, useSeesInside } from "../../d9/inside";
+import { plural } from "../../shared/format";
 import { Sheet } from "../../shared/Sheet";
 import { Button, cx, Segmented, Select } from "../../shared/ui";
 import { COLOURS, fits, ICON_IDS, inWords, type Read } from "../../shared/world/chatRules";
-import { goesBy } from "../../shared/world/known";
 import type { KindLooks, KindStyle } from "../../shared/world/room";
 import type { Bot } from "../../shared/world/types";
-import { useWorld } from "../../shared/world/world";
 import { COLOUR_NAMES, ICONS, inColour } from "../looks";
 import { ofShown } from "../reads";
 import { KindChip, ShownLine } from "./KindParts";
@@ -341,11 +340,8 @@ export function KindsList({
 }) {
   const { kinds, kindOf, fleet, mine, save, isAdmin } = useKinds(bot.server);
   const nameOf = (id: string) => kinds.find((one) => one.id === id)?.name ?? "a kind that's gone";
-  const { world } = useWorld();
-  const by = goesBy(world, bot);
   const isHidden = !useSeesInside()(bot);
   const WHOSE = {
-    preset: by.what === "own" ? by.preset.name : "The server's preset",
     fleet: "The fleet's",
     mine: "Yours",
   } as const;
@@ -374,9 +370,17 @@ export function KindsList({
               </span>
               <span className="w-24 shrink-0">{LOOK_NAMES[one.look]}</span>
               <span className="min-w-0 flex-1 text-note text-muted-foreground">
-                {WHOSE[one.whose]}
-                {one.isMine ? ", changed by you" : ""} ·{" "}
-                {reads.filter((read) => kindOf(read)?.id === one.id).length} of the lines shown
+                {/* Most come with the preset, which needs no word of its own. */}
+                {one.isMine
+                  ? "Changed by you · "
+                  : one.whose === "preset"
+                    ? ""
+                    : `${WHOSE[one.whose]} · `}
+                {plural(
+                  reads.filter((read) => kindOf(read)?.id === one.id).length,
+                  "line here",
+                  "lines here",
+                )}
               </span>
               <Button
                 data-name={`change-${one.id}`}
