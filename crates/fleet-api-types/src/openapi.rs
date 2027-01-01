@@ -40,6 +40,7 @@ use crate::chat::{ChatCommandRequest, ChatFailure, ChatPage, ChatSendRequest, Ch
 use crate::events::{EventMessage, EventTicketResponse};
 use crate::facts::{WatchRequest, WatchResponse};
 use crate::invites::{CreateInviteRequest, CreatedInviteResponse, InvitePage};
+use crate::live_view::{LiveViewAsk, LiveViewRequest, LiveViewResponse, LiveViewStatus};
 use crate::me::{MeResponse, PasswordChangeRequest};
 use crate::mfa::{MfaConfirmRequest, MfaConfirmResponse, MfaEnrollResponse, MfaResetResponse};
 use crate::modes::{CreateModeRequest, ModePage, ModeResponse, UpdateModeRequest};
@@ -112,6 +113,10 @@ pub fn components() -> BTreeMap<String, RefOr<Schema>> {
     add::<EventMessage>(&mut schemas);
     add::<WatchRequest>(&mut schemas);
     add::<WatchResponse>(&mut schemas);
+    add::<LiveViewRequest>(&mut schemas);
+    add::<LiveViewResponse>(&mut schemas);
+    add::<LiveViewStatus>(&mut schemas);
+    add::<LiveViewAsk>(&mut schemas);
     add::<AuditPage>(&mut schemas);
     add::<HeldGrantPage>(&mut schemas);
     add::<ServerSettingsPage>(&mut schemas);

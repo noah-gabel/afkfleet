@@ -37,7 +37,7 @@ fn exported() -> (TempDir, BTreeMap<String, String>) {
 }
 
 /// Every file the export writes, sorted: one per type.
-const EXPORTED_FILES: [&str; 193] = [
+const EXPORTED_FILES: [&str; 205] = [
     "AccountKind.ts",
     "AccountLabel.ts",
     "AccountPage.ts",
@@ -131,6 +131,18 @@ const EXPORTED_FILES: [&str; 193] = [
     "LiveDisconnect.ts",
     "LiveRefetchReason.ts",
     "LiveUpdateMessage.ts",
+    "LiveViewAct.ts",
+    "LiveViewAsk.ts",
+    "LiveViewAskKind.ts",
+    "LiveViewEnd.ts",
+    "LiveViewLacks.ts",
+    "LiveViewNews.ts",
+    "LiveViewNumber.ts",
+    "LiveViewOpening.ts",
+    "LiveViewRefusal.ts",
+    "LiveViewRequest.ts",
+    "LiveViewResponse.ts",
+    "LiveViewStatus.ts",
     "LoginMfaRequest.ts",
     "LoginRequest.ts",
     "LoginResponse.ts",
@@ -242,7 +254,7 @@ fn the_export_writes_one_file_per_type() {
 
 /// The desktop app's IPC types (ADR-0017): never on the HTTP wire, so the
 /// `OpenAPI` document leaves them out.
-const APP_TYPES: [&str; 39] = [
+const APP_TYPES: [&str; 44] = [
     "ApiErrorDetails.ts",
     "AppVersion.ts",
     "BotCommandEffect.ts",
@@ -255,6 +267,11 @@ const APP_TYPES: [&str; 39] = [
     "LiveDisconnect.ts",
     "LiveRefetchReason.ts",
     "LiveUpdateMessage.ts",
+    "LiveViewAct.ts",
+    "LiveViewEnd.ts",
+    "LiveViewNews.ts",
+    "LiveViewNumber.ts",
+    "LiveViewOpening.ts",
     "LoginStepKind.ts",
     "LoginStepResponse.ts",
     "LogoutResponse.ts",

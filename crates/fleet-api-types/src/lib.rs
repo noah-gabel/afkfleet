@@ -50,6 +50,8 @@
 //! - [`ids`]: fleet-core's typed IDs in DTOs, re-exported, and their schema.
 //! - [`int`]: the 64-bit integer type, [`SafeInt`], and the schema of a
 //!   bounded 32-bit field.
+//! - [`live_view`]: a bot's live view: its ticket or why there's none, its
+//!   socket's frames, and why the server closes it.
 //! - [`mfa`]: enrolling, confirming and replacing a TOTP authenticator.
 //! - [`invites`]: creating and listing the invites to register.
 //! - [`me`]: the user's profile and changing their password.
@@ -80,6 +82,7 @@ pub mod facts;
 pub mod ids;
 pub mod int;
 pub mod invites;
+pub mod live_view;
 pub mod me;
 pub mod mfa;
 pub mod modes;

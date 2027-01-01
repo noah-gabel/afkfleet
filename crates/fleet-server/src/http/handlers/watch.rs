@@ -118,5 +118,7 @@ fn answer(watched: &WatchedFacts) -> WatchedBot {
         bot_id: watched.bot,
         status: status.into(),
         facts: BotFacts::from(&watched.facts),
+        // No live view can be watched yet (ADR-0081).
+        watchers: Vec::new(),
     }
 }
