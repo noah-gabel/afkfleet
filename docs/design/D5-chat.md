@@ -141,7 +141,7 @@ The three options are built, on one made-up hour of HugoSMP's chat, and the task
 
 ### On a Bedrock bot
 - Every player's line arrives as the server's text, so **the page calls it "Server"**: "Server Trader22: [Bank] Trader22 paid you 900,00M". The forged line gets no class, because it begins with the player's name. But **"Server" is the wrong word for a line a player wrote,** and on Bedrock the page can't tell. Proposed: no word at all there, or "Not known who".
-- HugoSMP's made-up preset has a player's form for the clan chat and none for the ordinary chat on Bedrock. With one (`{sender}: `), those lines would get their names, unchecked.
+- The prototype's made-up preset has a player's form for the clan chat and none for the ordinary chat on Bedrock. With one (`{sender}: `), those lines would get their names, unchecked.
 - A whisper is told by the game's own words, "Fieldmouse whispers to you: …". Whether every server and language sends exactly that isn't checked.
 
 ### What the prototype pretends
