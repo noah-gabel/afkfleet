@@ -235,3 +235,154 @@ fn looking_for_things_is_work_like_any_other(#[case] crowd: i32, #[case] texts: 
     let may = WORK_AT_ONCE + 100 * WORK_A_SECOND + 4 * WORK_A_LOOK;
     assert!(spent <= may, "{spent} of {may}");
 }
+
+/// Every chunk has blocks no other one has, as on a generated surface: the names go first, and
+/// the chunk that needed them right behind, as it was made.
+#[test]
+fn a_chunk_with_new_names_is_made_once() {
+    let mut world = World::empty();
+    for (at, number) in chunks().zip(100..) {
+        world.load(at, state(number));
+    }
+    let mut it = Followed::new(Full::new(world, [], 0));
+    it.ticks(60, |_| {});
+
+    assert!(it.viewer.is_whole());
+    let mut read = it.scene.world.read.borrow().clone();
+    let all = read.len();
+    read.sort_unstable();
+    read.dedup();
+    // Once to see what's open there, and once to tell it.
+    assert_eq!((read.len(), all), (600, 1200));
+}
+
+/// What happens between a message of names and the chunk that waits behind it.
+#[derive(Debug, Clone, Copy)]
+enum Between {
+    Nothing,
+    /// A block of it changes.
+    Block,
+    /// The server sends it anew, with others.
+    Anew,
+    /// It leaves, and nobody marks that: what was open of it is closed then.
+    Leaves,
+    /// The same where nothing of it was open.
+    LeavesRock,
+    /// A wall hides what was seen of it.
+    Wall,
+    /// The bot is put where it can't see it.
+    Moves,
+    /// The names never went out.
+    Lost,
+    /// The bot walks on, and the picture with it.
+    Walks,
+    /// Somebody needs a picture from its beginning, or the bot comes into another world.
+    Picture,
+    World,
+}
+
+/// A chunk that waits behind its names is told only as it is when it goes out. The bot stands in
+/// a room in the rock, and behind a door lies the chunk with the new blocks.
+#[rstest]
+fn a_chunk_behind_its_names_is_told_as_it_is_then(
+    #[values(
+        Between::Nothing,
+        Between::Block,
+        Between::Anew,
+        Between::Leaves,
+        Between::LeavesRock,
+        Between::Wall,
+        Between::Moves,
+        Between::Lost,
+        Between::Walks,
+        Between::Picture,
+        Between::World
+    )]
+    between: Between,
+) {
+    let mut world = World::empty();
+    for at in chunks() {
+        world.load(at, rock(0));
+    }
+    // A corridor along x from the bot to or into the next chunk, and a room of its own beside it.
+    let is_rock = matches!(between, Between::LeavesRock);
+    for x in 0..if is_rock { 16 } else { 24 } {
+        for y in [64, 65] {
+            world.set(block(x, y, 0), Block::Air);
+            world.set(block(x.min(3), y, 8), Block::Air);
+        }
+    }
+    let mut rig = Rig::told(world, Radius::One);
+    let next = chunk(1, 0);
+    let (lamp, new) = if is_rock {
+        (block(16, 64, 0), rock(7))
+    } else {
+        (block(20, 64, 0), state(7))
+    };
+
+    // The next chunk comes anew, with a block that has no name yet.
+    rig.world.set(lamp, new);
+    rig.encoder.mark_chunk(next);
+    rig.encoder.settle();
+    rig.pass(1000);
+    while !matches!(rig.make_soon().message, Message::Names(_)) {
+        rig.send();
+    }
+    match between {
+        Between::Nothing | Between::Lost => {}
+        Between::Block => rig.change(lamp, Block::Air),
+        Between::Anew => {
+            rig.world.set(lamp, Block::Air);
+            rig.encoder.mark_chunk(next);
+            rig.encoder.settle();
+        }
+        Between::Leaves | Between::LeavesRock => _ = rig.world.chunks.remove(&next),
+        Between::Wall => {
+            rig.world.set(block(10, 65, 0), rock(0));
+            rig.change(block(10, 64, 0), rock(0));
+            rig.encoder.mark_block(block(10, 65, 0));
+            rig.encoder.settle();
+        }
+        Between::Moves => rig.world.walk_to(1.5, 64.0, 8.5),
+        Between::Walks => rig.world.walk_to(20.5, 64.0, 0.5),
+        Between::Picture => {
+            rig.encoder.begin_anew();
+            rig.pass(5000);
+        }
+        Between::World => {
+            rig.encoder.enter(rig.world.dimension.clone());
+            rig.encoder.settle();
+        }
+    }
+    if matches!(between, Between::Lost) {
+        rig.lose();
+    } else {
+        rig.send();
+    }
+
+    let mut comes = false;
+    for _ in 0..20 {
+        while let Some(packet) = rig.make() {
+            rig.send();
+            if let Message::Chunk { at, .. } = packet.message
+                && at == next
+            {
+                comes = true;
+                let shown = match between {
+                    Between::Nothing
+                    | Between::Lost
+                    | Between::Walks
+                    | Between::Picture
+                    | Between::World => new,
+                    Between::Block | Between::Anew => Block::Air,
+                    Between::Wall | Between::Moves => HIDDEN,
+                    Between::Leaves | Between::LeavesRock => panic!("it's gone"),
+                };
+                assert_eq!(rig.sees(lamp), shown);
+            }
+        }
+        rig.pass(300);
+    }
+    let is_gone = matches!(between, Between::Leaves | Between::LeavesRock);
+    assert_eq!(comes, !is_gone);
+}

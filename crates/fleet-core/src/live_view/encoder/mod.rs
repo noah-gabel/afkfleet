@@ -209,6 +209,15 @@ impl Chunk {
     }
 }
 
+/// A chunk that was made and waits behind the names it needs, which go first. It's told only if
+/// it's the next message and nothing has changed by then: until it goes out it must be as the
+/// world is. Otherwise it's made anew.
+struct Behind {
+    at: ChunkPos,
+    sections: Vec<(i32, Section)>,
+    sights: BTreeMap<i32, Sight>,
+}
+
 /// A block's place as a key.
 type Place = (i32, i32, i32);
 
@@ -302,6 +311,7 @@ pub struct Encoder {
     names: Names,
     /// Every chunk of the area.
     chunks: BTreeMap<ChunkPos, Chunk>,
+    behind: Option<Behind>,
     /// What of them is open.
     space: Space,
     effort: Effort,
@@ -383,6 +393,7 @@ impl Encoder {
             area: None,
             names: Names::default(),
             chunks: BTreeMap::new(),
+            behind: None,
             space: Space::new(),
             effort: Effort::new(),
             was_whole: false,
@@ -433,6 +444,7 @@ impl Encoder {
     /// under it to the sky.
     pub fn mark_block(&mut self, at: BlockPosition) {
         self.settled = false;
+        self.behind = None;
         self.space.mark_block(at);
         if let Some(sight) = self.sight(SectionPos::holding(at)) {
             sight.mark(Cell::holding(at));
@@ -442,6 +454,7 @@ impl Encoder {
     /// The chunk `at` came, or came anew.
     pub fn mark_chunk(&mut self, at: ChunkPos) {
         self.settled = false;
+        self.behind = None;
         self.space.mark_chunk(at);
         if let Some(chunk) = self.chunks.get_mut(&at) {
             chunk.anew = true;
@@ -530,9 +543,16 @@ impl Encoder {
             .space
             .find(now, scene, bot.position(), dimension, effort)?;
         for at in self.space.turned() {
+            self.behind = None;
             if let Some(sight) = self.sight(at) {
                 sight.stir();
             }
+        }
+        if let Some(behind) = self.behind.take()
+            && scene.has_chunk(behind.at)
+            && let Some((message, carried)) = self.chunk(behind)
+        {
+            return Some(self.draft(message, carried));
         }
         for _ in 0..Lane::COUNT {
             let made = match self.lane {
@@ -571,6 +591,7 @@ impl Encoder {
         let Some(index) = self.flight(ticket) else {
             return;
         };
+        self.behind = None;
         for flight in self.in_flight.split_off(index).into_iter().rev() {
             self.place = flight.place;
             self.undo(flight.carried);
@@ -676,6 +697,7 @@ impl Encoder {
     /// The viewers have this area and nothing in it.
     fn show_nothing(&mut self, area: Area) {
         self.area = Some(area);
+        self.behind = None;
         self.chunks = area.chunks().map(|at| (at, Chunk::new())).collect();
         self.was_whole = false;
         self.moves = None;
@@ -690,6 +712,7 @@ impl Encoder {
 
     /// The viewers have this area and what they had of it before.
     fn move_to(&mut self, before: Area, area: Area) {
+        self.behind = None;
         let mut chunks = core::mem::take(&mut self.chunks);
         if !before.same_heights(&area) {
             chunks.clear();
@@ -855,10 +878,28 @@ impl Encoder {
             }
         }
         self.effort.spend(work(looks, &naming));
+        // One that needs more names than a message holds lacks some of them.
+        let is_complete = !naming.is_full();
         let wanted = naming.wanted();
+        let made = Behind {
+            at,
+            sections,
+            sights,
+        };
         if let Some(names) = self.names_first(wanted, scene) {
+            self.behind = is_complete.then_some(made);
             return Some(names);
         }
+        self.chunk(made)
+    }
+
+    /// The message that tells a chunk as it was made, and notes that the viewers have it.
+    fn chunk(&mut self, made: Behind) -> Option<(Message, Carried)> {
+        let Behind {
+            at,
+            sections,
+            sights,
+        } = made;
         let chunk = self.chunks.get_mut(&at)?;
         let told = core::mem::replace(&mut chunk.told, true);
         chunk.anew = false;
