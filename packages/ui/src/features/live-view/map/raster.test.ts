@@ -192,6 +192,7 @@ describe("raster, where the bot is under a roof", () => {
     const map = mapped(two, [0, 1, 0]);
     // Through the door one sees its sill, and outside it's the field under the sky.
     expect(at(map, 3, 0)).toMatchObject({ spot: SPOT_GROUND, height: 0 });
+    expect(at(map, 4, 0)).toMatchObject({ spot: SPOT_GROUND, height: 0 });
     expect(at(map, 10)).toMatchObject({ spot: SPOT_GROUND, height: 4 });
   });
 
@@ -218,6 +219,9 @@ describe("raster, where the bot is under a roof", () => {
     });
     expect(at(mapped(across, [0, 1, 3]), 0, 1).height).toBe(0);
     expect(at(mapped(across, [0, 1, 3]), 0, -2).height).toBe(10);
+    // From its other side one doesn't even get to where it stands.
+    expect(at(mapped(across, [0, 1, -3]), 0, -1).height).toBe(0);
+    expect(at(mapped(across, [0, 1, -3]), 0, 2).height).toBe(10);
   });
 
   it("shows a cave the bot is in, and not the one behind a block of rock", () => {

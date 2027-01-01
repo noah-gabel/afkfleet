@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MARKS } from "./form/caps";
+import type { Message } from "./form/message";
 import { LiveView, MapSigns } from "./index";
 import { BIG_KEY } from "./kept";
 import type { Clock } from "./rest";
@@ -38,9 +39,13 @@ function held(packFor = vi.fn(async () => null), clock?: Clock) {
       />
     </Suspense>
   );
-  const tell = (name = "Bessie", entities = named(name)) => {
+  const tell = (name = "Bessie", entities = named(name), whole = true) => {
     const world = farm(MARKS);
-    for (const bytes of tellWorld({ ...world, entities }, new Telling(), MARKS)) {
+    const telling = new Telling();
+    const tell = (message: Message) =>
+      telling.tell(message.kind === "moves" ? { ...message, whole } : message);
+    const messages = tellWorld({ ...world, entities }, { tell } as unknown as Telling, MARKS);
+    for (const bytes of messages) {
       take?.(bytes);
     }
   };
@@ -105,6 +110,10 @@ describe("LiveView", () => {
     const holder = held();
     render(holder.element());
     await screen.findByRole("region");
+    expect(screen.queryByText(/sees nobody/)).toBeNull();
+    act(() => holder.tell("", [], false));
+    await waitFor(() => expect(holder.states.at(-1)?.picture.kind).toBe("building"), DRAWN);
+    await screen.findByText(/AfkBot1 stands at/, {}, DRAWN);
     expect(screen.queryByText(/sees nobody/)).toBeNull();
     act(() => holder.tell("", []));
     await screen.findByText("AfkBot1 sees nobody within 32 blocks.", {}, DRAWN);

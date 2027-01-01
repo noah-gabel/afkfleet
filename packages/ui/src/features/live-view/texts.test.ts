@@ -152,8 +152,8 @@ describe("the view's words", () => {
 
   it("name the picture that gets large", () => {
     expect([swapTo("map", "AfkBot1"), swapTo("eyes", "AfkBot1")]).toEqual([
-      "Make the map large",
-      "Make what AfkBot1 sees large",
+      "Map: make it large",
+      "Eyes: make what AfkBot1 sees large",
     ]);
   });
 });

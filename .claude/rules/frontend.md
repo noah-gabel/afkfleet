@@ -34,7 +34,7 @@ Moved from `CLAUDE.md` word for word; it points here.
 - **WCAG AA is enforced.** Every text holds 4.5:1 (3:1 for large) and every focus stop an outline at 3:1, in both themes, in `apps/desktop/e2e/specs/theme-sweep.spec.ts`. Only the one rule in `styles.css` draws a focus outline; the six code boxes alone show their focus in their cells instead, marked `data-focus-indicator="cells"` on the input, which the same sweep reads from the cells (the user's choice, U103, S121). A new screen or state adds a sweep row, and there is no list of known failures (ADR-0020, S97, S107, S108). **Every sweep row is also its screenshot baseline** (the user's choice, ADR-0020, U97, U125, S131), in `apps/desktop/e2e/baselines/`, made only by `just shots-update` in the pinned container and never by the Edge suite: a new screen or state brings its row and its baseline together, and a removed row takes its baselines with it (a compare fails on one no row shoots, PR #92's review). A row that shows a tooltip isn't shot (`skip`), and one taller than its window declares a fixed height, or its top and its end. A tooltip (`components/Tooltip`) goes only on an icon-only control, takes no pointer and closes on leaving it, which gives up WCAG 1.4.13's Hoverable (the user's choice, U102). Every corner comes from the `--radius` scale, which the same guard enforces (U101). Fonts are never inlined as `data:` (S111).
 - **One way back** (the user's choice, ADR-0020, U111, S126): the frame's Back, its side-button and Alt+Left go through `features/shell/hooks/useBack.ts`, never past this sign-in's first screen. A screen gets no back link of its own. Leaving something now gone, or a finished or cancelled flow, navigates with `replace`.
 - **The content column is the one scroller** (ADR-0020, S123): the root is the window's height, so a screen never sets `min-h-screen` or `100dvh` to fill it. A two-column screen switches on `@min-[53rem]/content`, never a viewport query, as the sidebar takes part of the window (U105, U113).
-- `localStorage` holds one key, `afkfleet.theme`, a closed list and no secret; nothing else goes there (ADR-0020, S92).
+- `localStorage` holds two keys, each a closed list and no secret: `afkfleet.theme` (ADR-0020, S92) and `afkfleet.live-view-big`, which of the live view's two pictures is large (ADR-0078, V4). Nothing else goes there.
 - Chat is rendered as plain text.
 - External links open only through the Rust-side opener command.
 
@@ -43,11 +43,14 @@ Moved from `CLAUDE.md` word for word; it points here.
 - Tests use Testing Library (query by role or label), with a `FakeApiClient` or MSW standing in for the API. Playwright covers flows.
 
 ## The live view (ADR-0078)
-- **`src/features/live-view/index.ts` is its one entrance:** bytes and a pack in, typed states out. Nothing else of the folder is imported from outside, or the app's start grows by it. Only `eyes/` imports `three`; `core/`, `form/`, `pack/`, `mesh/` and `map/raster.ts` run in a worker and touch no DOM.
+- **`src/features/live-view/index.ts` is its one entrance:** bytes and a pack in, typed states out. Nothing else of the folder is imported from outside, or the app's start grows by it. Only `eyes/` imports `three`; `core/`, `form/`, `pack/`, `mesh/`, `map/raster.ts` and `map/space.ts` run in a worker and touch no DOM.
 - **Missing and hidden are never drawn as air or as a block.** Whatever draws the world asks `mesh/looks.ts`, which answers them as kinds of their own; a code it doesn't know is missing.
+- **The map draws the sky's side and the bot's own space, nothing else that was sent** (the user's rule, D7-2): what's on it comes from `map/raster.ts` and `map/space.ts` alone, and who's on it from `Onto.openAt`. A test holds it with a cave of ores that the stream told.
 - **The reader counts before it takes:** a refused message changes nothing but that the viewer is behind. A bound or a mark is a constant in `form/caps.ts`, named like fleet-core's; a change to the form changes both readers and the golden files together (ADR-0076).
 - **Whatever it makes has an end in `close()`:** a buffer, a texture, a listener, a frame that was asked for. A frame is asked for only when something changed.
-- **A kind's shape is `shapes.ts`'s to say,** and a colour of the world is a token that `palette.ts` reads.
+- **While its state's `rest` is `paused` or `ended`, it draws and takes nothing.** Whoever holds it gives the stream back then (`isWatched`), and asks for a picture when `needsPicture` says so. Only the page's visibility pauses it, never the focus (D7-3).
+- **Nothing that arrives moves what's in the view:** the lines under the pictures keep their height, and a notice lies over the picture without taking a press.
+- **A kind's shape and its sign on the map are `shapes.ts`'s to say,** and a colour of the world is a token that `palette.ts` reads.
 - **Its page for development and the specs** is `apps/desktop/e2e/app/liveView.tsx` (`/?page=live-view`), with worlds made up in `testing/`: never one of Mojang's pictures, in a test or a screenshot.
 
 ## The desktop app's IPC types

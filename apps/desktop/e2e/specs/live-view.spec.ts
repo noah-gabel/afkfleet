@@ -132,7 +132,7 @@ test("what the bot sees is large beside the map, one press swaps them, and the P
 }) => {
   await opened(page, "farm");
   expect(await area(eyesOf(page))).toBeGreaterThan(2 * (await area(mapOf(page))));
-  await page.getByRole("button", { name: "Make the map large" }).click();
+  await page.getByRole("button", { name: "Map: make it large" }).click();
   expect(await area(mapOf(page))).toBeGreaterThan(2 * (await area(eyesOf(page))));
   await expect(page.getByRole("application", { name: "Map, north up" })).toBeFocused();
   // Another view begins with it, as another bot's would.
@@ -149,7 +149,7 @@ test("the large map is moved by hand and by keys, looked at closer, and goes bac
   page,
 }) => {
   await opened(page, "farm");
-  await page.getByRole("button", { name: "Make the map large" }).click();
+  await page.getByRole("button", { name: "Map: make it large" }).click();
   await still(page);
   const map = page.getByRole("application", { name: "Map, north up" });
   const back = page.getByRole("button", { name: "Back to AfkBot1" });
@@ -446,7 +446,7 @@ test("its words and its focus hold in both themes, with either picture large", a
       await measured(page, `the live view with the ${big} large`, scheme);
     }
     if (big === "eyes") {
-      await page.getByRole("button", { name: "Make the map large" }).click();
+      await page.getByRole("button", { name: "Map: make it large" }).click();
     }
   }
 });

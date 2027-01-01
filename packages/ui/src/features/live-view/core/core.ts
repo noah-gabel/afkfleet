@@ -190,6 +190,9 @@ export class Core {
     this.tooMany.clear();
     this.quads = 0;
     this.waits = waits;
+    // The last one's map says nothing of who's where in this one.
+    this.map = undefined;
+    this.mapMade = Number.NEGATIVE_INFINITY;
     this.mapIsOld = true;
     this.sceneIsOld = true;
     if (!waits) {

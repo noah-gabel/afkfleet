@@ -23,9 +23,9 @@ export const goBack = (bot: string) => `Back to ${bot}`;
 export const CLOSER = "Closer";
 export const FARTHER = "Farther away";
 
-/** The button that makes the other picture the large one. */
+/** The button that makes the other picture the large one. It begins with the word that's on it. */
 export function swapTo(big: Big, bot: string): string {
-  return big === "eyes" ? `Make what ${bot} sees large` : "Make the map large";
+  return big === "eyes" ? `Eyes: make what ${bot} sees large` : "Map: make it large";
 }
 
 /** Where north is on the map. */

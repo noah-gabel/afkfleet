@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FromCore, Scene, ToCore } from "./core/protocol";
 import type { Eyes, EyesInfo } from "./eyes/eyes";
+import { HEARTBEAT } from "./form/caps";
 import type { Moment } from "./glide";
 import { SLOW_EVERY } from "./pace";
 import { ANSWER_WITHIN, OUT_OF_SIGHT, UNTOUCHED } from "./rest";
@@ -272,6 +273,8 @@ describe("View", () => {
     });
 
     it("is silent once the next sign of life is late, until the next message", async () => {
+      expect(SILENT_AFTER).toBeGreaterThan(HEARTBEAT);
+      expect(SILENT_AFTER).toBeLessThan(2 * HEARTBEAT);
       const { view, says, state } = opened();
       view.take(Uint8Array.of(1));
       says(standing("current"));

@@ -99,6 +99,13 @@ function plain(more: Partial<MadeUpWorld> = {}): MadeUpWorld {
   };
 }
 
+/** The messages of a world the bot gets into while its picture is told. */
+function enterWorld(world: MadeUpWorld, telling: Telling): Uint8Array[] {
+  const tell = (message: Message) =>
+    telling.tell(message.kind === "begin" ? { ...message, kind: "enter" } : message);
+  return tellWorld(world, { tell } as unknown as Telling, MARKS);
+}
+
 const change = (y: number, cells: [number, number][]): Message => ({
   kind: "changes",
   changes: [
@@ -401,6 +408,8 @@ describe("Core", () => {
       page.work();
       expect(page.scene?.entities.map(({ id }) => id)).toEqual([2, 3, 4, 5, 6]);
       expect(page.scene?.moves).toBe(moves);
+      // The map came a moment after them, and they're on it all the same.
+      expect(page.scene?.entities.every(({ open }) => open === "sky")).toBe(true);
     });
 
     it("count a message of positions, so that the view glides only when something moved", () => {
@@ -566,6 +575,28 @@ describe("Core", () => {
       page.take(telling.tell(movesOf({ bot: { ...bot, y: 19 }, entities: [] })));
       page.work();
       expect(page.count("map")).toBe(maps + 1);
+    });
+
+    it("is another world's at once, before anyone is told of who's in it", () => {
+      const page = new Page();
+      const telling = new Telling();
+      page.take(...tellWorld(plain(), telling, MARKS));
+      page.work();
+      const maps = page.count("map");
+      const [, other] = farm(MARKS).entities;
+      // In the last world that place was under the sky; here it's in a hall of its own.
+      const hall = (y: number) => y > 2 && y < 7;
+      const spot = { ...there(other).spot, x: 512, y: 192, z: 512 };
+      const world = plain({
+        dimension: "minecraft:the_end",
+        state: (_, y) => (y > 15 || hall(y) ? "air" : "minecraft:stone"),
+        entities: [{ ...there(other), kind: MARKS + 1, spot }],
+        tellsAll: true,
+      });
+      page.take(...enterWorld(world, telling));
+      page.core.work(0);
+      expect(page.count("map")).toBe(maps + 1);
+      expect(page.scene?.entities.map(({ open }) => open)).toEqual([undefined]);
     });
 
     it("is made anew when the bot goes under a roof and out again", () => {

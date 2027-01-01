@@ -110,9 +110,7 @@ export function raster({ sections, looks, area, toTheSky, bot, most = MOST_PLACE
   const roofs = new Int16Array(size * size).fill(NO_SKY);
   for (let z = 0; z < size && toTheSky; z += 1) {
     for (let x = 0; x < size; x += 1) {
-      const height = look(x, z, high - 1);
-      const known = blocks.section(x, high - 1, z) !== undefined;
-      roofs[z * size + x] = known ? height : NO_SKY;
+      roofs[z * size + x] = look(x, z, high - 1);
     }
   }
 
@@ -130,7 +128,7 @@ export function raster({ sections, looks, area, toTheSky, bot, most = MOST_PLACE
           ? (space.from[pixel + dz * size + dx] ?? -1)
           : -1;
         const seen = beside < 0 ? undefined : looks.of(blocks.code(x, beside, z));
-        if (seen?.kind === "block" && beside <= (roofs[pixel] ?? -1)) {
+        if (seen?.kind === "block") {
           note(pixel, beside, seen, SPOT_WALL);
           return;
         }

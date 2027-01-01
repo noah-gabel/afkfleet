@@ -34,13 +34,19 @@ describe("Watching", () => {
   it("doesn't pause for a window that was out of sight for less, however often", () => {
     for (let n = 0; n < 5; n += 1) {
       watching.hidden(true);
-      // Told twice, it's hidden since the first time.
-      watching.hidden(true);
       vi.advanceTimersByTime(OUT_OF_SIGHT - 1);
       watching.hidden(false);
       vi.advanceTimersByTime(1_000);
     }
     expect(told).toEqual([]);
+  });
+
+  it("counts from when it went out of sight, however often that's told", () => {
+    watching.hidden(true);
+    vi.advanceTimersByTime(OUT_OF_SIGHT / 2);
+    watching.hidden(true);
+    vi.advanceTimersByTime(OUT_OF_SIGHT / 2);
+    expect(kinds()).toEqual(["paused"]);
   });
 
   it("asks after an hour without a touch, and ends half a minute later", () => {
