@@ -282,6 +282,13 @@ impl Setup {
         id
     }
 
+    /// Gives the accounts' owner `role`, telling nobody.
+    pub(crate) async fn set_owner_role(&self, role: Role) {
+        let mut tx = self.db.write().await.unwrap();
+        assert!(tx.users().set_role(self.owner, role).await.unwrap());
+        tx.commit(setup_entry()).await.unwrap();
+    }
+
     /// Gives account `n` its bot, as the services create one with every
     /// account.
     pub(crate) async fn add_bot(&self, n: u8) -> BotId {

@@ -14,11 +14,12 @@
 //!   `grant.create` Failure with its reason and never the name, so an Admin
 //!   sees someone probing names; the route spends its own per-user limit for
 //!   it. A pending account takes no grant until it's approved, so approving
-//!   it approves one person (ADR-0018, group E).
+//!   it approves one person (ADR-0018, group E). A Bedrock account takes none
+//!   at all: Bedrock is the Admins' and the Owner's alone (ADR-0074).
 //! - **Changing one** ([`GrantService::set_level`]): by the grantee's ID. A
-//!   raise is refused for a pending account and for a grantee who has
-//!   implicit Manage by now; lowering always works. The same level changes
-//!   nothing.
+//!   raise is refused for a pending account, for a Bedrock one, and for a
+//!   grantee who has implicit Manage by now; lowering always works. The same
+//!   level changes nothing.
 //! - **Revoking one** ([`GrantService::revoke`]): in any status.
 //! - **Suggesting who** ([`GrantService::candidates`]): the usernames that
 //!   start with what's typed and could be given a grant, for whoever may manage
@@ -29,7 +30,7 @@
 
 use std::sync::Arc;
 
-use fleet_core::account::awaits_review;
+use fleet_core::account::{Edition, awaits_review};
 use fleet_core::audit::{AuditAction, AuditError, AuditMetadata, AuditOutcome, AuditTarget};
 use fleet_core::authz::{
     Actor, AuthzError, GrantLevel, Permission, Role, UserRef, authorize, implicit_manage,
@@ -163,6 +164,9 @@ pub enum CreateGrantError {
     /// The account is pending: it takes no grant until it's approved.
     #[error("the account is pending")]
     Pending,
+    /// The account plays Bedrock: it's never shared.
+    #[error("a Bedrock account isn't shared")]
+    Bedrock,
     /// The name can't be granted; why is recorded, never answered.
     #[error("the name can't be granted")]
     Unusable(UnusableName),
@@ -195,6 +199,9 @@ pub enum ChangeGrantError {
     /// A raise on a pending account.
     #[error("the account is pending")]
     Pending,
+    /// A raise on a Bedrock account.
+    #[error("a Bedrock account isn't shared")]
+    Bedrock,
     /// A raise for a grantee who has implicit Manage on the account by now.
     #[error("the grantee has implicit manage")]
     ImplicitManage,
@@ -407,8 +414,8 @@ impl GrantService {
     /// # Errors
     /// [`CreateGrantError::SessionGone`], [`CreateGrantError::NotFound`],
     /// [`CreateGrantError::Denied`], [`CreateGrantError::Pending`],
-    /// [`CreateGrantError::Unusable`], [`CreateGrantError::Exists`], and the
-    /// server's failures.
+    /// [`CreateGrantError::Bedrock`], [`CreateGrantError::Unusable`],
+    /// [`CreateGrantError::Exists`], and the server's failures.
     pub async fn create_by_name(
         &self,
         by: &ActingUser,
@@ -430,6 +437,9 @@ impl GrantService {
             .map_err(CreateGrantError::Denied)?;
         if awaits_review(listed.status) {
             return Err(CreateGrantError::Pending);
+        }
+        if listed.player.edition() == Edition::Bedrock {
+            return Err(CreateGrantError::Bedrock);
         }
         let grantee = tx.users().find_by_username(username).await?;
         let unusable = match &grantee {
@@ -505,8 +515,8 @@ impl GrantService {
     /// # Errors
     /// [`ChangeGrantError::SessionGone`], [`ChangeGrantError::NotFound`],
     /// [`ChangeGrantError::NoGrant`], [`ChangeGrantError::Denied`],
-    /// [`ChangeGrantError::Pending`], [`ChangeGrantError::ImplicitManage`],
-    /// and the server's failures.
+    /// [`ChangeGrantError::Pending`], [`ChangeGrantError::Bedrock`],
+    /// [`ChangeGrantError::ImplicitManage`], and the server's failures.
     pub async fn set_level(
         &self,
         by: &ActingUser,
@@ -555,6 +565,9 @@ impl GrantService {
         if level > current.level {
             if awaits_review(listed.status) {
                 return Err(ChangeGrantError::Pending);
+            }
+            if listed.player.edition() == Edition::Bedrock {
+                return Err(ChangeGrantError::Bedrock);
             }
             if implicit_manage(&actor_of(grantee.id, grantee.role), listed.owner) {
                 return Err(ChangeGrantError::ImplicitManage);

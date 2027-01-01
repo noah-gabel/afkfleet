@@ -3,7 +3,7 @@
 - **Status:** decided, 2027-01-01 (D7-1, D7-2): option C with the bot's eyes large and the map small, and playing as a state of the bot's page. What the design track settled itself stands with the user's two changes (D7-3).
 - **Date:** 2026-12-29
 - **Builds on:** [D4](D4-bot-page.md) (the page is a band and four rooms; the live view has a room of its own, starts when the room is opened and needs Manage: D4-1, D4-2, D4-8, D4-10), [D6](D6-setup.md) ("Play as this bot", your Minecraft, the saved entry, who plays and "Take it back": D6-3, D6-4, D6-7, D6-27, D6-28), [D3](D3-modes.md) (a job has a spot and waits while the bot isn't on it), [D2](D2-look-and-motion.md), and the build track's spikes [S1](../spikes/S1.md) (the takeover), [S3](../spikes/S3.md) (the live view) and [S7](../spikes/S7.md) (a Bedrock bot).
-- **Prototype:** `prototypes/`, "D7 · Live view and playing": the decided room alone. Options A and B and the screen of its own were tried and aren't offered any more.
+- **Prototype:** `prototypes/`, the room "Live view" on a bot's page and "Play as this bot", with the task "Play as a bot". Options A and B and the screen of its own were tried and are out of it.
 
 ## The problem
 Two things let a person see a bot's world, and they answer different questions.
@@ -280,7 +280,7 @@ Proposals for a mending round, before the user is asked anything. The round foll
 - The bot walking back by itself. D3-10 already says it doesn't.
 - "2 others are watching", worlds called "lobby" and "farm world", and the game's version before the game connects.
 - The view on a moving bot, which S3 never ran.
-- **On a Bedrock bot, the whole topic, in the first version** (T-9, 2026-12-30): "No takeover and no live view for Bedrock bots in the first version." There the room and "Play as this bot" say that they aren't there yet. What the prototype shows for a Bedrock bot (a view without names, putting the first slot right) is for a later version; the mending round gets a switch for it, with "not in this version" as the default.
+- **On a Bedrock bot, the whole topic, in the first version** (T-9, 2026-12-30): "No takeover and no live view for Bedrock bots in the first version." There the room and "Play as this bot" say that they aren't there yet. What this round showed for a Bedrock bot (a view without names, putting the first slot right) is for a later version.
 - **Three records disagree on who may play and watch:** Plan.md's P18.8 and ADR-0060 say Control for playing, S3 says View for the view, and the decisions say Manage for both (D6-3, D4-10). `needs.md` on `main` already carries both decisions, and says that D6-3 changes P18.8.
 
 ## The mending round, as built
@@ -309,7 +309,7 @@ The same in both window sizes, both themes and both files.
 - **Under the picture as many names stand as fit whole,** at most four, then "and 7 more". Only the coder's last look at its own pictures found that four long names ran over each other in the large window; no check had.
 - **Machines have no name for whoever a bot is shared with,** in every topic: "Goes on when its machine is back".
 - **"Undo" of "Use where it stands now" stays for 2 minutes.**
-- **Two new switches:** "Play as this bot" on a bot that waits for a free place says why not (the default) or isn't there (question 7); and the bot walking back by itself, off by default (question 4).
+- **Two questions were shown by switches,** which are gone since the user decided: "Play as this bot" on a bot that waits for a free place says why not (question 7), and the bot doesn't walk back by itself (question 4).
 
 ### What it shows at 800×600
 The room is about 700 × 190 px, with two lines of words under it.
@@ -332,7 +332,7 @@ The room is about 700 × 190 px, with two lines of words under it.
 - **"On its spot, and its job goes on"** says that the job starts, not that it finds anything to do.
 
 ### A Bedrock bot, not in this version (T-9)
-A switch in the tuning panel's part "View": "A Bedrock bot's view and playing": "Not in this version" (the default) or "As built".
+A Bedrock bot has neither the view nor playing in the first version, and the prototype shows nothing else. (Until 2027-01-01 a switch in the tuning panel also showed both as built for a later version. It's gone, and so is that build; git has it.)
 
 - **The room "Live view"** says "A Bedrock bot has no live view in this version." Nothing to press, and no picture is asked for.
 - **In the button's place,** on the page and on the bot's card: "A Bedrock bot can't be played as in this version."
@@ -341,9 +341,9 @@ A switch in the tuning panel's part "View": "A Bedrock bot's view and playing": 
 - **A gap this shows:** a Bedrock bot that has left its spot can't be brought back in this version. Only "Use where it stands now" helps, and that isn't offered after a death or in another world.
 
 ### Checked
-- **By the coder, on its last commits:** typecheck, biome, both builds, `check-d7.mjs` in eight pieces on Java and on Bedrock (234 cases), the task in both files, the controls and the contrast of D7's screens, 523 pictures, and the other topics' checks (D5, D4, D2, D6) before its last change to D7's own files. One case failed once on Bedrock, as the first of a fresh browser, and never again in 40 more tries. After the Bedrock switch it ran only a short list (T-10): the new kind on both editions, one Bedrock piece as built, and ten pictures.
+- **By the coder, on its last commits:** typecheck, biome, both builds, `check-d7.mjs` in eight pieces on Java and on Bedrock (234 cases), the task in both files, the controls and the contrast of D7's screens, 523 pictures, and the other topics' checks (D5, D4, D2, D6) before its last change to D7's own files. One case failed once on Bedrock, as the first of a fresh browser, and never again in 40 more tries. After T-9 was built in, it ran only a short list (T-10): both editions, and ten pictures.
 - **By the design track, on 2026-12-31, on the merged source:** `pnpm typecheck` (exit 0), `pnpm mine` and `pnpm single` (exit 0, "Nothing of Mojang's in it"; both files are byte for byte the coder's), `task-d7.mjs mine` (exit 0, "Nothing failed."), `check-d7.mjs bedrock not-yet` (exit 0, 3 done), and five pictures at 800×600 looked at: B and C as they open, B while somebody plays, B after the hand-back, and a Bedrock bot's room.
-- **Not run again after the Bedrock switch** (T-10): the contrast and the focus of the new Bedrock screens, and D4's, D5's and D6's checks, though the switch touched the bot's page and the job's card that they share.
+- **Not run again after that** (T-10): the contrast and the focus of the new Bedrock screens, and D4's, D5's and D6's checks, though the change touched the bot's page and the job's card that they share.
 
 ## The decision
 On 2027-01-01, after the user had tried the mended build. The words are in [decisions.md](decisions.md).

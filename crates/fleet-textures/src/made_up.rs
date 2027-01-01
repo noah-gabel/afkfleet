@@ -1,4 +1,6 @@
-//! Made-up jars: zips, pictures, and a few blocks of our own.
+//! Made-up jars: zips, pictures, and a few blocks of our own, for this
+//! crate's tests, the fuzz target's seeds and the desktop app's tests. No
+//! production build has this module, and nothing in it is Mojang's.
 
 use std::io::Write as _;
 
@@ -6,44 +8,62 @@ use flate2::Compression;
 use flate2::write::DeflateEncoder;
 use png::{BitDepth, ColorType, Encoder};
 
-use crate::{Assets, JarIdentity};
-
 /// Writes a zip as a jar's tool does: every file deflated, its sizes only in
 /// the directory.
-#[derive(Default)]
-pub(crate) struct Zip {
+#[derive(Debug, Default)]
+pub struct Zip {
     files: Vec<u8>,
     directory: Vec<u8>,
     count: u16,
 }
 
 /// One file for [`Zip::add`], with every part a test may want to be wrong.
-pub(crate) struct Entry<'a> {
-    pub(crate) name: &'a str,
+#[derive(Debug, Clone)]
+pub struct Entry<'a> {
+    /// Its name in the directory.
+    pub name: &'a str,
     /// The name in the header before the file's bytes.
-    pub(crate) header_name: &'a str,
-    pub(crate) flags: u16,
-    pub(crate) method: u16,
-    pub(crate) size: u32,
-    pub(crate) packed: Vec<u8>,
+    pub header_name: &'a str,
+    /// The zip format's flags.
+    pub flags: u16,
+    /// How it's compressed, by the zip format's number.
+    pub method: u16,
+    /// Its size, inflated.
+    pub size: u32,
+    /// Its compressed bytes.
+    pub packed: Vec<u8>,
+}
+
+/// A size as a zip writes it.
+fn size_of(bytes: &[u8]) -> u32 {
+    u32::try_from(bytes.len()).unwrap_or(u32::MAX)
+}
+
+/// `content` compressed. Writing into memory doesn't fail.
+fn deflated(content: &[u8]) -> Vec<u8> {
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+    let written = encoder.write_all(content);
+    assert!(written.is_ok(), "memory can be written to");
+    encoder.finish().unwrap_or_default()
 }
 
 impl<'a> Entry<'a> {
-    pub(crate) fn new(name: &'a str, content: &[u8]) -> Self {
-        let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
-        encoder.write_all(content).unwrap();
+    /// Compressed, as a jar's files are.
+    #[must_use]
+    pub fn new(name: &'a str, content: &[u8]) -> Self {
         Self {
             name,
             header_name: name,
             flags: 0x808,
             method: 8,
-            size: u32::try_from(content.len()).unwrap(),
-            packed: encoder.finish().unwrap(),
+            size: size_of(content),
+            packed: deflated(content),
         }
     }
 
     /// Not compressed.
-    pub(crate) fn stored(name: &'a str, content: &[u8]) -> Self {
+    #[must_use]
+    pub fn stored(name: &'a str, content: &[u8]) -> Self {
         Self {
             method: 0,
             packed: content.to_vec(),
@@ -53,15 +73,18 @@ impl<'a> Entry<'a> {
 }
 
 impl Zip {
-    pub(crate) fn file(mut self, name: &str, content: &[u8]) -> Self {
+    /// The same zip with one more file, compressed.
+    #[must_use]
+    pub fn file(mut self, name: &str, content: &[u8]) -> Self {
         self.add(&Entry::new(name, content));
         self
     }
 
-    pub(crate) fn add(&mut self, entry: &Entry<'_>) {
-        let header = u32::try_from(self.files.len()).unwrap();
-        let length = |text: &str| u16::try_from(text.len()).unwrap().to_le_bytes();
-        let packed = u32::try_from(entry.packed.len()).unwrap().to_le_bytes();
+    /// One more file, as `entry` says.
+    pub fn add(&mut self, entry: &Entry<'_>) {
+        let header = size_of(&self.files);
+        let length = |text: &str| u16::try_from(text.len()).unwrap_or(u16::MAX).to_le_bytes();
+        let packed = size_of(&entry.packed).to_le_bytes();
 
         self.files.extend(b"PK\x03\x04\x14\x00");
         self.files.extend(entry.flags.to_le_bytes());
@@ -88,9 +111,11 @@ impl Zip {
         self.count += 1;
     }
 
-    pub(crate) fn build(self) -> Vec<u8> {
-        let number = |count: usize| u32::try_from(count).unwrap().to_le_bytes();
-        let (at, size) = (number(self.files.len()), number(self.directory.len()));
+    /// The whole zip's bytes.
+    #[must_use]
+    pub fn build(self) -> Vec<u8> {
+        let at = size_of(&self.files).to_le_bytes();
+        let size = size_of(&self.directory).to_le_bytes();
         let mut zip = self.files;
         zip.extend(self.directory);
         zip.extend(b"PK\x05\x06\x00\x00\x00\x00");
@@ -103,22 +128,16 @@ impl Zip {
     }
 }
 
-/// The assets of a made-up jar, checked as its own.
-pub(crate) fn assets(jar: &[u8]) -> Assets {
-    JarIdentity::made_up(jar)
-        .check(jar)
-        .unwrap()
-        .unpack()
-        .unwrap()
-}
-
-/// A pixel's place as a part of its colour.
-pub(crate) fn byte(number: u32) -> u8 {
-    u8::try_from(number).unwrap()
+/// A pixel's place as a part of its colour: its lowest byte.
+#[must_use]
+pub fn byte(number: u32) -> u8 {
+    let [lowest, ..] = number.to_le_bytes();
+    lowest
 }
 
 /// A PNG file with an alpha channel.
-pub(crate) fn png(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
+#[must_use]
+pub fn png(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
     let pixels: Vec<u8> = (0..height)
         .flat_map(|y| (0..width).map(move |x| (x, y)))
         .flat_map(|(x, y)| pixel(x, y))
@@ -127,14 +146,20 @@ pub(crate) fn png(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) 
 }
 
 /// A PNG file of any kind, eight bits a sample.
-pub(crate) fn png_of(width: u32, height: u32, kind: ColorType, samples: &[u8]) -> Vec<u8> {
+///
+/// # Panics
+/// When `samples` aren't as many as a picture of this size and kind has.
+#[must_use]
+pub fn png_of(width: u32, height: u32, kind: ColorType, samples: &[u8]) -> Vec<u8> {
     let mut file = Vec::new();
     let mut encoder = Encoder::new(&mut file, width, height);
     encoder.set_color(kind);
     encoder.set_depth(BitDepth::Eight);
-    let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(samples).unwrap();
-    writer.finish().unwrap();
+    let written = encoder.write_header().and_then(|mut writer| {
+        writer.write_image_data(samples)?;
+        writer.finish()
+    });
+    assert!(written.is_ok(), "a picture of this size and kind");
     file
 }
 
@@ -154,7 +179,8 @@ fn plain(colour: [u8; 4]) -> Vec<u8> {
 /// Our own blocks, in the game's file format: every shape and rule the
 /// reader knows, once. They stand under names of real blocks, since what's
 /// tinted goes by the name, but no measure and no pixel is the game's.
-pub(crate) fn blocks() -> Zip {
+#[must_use]
+pub fn blocks() -> Zip {
     let mut zip = Zip::default()
         .file("META-INF/MANIFEST.MF", b"made up")
         .file("assets/minecraft/textures/item/not_kept.png", b"no picture");
@@ -204,7 +230,7 @@ pub(crate) fn blocks() -> Zip {
 }
 
 /// The block states the packs in `golden/` are of.
-pub(crate) const STATES: [&str; 20] = [
+pub const STATES: [&str; 20] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_log[axis=x]",

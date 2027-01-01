@@ -141,6 +141,7 @@ afkfleet_server_certificate_not_after_timestamp_seconds 0
 # TYPE afkfleet_session_denials_total counter
 afkfleet_session_denials_total{reason="account_changed"} 0
 afkfleet_session_denials_total{reason="assigned_elsewhere"} 0
+afkfleet_session_denials_total{reason="bedrock_not_allowed"} 0
 afkfleet_session_denials_total{reason="disabled"} 0
 afkfleet_session_denials_total{reason="expired"} 0
 afkfleet_session_denials_total{reason="grant_queue_full"} 0
@@ -151,11 +152,13 @@ afkfleet_session_denials_total{reason="not_assigned"} 0
 afkfleet_session_denials_total{reason="not_held"} 0
 afkfleet_session_denials_total{reason="offline_not_allowed"} 0
 afkfleet_session_denials_total{reason="owner_disabled"} 0
+afkfleet_session_denials_total{reason="owner_not_admin"} 0
 afkfleet_session_denials_total{reason="pending"} 0
 afkfleet_session_denials_total{reason="reauth_required"} 0
 afkfleet_session_denials_total{reason="refused"} 0
 afkfleet_session_denials_total{reason="revoked"} 0
 afkfleet_session_denials_total{reason="san_mismatch"} 0
+afkfleet_session_denials_total{reason="server_not_listed"} 0
 afkfleet_session_denials_total{reason="session_token"} 0
 afkfleet_session_denials_total{reason="stopped"} 0
 afkfleet_session_denials_total{reason="store"} 0

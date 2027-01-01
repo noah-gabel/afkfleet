@@ -10,19 +10,20 @@ use std::time::Duration;
 use chrono::TimeDelta;
 
 use super::raw::{
-    RawAccounts, RawAudit, RawAuth, RawChat, RawConfig, RawDatabase, RawGrpc, RawLog, RawMetrics,
-    RawRateLimits, RawVault,
+    RawAccounts, RawAudit, RawAuth, RawBedrock, RawChat, RawConfig, RawDatabase, RawGrpc, RawLog,
+    RawMetrics, RawRateLimits, RawVault,
 };
 use super::{
-    AccountsConfig, Argon2Params, AuditConfig, AuthConfig, BackupConfig, Bounds, ChatConfig,
-    ConfigError, DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, KeyPath, LinkFlowLimits,
-    LogConfig, LogFilter, LogFormat, PkiPaths, ProblemKind, Problems, Rate, RateLimitConfig,
-    ServerConfig, VaultConfig,
+    AccountsConfig, Argon2Params, AuditConfig, AuthConfig, BackupConfig, BedrockConfig, Bounds,
+    ChatConfig, ConfigError, DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, KeyPath,
+    LinkFlowLimits, LogConfig, LogFilter, LogFormat, PkiPaths, ProblemKind, Problems, Rate,
+    RateLimitConfig, ServerConfig, VaultConfig,
 };
 use fleet_core::auth::{InviteTtl, LockoutPolicy, SessionPolicy};
 use fleet_core::authz::{CommandAllowlist, CommandAllowlistError};
 use fleet_core::backup::BackupPolicy;
 use fleet_core::chat::ChatRate;
+use fleet_core::placement::{BedrockServers, BedrockServersError};
 use fleet_core::retention::{AuditRetention, ChatBound, ChatRetention};
 
 use crate::http::rate_limit::{IpNet, TrustedProxies};
@@ -62,6 +63,7 @@ pub(crate) fn validate(raw: &RawConfig) -> Result<ServerConfig, ConfigError> {
     let invites = invites(&raw.auth, &mut problems);
     let rate_limits = rate_limits(&raw.rate_limits);
     let accounts = accounts(&raw.accounts);
+    let bedrock = bedrock(&raw.bedrock, &mut problems);
     let chat = chat(&raw.chat, &mut problems);
     let audit = audit(&raw.audit, &mut problems);
     // The metrics port is checked against `[grpc] bind` even while the
@@ -88,6 +90,7 @@ pub(crate) fn validate(raw: &RawConfig) -> Result<ServerConfig, ConfigError> {
         Some(vault),
         Some(rate_limits),
         Some(accounts),
+        Some(bedrock),
         Some(chat),
         Some(audit),
         Ok(grpc),
@@ -105,6 +108,7 @@ pub(crate) fn validate(raw: &RawConfig) -> Result<ServerConfig, ConfigError> {
         vault,
         rate_limits,
         accounts,
+        bedrock,
         chat,
         audit,
         grpc,
@@ -128,6 +132,7 @@ pub(crate) fn validate(raw: &RawConfig) -> Result<ServerConfig, ConfigError> {
         vault,
         rate_limits,
         accounts,
+        bedrock,
         chat,
         audit,
         grpc,
@@ -692,6 +697,25 @@ fn accounts(raw: &RawAccounts) -> Option<AccountsConfig> {
     Some(AccountsConfig {
         max_per_member: NonZeroU32::new(raw.max_per_member)?,
         allow_offline: raw.allow_offline,
+    })
+}
+
+/// `[bedrock]`, its servers checked whether it's on or off. A wrong one is
+/// named by its place in the list.
+fn bedrock(raw: &RawBedrock, problems: &mut Problems) -> Option<BedrockConfig> {
+    let servers = BedrockServers::try_new(&raw.servers)
+        .map_err(|error| {
+            let key = KeyPath::root().key("bedrock").key("servers");
+            let at = match error {
+                BedrockServersError::TooMany { .. } => key,
+                BedrockServersError::Invalid { index, .. } => key.index(index),
+            };
+            problems.push(at, ProblemKind::BedrockServers(error));
+        })
+        .ok()?;
+    Some(BedrockConfig {
+        enabled: raw.enabled,
+        servers,
     })
 }
 

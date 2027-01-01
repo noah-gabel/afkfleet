@@ -15,6 +15,7 @@
 - [First login and inviting friends](#first-login-and-inviting-friends)
 - [Settings](#settings)
   - [The translator to Bedrock Edition](#the-translator-to-bedrock-edition)
+  - [Bedrock accounts](#bedrock-accounts)
 - [Updating](#updating)
 - [Backups](#backups)
 - [Keeping backups off the host](#keeping-backups-off-the-host)
@@ -263,6 +264,7 @@ Every setting is a line in `.env`, which an update never replaces; never edit a 
 
 - the proxy path, the domain and the Let's Encrypt email;
 - the backups' folder (`AFKFLEET_BACKUPS_DIR`) and how many backups to keep, how often (`AFKFLEET_SERVER__DATABASE__BACKUP_KEEP`, `AFKFLEET_SERVER__DATABASE__BACKUP_INTERVAL_HOURS`);
+- whether [Bedrock accounts](#bedrock-accounts) may be linked, and for which servers (`AFKFLEET_SERVER__BEDROCK__ENABLED`, `AFKFLEET_SERVER__BEDROCK__SERVERS`);
 - chat's retention (`AFKFLEET_SERVER__CHAT__RETENTION_DAYS`, `AFKFLEET_SERVER__CHAT__MAX_LINES_PER_BOT`);
 - the limits (`AFKFLEET_SERVER_MEMORY`, `AFKFLEET_AGENT_MEMORY`, …; memory never swaps), and the networks' subnets if another network on the host has `172.30.0.0/24` (`AFKFLEET_FLEET_SUBNET`, `AFKFLEET_EDGE_SUBNET`);
 - any key of the server's or the agent's config, as `AFKFLEET_SERVER__<SECTION>__<KEY>` or `AFKFLEET_AGENT__…`: an unknown one stops the start, so a typo shows.
@@ -312,6 +314,24 @@ docker compose restart translator
 - **The same on a host with `fs.suid_dumpable` set to 1,** a setting for debugging: there such code can write what it likes into the log.
 
 Every line of ours starts with `INFO`, `WARN` or `ERROR`, behind compose's `translator-1  |`. If you find others, don't act on what they say: turn the translator off, and report it.
+
+### Bedrock accounts
+
+Whether an account of Minecraft's Bedrock Edition may be linked here ([ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)). It's off by default, and then nobody sees that there is such a thing. **No bot can play on one yet,** so turning it on gives you accounts that wait.
+
+**To turn it on,** set both lines in `.env`, with the servers a Bedrock bot may join, then apply them ([Settings](#settings)). **List only servers whose owners allow bots.**
+
+```ini
+AFKFLEET_SERVER__BEDROCK__ENABLED=true
+AFKFLEET_SERVER__BEDROCK__SERVERS=["play.example.com"]
+```
+
+- **An entry** is a name or an address, with a port or without: no port means 19132. A server that's reached by its name and by its address needs both entries, and a name doesn't stand for the names under it. At most 64. A wrong entry stops the start and is named.
+- **Who:** the Owner and Admins link one, an Admin's waits for the Owner's approval as ever. Members don't see that the host allows it. Such an account can't be shared yet.
+- **Before you go back to 0.5.1 or older,** take both lines out of `.env` ([Updating](#updating), **Going back from the release after 0.5.1**).
+- **Turning it off, or taking a server off the list,** stops the bots it's about at the server's next start. The accounts stay, and can be deleted; they can't be linked again meanwhile.
+- **Two warnings at the start:** "[bedrock] is on, but servers is empty" means that no Bedrock bot has anywhere to play, and "Bedrock accounts are kept while [bedrock] enabled is off" says how many wait.
+- **An Admin you make a Member** keeps their Bedrock account, but its bot stops at once.
 
 ## Updating
 
@@ -390,13 +410,13 @@ sh setup.sh update
      ```sh
      docker compose up --detach --wait
      ```
-  2. **The server's host:** both lines into `.env`, the images v0.5.1's release page names under "Server images:". Don't start anything yet.
+  2. **The server's host:** both lines into `.env`, the images v0.5.1's release page names under "Server images:". **If [Bedrock accounts](#bedrock-accounts) are turned on, take their two lines (`AFKFLEET_SERVER__BEDROCK__…`) out of it:** 0.5.1 doesn't know them, and neither its restore nor its server starts beside a setting it doesn't know. Don't start anything yet.
   3. **The restore,** with the backup's name. It stops the server, puts the backup in place and starts afkfleet from the two images. Success: `ok: afkfleet runs on afkfleet-backup-….db`.
      ```sh
      sh setup.sh restore afkfleet-backup-YYYYMMDDTHHMMSSZ.db
      ```
      If the new server wasn't running when you began, it ends with the server stopped and says what to do before you start it ([Restoring a backup](#restoring-a-backup), **After a crash**).
-  - **"the backup is from a newer server than this one"** means the backup was taken after the update: put the old database back with the command it prints, then restore an older backup.
+  - **"the backup is from a newer server than this one"** means the backup was taken after the update: put the old database back with the command it prints, then restore an older backup. The same message, with "or can't be read", comes when `.env` still holds a setting 0.5.1 doesn't know: the lines above it name the setting. Then the backup is fine: put the old database back with the command it prints, take the line out of `.env`, and run the restore again. The new server isn't running by then, so it ends with the server stopped, as step 3 says.
   - **Then** redo in the app what [Restoring a backup](#restoring-a-backup) lists. Apps keep their version. To update again, remove the two lines and run `update`.
 - **Going back from 0.5.1 to 0.5.0** needs no restore: no release from 0.1.0 to 0.5.1 has added a migration, and 0.5.1's compose files are 0.5.0's. It is the same steps as **Going back from 0.3.0 to 0.2.1** below, with two differences: no mode needs switching off and no bot needs a reset, and the two lines are the images v0.5.0's release page names:
   ```ini
@@ -431,7 +451,7 @@ sh setup.sh update
   docker compose ps
   ```
   Apps keep their version, since an app never installs an older one: beside 0.2.1 they show an error where they ask for what it lacks, such as a bot's "What it sees". To update again, remove the lines and run `update` as above, on the server's host first.
-- **Going back** in general is never an older `fetch`, which refuses: it's the older release's images named in `.env`, as above, and to 0.5.1 or older from a newer release the backup's restore with them. If [the translator](#the-translator-to-bedrock-edition) is on and you go back to 0.5.1 or older, turn it off first: the folder keeps the newer release's files, so it would run on beside an agent that doesn't know it. A server rolled back past a mode feature reads such modes as corrupt: switch the bots off them, or delete them, before you go back. A server rolled back to 0.4.1 or older can't read a bot that failed with "Kicked, the reason couldn't be read" either, and answers its bots list with an error while one is stored: reset every such bot before you go back ([ADR-0062](adr/0062-a-packet-azalea-cant-read.md), U4).
+- **Going back** in general is never an older `fetch`, which refuses: it's the older release's images named in `.env`, as above, and to 0.5.1 or older from a newer release the backup's restore with them. If [the translator](#the-translator-to-bedrock-edition) is on and you go back to 0.5.1 or older, turn it off first: the folder keeps the newer release's files, so it would run on beside an agent that doesn't know it. Take out of `.env` every setting the older release doesn't know, [Bedrock accounts](#bedrock-accounts)' two lines among them: with one left, its server doesn't start. A server rolled back past a mode feature reads such modes as corrupt: switch the bots off them, or delete them, before you go back. A server rolled back to 0.4.1 or older can't read a bot that failed with "Kicked, the reason couldn't be read" either, and answers its bots list with an error while one is stored: reset every such bot before you go back ([ADR-0062](adr/0062-a-packet-azalea-cant-read.md), U4).
 - **When `fetch` stops halfway** it leaves `.afkfleet-fetch` for a look and says why; `RELEASE` still names the old release. Fix what it named, then remove the folder and fetch again. Success: as above.
   ```sh
   rm -r .afkfleet-fetch

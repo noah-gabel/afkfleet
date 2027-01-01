@@ -1,37 +1,19 @@
-//! What holds for any bytes and any names. The two bodies take plain bytes,
-//! so a fuzz target can run the same ones.
+//! What the live view's textures are read from (ADR-0077), nearly right: jars
+//! of our own blocks with bytes changed, models of any numbers and names as a
+//! server writes them, which bytes drawn by chance never are. The body is the
+//! fuzz target's (`fleet_fuzz::textures`).
+// Integration tests are test code, but clippy only applies the test allowances
+// of clippy.toml (unwrap, panic, …) inside `#[cfg(test)]`; without this, the
+// helper functions below would count as library code.
+#![cfg(test)]
 
 use std::sync::LazyLock;
 
+use fleet_fuzz::textures::textures_jar;
+use fleet_textures::made_up::{STATES, Zip, blocks, png};
 use proptest::prelude::*;
 
-use super::made_up::{STATES, assets, blocks};
-use super::read::Seen;
-use crate::{Assets, JarIdentity, Pack};
-
-/// Any bytes as a jar that passed its check: they're read or refused, and
-/// what's read gives a whole pack, from the jar and from what's stored of it.
-fn any_jar(bytes: &[u8]) {
-    let identity = JarIdentity::made_up(bytes);
-    let Ok(assets) = identity.check(bytes).unwrap().unpack() else {
-        return;
-    };
-    let pack = assets.pack(&STATES).unwrap();
-    assert_eq!(Seen::read(pack.bytes()).states.len(), STATES.len());
-    let stored = identity.open_cache(&assets.to_cache()[..]).unwrap();
-    assert_eq!(stored.pack(&STATES).unwrap(), pack);
-}
-
-/// Any names: each has its record, and the pack is whole.
-fn any_names(assets: &Assets, names: &[String]) {
-    for pack in [assets.pack(names), Pack::without_a_jar(names)] {
-        let pack = pack.unwrap();
-        assert_eq!(Seen::read(pack.bytes()).states.len(), names.len());
-    }
-}
-
 static JAR: LazyLock<Vec<u8>> = LazyLock::new(|| blocks().build());
-static ASSETS: LazyLock<Assets> = LazyLock::new(|| assets(&JAR));
 
 /// A made-up file for one of our blocks: JSON that is nearly a model.
 fn nearly_a_model() -> impl Strategy<Value = String> {
@@ -62,11 +44,6 @@ fn nearly_a_model() -> impl Strategy<Value = String> {
 
 proptest! {
     #[test]
-    fn any_bytes_are_read_or_refused(bytes in proptest::collection::vec(any::<u8>(), 0..400)) {
-        any_jar(&bytes);
-    }
-
-    #[test]
     fn a_jar_with_changed_bytes_is_read_or_refused(
         changes in proptest::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 1..8),
         // Most of the bytes a change could matter in are in the directory, at the end.
@@ -78,17 +55,17 @@ proptest! {
             let length = jar.len() - from;
             jar[from + at.index(length)] = value;
         }
-        any_jar(&jar);
+        textures_jar(&jar);
     }
 
     #[test]
     fn a_model_of_any_numbers_is_drawn_or_refused(model in nearly_a_model()) {
-        let jar = super::made_up::Zip::default()
+        let jar = Zip::default()
             .file("assets/minecraft/blockstates/stone.json", br#"{"variants": {"": {"model": "block/a"}}}"#)
             .file("assets/minecraft/models/block/a.json", model.as_bytes())
-            .file("assets/minecraft/textures/block/ours_gray.png", &super::made_up::png(1, 1, |_, _| [0; 4]))
+            .file("assets/minecraft/textures/block/ours_gray.png", &png(1, 1, |_, _| [0; 4]))
             .build();
-        any_jar(&jar);
+        textures_jar(&jar);
     }
 
     #[test]
@@ -103,6 +80,6 @@ proptest! {
             0..20,
         ),
     ) {
-        any_names(&ASSETS, &names);
+        textures_jar(names.join("\n").as_bytes());
     }
 }

@@ -13,14 +13,14 @@
 00                                               # none gone
 02                                               # 2 entities seen
 0a                                               # number 5
-05                                               # kind: cow
+06                                               # kind: cow
 0c c2 a7 63 42 65 73 e2 80 ae 73 69 65           # its name: a color code, "Bes", U+202E (turns the text around), "sie"
 39 59                                            # 0.890625 wide, 1.390625 high (in 1/64)
 c0 02 80 40 c0 01                                # at 2.5, 64, 1.5 (in 1/64)
 00 00 00                                         # body 0, head 0, pitch 0 (in 1/256 of a turn)
 00                                               # nothing in its open place
 0c                                               # number 6
-05                                               # kind: cow
+06                                               # kind: cow
 06 c2 a7 6c e2 80 8b                             # its name: a style code and U+200B (invisible)
 39 59                                            # 0.890625 wide, 1.390625 high (in 1/64)
 c0 02 80 40 c0 01                                # at 2.5, 64, 1.5 (in 1/64)

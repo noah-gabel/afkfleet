@@ -946,6 +946,57 @@ async fn an_account_without_a_player_is_told_apart(#[case] body: &str) {
     assert_eq!(paths, paths_through(Step::PlayFab));
 }
 
+/// `PlayFab` says of both never to try again, so whoever asks must be able to
+/// tell them from a fault that passes.
+#[rstest]
+#[case::banned(
+    r#"{"code":403,"status":"Forbidden","error":"AccountBanned","errorCode":1002,"errorMessage":"The account is banned"}"#,
+    BedrockSessionError::Banned
+)]
+#[case::banned_by_its_number(
+    r#"{"error":"NamedAnew","errorCode":1002}"#,
+    BedrockSessionError::Banned
+)]
+#[case::banned_by_its_name(r#"{"error":"AccountBanned"}"#, BedrockSessionError::Banned)]
+#[case::deleted(
+    r#"{"code":400,"status":"BadRequest","error":"AccountDeleted","errorCode":1322}"#,
+    BedrockSessionError::Deleted
+)]
+#[case::deleted_by_its_number(r#"{"errorCode":1322}"#, BedrockSessionError::Deleted)]
+#[case::deleted_by_its_name(r#"{"error":"AccountDeleted"}"#, BedrockSessionError::Deleted)]
+#[tokio::test]
+async fn a_banned_and_a_deleted_player_are_told_apart(
+    #[case] body: &str,
+    #[case] expected: BedrockSessionError,
+    #[values(400, 401, 403)] status: u16,
+) {
+    let (error, paths) = ending_at(Step::PlayFab, Reply::Answer(status, body.to_owned())).await;
+
+    assert_eq!(error.session(), expected);
+    assert_eq!(paths, paths_through(Step::PlayFab));
+}
+
+/// What the account is refused for is `PlayFab`'s word about its own player.
+/// The same words from Minecraft's services, which nobody documents, and from
+/// a `PlayFab` that's rate limiting or broken, refuse no account.
+#[rstest]
+#[case::the_session(Step::Session, 403)]
+#[case::the_token(Step::Multiplayer, 403)]
+#[case::a_rate_limit(Step::PlayFab, 429)]
+#[case::a_broken_service(Step::PlayFab, 503)]
+#[tokio::test]
+async fn only_playfabs_own_refusal_says_that_a_player_is_banned(
+    #[case] step: Step,
+    #[case] status: u16,
+    #[values("AccountBanned", "AccountDeleted", "AccountNotFound")] word: &str,
+) {
+    let body = format!(r#"{{"code":"{word}","error":"{word}","errorCode":1002}}"#);
+
+    let (error, _) = ending_at(step, Reply::Answer(status, body)).await;
+
+    let _: Failure = error.failure();
+}
+
 #[rstest]
 #[case::playfabs(
     Step::PlayFab,

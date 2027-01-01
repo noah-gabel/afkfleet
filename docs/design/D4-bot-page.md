@@ -1,9 +1,9 @@
 # D4: the bot's page
 
-- **Status:** decided, 2026-12-28: option C, with D4-1 to D4-13 in [decisions.md](decisions.md). The user tried all three options with one task before any question was asked (T-3). The prototype still shows the three options with their switches; it takes the decided values when the topics are joined into one.
+- **Status:** decided, 2026-12-28: option C, with D4-1 to D4-13 in [decisions.md](decisions.md). The user tried all three options with one task before any question was asked (T-3). Since 2027-01-01 the prototype has option C alone, with the decided values.
 - **Date:** 2026-12-28
 - **Builds on:** [D1](D1-structure.md) (the bots' column, the row over the content), [D2](D2-look-and-motion.md) (look 2, motion 2, sheets for choosing, nothing moves by itself under the pointer), [D3](D3-modes.md) (the job's card, its tasks, quick actions), [D9](D9-presets.md) (what a preset reads), [D6](D6-setup.md) (who plays as a bot, Stop during a game), the build track's [ui-contract.md](../ui-contract.md) ("A bot's live facts") and its spikes [S5](../spikes/S5.md) (the sidebar's values) and [S3](../spikes/S3.md) (the live view).
-- **Prototype:** `prototypes/`, "D4 · The bot's page", options A, B and C inside the decided structure and look.
+- **Prototype:** `prototypes/`: any bot's page. Until 2027-01-01 it held options A, B and C.
 
 ## The problem
 The bot's page is the one screen a person opens to look after one bot. Three questions bring them there:

@@ -2,11 +2,11 @@
 //! follows the same rules; this one is what tests compare a world with.
 
 use core::fmt;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::area::{Area, Cell, ChunkPos, Dimension, SectionPos};
 use super::caps::{MAX_BLOCK_ENTITIES, MAX_ENTITIES, MAX_NAMES};
-use super::message::{BlockEntities, Changed, Message, Moves, Packet};
+use super::message::{BlockEntities, Change, Changed, Message, Moves, Packet};
 use super::name::{Code, Name};
 use super::section::Section;
 use super::thing::{BlockEntity, Bot, Entity};
@@ -32,6 +32,8 @@ pub enum Seen<'a> {
     Missing,
     /// Air.
     Air,
+    /// Rock, or whatever else the bot's own surroundings don't show. What's there wasn't told.
+    Hidden,
     /// This block.
     Block(&'a Name),
 }
@@ -82,6 +84,20 @@ impl fmt::Debug for Viewer {
     }
 }
 
+/// Which keys there are once those that are `gone` left `held` and those that are `seen` came.
+fn after<K: Ord + Copy, V>(
+    held: &BTreeMap<K, V>,
+    gone: impl Iterator<Item = K>,
+    seen: impl Iterator<Item = K>,
+) -> BTreeSet<K> {
+    let mut after: BTreeSet<K> = held.keys().copied().collect();
+    for key in gone {
+        after.remove(&key);
+    }
+    after.extend(seen);
+    after
+}
+
 const fn misfit(part: Part) -> FormError {
     FormError::DoesNotFit { part }
 }
@@ -109,7 +125,7 @@ impl Viewer {
     ///
     /// # Errors
     /// [`FormError`] for bytes that are no message, or one that doesn't fit the picture. A viewer
-    /// that followed is behind then.
+    /// that followed is behind then, and has what it had: nothing of a refused message is taken.
     pub fn take(&mut self, bytes: &[u8]) -> Result<Standing, FormError> {
         let taken = Packet::decode(bytes).and_then(|packet| self.apply(packet));
         if taken.is_err() && self.standing == Standing::Following {
@@ -186,8 +202,11 @@ impl Viewer {
                 }
             }
             Message::Changes(changes) => {
+                for change in &changes {
+                    self.fits(change)?;
+                }
                 for change in changes {
-                    self.change(change.at, change.now)?;
+                    self.change(change.at, change.now);
                 }
             }
             Message::Moves(moves) => self.take_moves(moves)?,
@@ -204,18 +223,26 @@ impl Viewer {
         }
     }
 
-    fn change(&mut self, at: SectionPos, now: Changed) -> Result<(), FormError> {
-        let highest = match &now {
+    /// Whether a change is one of a section the picture has, in codes it named.
+    fn fits(&self, change: &Change) -> Result<(), FormError> {
+        self.knows(match &change.now {
             Changed::Whole(section) => section.highest(),
             Changed::Cells(cells) => {
                 let codes = cells.iter().map(|(_, code)| *code);
                 codes.max().unwrap_or(Code::MISSING)
             }
-        };
-        self.knows(highest)?;
-        let shown = self.area.is_some_and(|area| area.has_section(at));
-        let Some(chunk) = self.chunks.get_mut(&at.chunk).filter(|_| shown) else {
-            return Err(misfit(Part::Section));
+        })?;
+        let shown = self.area.is_some_and(|area| area.has_section(change.at));
+        if shown && self.chunks.contains_key(&change.at.chunk) {
+            Ok(())
+        } else {
+            Err(misfit(Part::Section))
+        }
+    }
+
+    fn change(&mut self, at: SectionPos, now: Changed) {
+        let Some(chunk) = self.chunks.get_mut(&at.chunk) else {
+            return;
         };
         let section = match now {
             Changed::Whole(section) => section,
@@ -225,23 +252,30 @@ impl Viewer {
             },
         };
         chunk.insert(at.y, section);
-        Ok(())
     }
 
     fn take_moves(&mut self, moves: Moves) -> Result<(), FormError> {
-        for id in &moves.gone {
-            self.entities.remove(id);
-        }
-        for entity in moves.seen {
+        for entity in &moves.seen {
             self.knows(*entity.kind())?;
+        }
+        let after = after(
+            &self.entities,
+            moves.gone.iter().copied(),
+            moves.seen.iter().map(Entity::id),
+        );
+        let known = moves.moved.iter().all(|one| after.contains(&one.id));
+        if after.len() > MAX_ENTITIES || !known {
+            return Err(misfit(Part::Entity));
+        }
+
+        self.entities.retain(|id, _| after.contains(id));
+        for entity in moves.seen {
             self.entities.insert(entity.id(), entity);
         }
         for moved in &moves.moved {
-            let known = self.entities.get_mut(&moved.id);
-            known.ok_or(misfit(Part::Entity))?.move_to(moved.spot);
-        }
-        if self.entities.len() > MAX_ENTITIES {
-            return Err(misfit(Part::Entity));
+            if let Some(known) = self.entities.get_mut(&moved.id) {
+                known.move_to(moved.spot);
+            }
         }
         self.moves = Some(Told {
             bot: moves.bot,
@@ -253,16 +287,22 @@ impl Viewer {
     }
 
     fn take_block_entities(&mut self, them: BlockEntities) -> Result<(), FormError> {
-        for BlockPosition { x, y, z } in them.gone {
-            self.block_entities.remove(&(x, y, z));
-        }
-        for one in them.seen {
+        for one in &them.seen {
             self.knows(one.kind)?;
-            let BlockPosition { x, y, z } = one.at;
-            self.block_entities.insert((x, y, z), one);
         }
-        if self.block_entities.len() > MAX_BLOCK_ENTITIES {
+        let place = |at: BlockPosition| (at.x, at.y, at.z);
+        let after = after(
+            &self.block_entities,
+            them.gone.iter().copied().map(place),
+            them.seen.iter().map(|one| place(one.at)),
+        );
+        if after.len() > MAX_BLOCK_ENTITIES {
             return Err(misfit(Part::BlockEntity));
+        }
+
+        self.block_entities.retain(|at, _| after.contains(at));
+        for one in them.seen {
+            self.block_entities.insert(place(one.at), one);
         }
         self.block_entities_left_out = them.left_out;
         Ok(())
@@ -306,6 +346,7 @@ impl Viewer {
             .map(|found| found.code(Cell::holding(at)))
         {
             None | Some(Code::AIR) => Seen::Air,
+            Some(Code::HIDDEN) => Seen::Hidden,
             Some(code) => self.name(code).map_or(Seen::Missing, Seen::Block),
         }
     }
