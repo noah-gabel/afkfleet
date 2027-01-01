@@ -64,8 +64,7 @@ fn unknown_value() -> wire::AgentMessage {
     }
 }
 
-/// So an agent that's newer than its server costs no bot its stream, whatever
-/// it says.
+/// So a kind or a value that only a newer agent knows costs no bot its stream.
 #[sqlx::test(migrations = false)]
 async fn a_message_that_doesnt_convert_is_dropped_and_the_stream_stays(
     _pool: SqlitePoolOptions,
