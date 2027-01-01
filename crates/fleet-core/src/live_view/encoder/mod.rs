@@ -58,12 +58,15 @@ pub trait Scene {
     ///
     /// It's no for
     /// - **whatever Paper's anti-xray calls solid,** see-through or not, because behind it may
-    ///   be a fake: every state that vanilla calls a redstone conductor (by default: whose
-    ///   collision shape is a full cube; and soul sand and mud, whose isn't), but for the
-    ///   spawner, the barrier, the shulker box, the slime block and the mangrove roots;
+    ///   be a fake. That's every state vanilla calls a redstone conductor: by default whose
+    ///   collision shape is a full cube, and also soul sand and mud, whose isn't. Paper asks it
+    ///   of each state alone in an empty world, so **the 16 coloured shulker boxes are solid to
+    ///   it,** opened ones too. It excepts five blocks and no others: the spawner, the barrier,
+    ///   the shulker box **without a colour** (`minecraft:shulker_box`), the slime block and the
+    ///   mangrove roots. An excepted one isn't open for that: the rest of this list holds for it;
     /// - **lava,** still or flowing: one doesn't see through it, and Paper may be told to call
-    ///   it solid (`lava-obscures`);
-    /// - any other opaque block that fills its cube;
+    ///   still lava solid (`lava-obscures`);
+    /// - any other opaque block that fills its cube, as the shulker box without a colour;
     /// - a state the reader doesn't know.
     ///
     /// The answer for a state never changes, and it's asked once.
@@ -73,7 +76,8 @@ pub trait Scene {
     /// under it from straight above, through it (glass, leaves, water) or past it (a flower, a
     /// fence, a ladder). It's no for what covers its place like a roof and is open only to its
     /// sides, as a slab, stairs, a carpet or a closed trapdoor. **In doubt the answer is no**
-    /// here too. Asked once, of a state that's open.
+    /// here too. Asked once, and only of a state that [`is_open`](Self::is_open): whatever Paper
+    /// calls solid ends the light without being asked about.
     fn lets_sky_through(&self, state: StateId) -> bool;
 
     /// The entities in the chunks around the bot that `space` holds, and the bot itself in any
