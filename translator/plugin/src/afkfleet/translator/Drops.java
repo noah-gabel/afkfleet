@@ -76,6 +76,7 @@ final class Drops {
                 final int slot = own.getSelectedHotbarSlot();
                 final BedrockItem held = own.getItem(slot);
                 if (!held.isEmpty()) {
+                    session.answers.said();
                     send(session, own, slot, held, count(action, held.amount()));
                 }
                 done.run();

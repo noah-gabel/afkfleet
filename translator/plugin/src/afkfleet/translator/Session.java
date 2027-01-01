@@ -19,18 +19,25 @@ import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
  * loop, one packet after the other.
  */
 final class Session implements StorableObject {
-    /** How long an act may hold the ones behind it: as long as the bot itself waits for an answer. */
+    /** How long a batch may hold the acts behind it: as long as the bot itself waits for an answer. */
     static final long PATIENCE_MS = 5000;
+    private static final int NONE = -1;
+
+    /** What the bot expects in a slot, and which of its questions stands behind the click. */
+    record Expected(HashedItem item, int ask) {
+    }
 
     final UserConnection user;
     /** The last content's number: a whole content has a new one. */
     int revision;
     /** Requests are numbered -1, -3, -5…, as a Bedrock client's are. */
     int request = 1;
-    /** What the bot expects of its clicks, by slot (-1: the cursor), until the server shows it more. */
-    final Map<Integer, HashedItem> expected = new HashMap<>();
-    /** A click that couldn't be sent, or that Geyser refused, since the bot last saw its menu. */
-    boolean refused;
+    /** What the bot expects of its clicks, by slot (-1: the cursor), until the question behind them is answered. */
+    final Map<Integer, Expected> expected = new HashMap<>();
+    /** How many questions the bot has asked. */
+    int asks;
+    /** The last act that Geyser refused, or behind which a click couldn't be sent, until the bot is told. */
+    private int refused = NONE;
     /** The bot's own slots came for an open menu, and the menu's content hasn't followed yet. */
     boolean ownDirty;
     /** The slots the server changed while an answer was still to come: the bot is told with it. */
@@ -41,7 +48,7 @@ final class Session implements StorableObject {
     Consumer<Runnable> last;
     /** How many clicks a tick may take, as the agent said last. 0: it said nothing of it. */
     int clicksATick;
-    /** When the last group of shift-clicks went out, and when the last shift-click came in. */
+    /** When the last stacks of a batch went out, and when the last shift-click came in. */
     long groupSent;
     long shiftCame;
     private boolean busy;
@@ -71,7 +78,36 @@ final class Session implements StorableObject {
         this.user.getChannel().eventLoop().schedule(what, millis, TimeUnit.MILLISECONDS);
     }
 
-    /** Puts an act at the queue's end. It gets a `done` to call, once or more often. */
+    /** What the bot expects of a click. The question behind it is the one that comes next. */
+    void expects(final Menu menu, final Map<Integer, HashedItem> slots, final HashedItem carried, final int ask) {
+        slots.forEach((slot, item) -> {
+            if (slot >= 0 && slot < menu.slots() + Screens.OWN) {
+                this.expected.put(slot, new Expected(item, ask));
+            }
+        });
+        this.expected.put(Screens.CURSOR, new Expected(carried, ask));
+    }
+
+    /** A click of the bot's didn't become what it expects: the act with this number, or what would have come behind it. */
+    void refuse(final int act) {
+        this.refused = Math.max(this.refused, act);
+    }
+
+    /** Whether any click was refused that the bot wasn't told of. The answer behind `behind` acts tells it. */
+    boolean refused(final int behind) {
+        final boolean refused = this.refused != NONE;
+        this.refused = this.refused <= behind ? NONE : this.refused;
+        return refused;
+    }
+
+    /** The bot has another screen: what it expected of the old one is over. */
+    void newScreen() {
+        this.expected.clear();
+        this.changed.clear();
+        this.refused = NONE;
+    }
+
+    /** Puts an act at the queue's end. It calls its `done` within {@link #PATIENCE_MS}, once or more often. */
     void act(final Consumer<Runnable> act) {
         this.last = act;
         this.acts.add(act);
@@ -90,9 +126,6 @@ final class Session implements StorableObject {
                 }
             };
             this.acts.poll().accept(done);
-            if (!over[0]) {
-                this.later(PATIENCE_MS, done);
-            }
         }
     }
 }

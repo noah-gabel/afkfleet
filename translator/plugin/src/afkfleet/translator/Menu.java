@@ -15,13 +15,8 @@ final class Menu extends Container {
      * the bot's own inventory, and sends the bot all of that anew each time it's told.
      */
     final Container cursor;
-    /** What the first shift-click here showed: the menu puts the stack back, or lets it go. */
-    boolean cancels;
+    /** The first shift-click here showed that the menu lets a stack go, and doesn't put it back. */
     boolean lets;
-    /** The last group's number of clicks was odd: Geyser may think that the cursor holds a stack. */
-    boolean odd;
-    /** The first slot of the last group: where a stack goes that the menu didn't put back. */
-    int groupFrom = -1;
 
     Menu(final UserConnection user, final byte id, final TextComponent title, final BlockPosition position, final int size) {
         super(user, id, ContainerType.CONTAINER, title, position, size);

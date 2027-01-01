@@ -100,9 +100,7 @@ final class Screens {
             final CompoundTag tag = block == null ? null : (CompoundTag) block.tag();
             final boolean pair = tag != null && tag.get("pairx") != null;
             inventory.setCurrentContainer(new Menu(session.user, id, title(tag), position, pair ? 54 : 27));
-            session.expected.clear();
-            session.changed.clear();
-            session.refused = false;
+            session.newScreen();
             session.answers.screenChanged();
         };
     }
@@ -126,7 +124,7 @@ final class Screens {
             if (!servers || unseen) {
                 wrapper.cancel();
             }
-            if (servers) {
+            if (menu != null && Session.of(wrapper.user()).menu() != menu) {
                 Session.of(wrapper.user()).answers.screenChanged();
             }
         };
@@ -244,7 +242,6 @@ final class Screens {
                     session.answers.menuCame();
                     return;
                 }
-                session.expected.remove(shown);
                 final PacketWrapper out = PacketWrapper.create(ClientboundPackets26_4.CONTAINER_SET_SLOT, session.user);
                 out.write(Types.VAR_INT, (int) menu.javaContainerId());
                 out.write(Types.VAR_INT, session.revision);
@@ -258,7 +255,6 @@ final class Screens {
                 wrapper.cancel();
                 menu.cursor.setItem(0, item);
                 if (menu.rows > 0 && !session.answers.open()) {
-                    session.expected.remove(CURSOR);
                     final PacketWrapper out = PacketWrapper.create(ClientboundPackets26_4.SET_CURSOR_ITEM, session.user);
                     out.write(VersionedTypes.V26_4.item, item(session.user, menu.cursor, 0));
                     out.send(BedrockProtocol.class);
@@ -280,9 +276,7 @@ final class Screens {
             items[index] = item(session.user, place.container(), place.slot());
         }
         session.ownDirty = false;
-        session.refused = false;
         session.changed.clear();
-        session.expected.clear();
         final PacketWrapper out = PacketWrapper.create(ClientboundPackets26_4.CONTAINER_SET_CONTENT, session.user);
         out.write(Types.VAR_INT, (int) menu.javaContainerId());
         out.write(Types.VAR_INT, ++session.revision);
@@ -292,35 +286,33 @@ final class Screens {
     }
 
     /**
-     * Before the bot's answer: a click that never reached the server, or that ended otherwise than
-     * the bot expects, is told by the menu's whole content, which is how a Java server says no.
-     * Gives whether there is more to tell behind the answer: what else the server changed.
+     * Before the answer to the bot's question number `ask`, behind `behind` acts: a click that never
+     * reached the server, or that ended otherwise than the bot expects, is told by the menu's whole
+     * content, which is how a Java server says no. What the bot expects of a later click waits for
+     * that one's own question. Gives whether there is more to tell behind the answer: what else the
+     * server changed.
      */
-    static boolean settle(final Session session) {
-        if (!met(session)) {
-            whole(session, session.menu());
-        }
-        return !session.changed.isEmpty();
-    }
-
-    /** Whether the menu is as the bot expects it after all its clicks. */
-    static boolean met(final Session session) {
+    static boolean settle(final Session session, final int behind, final int ask) {
         final Menu menu = session.menu();
         if (menu == null || menu.rows == 0) {
-            session.expected.clear();
-            session.changed.clear();
-            session.refused = false;
-            return true;
+            session.newScreen();
+            return false;
         }
-        boolean met = !session.refused;
-        for (final var expected : session.expected.entrySet()) {
-            final int slot = expected.getKey();
-            final Place place = slot == CURSOR ? cursor(menu) : place(session.inventory(), menu, slot);
-            met &= same(expected.getValue(), item(session.user, place.container(), place.slot()));
-            session.changed.remove(slot);
+        boolean met = !session.refused(behind);
+        for (final var left = session.expected.entrySet().iterator(); left.hasNext();) {
+            final var expected = left.next();
+            if (expected.getValue().ask() <= ask) {
+                final int slot = expected.getKey();
+                final Place place = slot == CURSOR ? cursor(menu) : place(session.inventory(), menu, slot);
+                met &= same(expected.getValue().item(), item(session.user, place.container(), place.slot()));
+                session.changed.remove(slot);
+                left.remove();
+            }
         }
-        session.expected.clear();
-        return met;
+        if (!met) {
+            whole(session, menu);
+        }
+        return !session.changed.isEmpty();
     }
 
     private static boolean same(final HashedItem expected, final Item item) {

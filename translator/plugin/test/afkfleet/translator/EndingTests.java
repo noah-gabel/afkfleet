@@ -323,7 +323,8 @@ final class EndingTests {
             }
             final PacketMappings up = Handlers.table(Game.protocol(), "serverboundMappings");
             for (final ServerboundPackets26_3 kind : List.of(ServerboundPackets26_3.CONTAINER_CLICK, ServerboundPackets26_3.CONTAINER_CLOSE,
-                ServerboundPackets26_3.CLIENT_COMMAND, ServerboundPackets26_3.PLAYER_ACTION)) {
+                ServerboundPackets26_3.CLIENT_COMMAND, ServerboundPackets26_3.PLAYER_ACTION, ServerboundPackets26_3.SET_CARRIED_ITEM,
+                ServerboundPackets26_3.CHAT, ServerboundPackets26_3.CHAT_COMMAND, ServerboundPackets26_3.CHAT_COMMAND_SIGNED, ServerboundPackets26_3.CUSTOM_PAYLOAD)) {
                 ours(up, kind);
             }
             ours(up, ServerboundLoginPackets.HELLO);

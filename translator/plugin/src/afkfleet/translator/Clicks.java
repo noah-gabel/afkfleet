@@ -50,6 +50,7 @@ final class Clicks {
         return wrapper -> {
             wrapper.cancel();
             final Session session = Session.of(wrapper.user());
+            final int ask = session.asks + 1;
             final int id = wrapper.read(Types.VAR_INT);
             wrapper.read(Types.VAR_INT); // the content's number
             final int slot = wrapper.read(Types.SHORT);
@@ -63,8 +64,7 @@ final class Clicks {
             final HashedItem carried = wrapper.read(Types.HASHED_ITEM);
             final Menu seen = session.menu();
             if (mode == QUICK_MOVE && seen != null && seen.javaContainerId() == id && slot >= 0 && slot < seen.slots() + Screens.OWN) {
-                session.expected.putAll(expected);
-                session.expected.put(Screens.CURSOR, carried);
+                session.expects(seen, expected, carried, ask);
                 Shifts.add(session, seen, slot, expected);
                 return;
             }
@@ -74,13 +74,14 @@ final class Clicks {
                     done.run(); // gone meanwhile: a Java server drops such a click too
                     return;
                 }
-                session.expected.putAll(expected);
-                session.expected.put(Screens.CURSOR, carried);
+                session.expects(menu, expected, carried, ask);
                 final Place cursor = Screens.cursor(menu);
                 final int beside = Drops.beside(slot, mode, button, cursor.item().isEmpty() ? 0 : cursor.item().amount());
                 final boolean sent = beside > 0 ? drop(session, beside, cursor)
                         : slot >= 0 && slot < menu.slots() + Screens.OWN && plain(session, menu, slot, mode, button, carried);
-                session.refused |= !sent;
+                if (!sent) {
+                    session.refuse(session.answers.sent());
+                }
                 done.run();
             });
         };
@@ -95,9 +96,8 @@ final class Clicks {
                 final Container container = session.inventory().getContainerServerbound(id);
                 if (container != null && session.inventory().getPendingCloseContainer() == null) {
                     session.inventory().markPendingClose(container);
-                    session.answers.sent(0, false);
+                    session.answers.closed();
                     PacketFactory.sendBedrockContainerClose(session.user, container.containerId(), ContainerType.NONE);
-                    session.answers.ask();
                 }
                 done.run();
             });
@@ -159,17 +159,6 @@ final class Clicks {
      * it. A stack that a request has touched goes by the request's number until the server names it.
      */
     static void move(final Session session, final List<Move> moves, final int clicks) {
-        request(session, moves, clicks);
-        for (final Move move : moves) {
-            final BedrockItem source = move.from().item();
-            final int before = move.to().item().isEmpty() ? 0 : move.to().item().amount();
-            move.to().container().setItem(move.to().slot(), with(source, before + move.count(), session.request));
-            move.from().container().setItem(move.from().slot(), with(source, source.amount() - move.count(), session.request));
-        }
-    }
-
-    /** The request alone: for a menu that puts back what it's asked for. */
-    static void request(final Session session, final List<Move> moves, final int clicks) {
         final PacketWrapper out = request(session, moves.size());
         for (final Move move : moves) {
             action(out, move.action());
@@ -178,6 +167,12 @@ final class Clicks {
             slot(out, move.to());
         }
         send(session, out, clicks, false);
+        for (final Move move : moves) {
+            final BedrockItem source = move.from().item();
+            final int before = move.to().item().isEmpty() ? 0 : move.to().item().amount();
+            move.to().container().setItem(move.to().slot(), with(source, before + move.count(), session.request));
+            move.from().container().setItem(move.from().slot(), with(source, source.amount() - move.count(), session.request));
+        }
     }
 
     private static boolean swap(final Session session, final Place one, final Place other) {
@@ -225,7 +220,7 @@ final class Clicks {
     }
 
     private static void send(final Session session, final PacketWrapper out, final int clicks, final boolean pastCursor) {
-        session.answers.sent(clicks, pastCursor);
+        session.answers.clicked(clicks, pastCursor);
         out.write(BedrockTypes.UNSIGNED_VAR_INT, 0); // texts to filter
         out.write(BedrockTypes.INT_LE, -1); // and what they're for
         out.sendToServer(BedrockProtocol.class);
@@ -275,9 +270,6 @@ final class Clicks {
         final int request = wrapper.read(BedrockTypes.VAR_INT);
         if (wrapper.read(Types.BOOLEAN)) {
             named(session, wrapper, request);
-        }
-        if (result != 0) {
-            session.refused = true;
         }
         session.answers.taken(result != 0);
     }

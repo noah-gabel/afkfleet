@@ -43,6 +43,7 @@ public final class Tests {
         drops();
         test("Java's shared pool has one thread here, so nothing can wait on it unseen", () -> same(1, ForkJoinPool.getCommonPoolParallelism()));
         QuestionTests.add();
+        AnswersTests.add();
         EndingTests.add();
         Gate.protocol = Path.of(args[0]);
         LoginTests.add(Gate.protocol);

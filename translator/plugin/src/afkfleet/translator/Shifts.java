@@ -22,22 +22,14 @@ import afkfleet.translator.Screens.Place;
  * <ul>
  * <li><b>The menu lets the stack go:</b> the rest goes as a Bedrock player's client sends it, from
  *     slot to slot, two clicks a stack.
- * <li><b>It puts the stack back:</b> one click is the whole act. The clicks of a group go out
- *     together, without waiting for each answer, as one request that takes each stack in turn.
- *     Geyser checks all of it before it clicks once: every stack is the one the bot saw, and the
- *     cursor is empty. No Bedrock client sends such a request. A plugin on the server sees
- *     left-clicks as from any other, but they come closer together than a player's, and by Geyser's
- *     code their packets name a stack too large as the result (S7.md says what a server could tell
- *     it by). Should the menu let the stacks go after all, each click only puts one stack
- *     of a kind on another in the bot's own slots, and the last one is put back ({@link #tidy}).
+ * <li><b>It puts the stack back:</b> one click is the whole act, and the next stack's waits for its answer. Never do
+ *     several go out as one request (ADR-0067).
  * </ul>
  *
  * The server gets no more clicks in a tick's time than the bot sent in one, but for a single stack
  * that takes two. The plugin can only go by when the bot's clicks come: a build should be told.
  */
 final class Shifts implements Consumer<Runnable> {
-    /** No group goes out in one request: in a menu that puts a stack back, too, one follows the other (ADR-0067). */
-    private static final boolean GROUPS = false;
     /** The bot sends its groups a tick apart; what comes closer together is one. */
     private static final long TICK_MS = 50;
     private static final long APART_MS = 20;
@@ -57,7 +49,6 @@ final class Shifts implements Consumer<Runnable> {
     private final TreeMap<Integer, Integer> sizes = new TreeMap<>();
     private Runnable done;
     private boolean over;
-    private long started;
 
     private Shifts(final Session session, final Menu menu) {
         this.session = session;
@@ -84,35 +75,36 @@ final class Shifts implements Consumer<Runnable> {
     @Override
     public void accept(final Runnable done) {
         this.done = done;
-        this.started = System.currentTimeMillis();
         this.session.later(2, this::go); // the rest of the group is on its way
+        this.session.later(Session.PATIENCE_MS, () -> {
+            if (!this.over) { // the bot has stopped waiting: nothing goes out behind its back
+                this.session.refuse(this.session.answers.sent());
+                this.end();
+            }
+        });
+    }
+
+    private void end() {
+        this.left.clear();
+        this.over = true;
+        this.done.run();
     }
 
     private void go() {
-        final long now = System.currentTimeMillis();
-        final boolean late = now - this.started > Session.PATIENCE_MS;
-        if (late || this.session.menu() != this.menu) {
-            this.session.refused |= late; // the bot has stopped waiting: nothing goes out behind its back
-            this.left.clear();
-        }
-        if (this.left.isEmpty()) {
-            this.over = true;
-            this.done.run();
+        if (this.over) {
             return;
         }
+        if (this.left.isEmpty() || this.session.menu() != this.menu) {
+            this.end();
+            return;
+        }
+        final long now = System.currentTimeMillis();
         final long wait = this.session.groupSent + TICK_MS - now;
         if (wait > 0) {
             this.session.later(wait, this::go);
             return;
         }
-        if (this.menu.cancels && this.menu.odd) {
-            this.session.answers.await(() -> {
-                this.menu.odd = false;
-                this.go();
-            });
-        } else if (this.menu.cancels) {
-            this.together();
-        } else if (this.menu.lets) {
+        if (this.menu.lets) {
             this.slotToSlot();
         } else {
             this.first();
@@ -143,7 +135,7 @@ final class Shifts implements Consumer<Runnable> {
         final Place from = this.from(one);
         final Place cursor = Screens.cursor(this.menu);
         if (from == null || !cursor.item().isEmpty()) {
-            this.session.refused = true;
+            this.session.refuse(this.session.answers.sent());
             this.go();
             return;
         }
@@ -151,8 +143,7 @@ final class Shifts implements Consumer<Runnable> {
         Clicks.move(this.session, List.of(new Move(Clicks.TAKE, from.item().amount(), from, cursor)), 1);
         this.session.groupSent = System.currentTimeMillis();
         this.session.answers.await(() -> {
-            if (this.session.menu() == this.menu) {
-                this.menu.cancels = GROUPS && cursor.item().isEmpty();
+            if (!this.over && this.session.menu() == this.menu) {
                 this.menu.lets = !cursor.item().isEmpty();
                 for (final Move put : puts) {
                     if (!cursor.item().isEmpty()) {
@@ -166,34 +157,6 @@ final class Shifts implements Consumer<Runnable> {
             }
             this.go();
         });
-    }
-
-    /** One group, one request. An even number leaves the cursor empty for Geyser too, whatever comes back when. */
-    private void together() {
-        final Place cursor = Screens.cursor(this.menu);
-        if (!cursor.item().isEmpty()) {
-            // The menu cancels no more. Geyser would now make two clicks of each: the rest stays here.
-            this.session.refused = true;
-            this.left.clear();
-            this.go();
-            return;
-        }
-        int count = Math.min(this.limit(), this.left.size());
-        count -= count > 1 ? count % 2 : 0;
-        final List<Move> takes = new ArrayList<>();
-        for (int n = 0; n < count; n++) {
-            final One one = this.left.poll();
-            final Place from = this.from(one);
-            if (from != null) {
-                takes.add(new Move(Clicks.TAKE, from.item().amount(), from, cursor));
-                this.menu.groupFrom = takes.size() == 1 ? one.slot() : this.menu.groupFrom;
-            }
-        }
-        this.menu.odd = takes.size() % 2 == 1;
-        if (!takes.isEmpty()) {
-            Clicks.request(this.session, takes, takes.size());
-        }
-        this.sent();
     }
 
     /** As many whole stacks as the bot's own group had clicks for, and one at least. */
@@ -251,29 +214,5 @@ final class Shifts implements Consumer<Runnable> {
             }
         }
         return moves;
-    }
-
-    /** Behind a batch: a stack that a menu left on the cursor after all goes back to the bot's slots. */
-    static void tidy(final Session session, final Runnable then) {
-        final Menu menu = session.menu();
-        if (menu == null || menu.groupFrom < 0 || menu.cursor.getItem(0).isEmpty()) {
-            if (menu != null) {
-                menu.groupFrom = -1;
-            }
-            then.run();
-            return;
-        }
-        final Place cursor = Screens.cursor(menu);
-        Place to = Screens.place(session.inventory(), menu, menu.groupFrom);
-        for (int slot = menu.slots(); !to.item().isEmpty() && slot < menu.slots() + Screens.OWN; slot++) {
-            to = Screens.place(session.inventory(), menu, slot);
-        }
-        menu.groupFrom = -1;
-        menu.cancels = false;
-        session.refused = true;
-        if (to.item().isEmpty()) {
-            Clicks.move(session, List.of(new Move(Clicks.PUT, cursor.item().amount(), cursor, to)), 1);
-        }
-        session.answers.await(then);
     }
 }

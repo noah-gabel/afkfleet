@@ -51,6 +51,10 @@ final class Handlers {
         wrap(up, ServerboundPackets26_3.CONTAINER_CLOSE, Clicks::close);
         wrap(up, ServerboundPackets26_3.CLIENT_COMMAND, Answers::command);
         wrap(up, ServerboundPackets26_3.PLAYER_ACTION, Drops::action);
+        wrap(up, ServerboundPackets26_3.SET_CARRIED_ITEM, Answers::word);
+        wrap(up, ServerboundPackets26_3.CHAT, Answers::word);
+        wrap(up, ServerboundPackets26_3.CHAT_COMMAND, Answers::word);
+        wrap(up, ServerboundPackets26_3.CHAT_COMMAND_SIGNED, Answers::word);
         wrap(up, ServerboundPackets26_3.CUSTOM_PAYLOAD, Talk::told);
         wrap(up, ServerboundLoginPackets.HELLO, Handlers::hello);
 
