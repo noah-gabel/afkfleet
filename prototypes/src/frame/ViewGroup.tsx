@@ -48,7 +48,7 @@ const QUESTIONS: {
     names: { out: "Left out", shown: "Shown" },
   },
   background: {
-    title: "The view of a window in the background",
+    title: "The view of a window that can't be seen",
     names: { pauses: "Pauses after a minute", "goes-on": "Goes on" },
   },
   cannot: {

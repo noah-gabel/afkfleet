@@ -281,9 +281,9 @@ Under **Tuning**, the parts **View** and **Playing**. The first value of each is
 | `over`: `nothing`, `hud` | A: hearts, hunger, the hotbar and the last chat lines over the picture |
 | `reach`: `2`, `1`, `3` | How many chunks the view reaches each way |
 | `full`: `again`, `line` | When all of the machine's views are in use: try again in a moment, or a place in a line |
-| `asks`: `10`, `1`, `5`, `30`, `60` | After how many minutes a view nobody touches asks “Are you still watching?” |
+| `asks`: `60`, `1`, `5`, `10`, `30` | After how many minutes a view nobody touches asks “Are you still watching?” (60, D7-3) |
 | `hidden`: `out`, `shown` | Players the game hides, such as invisible ones |
-| `background`: `pauses`, `goes-on` | The view of a window in the background |
+| `background`: `pauses`, `goes-on` | The view of a window that can't be seen, such as a minimised one. A window that's only behind another one, or on a second monitor, goes on (D7-3) |
 | `cannot`: `says`, `map` | A and B on a PC that can't draw them: a sentence, or C's map |
 | `opens`: `room`, `filled` | At 800 × 600 the view opens in its room, or filling the window |
 | `after`: `waits`, `walks` | A bot that's given back away from its spot: its job waits and you're asked, or it walks back by itself where it can |
@@ -321,7 +321,7 @@ Under **Tuning**, the parts **View** and **Playing**. The first value of each is
 | BerryBot changes worlds | Into the lobby, and back after a while |
 | No machine of the fleet has a free place for BerryBot; A machine has … | It waits, with nothing to see and nobody to play as; then it joins |
 | This PC can't draw the view; … draws slowly; … draws it well again | As the switch `pc` |
-| The window was in the background for a minute | The view had stopped, and is fetched again |
+| The window was minimised for a minute | The view had stopped, and is fetched again |
 | The next game arrives in the middle of a sale; … of a payout | Your game joins once that's finished |
 | sam is faster (while your game is on its way) | sam began a moment before you |
 | sam plays as this bot; sam gives it back | What everybody else sees while somebody plays |

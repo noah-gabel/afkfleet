@@ -292,7 +292,7 @@ export function useStream(bot: Bot): Stream {
       isRefused || life.now - begun.at >= COMES_AFTER
         ? null
         : begun.isBack
-          ? "This window was in the background, so the view had stopped. Getting it again…"
+          ? "This window couldn't be seen, so the view had stopped. Getting it again…"
           : `Getting ${bot.name}'s view…`,
     isBehind: !isRefused && view?.behindUntil != null && life.now < view.behindUntil + HOLDS,
     silentFor: silent >= SILENT_AFTER ? silent - (silent % SILENT_AFTER) : null,

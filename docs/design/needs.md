@@ -489,7 +489,7 @@ Each needs a reason the app can tell from the others.
 | The person's view is open on another PC | One view a person, known to the server, with "Use it here instead" |
 | Its machine is too old | The agent's level |
 | The right was lowered while watching | The stream ends, and the room says who can give the right. Nothing about the place |
-| Paused in the background after a minute; "Are you still watching?" after 10 minutes, ended 30 seconds later | App only; the view's place on the machine is given back |
+| Paused after a minute while its window can't be seen; "Are you still watching?" after 60 minutes, ended 30 seconds later (D7-3) | App only: whether the window is minimised or hidden, never whether it has the focus. The view's place on the machine is given back. Until then an untouched view holds its place for up to an hour, which the machine's limit on views has to bear |
 
 ### Playing as a bot
 | What | Needs |

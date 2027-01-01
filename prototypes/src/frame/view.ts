@@ -19,11 +19,11 @@ export const VIEW_SWITCHES = {
   reach: ["2", "1", "3"],
   /** All of the machine's views are in use. */
   full: ["again", "line"],
-  /** Minutes until a view nobody touches asks whether somebody's still there. */
-  asks: ["10", "1", "5", "30", "60"],
+  /** Minutes until a view nobody touches asks whether somebody's still there: 60, the user's (D7-3). */
+  asks: ["60", "1", "5", "10", "30"],
   /** Players the game itself would hide: invisible ones. */
   hidden: ["out", "shown"],
-  /** The view in a window that's in the background or small. */
+  /** The view of a window that can't be seen, such as a minimised one. On a second monitor it goes on (D7-3). */
   background: ["pauses", "goes-on"],
   /** Options A and B on a PC that can't draw their picture. */
   cannot: ["says", "map"],
@@ -77,7 +77,7 @@ export const VIEW_START: ViewSwitches = {
   over: "nothing",
   reach: "2",
   full: "again",
-  asks: "10",
+  asks: "60",
   hidden: "out",
   background: "pauses",
   cannot: "says",

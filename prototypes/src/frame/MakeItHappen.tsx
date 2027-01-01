@@ -112,7 +112,7 @@ const TO_VIEW: readonly { what: MadeView | OfThisPc; label: string }[] = [
   { what: "pc-not", label: "This PC can't draw the view" },
   { what: "pc-slowly", label: "This PC draws slowly" },
   { what: "pc-well", label: "This PC draws it well again" },
-  { what: "background", label: "The window was in the background for a minute" },
+  { what: "background", label: "The window was minimised for a minute" },
   { what: "in-a-sale", label: "The next game arrives in the middle of a sale" },
   { what: "in-a-payout", label: "The next game arrives in the middle of a payout" },
   { what: "faster", label: "sam is faster (while your game is on its way)" },

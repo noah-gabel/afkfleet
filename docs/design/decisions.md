@@ -36,7 +36,7 @@ What is decided, where it's written, and where it can be tried.
 | D6, the first run | Decided | D6-1 to D6-31 | [D6-setup.md](D6-setup.md) | "D6 · First run" |
 | D4, the bot's page | Decided | D4-1 to D4-13 | [D4-bot-page.md](D4-bot-page.md) | "D4 · The bot's page", option C |
 | D5, the chat | Decided | D5-1 to D5-18 | [D5-chat.md](D5-chat.md) | "D5 · Chat" |
-| D7, the live view and playing as a bot | Decided. What the design track settled itself is listed under D7 and can still be objected to | D7-1, D7-2 and the list under them | [D7-view-and-takeover.md](D7-view-and-takeover.md) | "D7 · Live view and playing" |
+| D7, the live view and playing as a bot | Decided | D7-1 to D7-3, and the list between them | [D7-view-and-takeover.md](D7-view-and-takeover.md) | "D7 · Live view and playing" |
 | D8, Bedrock accounts | Decided. Its look isn't approved yet: it's built inside the app's own screens, and the user looks at it there (D8-7, T-11) | D8-1 to D8-9 | [D8-bedrock.md](D8-bedrock.md) | "D8 · Bedrock accounts" |
 
 What the build track has to deliver for all of it is in [needs.md](needs.md).
@@ -952,15 +952,15 @@ Asked after the user had tried the mended build's pictures and both ways of play
 - **The design track's readings, not asked:** "open to the bot" is the space that air joins to where the bot stands, within the view's reach. The picture through the bot's eyes needs no rule of its own: it never leaves the bot's head, so it shows what a player standing there would see. The rule is about blocks; which players and mobs are shown is in the list below.
 
 ### D7: settled by the design track's own recommendation (2027-01-01)
-"For D7's other questions, take your own recommendation and list them, so I can object." The recommendations were given to the user with the mended build on 2026-12-31; this is the list, brought in line with D7-1. An objection changes the line here.
+"For D7's other questions, take your own recommendation and list them, so I can object." The recommendations were given to the user with the mended build on 2026-12-31; this is the list, brought in line with D7-1. The user accepted it on 2027-01-01 with two changes (D7-3), which are in the lines below.
 
 **The view**
 - **Who's near stands in words under the pictures,** for Manage alone: "Fieldmouse, 6 blocks behind it", or "BerryBot sees nobody within 32 blocks."
 - **Players the game hides by invisibility are left out** of both pictures and of the words, and no setting shows them. The app shouldn't see more than the game does.
 - **When there are too many names:** players first, then the nearest others, twelve at most, each cut at 32 characters. A name from the server never looks like the app's own words.
 - **The machine already sends as many views as it can:** "BerryBot's machine can't send another live view right now. Try again in a moment." No waiting line.
-- **The app's window in the background:** the view pauses after a minute.
-- **A view nobody touches** asks "Are you still watching?" after 10 minutes, and ends 30 seconds later.
+- **The view pauses only while its window can't be seen,** for example minimised, and then after a minute. Behind another window or on a second monitor it goes on (D7-3).
+- **A view nobody touches** asks "Are you still watching?" after 60 minutes (D7-3), and ends 30 seconds later.
 - **At 800×600 the room opens as it is.** "Fill the window" is one press.
 - **While somebody plays as the bot, nobody watches its live view,** its owner included. The page says who plays and since when.
 
@@ -987,6 +987,15 @@ Asked after the user had tried the mended build's pictures and both ways of play
 - **Somebody whose right to play was just taken away** still reads how the bot is doing if they still see it, and nothing about where it stands.
 
 **Not in the first version:** all of this topic on a Bedrock bot (T-9). Its room and the button's place say so in one sentence each.
+
+### D7-3. The list stands, with two changes (2027-01-01)
+Said after the user had read the list above.
+- **Chosen, in the user's words:** "Your D7 list is fine too, with two changes":
+  - "The view pauses only when its window can't be seen, for example minimised. On a second monitor it keeps running while I do something else."
+  - "\"Are you still watching?\" comes after 60 minutes, not 10."
+- **Not chosen:** a pause for every window in the background, and the question after 10 minutes (the design track's recommendations).
+- **What it binds:** a window that has lost the focus, lies behind another one or stands on a second monitor keeps its view. Only a window nobody can see gives the view back. A view can so hold one of its machine's few places for an hour without a touch.
+- **The design track's readings, not asked:** the minute before a pause and the 30 seconds after the question stay as they were.
 
 ## D8: Bedrock accounts
 
