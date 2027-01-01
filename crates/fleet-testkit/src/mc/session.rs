@@ -415,7 +415,7 @@ impl State {
             Err(SessionError::NotInWorld) => return Ok(None),
             ready => ready?,
         }
-        let made = self.view.next(ask, now);
+        let made = self.view.next(ask, now, self.frozen_world.is_some());
         self.failing_view.map_or(Ok(made), Err)
     }
 }

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use azalea::app::App;
 use azalea::block::BlockState;
 use azalea::buf::{AzBuf as _, Ctx};
+use azalea::connection::RawConnection;
 use azalea::core::delta::LpVec3;
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::game_type::GameMode;
@@ -20,18 +21,20 @@ use azalea::entity::{
 use azalea::mining::FinishMiningBlockEvent;
 use azalea::packet::game::process_packet;
 use azalea::player::GameProfileComponent;
+use azalea::protocol::packets::ConnectionProtocol;
 use azalea::protocol::packets::game::c_level_chunk_with_light::ClientboundLevelChunkPacketData;
 use azalea::protocol::packets::game::c_light_update::ClientboundLightUpdatePacketData;
 use azalea::protocol::packets::game::{
     ClientboundAddEntity, ClientboundBlockChangedAck, ClientboundBlockUpdate,
     ClientboundForgetLevelChunk, ClientboundLevelChunkWithLight, ClientboundSetEntityData,
+    ClientboundStartConfiguration,
 };
 use azalea::registry::builtin::{BlockKind, EntityKind};
 use azalea::registry::holder::default::VANILLA_REGISTRIES;
 use azalea::world::palette::Palette;
 use azalea::world::{Section, Worlds};
 use azalea::{BlockPos, ClientInformation, JoinedClientBundle, Vec3};
-use fleet_core::live_view::caps::MAX_BLOCK_ENTITIES;
+use fleet_core::live_view::caps::{MAX_BLOCK_ENTITIES, MAX_IN_FLIGHT};
 use fleet_core::live_view::{Angle, Fate, Radius, Seen, Spot, Ticket, Viewer};
 use fleet_testkit::stopwatch::ManualStopwatch;
 use rstest::rstest;
@@ -165,6 +168,7 @@ impl Stage {
                 HasClientLoaded,
                 GameProfileComponent(any_profile()),
                 ClientInformation::default(),
+                RawConnection::new_networkless(ConnectionProtocol::Game),
             ))
             .id();
         app.world_mut()
@@ -817,6 +821,61 @@ fn another_number_begins_another_picture_at_any_moment() {
 
     assert!(stage.viewer.is_whole());
     assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["stone", "hidden"]);
+}
+
+/// A server that configures the bot anew takes its world for that time. What became of the last
+/// messages is said once, and then too: or those that went out would count as on their way for
+/// good, and a lost one as told.
+#[rstest]
+#[case::sent(Fate::Sent)]
+#[case::lost(Fate::Lost)]
+fn what_became_of_the_messages_is_heard_while_the_bot_is_in_no_world(#[case] fate: Fate) {
+    let mut stage = Stage::new(&[]);
+    while stage.ask.fates.len() < MAX_IN_FLIGHT {
+        stage.frame([ack(0)]);
+        stage.app.world_mut().run_schedule(GameTick);
+        let ask = ViewAsk {
+            fates: Vec::new(),
+            ..stage.ask.clone()
+        };
+        while let Some(draft) = look_at(stage.app.world_mut(), stage.bot, &ask) {
+            if fate == Fate::Sent {
+                stage.viewer.take(draft.bytes()).unwrap();
+            }
+            stage.ask.fates.push((draft.ticket(), fate));
+        }
+    }
+
+    let configuration = ClientboundStartConfiguration {};
+    stage.frame([ClientboundGamePacket::StartConfiguration(configuration)]);
+    assert!(look_at(stage.app.world_mut(), stage.bot, &stage.ask).is_none());
+    assert_eq!(stage.watch().encoder.in_flight(), 0);
+    stage.ask.fates.clear();
+    let bot = stage.bot;
+    let mut bot = stage.app.world_mut().entity_mut(bot);
+    // As azalea does at the configuration's end.
+    bot.insert(JoinedClientBundle::default());
+    stage.frame([login(BOT)]);
+    stage.arrives(&[(TOP, BlockKind::GoldBlock)]);
+    stage.passes(A_PICTURE);
+
+    assert!(stage.viewer.is_whole());
+    assert_eq!(stage.sees(TOP), "gold_block");
+}
+
+/// Whoever looks watches, whether or not there's something to see.
+#[test]
+fn a_look_in_no_world_keeps_the_watch() {
+    let mut stage = Stage::watched(&[]);
+    let configuration = ClientboundStartConfiguration {};
+    stage.frame([ClientboundGamePacket::StartConfiguration(configuration)]);
+
+    for _ in 0..=LEASE {
+        assert!(look_at(stage.app.world_mut(), stage.bot, &stage.ask).is_none());
+        stage.app.world_mut().run_schedule(GameTick);
+    }
+
+    assert!(stage.app.world().get::<Watch>(stage.bot).is_some());
 }
 
 /// So much opened at once that it isn't kept: the section is missing until the server has said

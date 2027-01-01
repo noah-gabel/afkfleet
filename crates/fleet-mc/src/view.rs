@@ -311,7 +311,11 @@ pub(crate) fn look(client: &Client, ask: &ViewAsk) -> Option<Draft> {
 }
 
 fn look_at(world: &mut World, bot: Entity, ask: &ViewAsk) -> Option<Draft> {
-    let here = dimension(world.get::<WorldName>(bot)?, world.get::<WorldHolder>(bot)?);
+    // None while the server configures the bot anew. The ask is heard all the same: it says only
+    // once what became of a message.
+    let here = (world.get::<WorldName>(bot))
+        .zip(world.get::<WorldHolder>(bot))
+        .and_then(|(name, holder)| dimension(name, holder));
     // Out of the world for the time of a look, which reads the rest of it.
     let mut watch = match world.get_entity_mut(bot).ok()?.take::<Watch>() {
         Some(watch) if watch.number == ask.watch => watch,
