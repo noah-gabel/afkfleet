@@ -11,7 +11,9 @@
 #    come and go (Rehearsal.java). Nothing of a login may be in what came out, nor in any file. Once without the
 #    keeper, beside a plugin that leaks on purpose (Leaks.java), so that a search that finds nothing can't pass.
 #    The keeper has no name for a library's warning, so what it reads is copied on the way (copied.sh), and the
-#    libraries' warnings in it are libraries.txt's and no others.
+#    libraries' warnings in it are libraries.txt's kinds and no others, each as often as it says there. One kind's
+#    number is luck: the kicked bot's server hangs up at the moment the translator does, and each of the
+#    connection's two channels that comes too late to say goodbye warns of it.
 # 4. ViaVersion looks for no update of itself: without our plugin it does, soon after its start, and with it not in
 #    twice that time.
 set -eu
@@ -55,6 +57,23 @@ libraries() {
 			printf '%s\n' "$line"
 		done |
 		LC_ALL=C sed -E "s/[^ |]*[^] |A-Za-z.,;:()'[-][^ |]*/#/g; s/[^ |]{40,}/#/g" | LC_ALL=C sort | head -n 20
+}
+# Whether these warnings are of known kinds alone, each as often as it may come, or says what's wrong. A kind is a line:
+# the fewest, the most, and the warning.
+#   known <the kinds> <the warnings>
+known() {
+	awk '
+		{ fewest = $1; most = $2 }
+		FNR == NR { sub(/^[0-9]+ [0-9]+ /, ""); least[$0] = fewest; highest[$0] = most; next }
+		{ came[$0]++ }
+		END {
+			for (kind in came) if (!(kind in least)) { wrong = 1; print came[kind] " times, and nobody knows it: " kind }
+			for (kind in least) if (came[kind] + 0 < least[kind] + 0 || came[kind] + 0 > highest[kind] + 0) {
+				wrong = 1
+				print came[kind] + 0 " times, where " least[kind] " to " highest[kind] " are known: " kind
+			}
+			exit wrong
+		}' "$1" "$2"
 }
 
 run_with bare -Djava.io.tmpdir=/nowhere -cp "/opt/translator/ViaProxy.jar:$classes" Natives /opt/translator/native
@@ -178,11 +197,39 @@ printf '%b\n' 'WARN|Some||of PLANTED-NAME' 'WARN|Some||of plan\033[31mted-name' 
 	"ERROR|Other|java.net.ConnectException|can't reach 192.0.2.7 [x] (y): k=v, p\0303\0244th aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbb is left" \
 	'WARN|ViaProxy||the keeper has a name for it' 'INFO|Other||a note' >"$out/disguised"
 libraries "$out/disguised" "$out/planted" | diff "$here/masked.txt" - || { echo "the mask lets something through" >&2; exit 1; }
-if ! libraries "$out/read" "$out/planted" | diff "$here/libraries.txt" -; then
-	echo "the libraries warned of something else: < is missing, > is new" >&2
-	exit 1
-fi
-LC_ALL=C sort "$out/rehearsed" | sed 's/notes=[0-9]*/notes=N/' | diff "$here/rehearsed.txt" - || { cat "$out/rehearsed" >&2; exit 1; }
+# The kinds' own test, of what `known` says to these warnings: 0 for fine, 1 for wrong. Four and five of them are what
+# two builds were red for by luck.
+tried() {
+	expected=$1
+	shift
+	printf '%s\n' "$@" >"$out/tried"
+	status=0
+	known "$here/libraries.txt" "$out/tried" >"$out/said" || status=$?
+	if [ "$status" != "$expected" ]; then
+		cat "$out/tried" "$out/said" >&2
+		echo "these warnings should have given $expected and gave $status" >&2
+		exit 1
+	fi
+}
+kind() {
+	sed -n "s/^[0-9]* [0-9]* \(.*$1.*\)/\1/p" "$here/libraries.txt"
+}
+way=$(kind 'No local host')
+reset=$(kind 'SCTP reset')
+address=$(kind 'hardware address')
+tried 0 "$way" "$way" "$address"
+tried 0 "$way" "$way" "$address" "$reset"
+tried 0 "$way" "$way" "$address" "$reset" "$reset"
+tried 1 "$way" "$way" "$address" "$reset" "$reset" "$reset"
+tried 1 "$way" "$way" "$way" "$address"
+tried 1 "$way" "$way"
+tried 1 "$way" "$way" "$address" 'WARN|LibDataChannel||# something new'
+libraries "$out/read" "$out/planted" >"$out/libraries"
+known "$here/libraries.txt" "$out/libraries" || { echo "the libraries warned of something else" >&2; exit 1; }
+# The keeper counts them all as one kind, so its numbers go by how many there were this time.
+warned=$(wc -l <"$out/libraries")
+sed "s/LIBRARIES times/$warned times/; s/4+LIBRARIES/$((4 + warned))/" "$here/rehearsed.txt" | LC_ALL=C sort >"$out/expected"
+LC_ALL=C sort "$out/rehearsed" | sed 's/notes=[0-9]*/notes=N/' | diff "$out/expected" - || { cat "$out/rehearsed" >&2; exit 1; }
 echo "the rehearsal: nothing of a login came out, and no file has any"
 
 rm -rf "$out" /tmp/translator
