@@ -22,6 +22,8 @@ export interface BotActions {
   readonly chat: boolean;
   /** Send a command off the allowlist. */
   readonly command: boolean;
+  /** See where it stands: coordinates tell where a base is. */
+  readonly place: boolean;
 }
 
 /** What the viewer whose own level on the bot's account is `level` may do with the bot. */
@@ -37,6 +39,7 @@ export function botActions(level: GrantLevel): BotActions {
     configure: manages,
     chat: controls,
     command: manages,
+    place: manages,
   };
 }
 

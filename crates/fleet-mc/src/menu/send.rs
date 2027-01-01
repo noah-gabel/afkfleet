@@ -19,7 +19,7 @@
 //! of a shift-click reads the clicked slot back with an `unwrap`.
 //!
 //! **azalea's prediction is put right in three places** (azalea 0.17.0,
-//! read at the pinned commit, `d8efbb83a8`; `pins` holds each against
+//! read at the pinned commit, `b6c40c3734`; `pins` holds each against
 //! azalea alone):
 //! - a number key swaps with the hotbar slot it names; azalea reads the
 //!   key as a slot of the screen;
@@ -102,6 +102,7 @@ use tracing::{debug, warn};
 
 use super::quick::{self, Datas};
 use super::{Menus, Open, read};
+use crate::actions::in_game;
 use crate::events::MenuReport;
 
 /// A game tick: no two groups of one batch's moves go out closer than this
@@ -123,7 +124,15 @@ pub(crate) fn perform(
     bot: Entity,
     command: MenuCommand,
 ) -> Result<(), MenuError> {
-    if world.get::<Menus>(bot).is_none() || world.get::<Inventory>(bot).is_none() {
+    // Every one of them has azalea send a packet, a sign's text and an item's
+    // name among them (Plan.md P18.33).
+    in_game(world, bot, "menu")?;
+    // Between a configuration and the next login only the bot's own inventory
+    // could open, and each click and close in it has a barrier behind it, which
+    // a proxy may drop there: it would leave every later reply of the game one
+    // behind (Plan.md P18.36).
+    let is_placed = (world.get::<Menus>(bot)).is_some_and(|menus| !menus.login_due());
+    if !is_placed || world.get::<Inventory>(bot).is_none() {
         return Err(SessionError::NotInWorld.into());
     }
     match command {
@@ -141,8 +150,10 @@ struct Planned {
     /// azalea's copy of the inventory as predicted; `None` when nothing
     /// is predicted.
     after: Option<Inventory>,
-    /// The slots the prediction changes.
+    /// The slots the prediction changes, for the gate: a batch names none.
     predicted: Vec<u16>,
+    /// The slots of the screen the prediction changes.
+    changed: Vec<usize>,
     /// Whether the prediction is what the server does when the action goes
     /// through; when it may not be, a correction of it is `unclear`.
     sure: bool,
@@ -188,6 +199,8 @@ struct Group {
     packets: Vec<ServerboundGamePacket>,
     /// azalea's copy as the last move left it; `None` when no move went.
     after: Option<Inventory>,
+    /// The slots of the screen the moves changed.
+    changed: Vec<usize>,
     /// Whether every move was predicted as the server does it.
     sure: bool,
 }
@@ -248,6 +261,7 @@ fn act(world: &mut World, bot: Entity, action: &MenuAction) -> Result<(), MenuEr
     // counted until it's sent below; or it owes the one of a batch of
     // several groups until the last of them (`pace`).
     let barrier_behind = !menus.gate.owes_batch_barrier();
+    menus.own.predicted(screen.kind(), &planned.changed);
     menus.batch = planned.left;
     debug!(
         kind = action_kind(action),
@@ -337,10 +351,10 @@ fn plan(
             };
             Planned {
                 packets: vec![packet.into_variant()],
-                predicted: changed
-                    .into_iter()
-                    .filter_map(|slot| u16::try_from(slot).ok())
+                predicted: (changed.iter())
+                    .filter_map(|slot| u16::try_from(*slot).ok())
                     .collect(),
+                changed,
                 after: Some(after),
                 sure,
                 left: None,
@@ -369,6 +383,7 @@ fn one(packet: ServerboundGamePacket) -> Planned {
         packets: vec![packet],
         after: None,
         predicted: Vec::new(),
+        changed: Vec::new(),
         sure: true,
         left: None,
     }
@@ -418,6 +433,7 @@ fn plan_batch(
         packets: group.packets,
         after: group.after,
         predicted: Vec::new(),
+        changed: group.changed,
         sure: group.sure,
         left,
     })
@@ -443,6 +459,7 @@ fn group(
     let carried = HashedStack::from_item_stack(&after.carried);
     let mut datas = Datas::new(after.menu());
     let mut packets = Vec::new();
+    let mut changed = Vec::new();
     let mut sure = true;
     while packets.len() < most
         && let Some(slot) = left.pop_front()
@@ -473,11 +490,13 @@ fn group(
             carried_item: carried.clone(),
         };
         packets.push(packet.into_variant());
+        changed.extend(moved.changed);
         sure &= moved.sure;
     }
     Group {
         after: (!packets.is_empty()).then_some(after),
         packets,
+        changed,
         sure,
     }
 }
@@ -521,12 +540,15 @@ pub(super) fn pace(menus: &mut Menus, inventory: &Inventory) -> Option<Tick> {
             state: open.state,
         };
         let per_tick = paced.per_tick;
-        group(inventory, onto, &mut paced.left, &paced.clicked, per_tick)
+        let group = group(inventory, onto, &mut paced.left, &paced.clicked, per_tick);
+        menus.own.predicted(onto.kind, &group.changed);
+        group
     } else {
         paced.left.clear();
         Group {
             packets: Vec::new(),
             after: None,
+            changed: Vec::new(),
             sure: true,
         }
     };
@@ -687,6 +709,7 @@ fn close(world: &mut World, bot: Entity, seen: ScreenId) -> Result<(), MenuError
         let closing = menus.gate.send_close(seen, at)?;
         menus.batch = None;
         menus.screen = None;
+        menus.own.closed_by_the_bot();
         menus.reports.menu(MenuReport::Closed(seen));
         closing
     };

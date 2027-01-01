@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ACTION_KINDS } from "../features/modes/modeForm";
+import type { FactsPart } from "../generated/FactsPart";
+import type { WatchBotRequest } from "../generated/WatchBotRequest";
+import type { WatchRequest } from "../generated/WatchRequest";
 import type { ApiClient } from "./ApiClient";
 import { ApiError } from "./ApiError";
 import { FakeApiClient } from "./FakeApiClient";
@@ -22,6 +25,7 @@ import {
   SERVER_URL_MAX_BYTES,
   TOKEN_MAX_CHARS,
   USERNAME_MAX_CHARS,
+  WATCH_MAX_BOTS,
 } from "./limits";
 import { validated } from "./validated";
 
@@ -75,6 +79,7 @@ function client() {
     revokeGrant: ok,
     openVerificationLink: ok,
     watchEvents: ok,
+    watchFacts: ok,
     bots: ok,
     bot: ok,
     modes: ok,
@@ -246,6 +251,63 @@ describe("validated, a conversion to a script (ADR-0046)", () => {
       ),
     ).toEqual([""]);
     expect(fake.calls).toEqual([]);
+  });
+});
+
+describe("validated, a watch of live facts (ADR-0063, F6)", () => {
+  /** The `n`th bot's ID. */
+  const botOf = (n: number) => `01900000-0000-7000-8000-${String(n).padStart(12, "0")}`;
+  /** Bots 1 to `count`, each with its vitals. */
+  const many = (count: number): WatchBotRequest[] =>
+    Array.from({ length: count }, (_, n) => ({ bot_id: botOf(n + 1), parts: ["vitals"] }));
+
+  it.each<[string, WatchBotRequest[]]>([
+    ["none, which ends the watch", []],
+    ["one bot with every part", [{ bot_id: ID, parts: ["vitals", "place", "inventory"] }]],
+    ["as many bots as a watch takes", many(WATCH_MAX_BOTS)],
+    [
+      "many bots' vitals beside one bot's inventory",
+      [...many(3), { bot_id: USER.replace(/2$/, "9"), parts: ["inventory"] }],
+    ],
+  ])("passes %s through", async (_, bots) => {
+    const { fake, api } = client();
+
+    await api.watchFacts({ bots });
+
+    expect(fake.calls).toEqual([{ method: "watchFacts", args: [{ bots }] }]);
+  });
+
+  it.each<[string, WatchBotRequest[], string]>([
+    ["more bots than a watch takes", many(WATCH_MAX_BOTS + 1), "bots"],
+    ["a bot named twice", [...many(1), ...many(1)], "bots"],
+    ["a bot without a part", [{ bot_id: ID, parts: [] }], "bots"],
+    ["a part named twice", [{ bot_id: ID, parts: ["vitals", "vitals"] }], "bots"],
+    [
+      "the place and the inventory of two bots",
+      [
+        { bot_id: ID, parts: ["place"] },
+        { bot_id: USER, parts: ["inventory"] },
+      ],
+      "bots",
+    ],
+    ["a name for an ID", [{ bot_id: "AfkBot1", parts: ["vitals"] }], "bots[0].bot_id"],
+    [
+      "a part the server doesn't know",
+      [{ bot_id: ID, parts: ["chat" as FactsPart] }],
+      "bots[0].parts[0]",
+    ],
+  ])("refuses %s before the call", async (_, bots, field) => {
+    const { fake, api } = client();
+
+    expect(await refusedFields(api.watchFacts({ bots }))).toEqual([field]);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("refuses any other field", async () => {
+    const { api } = client();
+    const request = { bots: [], lease: 60 } as unknown as WatchRequest;
+
+    expect(await refusedFields(api.watchFacts(request))).toEqual([""]);
   });
 });
 

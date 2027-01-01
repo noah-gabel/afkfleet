@@ -9,7 +9,7 @@ use core::num::{NonZeroU32, NonZeroU64};
 
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{
-    BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason, StickyState,
+    BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason, Hangs, StickyState,
     UnreadKicks,
 };
 use fleet_core::chat::{
@@ -17,13 +17,15 @@ use fleet_core::chat::{
 };
 use fleet_core::disconnect::{ConflictTexts, DisconnectReason, PermanentKind};
 use fleet_core::id::{AccountId, BotId};
-use fleet_core::mc::SessionCredentials;
+use fleet_core::mc::{
+    BedrockLogin, DeviceId, GrantedSession, LoginKey, MultiplayerToken, SessionCredentials,
+};
 use fleet_core::mode::{Action, ModeDefinition, ModeDraft, Schedule, Step};
 use fleet_core::script::{
     BlockGuard, CaptureDraft, CaptureKind, Identifier, MessageDraft, PatternDraft, Script,
     ScriptDraft, ScriptSource, ValueDraft, ValueKind, When,
 };
-use fleet_core::value::{AgentCapacity, AgentName, AgentVersion, ServerAddress};
+use fleet_core::value::{AgentCapacity, AgentName, AgentVersion, Gamertag, ServerAddress};
 use fleet_proto::PROTOCOL_VERSION;
 use fleet_proto::control::{
     AgentMessage, Assignment, BotEvent, BotEventKind, Hello, MAX_AGENT_MESSAGE_BYTES, MAX_BOTS,
@@ -67,6 +69,7 @@ fn largest_snapshot(n: usize) -> BotSnapshot {
             since: earliest(),
             attempt: NonZeroU32::MAX,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         },
         since: earliest(),
         last_disconnect: Some(DisconnectReason::kicked(
@@ -85,6 +88,7 @@ fn largest_hello() -> AgentMessage {
         running: (0..MAX_BOTS).map(largest_snapshot).collect(),
         script_api: u32::MAX,
         facts: u32::MAX,
+        translator: true,
     })
 }
 
@@ -292,7 +296,7 @@ fn the_largest_reconcile_fits_the_server_message_limit() {
 }
 
 #[test]
-fn the_largest_event_and_grant_fit_their_limits() {
+fn the_largest_event_and_grants_fit_their_limits() {
     let chat = AgentMessage::Event(BotEvent {
         bot_id: bot(1),
         at: earliest(),
@@ -303,19 +307,41 @@ fn the_largest_event_and_grant_fit_their_limits() {
             &wide(IncomingChat::MAX_TEXT_LEN),
         )),
     });
-    let grant = ServerMessage::SessionGrant(SessionGrant {
-        id: SessionRequestId::new(NonZeroU64::MAX),
-        bot_id: bot(1),
-        credentials: SessionCredentials::Online {
-            username: "AfkBot1".parse().unwrap(),
-            uuid: "0123456789ab4def8123456789abcdef".parse().unwrap(),
-            access_token: SecretString::from("t".repeat(16 * 1024)),
-            expires_at: earliest(),
-        },
-    });
+    let grant = |credentials: GrantedSession| {
+        ServerMessage::SessionGrant(SessionGrant {
+            id: SessionRequestId::new(NonZeroU64::MAX),
+            bot_id: bot(1),
+            credentials,
+        })
+    };
+    let java = SessionCredentials::Online {
+        username: "AfkBot1".parse().unwrap(),
+        uuid: "0123456789ab4def8123456789abcdef".parse().unwrap(),
+        access_token: SecretString::from("t".repeat(16 * 1024)),
+        expires_at: earliest(),
+    };
+
+    let bedrock = server_bytes(grant(largest_login().into()));
 
     assert!(agent_bytes(chat) <= MAX_AGENT_MESSAGE_BYTES);
-    assert!(server_bytes(grant) <= MAX_SERVER_MESSAGE_BYTES);
+    assert!(server_bytes(grant(java.into())) <= MAX_SERVER_MESSAGE_BYTES);
+    assert!(bedrock > MultiplayerToken::MAX_LEN, "{bedrock} bytes");
+    // The token, and little else.
+    assert!(
+        bedrock <= MultiplayerToken::MAX_LEN + 512,
+        "{bedrock} bytes"
+    );
+}
+
+/// A Bedrock login with every field at its largest.
+fn largest_login() -> BedrockLogin {
+    BedrockLogin {
+        token: "t".repeat(MultiplayerToken::MAX_LEN).parse().unwrap(),
+        key: LoginKey::try_from([0xFE; LoginKey::LEN].as_slice()).unwrap(),
+        device_id: DeviceId::try_from(uuid::Uuid::max()).unwrap(),
+        gamertag: Some(wide(Gamertag::MAX_LEN).parse().unwrap()),
+        expires_at: earliest(),
+    }
 }
 
 #[test]
@@ -357,18 +383,26 @@ mod facts {
     use core::num::NonZeroU32;
 
     use fleet_core::live::{
-        Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Vitals,
+        Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, SlotValue,
+        Vitals,
     };
     use fleet_core::script::menu::{Enchantments, Item, ItemData, Lore};
     use fleet_proto::generated as wire;
     use proptest::prelude::*;
     use prost::Message as _;
+    use rstest::rstest;
 
     use crate::strategies::bot_facts;
 
-    /// Every slot of a bot filled with `item`, the hotbar slot and the
-    /// vitals set, as the first update after a watch holds them.
+    /// Every slot of a bot filled with `item`: see [`every_slot`].
     fn full_of(item: &Item, max: Option<u32>) -> LiveUpdate {
+        every_slot(&SlotValue::Item(LiveItem::new(item.clone(), max)))
+    }
+
+    /// Every slot of a bot with `value`, the hotbar slot and the vitals set,
+    /// as the first update after a watch tells them, and every part forgotten
+    /// before.
+    fn every_slot(value: &SlotValue) -> LiveUpdate {
         let mut update = LiveUpdate::forgetting(LiveParts::of(LivePart::ALL))
             .with_vitals(Vitals {
                 health: Some(Health::try_new(f32::MAX).unwrap()),
@@ -377,7 +411,7 @@ mod facts {
             })
             .with_held(fleet_core::mode::HotbarSlot::LAST);
         for slot in LiveSlot::all() {
-            update = update.with_slot(slot, Some(LiveItem::new(item.clone(), max)));
+            update = update.with_slot(slot, value.clone());
         }
         update
     }
@@ -437,6 +471,17 @@ mod facts {
         )
         .with_durability(Some(u32::MAX));
         let update = full_of(&light, Some(u32::MAX));
+        let weight = update.weight();
+        let bytes = encoded(update);
+        assert!(bytes <= weight, "{bytes} bytes for a weight of {weight}");
+    }
+
+    /// What a slot without an item takes has no text to hide it either.
+    #[rstest]
+    #[case::empty(SlotValue::Empty)]
+    #[case::not_known(SlotValue::NotKnown)]
+    fn an_inventory_without_an_item_weighs_at_least_its_bytes(#[case] value: SlotValue) {
+        let update = every_slot(&value);
         let weight = update.weight();
         let bytes = encoded(update);
         assert!(bytes <= weight, "{bytes} bytes for a weight of {weight}");

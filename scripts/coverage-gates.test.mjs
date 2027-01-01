@@ -338,6 +338,24 @@ describe("the project's gates", () => {
     assert.equal(none["fleet-script"].status, "fail");
   });
 
+  it("hold the reader of the client jar to 90 %, and fail a report without it (ADR-0077)", () => {
+    const gate = GATES_IN_USE.find(({ name }) => name === "fleet-textures");
+
+    assert.equal(gate.min, 90);
+    const low = byName(
+      evaluateGates(
+        report([["/repo/crates/fleet-textures/src/zip.rs", 89, 100]]),
+        ROOT,
+        GATES_IN_USE,
+      ),
+    );
+    const none = byName(
+      evaluateGates(report([["/repo/crates/fleet-core/src/lib.rs", 99, 100]]), ROOT, GATES_IN_USE),
+    );
+    assert.equal(low["fleet-textures"].status, "fail");
+    assert.equal(none["fleet-textures"].status, "fail");
+  });
+
   it("make the auth, vault, msauth, control-plane, agent-control-plane and fleet-client gates required lists of prefixes", () => {
     for (const name of [
       "auth",
@@ -355,11 +373,13 @@ describe("the project's gates", () => {
     }
   });
 
-  it("put the Microsoft port, its adapter, the session-token service and the link flows under the msauth gate (ADR-0018)", () => {
+  it("put the Microsoft ports, their adapters, the session-token service and the link flows under the msauth gate (ADR-0018, P18.54)", () => {
     const gate = GATES_IN_USE.find((g) => g.name === "msauth");
 
     assert.deepEqual(gate.prefixes, [
       "crates/fleet-server/src/ports/msauth.rs",
+      "crates/fleet-server/src/ports/bedrock_auth.rs",
+      "crates/fleet-server/src/ports/bedrock_auth/",
       "crates/fleet-server/src/infra/msauth/",
       "crates/fleet-server/src/app/session_tokens/",
       "crates/fleet-server/src/app/link_flows/",
@@ -377,12 +397,14 @@ describe("the project's gates", () => {
     ]);
   });
 
-  it("put the agent's managed mode and its enrollment under the agent-control-plane gate (ADR-0019, U20)", () => {
+  it("put the agent's managed mode, its enrollment, its gate to a Bedrock server and the reader of a request's head under the agent-control-plane gate (ADR-0019, U20; ADR-0073)", () => {
     const gate = GATES_IN_USE.find((g) => g.name === "agent-control-plane");
 
     assert.deepEqual(gate.prefixes, [
       "crates/fleet-agent/src/managed/",
       "crates/fleet-agent/src/enroll/",
+      "crates/fleet-agent/src/gate/",
+      "crates/fleet-agent/src/http_head.rs",
     ]);
   });
 

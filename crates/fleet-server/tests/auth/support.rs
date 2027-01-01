@@ -35,6 +35,7 @@ use fleet_server::app::event_tickets::EventTickets;
 use fleet_server::app::events::{EventBus, LiveRights};
 use fleet_server::app::health::HealthService;
 use fleet_server::app::invites::InviteService;
+use fleet_server::app::live_facts::LiveFactsService;
 use fleet_server::app::lockout::LockoutService;
 use fleet_server::app::login::LoginService;
 use fleet_server::app::mfa::{MfaPorts, MfaService};
@@ -221,6 +222,8 @@ impl Default for Options {
 pub(crate) enum Meanwhile {
     /// The session is revoked.
     RevokeSession(SessionId),
+    /// Every session of a user is revoked.
+    RevokeSessions(UserId),
     /// Alice's password changes (only its time; the hash stays).
     ChangePassword,
     /// Alice is disabled.
@@ -271,8 +274,9 @@ impl HookedStore {
             sessions: HookedSessions {
                 inner: inner.clone(),
                 fail_find: Arc::default(),
-                hang_find: Arc::default(),
+                hang_find: Arc::new(tokio::sync::watch::Sender::new(false)),
                 hanging: Arc::new(tokio::sync::watch::Sender::new(0)),
+                hold_find: Arc::default(),
                 find_behind_writes: Arc::default(),
                 found: Arc::new(tokio::sync::watch::Sender::new(0)),
             },
@@ -294,6 +298,7 @@ impl HookedStore {
                 fail_listed_in: Arc::default(),
                 hold_listed_in: Arc::default(),
                 hold_access: Arc::default(),
+                hold_before_access: Arc::default(),
                 commit_during_access: Arc::default(),
             },
             inner,
@@ -312,10 +317,31 @@ impl HookedStore {
         *self.sessions.fail_find.lock().unwrap() = true;
     }
 
+    /// `SessionReads::find` answers again after
+    /// [`fail_socket_checks`](Self::fail_socket_checks).
+    pub(crate) fn answer_socket_checks(&self) {
+        *self.sessions.fail_find.lock().unwrap() = false;
+    }
+
+    /// How many times `SessionReads::find` answered.
+    pub(crate) fn socket_checks(&self) -> u32 {
+        *self.sessions.found.borrow()
+    }
+
     /// From now on, `SessionReads::find` never answers, as a database stuck
     /// behind a long write; every other read works (P11.5).
     pub(crate) fn hang_socket_checks(&self) {
-        *self.sessions.hang_find.lock().unwrap() = true;
+        self.sessions.hang_find.send_replace(true);
+    }
+
+    /// Holds the next `SessionReads::find` once it has read the database,
+    /// until the returned hold is released; every later one answers
+    /// meanwhile (P18.7).
+    pub(crate) fn hold_next_session_check(&self) -> HeldRead {
+        let (read, read_done) = tokio::sync::oneshot::channel();
+        let (release, released) = tokio::sync::oneshot::channel();
+        *self.sessions.hold_find.lock().unwrap() = Some((read, released));
+        HeldRead { read_done, release }
     }
 
     /// From now on, `SessionReads::find` first waits for the write
@@ -335,6 +361,11 @@ impl HookedStore {
     /// database does (P11.5).
     pub(crate) fn fail_rights_reads(&self) {
         *self.bots.fail_access.lock().unwrap() = true;
+    }
+
+    /// Reading the live events' rights works again.
+    pub(crate) fn answer_rights_reads(&self) {
+        *self.bots.fail_access.lock().unwrap() = false;
     }
 
     /// From now on, reading one agent as the list shows it
@@ -410,6 +441,16 @@ impl HookedStore {
         HeldRead { read_done, release }
     }
 
+    /// Holds the next read of the live events' rights before it reads the
+    /// database, until the returned hold is released: what is committed
+    /// meanwhile, it reads (P18.7).
+    pub(crate) fn hold_before_next_rights_read(&self) -> HeldRead {
+        let (begun, read_done) = tokio::sync::oneshot::channel();
+        let (release, released) = tokio::sync::oneshot::channel();
+        *self.bots.hold_before_access.lock().unwrap() = Some((begun, released));
+        HeldRead { read_done, release }
+    }
+
     /// Waits, within `bound`, until `SessionReads::find`, a socket's check of
     /// its session, answered `count` times since the start (P11.5).
     pub(crate) async fn until_socket_checks(&self, count: u32, bound: Duration) {
@@ -418,6 +459,11 @@ impl HookedStore {
             .await
             .expect("the checks answered in time")
             .unwrap();
+    }
+
+    /// How many `find`s hung since the start.
+    pub(crate) fn hung_socket_checks(&self) -> u32 {
+        *self.sessions.hanging.borrow()
     }
 
     /// Waits, within `bound`, until a `find` hangs.
@@ -460,7 +506,17 @@ impl HookedStore {
         *self.after_commit.lock().unwrap() = Some(change);
     }
 
-    async fn apply(&self, change: Meanwhile) {
+    /// Every session of `user` is revoked now.
+    async fn revoke_sessions(&self, user: UserId) {
+        let now = self.clock.now();
+        let mut tx = self.inner.write().await.unwrap();
+        let revoked = tx.sessions().revoke_all_for_user(user, None, now).await;
+        assert!(revoked.unwrap() > 0);
+        tx.commit(setup_entry()).await.unwrap();
+    }
+
+    /// Lands `change` now.
+    pub(crate) async fn apply(&self, change: Meanwhile) {
         let now = self.clock.now();
         let id = self.alice.to_string();
         match change {
@@ -488,6 +544,7 @@ impl HookedStore {
                 assert!(tx.sessions().revoke(session, now).await.unwrap());
                 tx.commit(setup_entry()).await.unwrap();
             }
+            Meanwhile::RevokeSessions(user) => self.revoke_sessions(user).await,
             Meanwhile::ChangePassword => {
                 let changed = now.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
                 sqlx::query!(
@@ -869,7 +926,7 @@ pub(crate) struct HeldRead {
 }
 
 impl HeldRead {
-    /// Waits, within `bound`, until the held read has read the database.
+    /// Waits, within `bound`, until the read got to where it's held.
     pub(crate) async fn read(&mut self, bound: Duration) {
         tokio::time::timeout(bound, &mut self.read_done)
             .await
@@ -898,11 +955,14 @@ struct HookedBots {
     /// The next `access` tells the first once it read, then waits for the
     /// second.
     hold_access: Arc<Mutex<Option<Hold>>>,
+    /// The next `access` tells the first and waits for the second, and only
+    /// then reads.
+    hold_before_access: Arc<Mutex<Option<Hold>>>,
     /// How many of the next `access`es commit once after they read.
     commit_during_access: Arc<std::sync::atomic::AtomicU32>,
 }
 
-/// A held read's two ends: told once it read, then released.
+/// A held read's two ends: told once it got there, then released.
 type Hold = (
     tokio::sync::oneshot::Sender<()>,
     tokio::sync::oneshot::Receiver<()>,
@@ -963,6 +1023,11 @@ impl BotReads for HookedBots {
         if *self.fail_access.lock().unwrap() {
             return Err(StoreError::Busy);
         }
+        let hold = self.hold_before_access.lock().unwrap().take();
+        if let Some((begun, released)) = hold {
+            let _ = begun.send(());
+            let _ = released.await;
+        }
         let read = self.inner.bots().access().await;
         let commits = self.commit_during_access.try_update(
             std::sync::atomic::Ordering::SeqCst,
@@ -994,9 +1059,12 @@ impl BotReads for HookedBots {
 struct HookedSessions {
     inner: Database,
     fail_find: Arc<Mutex<bool>>,
-    hang_find: Arc<Mutex<bool>>,
-    /// How many `find`s hang.
+    hang_find: Arc<tokio::sync::watch::Sender<bool>>,
+    /// How many `find`s hang, or did.
     hanging: Arc<tokio::sync::watch::Sender<u32>>,
+    /// The next `find` tells the first once it read, then waits for the
+    /// second.
+    hold_find: Arc<Mutex<Option<Hold>>>,
     /// Each `find` waits for the write connection first.
     find_behind_writes: Arc<Mutex<bool>>,
     /// How many `find`s answered.
@@ -1020,9 +1088,11 @@ impl SessionReads for HookedSessions {
         if *self.fail_find.lock().unwrap() {
             return Err(StoreError::Busy);
         }
-        if *self.hang_find.lock().unwrap() {
+        let mut hang = self.hang_find.subscribe();
+        if *hang.borrow() {
             self.hanging.send_modify(|hanging| *hanging += 1);
-            return std::future::pending().await;
+            // The sender is this struct's own, so it isn't gone.
+            hang.wait_for(|hang| !hang).await.unwrap();
         }
         let behind_writes = *self.find_behind_writes.lock().unwrap();
         if behind_writes {
@@ -1030,6 +1100,11 @@ impl SessionReads for HookedSessions {
             drop(self.inner.write().await?);
         }
         let found = self.inner.sessions().find(id).await;
+        let hold = self.hold_find.lock().unwrap().take();
+        if let Some((read_done, released)) = hold {
+            let _ = read_done.send(());
+            let _ = released.await;
+        }
         self.found.send_modify(|found| *found += 1);
         found
     }
@@ -1179,6 +1254,8 @@ pub(crate) struct Setup {
     /// The live events: their tickets, and the sockets' owner a test shuts
     /// down (P11.5).
     pub(crate) live_events: LiveEvents,
+    /// The limits the app spends, for a test of what a refusal counts as.
+    pub(crate) limits: RateLimits,
 }
 
 /// A reconciler that records the hints it gets, to check which writes send
@@ -1350,13 +1427,13 @@ pub(crate) async fn setup_with(options: SqliteConnectOptions, settings: Options)
     let live_events = build_live_events(
         &clock,
         (token_port, &hooked),
-        &events,
+        (&events, &registry),
         (settings.sockets, settings.limits.ws_connections_per_user),
     );
     let state = AppState::new(Services {
         health: HealthService::new(Arc::new(db.clone())),
         tokens: tokens.clone(),
-        limits,
+        limits: limits.clone(),
         mfa: mfa.clone(),
         login: login.clone(),
         users,
@@ -1396,6 +1473,7 @@ pub(crate) async fn setup_with(options: SqliteConnectOptions, settings: Options)
         heard,
         events,
         live_events,
+        limits,
     }
 }
 
@@ -1442,19 +1520,23 @@ fn token_service(
 }
 
 /// The live events as serve builds them: tickets on `clock`, as many a user
-/// as their sockets, the bus chat waits on, an owner of their own, and the
-/// rights read through `hooked`, with `timings`.
+/// as their sockets, the bus chat waits on, an owner of their own, the
+/// rights read through `hooked`, and the live facts `registry`'s streams
+/// tell (P18.7), with `timings`.
 fn build_live_events(
     clock: &ManualClock,
     (tokens, hooked): (Arc<Sha256Tokens>, &HookedStore),
-    bus: &EventBus,
+    (bus, registry): (&EventBus, &AgentRegistry),
     (timings, per_user): (SocketTimings, core::num::NonZeroU32),
 ) -> LiveEvents {
+    let facts = LiveFactsService::new(Arc::new(clock.clone()), Arc::new(registry.clone()));
+    registry.keep_facts_in(&facts.keeper());
     LiveEvents::new(
         EventTickets::new(Arc::new(clock.clone()), tokens).with_per_user(per_user),
         bus.clone(),
         LiveSockets::new(tokio_util::sync::CancellationToken::new()),
         LiveRights::new(Arc::new(hooked.clone())),
+        facts,
     )
     .with_timings(timings)
 }

@@ -290,6 +290,9 @@ impl<T: Clone> Slot<T> {
 }
 
 #[cfg(test)]
+mod provider;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use fleet_testkit::log_capture;

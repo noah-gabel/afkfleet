@@ -1,0 +1,20 @@
+# Spike S7: Floodgate's defaults, but nothing that calls out.
+key-file-name: key.pem
+username-prefix: "."
+replace-spaces: true
+disconnect:
+  invalid-key: Please connect through the official Geyser
+  invalid-arguments-length: Expected {} arguments, got {}. Is Geyser up-to-date?
+# Linked on this server alone, by its own /linkaccount: nothing asks GeyserMC's global list.
+player-link:
+  enabled: true
+  require-link: false
+  enable-own-linking: true
+  allowed: true
+  link-code-timeout: 300
+  type: sqlite
+  enable-global-linking: false
+metrics:
+  enabled: false
+  uuid: 00000000-0000-0000-0000-000000000000
+config-version: 3

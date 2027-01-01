@@ -27,7 +27,7 @@ async fn a_stopped_agents_bot_reads_unknown_and_names_its_agent_offline() {
     let mut agent = world.agent("agent-a").await;
     agent.start(&world.ledger, RunOptions::capacity(1));
     let bot = world.owner.bot("AfkBot1").await;
-    let live = world.owner.live();
+    let live = world.live().await;
     world.owner.start(bot).await;
     world.online(&agent, bot, 0).await;
 
@@ -57,7 +57,7 @@ async fn a_disabled_agents_bot_reads_unknown_and_names_its_agent_disabled() {
     let mut agent = world.agent("agent-a").await;
     agent.start(&world.ledger, RunOptions::capacity(1));
     let bot = world.owner.bot("AfkBot1").await;
-    let live = world.owner.live();
+    let live = world.live().await;
     world.owner.start(bot).await;
     world.online(&agent, bot, 0).await;
 

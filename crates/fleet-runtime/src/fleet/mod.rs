@@ -30,6 +30,7 @@ use chrono::{DateTime, Utc};
 use fleet_core::bot::{BotSnapshot, BotSpec, StickyState};
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
+use fleet_core::live::LiveParts;
 use fleet_core::mc::{MinecraftConnector, SessionCredentialProvider};
 use fleet_core::resilience::{CircuitPolicy, RetryPolicy};
 use fleet_core::script::Stopwatch;
@@ -43,6 +44,8 @@ use self::command::{Command, Lifecycle, Reply};
 use crate::chat::ChatTicket;
 use crate::config::RuntimeConfig;
 use crate::event::FleetEvent;
+use crate::facts::FactsWatch;
+use crate::hangs::HangNotes;
 use crate::look::Look;
 use crate::metrics;
 
@@ -70,6 +73,10 @@ pub struct FleetParts<C, P> {
     /// never reads a clock of the OS's itself, and there's no default: a
     /// fleet without one would bound no hook's time.
     pub stopwatch: Arc<dyn Stopwatch>,
+    /// What's noted of the bots' hangs: from the agent's last run, or empty
+    /// where nobody keeps it (P18.49). A bot that's added goes on from its
+    /// note.
+    pub hangs: HangNotes,
 }
 
 /// The runtime's API: a cheap handle on the fleet's [`Supervisor`]
@@ -214,6 +221,23 @@ impl Fleet {
     pub async fn look(&self, id: BotId) -> Result<Look, FleetError> {
         self.call(self.reply_timeout, |reply| Command::Look { id, reply })
             .await
+    }
+
+    /// Watches `parts` of a bot's live facts (Plan.md P18.7; ADR-0063), in
+    /// place of the bot's watch before it, which ends; no part ends it and
+    /// watches nothing. The watch lasts until it's dropped, over sessions
+    /// and restarts, or until the bot is removed: see [`FactsWatch`].
+    ///
+    /// # Errors
+    /// [`FleetError::UnknownBot`], [`FleetError::Busy`],
+    /// [`FleetError::ShuttingDown`] or [`FleetError::TimedOut`].
+    pub async fn watch_facts(&self, id: BotId, parts: LiveParts) -> Result<FactsWatch, FleetError> {
+        self.call(self.reply_timeout, |reply| Command::WatchFacts {
+            id,
+            parts,
+            reply,
+        })
+        .await
     }
 
     /// Returns a bot's snapshot. A bot that's being removed still has one
@@ -375,6 +399,7 @@ mod tests {
             config,
             anchor: DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
             seed: 1,
+            hangs: HangNotes::default(),
             stopwatch: std::sync::Arc::new(fleet_testkit::stopwatch::ManualStopwatch::standing()),
         }
     }

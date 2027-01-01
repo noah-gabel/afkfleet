@@ -35,6 +35,7 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -53,13 +54,22 @@ import org.bukkit.plugin.java.JavaPlugin;
  * harness-collected}, {@code harness-sold}, {@code harness-sign-open}, {@code harness-sign},
  * and for the live tests (Plan.md P16.17, P16.18) {@code harness-consume}, {@code harness-gone},
  * {@code harness-drop}, {@code harness-snipe}, {@code harness-intrude}, {@code harness-stalled} and {@code
- * harness-kickon}, {@code harness-ignored} for a click packet no handler got. A click's line says
+ * harness-kickon}, {@code harness-ignored} for a click packet no handler got, and {@code
+ * harness-held} for a hotbar slot a player named (Plan.md P18.28). A click's line says
  * the window and state the server had, the state its packet carried, when the network read its
  * packet ({@code arrived=}, the same clock as {@code nanos=}) and the listing it met.
  */
 public final class HarnessPlugin extends JavaPlugin implements Listener {
     private final Market market = new Market();
     private Menus menus;
+    /** Whether every drop is cancelled, as a server's plugin may do (Plan.md P18.30). */
+    private boolean cancelsDrops;
+    /** Whether every hotbar slot a player names is refused, as a plugin may do (Plan.md P18.36). */
+    private boolean cancelsHolds;
+    /** Whether {@code /ah sell} lists what's in the hand at once, without a confirm screen. */
+    private boolean listsAtOnce;
+    /** How long every tick keeps the main thread busy, in milliseconds: a server that lags. */
+    private long busyMillis;
 
     @Override
     public void onEnable() {
@@ -72,6 +82,23 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
                 menus.marketChanged();
             }
         }, 20, 20);
+        Bukkit.getScheduler().runTaskTimer(this, this::keepBusy, 1, 1);
+    }
+
+    /**
+     * Holds the main thread for {@code harness busy}'s time, once a tick (Plan.md P18.36). What the
+     * network reads meanwhile waits in the server's two queues, its packets in one and its commands in
+     * the other, and the server then takes them in its own order, not in the one they came in.
+     */
+    private void keepBusy() {
+        if (busyMillis > 0) {
+            try {
+                // Never a park: a packet that comes in wakes the main thread from one.
+                Thread.sleep(busyMillis);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     // --- The log -------------------------------------------------------------------------------
@@ -233,6 +260,29 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
         return now == null ? "window=? state=?" : "window=" + now[0] + " state=" + now[1];
     }
 
+    /** A plugin that lets nobody drop anything, while {@code harness drops cancel} holds. */
+    @EventHandler
+    public void cancelDrop(PlayerDropItemEvent event) {
+        if (cancelsDrops) {
+            event.setCancelled(true);
+        }
+    }
+
+    /** A plugin that lets nobody change the slot in the hand, while {@code harness holds cancel} holds. */
+    @EventHandler
+    public void cancelHeld(PlayerItemHeldEvent event) {
+        if (cancelsHolds) {
+            event.setCancelled(true);
+        }
+    }
+
+    /** Every hotbar slot a player names that isn't the one the server has, from 0. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void logHeld(PlayerItemHeldEvent event) {
+        log("harness-held player=" + event.getPlayer().getName() + " from=" + event.getPreviousSlot()
+                + " to=" + event.getNewSlot() + " cancelled=" + event.isCancelled());
+    }
+
     /** Every item a player drops, from a screen or the hand (Plan.md P16.17). */
     @EventHandler(priority = EventPriority.MONITOR)
     public void logDrop(PlayerDropItemEvent event) {
@@ -372,7 +422,11 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
                 player.sendMessage(Component.text("Usage: /ah sell <price>, a price above 0.", NamedTextColor.RED));
                 return;
             }
-            menus.openConfirmListing(player, price.get());
+            if (listsAtOnce) {
+                menus.listHand(player, price.get());
+            } else {
+                menus.openConfirmListing(player, price.get());
+            }
         } else if (args[0].equalsIgnoreCase("expired")) {
             menus.openExpired(player);
         } else {
@@ -411,7 +465,12 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
      * key> <max>} and {@code snipe <buyer> confirm} (the other player buys first, the tick after
      * another player opens that screen), {@code intrude <player> <menu> <title...>} (a menu opened
      * unasked the tick after they open that title) and {@code kickon <player>} (kicked inside
-     * their next click).
+     * their next click). For the bot's hand (Plan.md P18.28, P18.30): {@code drops cancel|allow}
+     * (whether every drop is cancelled), {@code hold <player> <slot>} (the server selects a hotbar
+     * slot, from 0) and {@code holds cancel|allow} (whether every slot a player names is refused, the
+     * old one sent back). For a command right behind a selection (Plan.md P18.36): {@code confirm
+     * off|on} ({@code /ah sell} lists what's in the hand at once, or opens the confirm screen, as it
+     * does from the start) and {@code busy <ms>} (every tick holds the main thread so long).
      */
     private boolean harness(CommandSender sender, String[] args) {
         if (!(sender instanceof ConsoleCommandSender) && !(sender instanceof RemoteConsoleCommandSender)) {
@@ -443,7 +502,7 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
                             .orElseThrow(() -> new IllegalArgumentException("not a price: " + args[2]));
                     Market.Listing listing = market.list(args[1], item, price, Bukkit.getCurrentTick());
                     log("harness-listed id=" + listing.id() + " seller=" + args[1] + " price="
-                            + listing.price().toPlainString());
+                            + listing.price().toPlainString() + " item=" + Market.sellKey(listing.item()));
                     menus.marketChanged();
                     sender.sendMessage("listed " + listing.id());
                 }
@@ -517,6 +576,10 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
                     }
                 }
                 case "reset" -> {
+                    cancelsDrops = false;
+                    cancelsHolds = false;
+                    listsAtOnce = false;
+                    busyMillis = 0;
                     market.reset();
                     menus.marketChanged();
                     sender.sendMessage("reset");
@@ -553,8 +616,34 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
                     menus.kickAtClick(args[1]);
                     sender.sendMessage("kick armed");
                 }
+                case "drops" -> {
+                    cancelsDrops = args[1].equals("cancel");
+                    sender.sendMessage("drops " + (cancelsDrops ? "cancelled" : "allowed"));
+                }
+                case "holds" -> {
+                    cancelsHolds = args[1].equals("cancel");
+                    sender.sendMessage("holds " + (cancelsHolds ? "cancelled" : "allowed"));
+                }
+                case "confirm" -> {
+                    listsAtOnce = args[1].equals("off");
+                    sender.sendMessage("confirm " + (listsAtOnce ? "off" : "on"));
+                }
+                case "busy" -> {
+                    // Below the 60 s after which the server's watchdog would stop it.
+                    busyMillis = Math.clamp(Long.parseLong(args[1]), 0, 5_000);
+                    sender.sendMessage("busy " + busyMillis);
+                }
+                case "hold" -> {
+                    Player player = Bukkit.getPlayerExact(args[1]);
+                    if (player == null) {
+                        sender.sendMessage("not online");
+                    } else {
+                        player.getInventory().setHeldItemSlot(Integer.parseInt(args[2]));
+                        sender.sendMessage("holds " + args[2]);
+                    }
+                }
                 default -> sender.sendMessage("harness money|balance|count|list|listings|expire|expiry|buy|price|open|sign|reset"
-                        + "|state|live|cap|stall|snipe|intrude|kickon");
+                        + "|state|live|cap|stall|snipe|intrude|kickon|drops|hold|holds|confirm|busy");
             }
         } catch (RuntimeException wrong) {
             sender.sendMessage("error " + wrong.getClass().getSimpleName() + ": " + wrong.getMessage());

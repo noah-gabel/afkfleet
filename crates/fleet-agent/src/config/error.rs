@@ -61,6 +61,13 @@ pub enum ProblemKind {
     /// An invalid server address.
     #[error(transparent)]
     Server(ServerAddressError),
+    /// An address that has to name its port and doesn't.
+    #[error("needs a port, like translator:25568")]
+    NoPort,
+    /// `[translator]` beside `[standalone]`: a standalone agent's bots are
+    /// offline Java accounts, and it checks no address a server names.
+    #[error("[translator] needs [control_plane]: a standalone agent has no Bedrock bots")]
+    TranslatorAlone,
     /// An unknown mode name.
     #[error(transparent)]
     Mode(UnknownPresetError),

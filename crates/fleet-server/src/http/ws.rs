@@ -27,6 +27,13 @@
 //!   turn of its loop, so pings, the client's frames and the stop are served
 //!   between them. It takes at most [`MERGE_MAX`] events off the bus at a
 //!   time; the rest wait in the bus's receiver, its only queue.
+//! - **The watched bots' live facts** (Plan.md P18.7; ADR-0063, F6) are the
+//!   loop's second source, beside the bus: what the viewer is owed of each
+//!   bot is one merged update in `app::live_facts`, not a queue, and a wake
+//!   says there's some. So facts never fill the bus nor make it lag, and
+//!   what waits for a slow viewer is merged. At most one of their frames
+//!   goes between two waits of the loop, and at most one of a bot's in
+//!   `facts_gap`: neither the events nor the facts hold the other up.
 //! - **The owner** ([`LiveSockets`], R21): a tracker token is taken as the
 //!   connect starts, and the socket's task runs on the tracker, so every
 //!   socket and every connect has an owner of ours, and a connect after the
@@ -44,6 +51,7 @@ use axum::body::Bytes;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use fleet_api_types::events::{EventMessage, SocketClose};
+use fleet_core::live::FASTEST;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::sync::watch;
@@ -56,6 +64,7 @@ use tracing::info;
 use crate::app::auth::{SocketCheckError, SocketSession, TokenService};
 use crate::app::event_tickets::EventTickets;
 use crate::app::events::{BusEvent, EVENT_BUS_CAPACITY, EventBus, LiveRights};
+use crate::app::live_facts::LiveFactsService;
 use crate::http::error::ApiError;
 use crate::http::rate_limit::SocketSlot;
 
@@ -103,6 +112,8 @@ pub struct SocketTimings {
     pub resync_gap: Duration,
     /// The gap between two checks of the session ([`CHECK_GAP`]).
     pub check_gap: Duration,
+    /// The gap between two frames of one bot's live facts ([`FASTEST`]).
+    pub facts_gap: Duration,
 }
 
 impl Default for SocketTimings {
@@ -115,6 +126,7 @@ impl Default for SocketTimings {
             close_timeout: CLOSE_TIMEOUT,
             resync_gap: RESYNC_GAP,
             check_gap: CHECK_GAP,
+            facts_gap: FASTEST,
         }
     }
 }
@@ -175,33 +187,36 @@ impl LiveSockets {
 }
 
 /// What the live events routes share: the tickets, the bus, the sockets'
-/// owner, the rights every socket judges its events on, and the sockets'
-/// timings. Clones share them.
+/// owner, the rights every socket judges its events on, the watches of the
+/// bots' live facts, and the sockets' timings. Clones share them.
 #[derive(Debug, Clone)]
 pub struct LiveEvents {
     pub(crate) tickets: EventTickets,
     pub(crate) bus: EventBus,
     pub(crate) sockets: LiveSockets,
     pub(crate) rights: LiveRights,
+    pub(crate) facts: LiveFactsService,
     pub(crate) timings: SocketTimings,
 }
 
 impl LiveEvents {
     /// The live events over `tickets` and `bus`, their sockets owned by
-    /// `sockets` and judging what they send on `rights`, with the default
-    /// timings.
+    /// `sockets` and judging what they send on `rights`, with the bots' live
+    /// facts of `facts` and the default timings.
     #[must_use]
     pub fn new(
         tickets: EventTickets,
         bus: EventBus,
         sockets: LiveSockets,
         rights: LiveRights,
+        facts: LiveFactsService,
     ) -> Self {
         Self {
             tickets,
             bus,
             sockets,
             rights,
+            facts,
             timings: SocketTimings::default(),
         }
     }
@@ -216,6 +231,12 @@ impl LiveEvents {
     #[must_use]
     pub fn sockets(&self) -> &LiveSockets {
         &self.sockets
+    }
+
+    /// The watches of the bots' live facts, and the facts kept (P18.7).
+    #[must_use]
+    pub const fn facts(&self) -> &LiveFactsService {
+        &self.facts
     }
 
     /// The rights every socket judges what it sends on (S30).
@@ -290,6 +311,24 @@ pub(crate) trait Project: Send + 'static {
 
     /// The socket said `resync`: its viewer fetches everything again.
     fn resynced(&mut self);
+
+    /// When its next frame of the bots' live facts may be built: `now` when
+    /// one is due already, `None` while none is owed.
+    fn facts_due(&self, now: Instant) -> Option<Instant>;
+
+    /// Waits until more of the facts is owed. Cancel-safe: what was owed
+    /// while nobody waited ends the next wait at once.
+    fn facts_woken(&self) -> impl Future<Output = ()> + Send;
+
+    /// Its next frame of the facts due at `now`, built on the rights as they
+    /// are now.
+    ///
+    /// # Errors
+    /// [`Unprojected`] when a read fails: the socket closes with 1013.
+    fn next_facts(
+        &mut self,
+        now: Instant,
+    ) -> impl Future<Output = Result<Step, Unprojected>> + Send;
 }
 
 /// What taking an event did, for [`MERGE_MAX`] (R48).
@@ -452,6 +491,9 @@ impl<P: Project> Running<P> {
         tokio::pin!(idle, expiry);
         let mut resync = Gap::new(timings.resync_gap);
         let mut checks = Gap::new(timings.check_gap);
+        // Whether the facts may have a frame before the next wait: one, then
+        // whatever else is ready has its turn.
+        let mut facts_turn = true;
         loop {
             // The count is read at every turn, whichever branch woke it, so
             // no busy branch can hide a commit; one between the connect's
@@ -470,16 +512,25 @@ impl<P: Project> Running<P> {
                 Ok(false) => {}
                 Err(ended) => return ended,
             }
+            let facts_at = self.project.facts_due(now);
+            if facts_turn && facts_at.is_some_and(|at| at <= now) {
+                facts_turn = false;
+                match self.facts_step(now).await {
+                    Ok(()) => continue,
+                    Err(ended) => return ended,
+                }
+            }
+            facts_turn = true;
             let check_at = checks.due(now);
             let resync_at = resync.due(now);
             tokio::select! {
                 biased;
                 // Every branch is cancel-safe: `cancelled`, the sleeps,
-                // `recv`, `tick` and `changed` lose nothing when another
-                // wins, and every send and check runs in a branch's body,
-                // never as a branch. The client's frames, the idle close and
-                // the pings come before the session check, so no stream of
-                // commits can hold them up.
+                // `recv`, `tick`, `changed` and `facts_woken` lose nothing
+                // when another wins, and every send and check runs in a
+                // branch's body, never as a branch. The client's frames, the
+                // idle close and the pings come before the session check, so
+                // no stream of commits can hold them up.
                 () = stop.cancelled() => return Ended::closed(SocketClose::ShuttingDown, "the server is shutting down"),
                 () = &mut expiry => return Ended::closed(SocketClose::Unauthenticated, "its access token expired"),
                 received = self.socket.recv() => match classify(received) {
@@ -512,16 +563,11 @@ impl<P: Project> Running<P> {
                         return ended;
                     }
                 }
-                () = future::ready(()), if self.project.has_work() => match self.step().await {
-                    Ok(Step::Send(message)) => {
-                        if let Err(failed) = self.send(&message).await {
-                            return failed.ended();
-                        }
+                () = future::ready(()), if self.project.has_work() => {
+                    if let Err(ended) = self.events_step(&mut resync).await {
+                        return ended;
                     }
-                    Ok(Step::Resync) => resync.owe(),
-                    Ok(Step::Nothing) => {}
-                    Err(ended) => return ended,
-                },
+                }
                 // Read only once everything taken went: the step branch above
                 // wins every turn while there's work.
                 received = self.bus.recv(), if !self.project.has_work() => match received {
@@ -534,6 +580,9 @@ impl<P: Project> Running<P> {
                     Err(RecvError::Lagged(_)) => resync.owe(),
                     Err(RecvError::Closed) => return Ended::closed(SocketClose::ShuttingDown, "the bus is gone"),
                 },
+                // Both only wake the loop: its top sends the frame.
+                () = self.project.facts_woken() => {}
+                () = until(facts_at.unwrap_or(deadline)), if facts_at.is_some() => {}
                 // Returning marks the count seen, so the check is owed here.
                 changed = self.commits.changed() => {
                     if changed.is_err() {
@@ -604,23 +653,26 @@ impl<P: Project> Running<P> {
         }
     }
 
-    /// The projection's next step within [`CHECK_TIMEOUT`]: 1013 when a read
-    /// it needs fails, and 1001 at once when the server stops meanwhile.
-    async fn step(&mut self) -> Result<Step, Ended> {
-        let stepped = tokio::select! {
-            biased;
-            // Dropping a step only drops reads; the socket ends either way.
-            () = self.stop.cancelled() => {
-                return Err(Ended::closed(SocketClose::ShuttingDown, "the server is shutting down"));
+    /// Sends the projection's next step, or owes `resync` for it, bounded as
+    /// [`stepped`] says.
+    async fn events_step(&mut self, resync: &mut Gap) -> Result<(), Ended> {
+        match stepped(&self.stop, self.project.next()).await? {
+            Step::Send(message) => {
+                self.send(&message).await.map_err(SendFailed::ended)?;
             }
-            stepped = timeout(CHECK_TIMEOUT, self.project.next()) => stepped,
-        };
-        match stepped {
-            Ok(Ok(step)) => Ok(step),
-            Ok(Err(Unprojected)) | Err(_) => Err(Ended::closed(
-                SocketClose::Busy,
-                "an event couldn't be read",
-            )),
+            Step::Resync => resync.owe(),
+            Step::Nothing => {}
+        }
+        Ok(())
+    }
+
+    /// Sends the projection's next frame of the facts due at `now`, if it
+    /// makes one, bounded as [`stepped`] says.
+    async fn facts_step(&mut self, now: Instant) -> Result<(), Ended> {
+        match stepped(&self.stop, self.project.next_facts(now)).await? {
+            Step::Send(message) => self.send(&message).await.map_err(SendFailed::ended),
+            // The facts lose nothing a `resync` would bring back.
+            Step::Resync | Step::Nothing => Ok(()),
         }
     }
 
@@ -702,6 +754,38 @@ impl<P: Project> Running<P> {
         let draining = async { while let Some(Ok(_)) = self.socket.recv().await {} };
         // Past the bound the socket is dropped; nothing waits for it.
         let _ = timeout(bound, draining).await;
+    }
+}
+
+/// What `next`, a step of a projection's, makes within [`CHECK_TIMEOUT`]: 1013
+/// when a read it needs fails, and 1001 at once when the server stops
+/// meanwhile.
+async fn stepped(
+    stop: &CancellationToken,
+    next: impl Future<Output = Result<Step, Unprojected>>,
+) -> Result<Step, Ended> {
+    let stepped = tokio::select! {
+        biased;
+        // Dropping a step only drops reads; the socket ends either way.
+        () = stop.cancelled() => {
+            return Err(Ended::closed(SocketClose::ShuttingDown, "the server is shutting down"));
+        }
+        stepped = timeout(CHECK_TIMEOUT, next) => stepped,
+    };
+    match stepped {
+        Ok(Ok(made)) => Ok(made),
+        Ok(Err(Unprojected)) | Err(_) => Err(Ended::closed(
+            SocketClose::Busy,
+            "an event couldn't be read",
+        )),
+    }
+}
+
+/// Waits until `at`, and not at all once it's past: a sleep until then would
+/// end only at the timer's next tick (S43). Cancel-safe.
+async fn until(at: Instant) {
+    if at > Instant::now() {
+        sleep_until(at).await;
     }
 }
 
@@ -963,6 +1047,21 @@ mod tests {
         }
 
         fn resynced(&mut self) {}
+
+        fn facts_due(&self, _now: Instant) -> Option<Instant> {
+            None
+        }
+
+        fn facts_woken(&self) -> impl Future<Output = ()> + Send {
+            future::pending()
+        }
+
+        fn next_facts(
+            &mut self,
+            _now: Instant,
+        ) -> impl Future<Output = Result<Step, Unprojected>> + Send {
+            future::ready(Ok(Step::Nothing))
+        }
     }
 
     /// A wake over `waiting` events, each answered `taken`, in a bus that

@@ -52,7 +52,16 @@ impl Stream for Outbound {
         loop {
             let next = {
                 let mut inner = this.shared.lock().unwrap_or_else(PoisonError::into_inner);
-                let next = inner.state.next(this.generation);
+                let mut next = inner.state.next(this.generation);
+                // A bot's live facts go behind everything else, and before a
+                // heartbeat, which only fills a silence. The lane is empty
+                // but on the reconciled stream, which this one is: another's
+                // `next` is its end.
+                if let Next::Wait { heartbeat: Some(_) } = next
+                    && let Some(facts) = inner.facts.poll_next(cx)
+                {
+                    next = Next::Send(AgentMessage::Facts(facts));
+                }
                 match next {
                     // Registered under the lock every push takes, so no
                     // wake is lost.

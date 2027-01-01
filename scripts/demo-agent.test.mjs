@@ -20,7 +20,6 @@ import {
   readStackChecks,
   reconnectDeadlineMs,
   reconnects,
-  restartErrors,
   retryWindow,
   shutdownReport,
   statsSummary,
@@ -40,12 +39,11 @@ const CHECKS = readStackChecks(
     about: "test",
     expected_warnings: [
       {
-        target: "azalea_client::plugins::join",
-        message_prefix: "failed to create connection",
+        target: "fleet_runtime::actor::effects",
+        message_prefix: "the session ended",
         why: "the server is down",
       },
     ],
-    expected_restart_errors: [],
     retry_windows: [
       { attempt: 1, min_ms: 5000, max_ms: 10000 },
       { attempt: 2, min_ms: 10000, max_ms: 20000 },
@@ -133,7 +131,6 @@ describe("the retry windows", () => {
     assert.equal(STACK_CHECKS.connectTimeoutMs, 30000);
     assert.equal(STACK_CHECKS.stopGracePeriodMs, 20000);
     assert.ok(STACK_CHECKS.expectedWarnings.length > 0);
-    assert.ok(STACK_CHECKS.expectedRestartErrors.length > 0);
   });
 
   it("use the last window for every later attempt", () => {
@@ -245,7 +242,7 @@ describe("the log's summary", () => {
   it("finds every error, and every warning stack-checks.json doesn't expect", () => {
     const unexpected = unexpectedLines(lines, CHECKS.expectedWarnings).map((line) => line.message);
 
-    assert.deepEqual(unexpected, ["the session ended; the bot connects again", "something broke"]);
+    assert.deepEqual(unexpected, ["failed to create connection: refused", "something broke"]);
   });
 
   it("measures each bot's reconnect after the restart against its deadline", () => {
@@ -296,68 +293,28 @@ describe("the log's summary", () => {
   });
 });
 
-describe("restartErrors", () => {
-  const RESET = {
-    target: "azalea_client::plugins::connection",
-    messagePrefix:
-      "Error reading packet from Client: IoError { source: Os { code: 104, kind: ConnectionReset",
-    why: "a reset during the server's shutdown",
-  };
-  const reset = (secs) =>
-    line(
-      secs,
-      "ERROR",
-      "azalea_client::plugins::connection",
-      'Error reading packet from Client: IoError { source: Os { code: 104, kind: ConnectionReset, message: "Connection reset by peer" } }',
-    );
-  const closed = (secs, botId) =>
-    line(
-      secs,
-      "WARN",
-      "fleet_runtime::actor::effects",
-      "the session ended; the bot connects again",
-      { reason: "ConnectionClosed" },
-      botId,
-    );
+describe("azalea's own lines", () => {
+  /** What azalea said when a stopping server reset a bot's connection. */
+  const RESET = line(
+    1,
+    "ERROR",
+    "azalea_client::plugins::connection",
+    "Error reading packet from Client: ConnectionReset",
+  );
 
-  it("allows a reset while the server restarts, once per session closed there", () => {
-    const { lines } = parseLog(
-      [closed(1, "b-4"), reset(1.5), closed(2, "b-5"), reset(2.5), reset(3)].join("\n"),
-    );
-
-    const allowed = restartErrors(lines, [RESET], at(0), at(10));
+  it("are in no list stack-checks.json has: the agent writes none (P18.33)", () => {
+    const targets = STACK_CHECKS.expectedWarnings.map((warning) => warning.target);
 
     assert.deepEqual(
-      allowed.map((line) => line.at),
-      [at(1.5), at(2.5)],
+      targets.filter((target) => target.startsWith("azalea")),
+      [],
     );
   });
 
-  it("allows no reset outside the restart, and no other error", () => {
-    const { lines } = parseLog(
-      [
-        closed(1, "b-4"),
-        reset(20),
-        line(
-          2,
-          "ERROR",
-          "azalea_client::plugins::connection",
-          "Error reading packet from Client: Parse",
-        ),
-      ].join("\n"),
-    );
+  it("are unexpected, a reset while the server restarts among them", () => {
+    const { lines } = parseLog(RESET);
 
-    assert.deepEqual(restartErrors(lines, [RESET], at(0), at(10)), []);
-  });
-
-  it("leaves an allowed error out of the unexpected lines", () => {
-    const { lines } = parseLog(
-      [reset(1), line(2, "ERROR", "fleet_runtime::actor", "something broke")].join("\n"),
-    );
-
-    const unexpected = unexpectedLines(lines, [], [lines[0]]).map((line) => line.message);
-
-    assert.deepEqual(unexpected, ["something broke"]);
+    assert.deepEqual(unexpectedLines(lines, STACK_CHECKS.expectedWarnings), lines);
   });
 });
 
@@ -460,7 +417,6 @@ describe("verdict", () => {
     lines: [],
     invalid: [],
     expectedWarnings: [],
-    allowedErrors: [],
     reconnects: [{ username: "AfkBot4", problem: null }],
     agentRuns: 1,
     agentBefore: { startedAt: 1, restartCount: 0 },
@@ -473,20 +429,13 @@ describe("verdict", () => {
     assert.deepEqual(verdict(good), { pass: true, failures: [] });
   });
 
-  it("doesn't count an ERROR the restart allows", () => {
-    const { lines } = parseLog(
-      line(
-        1,
-        "ERROR",
-        "azalea_client::plugins::connection",
-        "Error reading packet from Client: IoError",
-      ),
-    );
+  it("fails on every ERROR, one of azalea's included", () => {
+    const { lines } = parseLog(line(1, "ERROR", "azalea_client::plugins::connection", "a reset"));
 
-    assert.deepEqual(verdict({ ...good, lines, allowedErrors: [lines[0]] }), {
-      pass: true,
-      failures: [],
-    });
+    const result = verdict({ ...good, lines });
+
+    assert.equal(result.pass, false);
+    assert.deepEqual(result.failures, [{ criterion: "an ERROR line", lines: [lines[0].raw] }]);
   });
 
   it("names every failed criterion with its lines", () => {
@@ -547,7 +496,7 @@ describe("formatSummary", () => {
     bots: 5,
     stats: statsSummary([{ at: 0, cpuPercent: 1, memoryMiB: 40 }]),
     restartAt: 240000,
-    counts: [{ level: "WARN", target: "azalea_client::plugins::join", count: 3 }],
+    counts: [{ level: "WARN", target: "fleet_runtime::actor::effects", count: 3 }],
     changes: [{ at: 1000, username: "AfkBot4", state: "Online { attempt: 1 }" }],
     reconnects: [
       {
@@ -560,7 +509,6 @@ describe("formatSummary", () => {
       },
     ],
     startAt: 0,
-    allowedErrors: 1,
     healthyAt: 9000,
     exitCode: 0,
     report: { message: "the agent stopped", exitCode: 0, stopped: 5, aborted: 0, crashed: 0 },
@@ -574,10 +522,9 @@ describe("formatSummary", () => {
       "x86_64",
       "AMD Ryzen 7",
       "40.0 MiB",
-      "azalea_client::plugins::join",
+      "fleet_runtime::actor::effects",
       "AfkBot4",
       "Online { attempt: 1 }",
-      "1 connection reset",
       "stopped 5",
       "PASS",
     ]) {

@@ -11,7 +11,7 @@ use fleet_core::authz::{AuthzError, Permission, authorize};
 use fleet_core::id::{AccountId, BotId};
 use tracing::{debug, info};
 
-use super::{AccountService, Reread, reread};
+use super::{AccountService, Reread, naming, reread};
 use crate::app::users::ActingUser;
 use crate::ports::accounts::ListedAccount;
 use crate::ports::audit::NewAuditEntry;
@@ -106,12 +106,10 @@ impl AccountService {
         account: &ListedAccount,
         bot: Option<BotId>,
     ) -> Result<NewAuditEntry, AuditError> {
-        let mut metadata = AuditMetadata::new()
+        let metadata = AuditMetadata::new()
             .id("owner", account.owner.id)?
             .text("name", account.name.as_str())?;
-        if let Some(uuid) = account.uuid {
-            metadata = metadata.id("uuid", *uuid.as_uuid())?;
-        }
+        let mut metadata = naming(metadata, account.player)?;
         if let Some(bot) = bot {
             metadata = metadata.id("bot", bot)?;
         }

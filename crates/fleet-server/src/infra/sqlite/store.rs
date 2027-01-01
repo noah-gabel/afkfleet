@@ -17,7 +17,7 @@ use fleet_core::id::{
 use fleet_core::mode::ModeName;
 use fleet_core::pki::CertFingerprint;
 use fleet_core::value::{
-    AgentName, McUsername, ServerAddress, ServerKey, Username, UsernamePrefix,
+    AccountName, AgentName, ServerAddress, ServerKey, Username, UsernamePrefix,
 };
 use sqlx::{Sqlite, SqlitePool, Transaction};
 use tokio::sync::watch;
@@ -650,8 +650,8 @@ impl AccountWrites for SqliteWriteTx {
     async fn rename(
         &mut self,
         id: AccountId,
-        from: &McUsername,
-        to: &McUsername,
+        from: &AccountName,
+        to: &AccountName,
     ) -> Result<bool, StoreError> {
         accounts::rename(&mut self.tx, id, from, to).await
     }
@@ -677,7 +677,7 @@ impl AccountWrites for SqliteWriteTx {
         id: AccountId,
         from: &[u8],
         to: &[u8],
-        name: &McUsername,
+        name: &AccountName,
     ) -> Result<bool, StoreError> {
         accounts::relink(&mut self.tx, id, from, to, name).await
     }

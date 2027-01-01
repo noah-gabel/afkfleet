@@ -8,19 +8,27 @@
 //! - **Reading rebuilds it through fleet-core's constructors:** health and
 //!   food within their ranges, a position and a look that are numbers, a slot
 //!   that is one of the bot's own, an item's texts cleaned and bounded as
-//!   fleet-core bounds them. A slot given twice, a part given twice, a
-//!   maximum health or durability of 0 and a value outside its range are
-//!   refused: an agent sends only what fleet-core made.
+//!   fleet-core bounds them. A slot given twice, a part given twice, a slot
+//!   that isn't known and holds something, a maximum health or durability of 0
+//!   and a value outside its range are refused: an agent sends only what
+//!   fleet-core made.
 //! - **Only for an agent whose hello names a [`FACTS_LEVEL`]:** an older one
 //!   ends its stream at a message it can't read, so the server never sends it
 //!   a [`WatchFacts`].
 //!
 //! # The watch (ADR-0063, F8)
 //! - **The first [`BotFacts`] after every [`WatchFacts`], the same watch
-//!   again included, names the watched parts in `forgotten` and holds them
-//!   whole,** as far as the bot knows them. It is sent even when nothing is
-//!   known. One that is too heavy is split as any other: `forgotten` is in
-//!   the first piece. A [`WatchFacts`] of no part is answered with nothing.
+//!   again included, tells every watched part whole**
+//!   ([`LiveFacts::whole`](fleet_core::live::LiveFacts::whole)): the vitals as
+//!   they are; the place; the inventory's held slot and all 41 slots, each as
+//!   an item, as empty or as not known. `forgotten` names a watched part
+//!   instead when nothing of it is known. It forgets nothing that it then
+//!   tells. It is sent even when nothing is known. One that is too heavy is
+//!   split as any other. A [`WatchFacts`] of no part is answered with nothing.
+//! - **`forgotten`, and a slot that isn't known, may come at any time and
+//!   more than once for one watch:** a bot that isn't running yet, a session's
+//!   end, a look that failed. The server takes each as what it says, never as
+//!   the answer to its last watch.
 //! - **A watch ends** with its stream, with the bot's `Unassign`, and with a
 //!   [`WatchFacts`] of no part. It doesn't survive an `Unassign` followed by
 //!   an `Assign`: the server sends it again.
@@ -40,7 +48,8 @@ use std::collections::BTreeSet;
 
 use fleet_core::id::BotId;
 use fleet_core::live::{
-    Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Place, Vitals,
+    Food, Health, LiveItem, LivePart, LiveParts, LiveSlot, LiveUpdate, MaxHealth, Place, SlotValue,
+    Vitals,
 };
 use fleet_core::mode::HotbarSlot;
 use fleet_core::script::{Identifier, Position};
@@ -117,11 +126,7 @@ impl From<BotFacts> for wire::BotFacts {
             held: update.held().map(|held| u32::from(held.get())),
             slots: update
                 .slots()
-                .map(|(slot, item)| wire::FactsSlot {
-                    index: u32::from(slot.get()),
-                    item: item.map(|item| item_to_wire(item.item())),
-                    max_durability: item.and_then(LiveItem::max_durability),
-                })
+                .map(|(slot, value)| slot_to_wire(slot, value))
                 .collect(),
         }
     }
@@ -135,6 +140,21 @@ impl TryFrom<wire::BotFacts> for BotFacts {
             bot_id: id_from_wire("BotFacts.bot_id", &facts.bot_id)?,
             update: update_from_wire(&facts)?,
         })
+    }
+}
+
+/// Writes what one slot holds now.
+fn slot_to_wire(slot: LiveSlot, value: &SlotValue) -> wire::FactsSlot {
+    let (item, unknown) = match value {
+        SlotValue::Item(item) => (Some(item), false),
+        SlotValue::Empty => (None, false),
+        SlotValue::NotKnown => (None, true),
+    };
+    wire::FactsSlot {
+        index: u32::from(slot.get()),
+        item: item.map(|item| item_to_wire(item.item())),
+        max_durability: item.and_then(LiveItem::max_durability),
+        unknown,
     }
 }
 
@@ -231,6 +251,11 @@ fn update_from_wire(facts: &wire::BotFacts) -> Result<LiveUpdate, ConvertError> 
         if !taken.insert(number) {
             return Err(ConvertError::new("BotFacts.slots", Problem::DuplicateSlot).at(index));
         }
+        // A slot says one of three things: fleet-core makes none that isn't
+        // known and holds something.
+        if slot.unknown && (slot.item.is_some() || slot.max_durability.is_some()) {
+            return Err(out_of_range("FactsSlot.unknown").at(index));
+        }
         // Only an item wears, and 0 uses are no maximum: fleet-core makes
         // neither, so a correct sender never sends them.
         if slot
@@ -239,13 +264,15 @@ fn update_from_wire(facts: &wire::BotFacts) -> Result<LiveUpdate, ConvertError> 
         {
             return Err(out_of_range("FactsSlot.max_durability").at(index));
         }
-        let item = slot
-            .item
-            .as_ref()
-            .map(|item| item_from_wire(item).map_err(|e| e.at(index)))
-            .transpose()?
-            .map(|item| LiveItem::new(item, slot.max_durability));
-        update = update.with_slot(number, item);
+        let value = match &slot.item {
+            Some(item) => {
+                let item = item_from_wire(item).map_err(|e| e.at(index))?;
+                SlotValue::Item(LiveItem::new(item, slot.max_durability))
+            }
+            None if slot.unknown => SlotValue::NotKnown,
+            None => SlotValue::Empty,
+        };
+        update = update.with_slot(number, value);
     }
     Ok(update)
 }
@@ -307,8 +334,9 @@ mod tests {
             })
             .with_place(place)
             .with_held(HotbarSlot::try_from(3).unwrap())
-            .with_slot(slot(9), Some(item()))
-            .with_slot(slot(45), None)
+            .with_slot(slot(9), SlotValue::Item(item()))
+            .with_slot(slot(44), SlotValue::Empty)
+            .with_slot(slot(45), SlotValue::NotKnown)
     }
 
     fn wire_facts() -> wire::BotFacts {
@@ -324,6 +352,28 @@ mod tests {
         let read = BotFacts::try_from(wire_facts()).unwrap();
         assert_eq!(read.bot_id, bot());
         assert_eq!(read.update, update());
+    }
+
+    /// Each of a slot's three values, as the wire says it.
+    #[test]
+    fn a_slot_is_an_item_empty_or_not_known() {
+        let slots: Vec<(u32, bool, Option<u32>, bool)> = wire_facts()
+            .slots
+            .iter()
+            .map(|slot| {
+                let item = slot.item.is_some();
+                (slot.index, item, slot.max_durability, slot.unknown)
+            })
+            .collect();
+
+        assert_eq!(
+            slots,
+            [
+                (9, true, Some(1561), false),
+                (44, false, None, false),
+                (45, false, None, true),
+            ]
+        );
     }
 
     #[test]
@@ -457,7 +507,7 @@ mod tests {
         });
         assert_eq!(
             error,
-            ConvertError::new("BotFacts.slots", Problem::DuplicateSlot).at(2)
+            ConvertError::new("BotFacts.slots", Problem::DuplicateSlot).at(3)
         );
     }
 
@@ -482,12 +532,35 @@ mod tests {
     #[test]
     fn an_empty_slot_has_no_durability() {
         let error = refused(|facts| {
-            let empty = facts.slots.last_mut().unwrap();
+            let empty = facts.slots.get_mut(1).unwrap();
             empty.max_durability = Some(5);
         });
         assert_eq!(
             error,
             ConvertError::new("FactsSlot.max_durability", Problem::OutOfRange).at(1)
+        );
+    }
+
+    /// A slot says one of three things, so one that isn't known and holds
+    /// something is a contradiction.
+    #[rstest]
+    #[case::an_item(|slot: &mut wire::FactsSlot| slot.unknown = true, 0)]
+    #[case::an_item_without_a_maximum(
+        |slot: &mut wire::FactsSlot| {
+            slot.unknown = true;
+            slot.max_durability = None;
+        },
+        0
+    )]
+    #[case::a_maximum_alone(|slot: &mut wire::FactsSlot| slot.max_durability = Some(5), 2)]
+    fn a_slot_that_is_not_known_holds_nothing(
+        #[case] change: fn(&mut wire::FactsSlot),
+        #[case] index: usize,
+    ) {
+        let error = refused(|facts| change(facts.slots.get_mut(index).unwrap()));
+        assert_eq!(
+            error,
+            ConvertError::new("FactsSlot.unknown", Problem::OutOfRange).at(index)
         );
     }
 
@@ -506,7 +579,9 @@ mod tests {
         "Pi\u{202e}ck§c"
             .clone_into(&mut facts.slots.first_mut().unwrap().item.as_mut().unwrap().name);
         let read = BotFacts::try_from(facts).unwrap();
-        let (_, item) = read.update.slots().next().unwrap();
-        assert_eq!(item.unwrap().item().name().as_str(), "Pick");
+        let Some((_, SlotValue::Item(item))) = read.update.slots().next() else {
+            panic!("an item");
+        };
+        assert_eq!(item.item().name().as_str(), "Pick");
     }
 }

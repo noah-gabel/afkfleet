@@ -489,3 +489,48 @@ fn fail_early(error: &dyn Display) -> ExitCode {
     let _ = writeln!(io::stderr().lock(), "afkfleet-server: {error}");
     ExitCode::from(1)
 }
+
+// That `serve`, the one command which connects anywhere over TLS, installs aws-lc-rs
+// first (ADR-0018, ADR-0064).
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use fleet_testkit::jail::in_jail;
+    use fleet_testkit::tls::{Installed, installed_provider};
+    use secrecy::SecretBox;
+
+    use super::*;
+
+    /// The addresses are bound before the server makes any client, and this
+    /// one is taken: the start ends at it.
+    #[test]
+    fn serve_installs_aws_lc_rs_before_it_could_connect() {
+        in_jail(|jail| {
+            let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let file = |name: &str| jail.directory().join(name).display().to_string();
+            jail.create_file(
+                "server.toml",
+                &format!(
+                    "[database]\npath = '{}'\n[vault]\nmaster_key_files = {{ 1 = '{}' }}\n\
+                     active_key_id = 1\n[http]\nbind = \"{}\"\n",
+                    file("afkfleet.db"),
+                    file("vault.key"),
+                    taken.local_addr().unwrap(),
+                ),
+            )
+            .unwrap();
+            let config = config::load(&jail.directory().join("server.toml")).unwrap();
+            let keys =
+                VaultKeys::from_keys(BTreeMap::from([(1, SecretBox::new(Box::new([1; 32])))]), 1)
+                    .unwrap();
+            let before = installed_provider();
+
+            let exit = start(&config, keys, None);
+
+            assert_eq!(before, Installed::Nothing);
+            assert_eq!(exit, serve::Exit::StartupFailed);
+            assert_eq!(installed_provider(), Installed::AwsLcRs);
+        });
+    }
+}

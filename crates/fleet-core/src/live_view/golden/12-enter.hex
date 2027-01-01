@@ -1,0 +1,13 @@
+# The bot is in the nether: every chunk is missing and nothing else is there. The names stay.
+
+02                                               # kind 2: Enter
+78 56 34 12                                      # picture 0x12345678
+0b 00 00 00                                      # place 11
+# dimension "minecraft:the_nether":
+14 6d 69 6e 65 63 72 61 66 74 3a 74 68 65 5f 6e 65 74 68 65 72
+00                                               # lowest section 0
+10                                               # 16 sections
+03 02                                            # middle chunk -2, 1
+02                                               # radius 2
+00                                               # lowest section shown 0
+10                                               # 16 sections shown

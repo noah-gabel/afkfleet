@@ -19,6 +19,7 @@ use fleet_server::config::{Rate, RateLimitConfig};
 use fleet_server::ports::reconcile::Change;
 use fleet_server::ports::server_settings::{NewServerSettings, StoredServerSettings};
 use fleet_server::ports::store::Store as _;
+use secrecy::ExposeSecret as _;
 use serde_json::{Value, json};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
@@ -1484,4 +1485,105 @@ async fn a_previews_broken_formats_and_long_line_are_refused_at_their_paths(
         .preview_formats(&admin, json!({ "chat_formats": FORMATS }))
         .await;
     assert_eq!(no_line.status, 400, "{}", no_line.text);
+}
+
+impl Setup {
+    /// `POST /server-settings/chat-format-preview` with `body` as `by`,
+    /// the body behind `meanwhile`, which runs once the headers were
+    /// judged: the body is read after them.
+    async fn preview_late(
+        &self,
+        by: &Person,
+        body: Value,
+        meanwhile: impl Future<Output = ()> + Send + 'static,
+    ) -> Seen {
+        let late = futures_util::stream::once(async move {
+            meanwhile.await;
+            Ok::<_, core::convert::Infallible>(body.to_string())
+        });
+        let request = axum::http::Request::builder()
+            .method(axum::http::Method::POST)
+            .uri(PREVIEW)
+            .header(
+                "authorization",
+                format!("Bearer {}", by.token.expose_secret()),
+            )
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from_stream(late))
+            .unwrap();
+        self.send(request).await
+    }
+}
+
+/// An Admin's session sends a preview, and `change` lands while its body is
+/// on its way, which may take the request's whole timeout. The route writes
+/// nothing, so no transaction reads its user again: it asks again itself
+/// who's asking, and refuses as that session's next request is refused
+/// (`.claude/rules/server.md`; ADR-0063, C6).
+async fn a_preview_of_an_admin_changed_meanwhile(
+    options: SqliteConnectOptions,
+    change: impl FnOnce(&Person) -> Meanwhile,
+) {
+    let setup = setup(options).await;
+    let admin = setup.person(3, "admin", Role::Admin).await;
+    let (hooked, change) = (setup.hooked.clone(), change(&admin));
+
+    let refused = setup
+        .preview_late(&admin, preview_body(&FORMATS, "Notch : hi"), async move {
+            hooked.apply(change).await;
+        })
+        .await;
+
+    assert_eq!(refused.status, 401, "{}", refused.text);
+    assert_eq!(refused.code(), "unauthorized");
+    assert!(!refused.text.contains("Notch"), "{}", refused.text);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_role_lowered_while_the_body_is_on_its_way_refuses_the_preview(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    a_preview_of_an_admin_changed_meanwhile(options, |admin| {
+        Meanwhile::SetRole(admin.id, Role::Member)
+    })
+    .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_user_disabled_while_the_body_is_on_its_way_is_refused_the_preview(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    a_preview_of_an_admin_changed_meanwhile(options, |admin| Meanwhile::DisableUser(admin.id))
+        .await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_session_revoked_while_the_body_is_on_its_way_is_refused_the_preview(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    a_preview_of_an_admin_changed_meanwhile(options, |admin| {
+        Meanwhile::RevokeSession(admin.session)
+    })
+    .await;
+}
+
+/// The same request with nothing changed meanwhile is answered: a late body
+/// alone refuses nobody.
+#[sqlx::test(migrations = false)]
+async fn a_preview_whose_body_comes_late_is_answered_when_nothing_changed(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let admin = setup.person(3, "admin", Role::Admin).await;
+
+    let seen = setup
+        .preview_late(&admin, preview_body(&FORMATS, "Notch : hi"), async {})
+        .await;
+
+    assert_eq!(seen.status, 200, "{}", seen.text);
+    assert_eq!(seen.body["sender"], "Notch");
 }

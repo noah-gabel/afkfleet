@@ -377,8 +377,8 @@ pub(crate) fn text_chain(nesting: Nesting, nested: usize) -> Vec<u8> {
     bytes
 }
 
-/// A text a vanilla 26.4.1 server writes and its client shows, in a form
-/// azalea 0.17.0 may not read.
+/// A text a vanilla 26.4.1 server writes and its client shows. azalea at the
+/// pinned commit reads the first two and neither icon (`events::pins`).
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Written {
     /// `{"text":"x"}`, which azalea reads.
@@ -421,12 +421,30 @@ fn dark_shadow(bytes: &mut Vec<u8>) {
     bytes.extend_from_slice(&(-16_777_216_i32).to_be_bytes());
 }
 
-/// `{"translate":key}` as network NBT, with a black shadow or none.
-pub(crate) fn translation(key: &str, dark: bool) -> Vec<u8> {
+/// How a server dresses a text whose key says what it is.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Dress {
+    /// Not at all.
+    Plain,
+    /// With a black shadow, as [`Written::DarkShadow`]'s.
+    DarkShadow,
+    /// With an icon as a sibling, [`Written::Sprite`]: azalea reads neither
+    /// the icon nor the text that holds it.
+    Icon,
+}
+
+/// `{"translate":key}` as network NBT, dressed as `dress` says.
+pub(crate) fn translation(key: &str, dress: Dress) -> Vec<u8> {
     let mut bytes = vec![COMPOUND];
     string(&mut bytes, "translate", key);
-    if dark {
-        dark_shadow(&mut bytes);
+    match dress {
+        Dress::Plain => {}
+        Dress::DarkShadow => dark_shadow(&mut bytes),
+        Dress::Icon => {
+            list_of_one_compound(&mut bytes, "extra");
+            // The list's compound stands without a type of its own.
+            bytes.extend_from_slice(&Written::Sprite.nbt()[1..]);
+        }
     }
     bytes.push(END);
     bytes

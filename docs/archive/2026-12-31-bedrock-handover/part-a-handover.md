@@ -1,0 +1,13 @@
+# P18.51, handover, 2026-12-31 17:27
+- **Last commit: `6f982fa6`.** `just check` and `just test-stack` both exit 0 on it. `target/report.md` is its report and is still right; its one proposal is what I was building now.
+- **Not committed: the keeper's bound on its own sentences.** It's whole on paper, but not seen green in the image, so all of it is in `target/unfinished.patch` (six files, on `6f982fa6`; the same changes still lie in the worktree).
+- **In the patch, keeper:** "the translator listens" once a start, a repeat is counted as "said again that it listens"; "held back, the first of its kind" for 40 kinds a start at most, then one sentence that the others are only counted.
+- **Also in it:** the hourly report and the look whether Java still runs now go by the clock before the next line; before, lines without a pause put both off. The report itself stays: 42 lines an hour at most. The sentences that end a run come once anyway.
+- **Also in it:** the stack test with my flood, `translator/planted/expected.txt`, and the runbook's sentence on it.
+- **Red, seen:** three keeper tests (29,932 lines in one start, now 84) and the clock's test, in `target/red/check-7-keeper*.txt`; the stack test: of 7 older lines not all were left after 1,000,000 (`check-7-flood.txt`).
+- **Green, seen:** the keeper's 35 tests on Windows, and clippy for fleet-integration. **Not run:** `just translator-check` (the keeper's own lints), `just test-stack` and `just check` on the patch.
+- **`just images` ended with exit 1** in the keeper's tests on Linux: 39 passed, 1 failed, `health::tests::a_port_that_the_kernel_answers_for_a_program_that_doesnt_is_not_well`, with "Interrupted system call" (`target/images-7.txt`). I hadn't touched `health.rs`, and the test passed in the earlier builds. What interrupted it I don't know.
+- **So `expected.txt` is unproven,** and the last stack test (exit 100, 17:26) ran on the old image; it says nothing about the patch.
+- **Next I would have:** built again to see if that failure comes back (if so, `health.rs` should wait on after an interruption); run the stack test, `just translator-check`, `just test-stack` and `just check`; committed; written the report.
+- **Say in that report:** the bound is for one start. Code inside can end Java, and Docker's next start says its few lines anew.
+- **Nothing of mine runs;** no container, volume or network of mine is left. I pushed nothing.

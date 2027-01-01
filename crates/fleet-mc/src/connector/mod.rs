@@ -20,6 +20,8 @@
 mod app;
 mod driver;
 mod items;
+#[cfg(test)]
+mod sending;
 mod session;
 
 use core::fmt;
@@ -38,13 +40,16 @@ use tracing::warn;
 
 #[cfg(test)]
 pub(crate) use self::app::event_channel;
+#[cfg(test)]
+pub(crate) use self::app::placed;
 use self::driver::{ClientSlot, Driver, Worlds};
 use self::items::ItemTable;
 pub use self::session::McSession;
-use self::session::Parts;
+use self::session::{Parts, REPLY_PATIENCE};
 use crate::account::account;
 use crate::command_tree::MessageCommands;
 use crate::events::{EventCounters, LivenessStamps, McEvents, bridge};
+use crate::menu::Games;
 use crate::signing::{SigningPlugin, SigningState};
 use crate::{McConfig, McHostPool};
 
@@ -171,6 +176,7 @@ impl AzaleaConnector {
         let online = matches!(credentials, SessionCredentials::Online { .. });
         let (signing_tx, signing_rx) = watch::channel(SigningState::new(online));
         let (commands_tx, commands_rx) = watch::channel(MessageCommands::default());
+        let games = Games::default();
         let (account, reports) = account(credentials, bot_id, self.config.session_join_timeout);
         let slot = Arc::new(ClientSlot::default());
         let (stop_tx, stop_rx) = oneshot::channel();
@@ -190,6 +196,7 @@ impl AzaleaConnector {
                 state: Arc::new(signing_tx),
                 commands: Arc::new(commands_tx),
             },
+            games: games.clone(),
             slot: Arc::clone(&slot),
             worlds: Arc::clone(&self.worlds),
             stop: stop_rx,
@@ -216,7 +223,9 @@ impl AzaleaConnector {
             app_exit_timeout: self.config.app_exit_timeout,
             signing: signing_rx,
             commands: commands_rx,
+            games,
             chat_signing_timeout: self.config.chat_signing_timeout,
+            reply_patience: REPLY_PATIENCE,
         });
         Ok((session, events))
     }

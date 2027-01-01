@@ -1,0 +1,180 @@
+---
+source: crates/fleet-server/tests/auth/events/watch.rs
+expression: "redacted(&whole, &[(bot.to_string(), \"bot\")])"
+---
+{
+  "bots": [
+    {
+      "bot_id": "[bot]",
+      "facts": {
+        "held": 0,
+        "place": {
+          "dimension": "minecraft:the_nether",
+          "pitch": -10.0,
+          "x": -120.5,
+          "y": 64.0,
+          "yaw": 90.0,
+          "z": 33.25
+        },
+        "slots": [
+          {
+            "slot": 5,
+            "unknown": true
+          },
+          {
+            "slot": 6,
+            "unknown": true
+          },
+          {
+            "slot": 7,
+            "unknown": true
+          },
+          {
+            "slot": 8,
+            "unknown": true
+          },
+          {
+            "slot": 9
+          },
+          {
+            "slot": 10
+          },
+          {
+            "slot": 11
+          },
+          {
+            "slot": 12
+          },
+          {
+            "slot": 13
+          },
+          {
+            "slot": 14
+          },
+          {
+            "slot": 15
+          },
+          {
+            "slot": 16
+          },
+          {
+            "slot": 17
+          },
+          {
+            "slot": 18
+          },
+          {
+            "slot": 19
+          },
+          {
+            "slot": 20
+          },
+          {
+            "slot": 21
+          },
+          {
+            "slot": 22
+          },
+          {
+            "slot": 23
+          },
+          {
+            "slot": 24
+          },
+          {
+            "slot": 25
+          },
+          {
+            "slot": 26
+          },
+          {
+            "slot": 27
+          },
+          {
+            "slot": 28
+          },
+          {
+            "slot": 29
+          },
+          {
+            "slot": 30
+          },
+          {
+            "slot": 31
+          },
+          {
+            "slot": 32
+          },
+          {
+            "slot": 33
+          },
+          {
+            "slot": 34
+          },
+          {
+            "slot": 35
+          },
+          {
+            "item": {
+              "count": 1,
+              "enchantments": [
+                {
+                  "id": "minecraft:sharpness",
+                  "level": 5
+                }
+              ],
+              "id": "minecraft:diamond_sword",
+              "lore": [],
+              "name": "",
+              "stored_enchantments": []
+            },
+            "max_durability": 1561,
+            "slot": 36
+          },
+          {
+            "item": {
+              "count": 32,
+              "enchantments": [],
+              "id": "minecraft:paper",
+              "lore": [],
+              "name": "Shop <b>token</b>",
+              "stored_enchantments": []
+            },
+            "slot": 37
+          },
+          {
+            "slot": 38
+          },
+          {
+            "slot": 39
+          },
+          {
+            "slot": 40
+          },
+          {
+            "slot": 41
+          },
+          {
+            "slot": 42
+          },
+          {
+            "slot": 43
+          },
+          {
+            "slot": 44
+          },
+          {
+            "slot": 45,
+            "unknown": true
+          }
+        ],
+        "vitals": {
+          "food": 20,
+          "health": 17.5
+        }
+      },
+      "status": "watching"
+    }
+  ],
+  "expires_in": 30
+}

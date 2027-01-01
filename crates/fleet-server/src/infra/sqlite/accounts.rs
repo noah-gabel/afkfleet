@@ -1,24 +1,28 @@
 //! The `mc_accounts` table's SQL.
 //!
 //! An account's kind decides which columns it fills: a Microsoft account
-//! its UUID, its refresh token's envelope and its status; an offline
-//! account none of them, and always the status `active`. A row whose
-//! columns disagree with its kind doesn't read back, though the table's
-//! CHECKs already refuse one. The status is read from two columns, `status`
-//! and `status_reason`, which only a refused account fills (P9.5); a pair
-//! that doesn't describe a status doesn't read back either.
+//! its UUID, or its Xbox ID in the same column ([`super::player`]), its
+//! sealed secret's envelope and its status; an offline account none of them,
+//! and always the status `active`. Its edition says what the name and the
+//! envelope are: a Java name and a refresh token, or a gamertag and a
+//! Bedrock sign-in (ADR-0074). A row whose columns disagree with its kind or
+//! its edition doesn't read back, though the table's CHECKs already refuse
+//! one. The status is read from two columns, `status` and `status_reason`,
+//! which only a refused account fills (P9.5); a pair that doesn't describe a
+//! status doesn't read back either.
 
 use chrono::{DateTime, Utc};
-use fleet_core::account::{AccountError, AccountKind, AccountStatus, RefusalReason};
+use fleet_core::account::{AccountError, AccountStatus, RefusalReason};
 use fleet_core::authz::{Actor, GrantLevel, Role, UserRef};
 use fleet_core::id::{AccountId, UserId};
-use fleet_core::value::{McUsername, McUuid, Username};
+use fleet_core::value::{AccountName, Username};
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::convert::{id_text, parse_id, parse_time, time_text};
 use super::error::{store_error, unique_violation};
+use super::player::{bedrock_text, java_text, read_name, read_player};
 use crate::ports::accounts::{
-    AccountCredential, DeletedAccount, InsertAccountError, ListedAccount, McAccount,
+    AccountCredential, DeletedAccount, InsertAccountError, ListedAccount, McAccount, Player,
 };
 use crate::ports::page::Page;
 use crate::ports::store::StoreError;
@@ -26,7 +30,7 @@ use crate::ports::store::StoreError;
 /// The table, as errors name it.
 const MC_ACCOUNTS: &str = "mc_accounts";
 /// What SQLite names in a violation of the UNIQUE index on a Microsoft
-/// account's UUID.
+/// account's UUID or Xbox ID.
 const TAKEN_UUID: &str = "mc_accounts.mc_uuid";
 /// What SQLite names in a violation of the UNIQUE index on an offline
 /// account's lowercased name: an index on an expression is named as the
@@ -39,6 +43,7 @@ struct AccountRow {
     id: String,
     owner_user_id: String,
     kind: String,
+    edition: String,
     mc_uuid: Option<String>,
     mc_name: String,
     refresh_envelope: Option<Vec<u8>>,
@@ -56,7 +61,7 @@ where
     sqlx::query_as!(
         AccountRow,
         r#"SELECT rowid AS "rowid!: i64", id AS "id!", owner_user_id AS "owner_user_id!",
-                  kind AS "kind!", mc_uuid, mc_name AS "mc_name!",
+                  kind AS "kind!", edition AS "edition!", mc_uuid, mc_name AS "mc_name!",
                   refresh_envelope AS "refresh_envelope: Vec<u8>", status AS "status!",
                   status_reason, created_at AS "created_at!"
            FROM mc_accounts WHERE id = ?"#,
@@ -107,29 +112,44 @@ pub(super) async fn insert(
     let id = id_text(account.id);
     let owner = id_text(account.owner);
     let kind = account.credential.kind().as_str();
+    let edition = account.credential.edition();
+    let unstorable = |column| StoreError::Unstorable {
+        table: MC_ACCOUNTS,
+        column,
+    };
+    if account.name.edition() != edition {
+        return Err(unstorable("mc_name").into());
+    }
+    let edition = edition.as_str();
     let name = account.name.as_str();
     let status = account.status().as_str();
     let reason = account.status().reason().map(RefusalReason::as_str);
-    let created_at = time_text(account.created_at).ok_or(StoreError::Unstorable {
-        table: MC_ACCOUNTS,
-        column: "created_at",
-    })?;
+    let created_at = time_text(account.created_at).ok_or_else(|| unstorable("created_at"))?;
     let (uuid, envelope) = match &account.credential {
         AccountCredential::Microsoft {
             uuid,
             refresh_envelope,
             ..
-        } => (Some(uuid.to_string()), Some(refresh_envelope.as_slice())),
+        } => (
+            Some(java_text(*uuid).ok_or_else(|| unstorable("mc_uuid"))?),
+            Some(refresh_envelope.as_slice()),
+        ),
+        AccountCredential::Bedrock {
+            xuid,
+            sign_in_envelope,
+            ..
+        } => (Some(bedrock_text(*xuid)), Some(sign_in_envelope.as_slice())),
         AccountCredential::Offline => (None, None),
     };
     sqlx::query!(
         "INSERT INTO mc_accounts
-             (id, owner_user_id, kind, mc_uuid, mc_name, refresh_envelope, status,
+             (id, owner_user_id, kind, edition, mc_uuid, mc_name, refresh_envelope, status,
               status_reason, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         id,
         owner,
         kind,
+        edition,
         uuid,
         name,
         envelope,
@@ -169,21 +189,24 @@ pub(super) async fn set_status(
     Ok(done.rows_affected() == 1)
 }
 
-/// Renames the account `id` from exactly `from` to `to`.
+/// Renames the account `id` from exactly `from` to `to`, a name of the
+/// edition it plays.
 pub(super) async fn rename(
     conn: &mut SqliteConnection,
     id: AccountId,
-    from: &McUsername,
-    to: &McUsername,
+    from: &AccountName,
+    to: &AccountName,
 ) -> Result<bool, StoreError> {
     let id = id_text(id);
     let from = from.as_str();
+    let edition = to.edition().as_str();
     let to = to.as_str();
     let done = sqlx::query!(
-        "UPDATE mc_accounts SET mc_name = ? WHERE id = ? AND mc_name = ?",
+        "UPDATE mc_accounts SET mc_name = ? WHERE id = ? AND mc_name = ? AND edition = ?",
         to,
         id,
-        from
+        from,
+        edition
     )
     .execute(conn)
     .await
@@ -201,6 +224,7 @@ pub(super) struct ListedRow {
     pub(super) owner_name: String,
     pub(super) owner_rowid: i64,
     pub(super) kind: String,
+    pub(super) edition: String,
     pub(super) mc_uuid: Option<String>,
     pub(super) mc_name: String,
     pub(super) status: String,
@@ -225,8 +249,8 @@ where
         ListedRow,
         r#"SELECT a.rowid AS "rowid!: i64", a.id AS "id!", a.owner_user_id AS "owner_user_id!",
                   o.role AS "owner_role!", o.username AS "owner_name!",
-                  o.rowid AS "owner_rowid!: i64", a.kind AS "kind!", a.mc_uuid AS "mc_uuid?",
-                  a.mc_name AS "mc_name!", a.status AS "status!",
+                  o.rowid AS "owner_rowid!: i64", a.kind AS "kind!", a.edition AS "edition!",
+                  a.mc_uuid AS "mc_uuid?", a.mc_name AS "mc_name!", a.status AS "status!",
                   a.status_reason AS "status_reason?", a.created_at AS "created_at!",
                   g.level AS "grant_level?", g.rowid AS "grant_rowid?: i64"
            FROM mc_accounts AS a
@@ -259,8 +283,8 @@ pub(super) async fn list_visible(
         ListedRow,
         r#"SELECT a.rowid AS "rowid!: i64", a.id AS "id!", a.owner_user_id AS "owner_user_id!",
                   o.role AS "owner_role!", o.username AS "owner_name!",
-                  o.rowid AS "owner_rowid!: i64", a.kind AS "kind!", a.mc_uuid AS "mc_uuid?",
-                  a.mc_name AS "mc_name!", a.status AS "status!",
+                  o.rowid AS "owner_rowid!: i64", a.kind AS "kind!", a.edition AS "edition!",
+                  a.mc_uuid AS "mc_uuid?", a.mc_name AS "mc_name!", a.status AS "status!",
                   a.status_reason AS "status_reason?", a.created_at AS "created_at!",
                   g.level AS "grant_level?", g.rowid AS "grant_rowid?: i64"
            FROM mc_accounts AS a
@@ -305,8 +329,8 @@ pub(super) async fn shared_of(
         ListedRow,
         r#"SELECT a.rowid AS "rowid!: i64", a.id AS "id!", a.owner_user_id AS "owner_user_id!",
                   o.role AS "owner_role!", o.username AS "owner_name!",
-                  o.rowid AS "owner_rowid!: i64", a.kind AS "kind!", a.mc_uuid AS "mc_uuid?",
-                  a.mc_name AS "mc_name!", a.status AS "status!",
+                  o.rowid AS "owner_rowid!: i64", a.kind AS "kind!", a.edition AS "edition!",
+                  a.mc_uuid AS "mc_uuid?", a.mc_name AS "mc_name!", a.status AS "status!",
                   a.status_reason AS "status_reason?", a.created_at AS "created_at!",
                   g.level AS "grant_level?", g.rowid AS "grant_rowid?: i64"
            FROM mc_accounts AS a
@@ -347,8 +371,8 @@ pub(super) async fn awaiting_review(
         ListedRow,
         r#"SELECT a.rowid AS "rowid!: i64", a.id AS "id!", a.owner_user_id AS "owner_user_id!",
                   o.role AS "owner_role!", o.username AS "owner_name!",
-                  o.rowid AS "owner_rowid!: i64", a.kind AS "kind!", a.mc_uuid AS "mc_uuid?",
-                  a.mc_name AS "mc_name!", a.status AS "status!",
+                  o.rowid AS "owner_rowid!: i64", a.kind AS "kind!", a.edition AS "edition!",
+                  a.mc_uuid AS "mc_uuid?", a.mc_name AS "mc_name!", a.status AS "status!",
                   a.status_reason AS "status_reason?", a.created_at AS "created_at!",
                   g.level AS "grant_level?", g.rowid AS "grant_rowid?: i64"
            FROM mc_accounts AS a
@@ -391,8 +415,9 @@ pub(super) async fn delete(
     // until that agent no longer runs it (ADR-0019, S39). Written before the
     // foreign key deletes the bot with the account.
     sqlx::query!(
-        "INSERT INTO releasing_bots (bot_id, agent_id, account_id, kind, mc_uuid, mc_name, created_at)
-         SELECT b.id, b.agent_id, a.id, a.kind, a.mc_uuid, a.mc_name, ?
+        "INSERT INTO releasing_bots
+             (bot_id, agent_id, account_id, kind, edition, mc_uuid, mc_name, created_at)
+         SELECT b.id, b.agent_id, a.id, a.kind, a.edition, a.mc_uuid, a.mc_name, ?
          FROM bots b JOIN mc_accounts a ON a.id = b.account_id
          WHERE a.id = ? AND b.agent_id IS NOT NULL
          ON CONFLICT (bot_id, agent_id) DO NOTHING",
@@ -440,23 +465,27 @@ pub(super) async fn delete(
 }
 
 /// Stores a new link of the Microsoft account `id`, but only over exactly
-/// the envelope `from`, and never on a pending account.
+/// the envelope `from`, never on a pending account, and only with a name of
+/// the edition it plays.
 pub(super) async fn relink(
     conn: &mut SqliteConnection,
     id: AccountId,
     from: &[u8],
     to: &[u8],
-    name: &McUsername,
+    name: &AccountName,
 ) -> Result<bool, StoreError> {
     let id = id_text(id);
+    let edition = name.edition().as_str();
     let name = name.as_str();
     let done = sqlx::query!(
         "UPDATE mc_accounts
          SET refresh_envelope = ?, status = 'active', status_reason = NULL, mc_name = ?
-         WHERE id = ? AND kind = 'microsoft' AND refresh_envelope = ? AND status <> 'pending'",
+         WHERE id = ? AND kind = 'microsoft' AND edition = ? AND refresh_envelope = ?
+           AND status <> 'pending'",
         to,
         name,
         id,
+        edition,
         from
     )
     .execute(conn)
@@ -466,7 +495,7 @@ pub(super) async fn relink(
 }
 
 /// Checks every value of a stored row; one that doesn't read back, or a
-/// combination its kind doesn't allow, is [`StoreError::Corrupt`], naming
+/// combination its kind or its edition doesn't allow, is [`StoreError::Corrupt`], naming
 /// the column and the rowid, never the value.
 fn account_from_row(row: AccountRow) -> Result<McAccount, StoreError> {
     let corrupt = |column| StoreError::Corrupt {
@@ -474,24 +503,25 @@ fn account_from_row(row: AccountRow) -> Result<McAccount, StoreError> {
         column,
         rowid: row.rowid,
     };
-    let kind: AccountKind = row.kind.parse().map_err(|_| corrupt("kind"))?;
+    let player = read_player(&row.kind, &row.edition, row.mc_uuid.as_deref()).map_err(corrupt)?;
     let status = read_status(&row.status, row.status_reason.as_deref(), corrupt)?;
-    let credential = match kind {
-        AccountKind::Microsoft => AccountCredential::Microsoft {
-            uuid: row
-                .mc_uuid
-                .as_deref()
-                .and_then(|text| text.parse::<McUuid>().ok())
-                .ok_or_else(|| corrupt("mc_uuid"))?,
+    let name = read_name(player.edition(), &row.mc_name).map_err(corrupt)?;
+    let credential = match player {
+        Player::Java(uuid) => AccountCredential::Microsoft {
+            uuid,
             refresh_envelope: row
                 .refresh_envelope
                 .ok_or_else(|| corrupt("refresh_envelope"))?,
             status,
         },
-        AccountKind::Offline => {
-            if row.mc_uuid.is_some() {
-                return Err(corrupt("mc_uuid"));
-            }
+        Player::Bedrock(xuid) => AccountCredential::Bedrock {
+            xuid,
+            sign_in_envelope: row
+                .refresh_envelope
+                .ok_or_else(|| corrupt("refresh_envelope"))?,
+            status,
+        },
+        Player::Offline => {
             if row.refresh_envelope.is_some() {
                 return Err(corrupt("refresh_envelope"));
             }
@@ -507,7 +537,7 @@ fn account_from_row(row: AccountRow) -> Result<McAccount, StoreError> {
     Ok(McAccount {
         id: parse_id(&row.id).ok_or_else(|| corrupt("id"))?,
         owner: parse_id(&row.owner_user_id).ok_or_else(|| corrupt("owner_user_id"))?,
-        name: McUsername::try_from(row.mc_name.as_str()).map_err(|_| corrupt("mc_name"))?,
+        name,
         created_at: parse_time(&row.created_at).ok_or_else(|| corrupt("created_at"))?,
         credential,
     })
@@ -521,7 +551,9 @@ fn read_status(
     corrupt: impl Fn(&'static str) -> StoreError,
 ) -> Result<AccountStatus, StoreError> {
     AccountStatus::from_columns(status, reason).map_err(|error| match error {
-        AccountError::UnknownStatus | AccountError::UnknownKind => corrupt("status"),
+        AccountError::UnknownStatus | AccountError::UnknownKind | AccountError::UnknownEdition => {
+            corrupt("status")
+        }
         AccountError::UnknownReason
         | AccountError::MissingReason
         | AccountError::UnexpectedReason => corrupt("status_reason"),
@@ -542,25 +574,11 @@ pub(super) fn listed_from_row(row: &ListedRow) -> Result<ListedAccount, StoreErr
         column,
         rowid: row.owner_rowid,
     };
-    let kind: AccountKind = row.kind.parse().map_err(|_| corrupt("kind"))?;
+    let player = read_player(&row.kind, &row.edition, row.mc_uuid.as_deref()).map_err(corrupt)?;
     let status = read_status(&row.status, row.status_reason.as_deref(), corrupt)?;
-    let uuid = match kind {
-        AccountKind::Microsoft => Some(
-            row.mc_uuid
-                .as_deref()
-                .and_then(|text| text.parse::<McUuid>().ok())
-                .ok_or_else(|| corrupt("mc_uuid"))?,
-        ),
-        AccountKind::Offline => {
-            if row.mc_uuid.is_some() {
-                return Err(corrupt("mc_uuid"));
-            }
-            if status != AccountStatus::Active {
-                return Err(corrupt("status"));
-            }
-            None
-        }
-    };
+    if player == Player::Offline && status != AccountStatus::Active {
+        return Err(corrupt("status"));
+    }
     let grant = match (row.grant_level.as_deref(), row.grant_rowid) {
         (Some(level), Some(rowid)) => {
             Some(
@@ -586,9 +604,8 @@ pub(super) fn listed_from_row(row: &ListedRow) -> Result<ListedAccount, StoreErr
         },
         owner_name: Username::try_from(row.owner_name.as_str())
             .map_err(|_| owner_corrupt("username"))?,
-        name: McUsername::try_from(row.mc_name.as_str()).map_err(|_| corrupt("mc_name"))?,
-        uuid,
-        kind,
+        name: read_name(player.edition(), &row.mc_name).map_err(corrupt)?,
+        player,
         status,
         created_at: parse_time(&row.created_at).ok_or_else(|| corrupt("created_at"))?,
         grant,

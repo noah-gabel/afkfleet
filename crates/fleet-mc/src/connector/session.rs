@@ -8,21 +8,25 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use azalea::Client;
 use fleet_core::chat::ChatMessage;
+use fleet_core::hud::Sidebar;
 use fleet_core::id::BotId;
 use fleet_core::live::{LiveFacts, LiveParts};
 use fleet_core::mc::{
-    Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionHandle,
+    Game, Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionHandle,
 };
-use fleet_core::mode::GameAction;
-use tokio::sync::{oneshot, watch};
-use tokio::time;
-use tracing::{debug, warn};
+use fleet_core::mode::{GameAction, HotbarSlot};
+use tokio::sync::{RwLock, oneshot, watch};
+use tokio::time::{self, Instant};
+use tracing::{debug, info, warn};
 
 use super::driver::ClientSlot;
-use crate::actions;
+use crate::actions::{self, Chatted, Selected, Turn, Unproven, Unsure};
 use crate::command_tree::MessageCommands;
 use crate::events::{BridgeControl, LivenessStamps, Phase};
 use crate::host::HostThread;
+use crate::hud;
+use crate::live;
+use crate::menu::Games;
 use crate::script;
 use crate::signing::{self, Decision, Kind, SigningState};
 
@@ -30,6 +34,18 @@ use crate::signing::{self, Decision, Kind, SigningState};
 /// [`disconnect`](McSession::disconnect) waits for the driver to end, before
 /// it shuts the host thread down regardless.
 const DRIVER_GRACE: Duration = Duration::from_secs(1);
+
+/// How long a chat line waits at most for the server's word that it has read
+/// what the bot did before it: far more than a round trip and a server's tick,
+/// and less than a script's end has for its last message (2 s by default).
+///
+/// After that a line behind a close or a click goes out all the same, as a
+/// server that never answers must not hold the bot's chat; ADR-0036's rules
+/// for a screen that opens before the reply hold then (R1; Plan.md P18.33). One
+/// behind a hotbar slot the fleet selected isn't sent: a command would be run
+/// with an item nobody knows (P18.36). A selection waits no longer for the
+/// server to have read a line before it, and is then made.
+pub(super) const REPLY_PATIENCE: Duration = Duration::from_secs(1);
 
 /// The handle to one azalea session (the `SessionHandle` of
 /// [`AzaleaConnector`](super::AzaleaConnector)). Clones control the same
@@ -61,13 +77,28 @@ struct Inner {
     signing: watch::Receiver<SigningState>,
     /// The server's commands with a message argument, published by its App.
     commands: watch::Receiver<MessageCommands>,
+    /// Which game the bot is in, counted by its App.
+    games: Games,
     /// How long after the game state chat may wait for signing.
     chat_signing_timeout: Duration,
+    /// How long chat waits for a screen's or a slot's reply, and a selection
+    /// for a line's ([`REPLY_PATIENCE`]).
+    reply_patience: Duration,
+    /// Which of a text and a selection was asked for first: a text holds it
+    /// shared until it's sent or given up, and a selection alone. Whoever asks
+    /// first gets it first, so a selection goes behind the texts before it, and
+    /// a text behind the selection before it.
+    order: RwLock<()>,
     /// Whether unavailable chat was logged at `warn` already.
     warned_chat_unavailable: AtomicBool,
     /// Whether a refused command with a message was logged at `warn`
     /// already.
     warned_command_unavailable: AtomicBool,
+    /// Whether a text that wasn't sent for its hotbar slot was logged at
+    /// `warn` already.
+    warned_slot_unsure: AtomicBool,
+    /// Whether it was logged already that a server keeps no hand for the bot.
+    said_no_hand: AtomicBool,
 }
 
 impl fmt::Debug for McSession {
@@ -91,7 +122,9 @@ pub(super) struct Parts {
     pub(super) app_exit_timeout: Duration,
     pub(super) signing: watch::Receiver<SigningState>,
     pub(super) commands: watch::Receiver<MessageCommands>,
+    pub(super) games: Games,
     pub(super) chat_signing_timeout: Duration,
+    pub(super) reply_patience: Duration,
 }
 
 impl McSession {
@@ -108,9 +141,14 @@ impl McSession {
                 driver_wait: parts.app_exit_timeout.saturating_add(DRIVER_GRACE),
                 signing: parts.signing,
                 commands: parts.commands,
+                games: parts.games,
                 chat_signing_timeout: parts.chat_signing_timeout,
+                reply_patience: parts.reply_patience,
+                order: RwLock::new(()),
                 warned_chat_unavailable: AtomicBool::new(false),
                 warned_command_unavailable: AtomicBool::new(false),
+                warned_slot_unsure: AtomicBool::new(false),
+                said_no_hand: AtomicBool::new(false),
             }),
         }
     }
@@ -124,12 +162,34 @@ impl McSession {
     where
         T: Send + 'static,
     {
+        self.call_in(None, work)
+    }
+
+    /// [`call`](Self::call), for one that was asked for in `game` and may have
+    /// waited since, here or on its way here: in another game it's
+    /// [`SessionError::NotInWorld`], and nothing is done (Plan.md P18.37).
+    fn call_in<T>(
+        &self,
+        game: Option<Game>,
+        work: impl FnOnce(&Client) -> Result<T, SessionError> + Send + 'static,
+    ) -> impl Future<Output = Result<T, SessionError>> + Send + 'static
+    where
+        T: Send + 'static,
+    {
         let job = match self.inner.control.phase() {
             Phase::Starting => Err(SessionError::NotInWorld),
             Phase::Ended | Phase::Closed => Err(SessionError::Closed),
             Phase::Joined => {
                 let slot = Arc::clone(&self.inner.slot);
+                let games = self.inner.games.clone();
                 Ok(self.inner.host.run(move || async move {
+                    // The host thread counts the games, so none begins in a job.
+                    if game.is_some_and(|game| games.now() != game) {
+                        debug!(
+                            "the server the bot was on when this was asked for has it no more; nothing done"
+                        );
+                        return Err(SessionError::NotInWorld);
+                    }
                     // The `Client` is cloned only here, on the host thread.
                     match slot.get() {
                         Some(client) => work(&client),
@@ -185,6 +245,112 @@ impl McSession {
         }
     }
 
+    /// Logs, once per session, that a text wasn't sent because nobody knows
+    /// which item the server would run it with. Never the text itself; later
+    /// ones only return the error.
+    fn slot_unsure(&self, why: Unsure) {
+        if !self.inner.warned_slot_unsure.swap(true, Ordering::Relaxed) {
+            warn!(
+                bot_id = %self.inner.bot_id,
+                ?why,
+                "a chat line behind a selected hotbar slot wasn't sent: the server didn't say in time that it has the slot, or has another one"
+            );
+        }
+    }
+
+    /// Logs why a text went out though the server never said which hotbar slot
+    /// it has. Never the text itself. That a server keeps no hand for the bot
+    /// is said once per session.
+    fn slot_unproven(&self, why: Unproven) {
+        match why {
+            Unproven::NoHand => {
+                if !self.inner.said_no_hand.swap(true, Ordering::Relaxed) {
+                    info!(
+                        bot_id = %self.inner.bot_id,
+                        "the server keeps no hotbar slot for the bot, as one that only lets it log in: chat lines don't wait for one there"
+                    );
+                }
+            }
+            Unproven::EmptyHands => debug!(
+                bot_id = %self.inner.bot_id,
+                "a chat line went out without the server's word on the hotbar slot: nothing is in any it may have"
+            ),
+        }
+    }
+
+    /// Selects the hotbar slot `slot`, behind every text the session was given
+    /// before: they're meant for the slot the bot had then (Plan.md P18.36).
+    ///
+    /// It waits for each of them, no longer than they may wait themselves
+    /// ([`send_chat`](SessionHandle::send_chat)), and then `reply_patience` at
+    /// most for the server's word that it has read the last one. It's for the
+    /// `game` it was asked for in: once a proxy has moved the bot, it isn't made.
+    async fn select(&self, slot: HotbarSlot, game: Game) -> Result<(), SessionError> {
+        // No timeout of its own: every text and selection before it has one.
+        let _turn = self.inner.order.write().await;
+        let patience = self.inner.reply_patience;
+        let called = Instant::now();
+        let deadline = called.checked_add(patience).unwrap_or(called);
+        loop {
+            let wait = if Instant::now() < deadline {
+                patience
+            } else {
+                Duration::ZERO
+            };
+            let selected = self
+                .call_in(Some(game), move |client| {
+                    actions::select(client, slot, wait)
+                })
+                .await?;
+            match selected {
+                Selected::Done => return Ok(()),
+                Selected::Held(mut reply) => {
+                    debug!(
+                        bot_id = %self.inner.bot_id,
+                        "a hotbar slot waits until the server has read the bot's last chat line"
+                    );
+                    let _ = time::timeout_at(deadline, reply.changed()).await;
+                }
+            }
+        }
+    }
+
+    /// Performs `action`, in `game` alone if it's for one.
+    fn act(
+        &self,
+        game: Option<Game>,
+        action: GameAction,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        let finite = actions::has_finite_angles(&action);
+        if !finite {
+            warn!(
+                bot_id = %self.inner.bot_id,
+                ?action,
+                "skipped a game action with a non-finite angle; mode validation should have refused it"
+            );
+        }
+        let job = match action {
+            // It may wait, so it's for one game, whoever asks.
+            GameAction::SelectHotbarSlot { slot } => {
+                Err((slot, game.unwrap_or_else(|| self.inner.games.now())))
+            }
+            // Its job is posted right here, as every call's is.
+            action => Ok(self.call_in(game, move |client| {
+                if finite {
+                    actions::perform(client, action)
+                } else {
+                    Ok(())
+                }
+            })),
+        };
+        async move {
+            match job {
+                Ok(job) => job.await,
+                Err((slot, game)) => self.select(slot, game).await,
+            }
+        }
+    }
+
     /// Locks the stop signal, poison-tolerantly: it holds a plain value.
     fn lock_stop(&self) -> MutexGuard<'_, Option<oneshot::Sender<()>>> {
         self.inner
@@ -196,23 +362,31 @@ impl McSession {
 
 impl SessionHandle for McSession {
     /// Skips an action with a non-finite angle and logs it, as a safety net
-    /// behind mode validation (ADR-0010).
+    /// behind mode validation (ADR-0010). A hotbar slot waits behind the texts
+    /// before it (`McSession::select`).
     fn perform(&self, action: GameAction) -> impl Future<Output = Result<(), SessionError>> + Send {
-        let finite = actions::has_finite_angles(&action);
-        if !finite {
-            warn!(
-                bot_id = %self.inner.bot_id,
-                ?action,
-                "skipped a game action with a non-finite angle; mode validation should have refused it"
-            );
-        }
-        self.call(move |client| {
-            if finite {
-                actions::perform(client, action)
-            } else {
-                Ok(())
-            }
-        })
+        self.act(None, action)
+    }
+
+    /// Asked again on the host thread, right before the action (`call_in`).
+    fn perform_in(
+        &self,
+        game: Game,
+        action: GameAction,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.act(Some(game), action)
+    }
+
+    fn game(&self) -> Game {
+        self.inner.games.now()
+    }
+
+    fn send_chat(
+        &self,
+        message: ChatMessage,
+        meant: Option<HotbarSlot>,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.send_chat_in(self.game(), message, meant)
     }
 
     /// A chat message on a server that enforces secure chat waits for
@@ -222,47 +396,112 @@ impl SessionHandle for McSession {
     /// send it unsigned, and the server would drop it (ADR-0011). A command
     /// with a message argument, by the server's command tree, fails the same
     /// way there at once, since azalea signs no command (ADR-0020, S2).
-    /// Other commands and offline accounts never wait.
-    fn send_chat(
+    /// Other commands and offline accounts never wait for signing.
+    ///
+    /// Any text waits for the server's reply to what the bot did in a screen
+    /// before it, at most a second: a server may run a command ahead of the
+    /// bot's close or click (ADR-0036, R1; Plan.md P18.33). The wait is the
+    /// caller's, never the host thread's, and every check is made again in
+    /// the job that sends.
+    ///
+    /// It waits as long for the server's word that it has read which hotbar
+    /// slot the fleet selected, and fails with
+    /// [`SessionError::SlotUnconfirmed`] if that doesn't come, and with
+    /// [`SessionError::AnotherSlot`] if the bot has another slot selected than
+    /// `meant`, once the fleet selected one: nothing was sent then, since a
+    /// command is run with the item in the hand (P18.36).
+    ///
+    /// Wherever it waited, here or on its way here, it's for `game`, the server
+    /// the bot was on as it was asked for: as soon as a proxy begins to move the
+    /// bot, it's [`SessionError::NotInWorld`] and never sent to the next server
+    /// (P18.37). That holds for the wait for its signature too, however long the
+    /// signing takes.
+    fn send_chat_in(
         &self,
+        game: Game,
         message: ChatMessage,
+        meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
         let session = self.clone();
         async move {
+            // No timeout of its own: what holds it has one ([`Self::select`]).
+            let _turn = session.inner.order.read().await;
             // azalea sends text starting with `/` as a command, never signed
             // (ADR-0008 §7): only plain chat waits for signing.
             let timeout = session.inner.chat_signing_timeout;
             if !message.is_command() && session.inner.control.phase() == Phase::Joined {
                 let mut signing = session.inner.signing.clone();
-                let ready = signing::signed_chat_ready(&mut signing, timeout).await;
+                let games = &session.inner.games;
+                let over = || games.now() != game;
+                let ready = signing::signed_chat_ready(&mut signing, over, timeout).await;
                 if ready == Err(SessionError::ChatUnavailable) {
                     session.chat_unavailable();
                 }
                 ready?;
             }
-            let signing = session.inner.signing.clone();
-            let commands = session.inner.commands.clone();
-            // `ChatMessage` already keeps to azalea's limits, so nothing is
-            // dropped or cut silently. The text is only queued for the next
-            // tick, which can't fail.
-            let sent = session
-                .call(move |client| {
-                    // Decided on the host thread, right before the message is
-                    // queued, so neither unsigned chat nor a command whose
-                    // message needs a signature ever slips out. A refusal
-                    // names the kind decided here, so its warning has the
-                    // right words (PR #59's review).
-                    let decided = sendable(&signing, &commands, &message, timeout);
-                    if decided.is_ok() {
-                        client.chat(message.as_str());
+            let patience = session.inner.reply_patience;
+            // From when it first had to wait, so that whatever it asked the
+            // server by then has been open for the whole patience at the end.
+            let mut deadline = None;
+            loop {
+                let signing = session.inner.signing.clone();
+                let commands = session.inner.commands.clone();
+                let message = message.clone();
+                let turn = Turn {
+                    may_wait: deadline.is_none_or(|deadline| Instant::now() < deadline),
+                    meant,
+                    patience,
+                };
+                // `ChatMessage` already keeps to azalea's limits, so nothing
+                // is dropped or cut silently.
+                let chatted = session
+                    .call_in(Some(game), move |client| {
+                        // Decided on the host thread, right before the
+                        // message goes out, so neither unsigned chat nor a
+                        // command whose message needs a signature ever slips
+                        // out, nor anything while the server doesn't have the
+                        // bot in the game (P18.33). A refusal names the kind
+                        // decided here, so its warning has the right words
+                        // (PR #59's review).
+                        actions::chat(client, message.as_str(), turn, || {
+                            sendable(&signing, &commands, &message, timeout)
+                        })
+                    })
+                    .await?;
+                match chatted {
+                    Chatted::Sent(unproven) => {
+                        if let Some(why) = unproven {
+                            session.slot_unproven(why);
+                        }
+                        return Ok(());
                     }
-                    Ok(decided)
-                })
-                .await?;
-            sent.map_err(|kind| {
-                session.unavailable(kind);
-                SessionError::ChatUnavailable
-            })
+                    Chatted::Refused(kind) => {
+                        session.unavailable(kind);
+                        return Err(SessionError::ChatUnavailable);
+                    }
+                    Chatted::Unsure(why) => {
+                        session.slot_unsure(why);
+                        return Err(match why {
+                            Unsure::Unread => SessionError::SlotUnconfirmed,
+                            Unsure::AnotherSlot => SessionError::AnotherSlot,
+                        });
+                    }
+                    // A reply, the deadline, or the session's end: whichever
+                    // it is, the job says what's next. The one deadline
+                    // bounds the loop, however many replies come.
+                    Chatted::Held(mut reply) => {
+                        debug!(
+                            bot_id = %session.inner.bot_id,
+                            "a chat line waits until the server has read what the bot did before it"
+                        );
+                        let until = *deadline.get_or_insert_with(|| {
+                            let now = Instant::now();
+                            now.checked_add(patience).unwrap_or(now)
+                        });
+                        let _ = time::timeout_at(until, reply.changed()).await;
+                    }
+                }
+            }
         }
     }
 
@@ -270,12 +509,30 @@ impl SessionHandle for McSession {
         self.call(script::observe)
     }
 
-    /// Nothing is known yet: the reader is P18.7's group B.
+    /// A bot that isn't in a world has none, which is an answer.
     fn facts(
         &self,
-        _parts: LiveParts,
+        parts: LiveParts,
     ) -> impl Future<Output = Result<LiveFacts, SessionError>> + Send {
-        core::future::ready(Ok(LiveFacts::new()))
+        let known =
+            self.call(move |client| Ok(live::read(&client.ecs.read(), client.entity, parts)));
+        async move {
+            match known.await {
+                Err(SessionError::NotInWorld) => Ok(LiveFacts::new()),
+                answer => answer,
+            }
+        }
+    }
+
+    /// A bot that isn't in a world knows of none, which is an answer.
+    fn sidebar(&self) -> impl Future<Output = Result<Sidebar, SessionError>> + Send {
+        let known = self.call(move |client| Ok(hud::read(&client.ecs.read(), client.entity)));
+        async move {
+            match known.await {
+                Err(SessionError::NotInWorld) => Ok(Sidebar::not_known()),
+                answer => answer,
+            }
+        }
     }
 
     fn set_guards(&self, guards: Guards) -> impl Future<Output = Result<(), SessionError>> + Send {
@@ -284,11 +541,18 @@ impl SessionHandle for McSession {
 
     /// Decided on the host thread, against the screen and the sign
     /// editor as they are at the moment of sending (ADR-0050, ADR-0051).
+    ///
+    /// Each command but one names a screen or an editor, which ends with its
+    /// server. The bot's own inventory is there on every server, so it opens in the
+    /// game it's asked for in alone (P18.37).
     fn menu(&self, command: MenuCommand) -> impl Future<Output = Result<(), MenuError>> + Send {
         let session = self.clone();
+        let game = (command == MenuCommand::OpenInventory).then(|| self.game());
         async move {
             session
-                .call(move |client| Ok(crate::menu::command(client, command)))
+                .call_in(game, move |client| {
+                    Ok(crate::menu::command(client, command))
+                })
                 .await?
         }
     }
@@ -296,7 +560,7 @@ impl SessionHandle for McSession {
     fn respawn(&self) -> impl Future<Output = Result<(), SessionError>> + Send {
         let control = self.inner.control.clone();
         self.call(move |client| {
-            actions::respawn(client);
+            actions::respawn(client)?;
             // In the same job: a server that respawned the bot by itself
             // left the removal and the load behind already, so no load will
             // follow to confirm it (ADR-0020, S22, S27).
@@ -338,7 +602,7 @@ impl SessionHandle for McSession {
 
 /// Whether `message` can go out now, given the session's `signing` and the
 /// server's `commands` with a message argument: the host job's last check,
-/// right before azalea queues it.
+/// right before azalea sends it.
 fn sendable(
     signing: &watch::Receiver<SigningState>,
     commands: &watch::Receiver<MessageCommands>,

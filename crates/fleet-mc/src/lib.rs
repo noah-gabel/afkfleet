@@ -47,7 +47,11 @@ mod command_tree;
 mod config;
 mod connector;
 mod events;
+#[cfg(any(test, feature = "fuzzing"))]
+pub mod fuzzing;
 mod host;
+mod hud;
+mod live;
 mod menu;
 mod riding;
 mod script;
@@ -60,4 +64,3 @@ pub use config::McConfig;
 pub use connector::{AzaleaConnector, McSession};
 pub use events::McEvents;
 pub use host::{HostThread, JobError, McHostPool, ShutdownOutcome, SpawnError};
-pub use unread::PACKET_READER_TARGET;

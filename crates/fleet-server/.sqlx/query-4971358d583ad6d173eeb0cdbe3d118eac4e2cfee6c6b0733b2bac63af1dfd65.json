@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE mc_accounts SET mc_name = ? WHERE id = ? AND mc_name = ? AND edition = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "4971358d583ad6d173eeb0cdbe3d118eac4e2cfee6c6b0733b2bac63af1dfd65"
+}

@@ -6,32 +6,34 @@ The data and the actions the app's interface can build on, with their types and 
 - **A type's name is its generated TypeScript type** in `packages/ui/src/generated/`, written by `just gen` from the Rust type of the same name in `fleet-api-types`. The interface never writes one by hand.
 - **"Needs"** is the least right a person must hold on the bot's account: View, Control or Manage (Plan.md §7.3). A bot a person may not view doesn't exist for them: every route answers 404 for it, and no event names it.
 - **Every text that comes from a Minecraft server** (chat, an item's name and lore, a kick's reason) is cleaned and bounded before it reaches the interface, and is shown as plain text, never as markup.
-- **A value that isn't known is left out.** The interface shows a placeholder for it, never a 0.
+- **A value that isn't known is left out.** The interface shows a placeholder for it, never a 0. A slot of a bot's live inventory says so itself, and is shown as "Reading one slot" below says.
 - **"Built"** says how far a thing is: *contract* (its types and limits are fixed and tested, nothing sends it yet), *server* (the API answers), *app* (the interface can call it).
 
 ## A bot's live facts
-Health and hunger, where a bot stands, and what it carries, while a page shows them ([ADR-0063](adr/0063-a-bots-live-facts.md); Plan.md P18.7). **Built: contract.** The agent's side, the server's side and the app's command come in P18.7's groups B to D.
+Health and hunger, where a bot stands, and what it carries, while a page shows them ([ADR-0063](adr/0063-a-bots-live-facts.md); Plan.md P18.7). **Built: app.** `ApiClient.watchFacts`, through the desktop command `watch_facts`; a screen uses `useLiveFacts` (below, "In the interface"). The server answers and the agents tell the facts.
 
 ### The watch
 | | |
 |---|---|
 | **Action** | `PUT /api/v1/events/watch` with a `WatchRequest`; the answer is a `WatchResponse` |
-| **Needs** | View on every bot named. One the person can't see is 404 for the whole request |
+| **Needs** | View on every bot named, and **Manage** on the one named with `place`. A bot the person can't see at all is 404 for the whole request. After that, `place` for a bot they see but don't manage is 403 for the whole request |
 | **What it does** | Sets the session's whole watch: the bots named, each with its parts. A bot left out is no longer watched; `{"bots": []}` ends the watch |
+| **How often** | 60 watches a minute for one person, over all their sessions. 60 is the default: whoever hosts the server can set it from 6 to 600 (`facts_watches_per_user_per_min`). Each also counts as one of the person's requests, like any other. Past either limit it's 429 with `Retry-After`; the watch before it runs on until its lease ends |
+| **How many sessions** | At most 10 of a person's sessions may watch at once. One more is 429 |
 | **How long it lasts** | `expires_in` seconds, at most 30. The page sends the same request again while it shows the facts (every 10 seconds is the intended pace). A watch nobody renews ends by itself |
 | **Limits** | At most 256 bots. Each bot once, with one to three parts, each once. `place` or `inventory` for **at most one bot**: the one a page is open on. Breaking one is 422 at `bots`. A person may see more than 256 bots: a page watches the ones on screen |
-| **A refused request** | It changes nothing: the watch before it runs on until its lease ends. **On 404** a bot it named is gone for the person, and the answer doesn't say which: read the bots list again and send the watch without the missing ones |
+| **A refused request** | It changes nothing: the watch before it runs on until its lease ends. **On 404** a bot it named is gone for the person, and the answer doesn't say which: read the bots list again and send the watch without the missing ones. **On 403** they don't manage the bot named with `place`: send the watch without that part |
 | **One request at a time** | Wait for the answer before you send the next |
-| **The answer** | Each bot in the request's order as a `WatchedBot`: its `status` and its `facts` **as they're known now, whole.** What `facts` leaves out isn't known |
-| **`status`** | `watching`: its facts come while it's in a world on a live agent, and from then on if it isn't yet. `agent_too_old`: its agent can't send facts and needs the next release; nothing comes. A newer server may send another value: treat it as "nothing comes" |
+| **The answer** | Each bot in the request's order as a `WatchedBot`: its `status` and its `facts` **as they're known now, whole.** What `facts` leaves out isn't known; of the inventory it names all 41 slots, or nothing when nothing of it is known |
+| **`status`** | `watching`: its facts come while it's in a world on a live agent, and from then on if it isn't yet. `agent_too_old`: its agent can't send facts and needs an update; nothing comes. A newer server may send another value: treat it as "nothing comes" |
 
 The parts (`FactsPart`):
 
-| Part | What it holds | Meant for |
-|---|---|---|
-| `vitals` | Health and hunger | Many bots at once: the overview's cards |
-| `place` | Position, where the bot looks, the dimension | The one bot a page is open on |
-| `inventory` | The bot's own 41 slots and the hotbar slot in its hand | The one bot a page is open on |
+| Part | What it holds | Needs | Meant for |
+|---|---|---|---|
+| `vitals` | Health and hunger | View | Many bots at once: the overview's cards |
+| `place` | Position, where the bot looks, the dimension | **Manage:** coordinates tell where a base is | The one bot a page is open on |
+| `inventory` | The bot's own 41 slots and the hotbar slot in its hand | View | The one bot a page is open on |
 
 ### The facts (`BotFacts`)
 | Field | Type | Says |
@@ -43,28 +45,78 @@ The parts (`FactsPart`):
 | `place.yaw`, `place.pitch` | number | Where it looks, in degrees, as the server counts them |
 | `place.dimension` | text, at most 128 characters | The dimension's identifier, such as `minecraft:the_nether` |
 | `held` | integer, 0 to 8 | The hotbar slot in the bot's hand. Its item is slot `36 + held` |
-| `slots[]` | `BotFactsSlot` | Each slot it names, as it is now. A slot neither the answer nor a frame named isn't known, which is not the same as empty |
+| `slots[]` | `BotFactsSlot` | Each slot it names, as it is now: an item, empty or not known. A slot neither the answer nor a frame named isn't known, which is not the same as empty |
 | `slots[].slot` | integer, 5 to 45 | 5 to 8 the armor from the head down, 9 to 35 the main rows, 36 to 44 the hotbar, 45 the offhand: the numbers a script and `GET /bots/{id}/screen` use |
-| `slots[].item` | `BotScreenItem` | What the slot holds: its identifier, count, name, lore, a potion's kind, its enchantments and the uses it has left. Left out for an empty slot |
+| `slots[].item` | `BotScreenItem` | What the slot holds: its identifier, count, name, lore, a potion's kind, its enchantments and the uses it has left. Left out for an empty slot, and for one that isn't known |
 | `slots[].max_durability` | integer, at least 1 | The uses the item has when new, for an item that wears. With the item's `durability` it says how worn it is. The `durability` may be larger than it |
-| `forgotten[]` | `FactsPart` | In an event only: the parts that are no longer known |
+| `slots[].unknown` | `true`, or left out | What the slot holds isn't known now, which is not the same as empty |
+| `forgotten[]` | `FactsPart` | In an event: the parts nothing is known of any more. An answer may name the watched parts nothing is known of, which it leaves out as well |
+
+**Reading one slot,** in this order:
+1. **`unknown: true`: what it holds isn't known.**
+   - The slot keeps showing what the page last showed in it: its item, or an empty slot where it was last known as empty. So nothing blinks when a bot opens a container.
+   - After more than 10 seconds of not being known, it is shown slightly faded.
+   - A slot is never shown as empty because it stopped being known. A slot the page never knew shows a placeholder.
+2. **Else with an `item`: it holds that.**
+3. **Else it's empty.**
+
+**While the bot has a chest or another container open, its armor and its offhand are not known: show them as point 1 says, never as empty.** A server says nothing of those five slots until the container closes, and a bot that sells or stores can open one every few seconds.
+
+**When else something isn't known,** so a page can plan for it (ADR-0063, B2 to B5):
+
+| When | What isn't known | Until |
+|---|---|---|
+| The bot enters a world, respawns or changes dimension | Everything, each part by itself | The server says it again, usually within the same second |
+| A proxy moves the bot to another server | Everything | The new server says it |
+| The bot used the drop key before its server heard that it's ready: right after it entered a world, respawned or changed dimension, and after a proxy moved it until its next respawn (Plan.md P18.29 ends the last) | The slot it dropped from | The server says it again. For a bot that stands still, that can take hours |
+| The server sent something about a slot or the health that the bot couldn't read | That slot, or all of them; the health and hunger | The server says it again. For a slot of a bot that stands still, that can take hours |
+| The server moved the bot with a message the bot couldn't read | The position | The bot's next world |
+| The bot clicked in a screen and the server never answered that click, or the bot closed the screen before the answer | The slots that click changed | The server says them again |
+| The bot's agent has more chat waiting than its link carries | Nothing: the facts come late, and the page keeps the last ones | The chat went out |
+
+**A count can be wrong without being marked,** in one case: the bot dropped from a stack with the drop key while the server did something else with that slot (it told the slot, the bot placed a block from it, a plugin selected another slot or made the bot a spectator). The count is then off by what was dropped until the server says the slot again (ADR-0063, the amendment of 2026-12-25). A vanilla client shows the same.
 
 ### The events
 While a session watches, its events socket gets `bot_facts` frames (`EventMessage` with `bot_id` and `facts`).
 
 - **A frame carries values, never steps:** the value each changed thing has now.
 - **First the answer, then the frames.** The watch's answer is what the page shows. Frames that arrive after the request was sent are applied on top of it, in the order they come, as with everything fetched beside the events socket. After `resync`, send the watch again and take its answer.
-- **`vitals`, `place`, `held` and each slot are each one value, replaced whole.** A frame with `vitals` that leaves out `food` says that food isn't known now, and a slot named without an `item` is empty now. What a frame doesn't name at all didn't change.
-- **`forgotten` names the parts that the bot or the server no longer knows:** the bot left its world, its agent went away, or an update couldn't be kept on its way. Forget them first, then take the frame's values.
+- **`vitals`, `place`, `held` and each slot are each one value, replaced whole.** A frame with `vitals` that leaves out `food` says that food isn't known now, and a slot is read as above. What a frame doesn't name at all didn't change.
+- **`forgotten` names the parts nothing is known of any more:** the bot left its world, its agent went away, or an update couldn't be kept on its way. Forget them first, then take the frame's values. A single slot that isn't known any more is named in `slots`, and the rest of the inventory stays.
+- **The one `forgotten` for a reason of rights is `place`:** a person who loses Manage on the bot while they watch is sent `forgotten: ["place"]` for it at once, and no place after it. The rest of their watch goes on.
 - **The server never sends `forgotten` because a watch ended or changed.** Drop what you stopped watching yourself, and ignore a frame for a bot, or a part, that your latest request doesn't name.
 - **No frame names a bot the person may no longer see.** `bot_removed` ends that bot's facts.
 - **How fresh:** a change is on its way within a second. A bot sends at most one message in 250 ms, a piece of a large update included, and what changes meanwhile is merged into what still waits. So a full inventory of items with long names and lore can take a few seconds to arrive.
+- **After the socket reconnects,** the first `bot_facts` frames of each bot the session still watches hold everything known of the parts asked for, and the first of them names in `forgotten` the parts nothing is known of. Send the watch again after every `ready` all the same: a server that restarted knows no lease.
+- **At most one frame a bot every 250 ms on a socket.** The one exception is the frame that says `place` is forgotten because the person lost Manage: it goes out at once, whenever the bot's last frame was. What changes meanwhile is merged into the next one, so a slow connection gets fewer frames with the newest values, never a backlog. An inventory too heavy for one frame comes in several: a plain one in one frame, the heaviest in 41, over about 10 seconds.
+- **After `bot_removed` no `bot_facts` frame of the bot comes,** even when the person is granted it again, until the page sends a watch that names it. The same holds for a `place` after the `forgotten` that a lost right brings: once the person manages the bot again, the page gets it with a new watch. After any other `forgotten` (the bot left its world, say) the part's next values come as frames, with no new watch.
 - **How large:** a frame is at most 64 KiB, so such an inventory arrives as several frames. Apply them in order: the first holds what is forgotten.
+
+### In the interface
+- **A component never sends a watch.** It calls `useLiveFacts(botId, parts)` and gets the bot's `status`, `vitals`, `place`, `held` and `slots` as the page knows them; what isn't known is `null` or not in `slots`. One watcher an app (`app/factsWatcher.ts`) sends the union of what the components on screen want, renews it every 10 seconds, sends it again after every `ready` and `resync`, and ends it when nothing is wanted.
+- **`place` and `inventory` are for one bot at a time.** Where two components want them of different bots, the one that asked last gets them. Past 256 bots, the newest wants are watched.
+- **Ask for `place` only where `botActions(level).place` says so.**
+- **A slot** has `last` (what it last held: an item, or nothing) and `unknownSince`; `isFaded(slot, now)` says when it's shown faded. A slot the page never knew isn't in `slots`.
+- **A refused watch shows nothing by itself:** the last values stay, and it's tried again at the next renewal. Once the last granted watch has run out (`leaseEnds`: `expires_in` after its request was sent), `isLastKnown(known, now)` is true, and the screen says that what it shows is the last known state, until a watch is granted again.
+- **A `status` of `not_served` is the page's own:** the server answers the watch with 404 though it has the bot, so it's older than live facts. Treat it as "nothing comes".
+- **Where a bot stands is in memory only,** never in the query cache or in storage, and it's dropped at the session's end, at `bot_removed`, at its `forgotten` and when the screen is left.
+- **What costs the person's limit:** one open bot page sends 6 watches a minute of the 60 a person has by default, and each page opened and left sends 2.
 
 ### What it isn't for
 - **A server's exact numbers.** A balance on a server's sidebar is rounded by the server; anything that needs the exact amount asks the server by command (P18.11).
 - **What a bot sees in a container.** `GET /api/v1/bots/{id}/screen` reads an open chest or menu on demand.
 - **The world around the bot.** The live view has a stream of its own (P18.9).
+
+## An account's edition
+*Built: server (P18.53, [ADR-0071](adr/0071-the-wire-for-bedrock-accounts.md); P18.56, [ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)). Every account is a Java account until a Bedrock account can be linked (ADR-0067, part E1).*
+
+- **`edition`** is `"java"` or `"bedrock"` (the type `Edition`; more may come, so the interface has a fallback for a value it doesn't know).
+- **Where:** always on `AccountResponse`, `AccountLabel` (so on every bot's account too) and `CreatedOfflineAccountResponse`; on `LinkFlowResponse` once its state is `linked`.
+- **An answer without it** comes from an older server and is a Java account's.
+- **An account's `name`** has up to 32 characters, wherever an account is shown. A Bedrock account's is its gamertag, which may have spaces and a `#`; a Java name keeps its 16 characters without either. So a place that shows a name has room for 32, and never takes one apart.
+- **A bot on a Bedrock account** waits while no live agent has a translator: its status is `unplaced` with `why` `no_translator`, "No agent with a Bedrock translator" in the app. An app that doesn't know the value shows its fallback.
+- **No answer has an Xbox ID.**
+- **Not yet:** choosing the edition at linking. It comes with part E1's next pieces.
 
 ## What existed before this file
 Each area's routes, answers, rights and limits are described in [the developers' guide](development.md#running-the-server) under the heading given, and its types are in `packages/ui/src/generated/`. A row moves into a section of its own, in this file's form, when a group changes it or the design track asks about it.

@@ -1,0 +1,13 @@
+---
+source: crates/fleet-server/tests/account_edition/main.rs
+expression: "added[0]"
+---
+ edition TEXT NOT NULL DEFAULT 'java' CHECK (
+    edition = 'java'
+    OR (
+        edition = 'bedrock'
+        AND kind = 'microsoft'
+        AND substr(mc_uuid, 1, 19) = '00000000-0000-0000-'
+        AND length(mc_name) BETWEEN 1 AND 32
+    )
+),

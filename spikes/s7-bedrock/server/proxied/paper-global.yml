@@ -1,0 +1,10 @@
+# Spike S7: the harness's own settings (harness/paper/server/config/paper-global.yml), and a server
+# that only takes players from the rig's Velocity, as PaperMC's guide sets it up.
+_version: 31
+update-checker:
+  enabled: false
+proxies:
+  velocity:
+    enabled: true
+    # As the proxy's own. The secret comes from its volume at the start (start.sh).
+    online-mode: false

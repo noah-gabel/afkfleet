@@ -124,6 +124,7 @@ export function watched(client: ApiClient, stores: AppStores, events: WatchEvent
     revokeGrant: watch((id, user) => client.revokeGrant(id, user)),
     openVerificationLink: watch(() => client.openVerificationLink()),
     watchEvents: watchLive,
+    watchFacts: watch((request) => client.watchFacts(request)),
     bots: watch((before, limit) => client.bots(before, limit)),
     bot: watch((id) => client.bot(id)),
     modes: watch((before, limit) => client.modes(before, limit)),

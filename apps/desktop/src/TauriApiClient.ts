@@ -70,6 +70,8 @@ import type { UpdateServerSettingsRequest } from "@afkfleet/ui/generated/UpdateS
 import type { UserPage } from "@afkfleet/ui/generated/UserPage";
 import type { UserPatchRequest } from "@afkfleet/ui/generated/UserPatchRequest";
 import type { UserResponse } from "@afkfleet/ui/generated/UserResponse";
+import type { WatchRequest } from "@afkfleet/ui/generated/WatchRequest";
+import type { WatchResponse } from "@afkfleet/ui/generated/WatchResponse";
 import type { WindowTheme } from "@afkfleet/ui/generated/WindowTheme";
 import type { InvokeArgs } from "@tauri-apps/api/core";
 
@@ -406,6 +408,10 @@ export class TauriApiClient implements ApiClient {
 
   appVersion(): Promise<AppVersion> {
     return this.#call("app_version");
+  }
+
+  watchFacts(request: WatchRequest): Promise<WatchResponse> {
+    return this.#call("watch_facts", { request });
   }
 
   async watchEvents(onUpdate: (update: LiveUpdateMessage) => void): Promise<void> {

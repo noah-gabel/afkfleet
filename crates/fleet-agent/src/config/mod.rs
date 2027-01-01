@@ -18,7 +18,9 @@
 //! Secrets never go in this file; Phase 10's keys only name files,
 //! `[control_plane] private_targets` lists the private networks a managed
 //! agent's bots may dial, and `public_targets` says whether they may dial
-//! public addresses.
+//! public addresses. `[translator]` names the translator that speaks Bedrock
+//! for a managed agent's bots; it's read and checked, and nothing uses it yet
+//! (ADR-0067).
 //!
 //! The loader, the generic error types and the `[log]` types come from
 //! fleet-startup (ADR-0015); this module re-exports them under their old
@@ -37,7 +39,7 @@ use fleet_core::mode::{ModeDefinition, ModePreset};
 use fleet_core::net::{PrivateTargets, TargetPolicy};
 use fleet_core::resilience::{CircuitPolicy, RetryPolicy};
 use fleet_core::script::Script;
-use fleet_core::value::{AgentName, McUsername, ServerAddress};
+use fleet_core::value::{AgentName, Host, McUsername, ServerAddress};
 use fleet_mc::McConfig;
 use fleet_runtime::RuntimeConfig;
 use raw::RawConfig;
@@ -82,6 +84,24 @@ pub struct AgentConfig {
     /// the section is absent: then the agent has no metrics listener. An
     /// internal port only: never published beyond the host.
     pub metrics: Option<SocketAddr>,
+    /// The translator for Bedrock bots (`[translator]`). `None` when the
+    /// section is absent: then the agent runs Java bots alone, and a
+    /// standalone agent never has one.
+    pub translator: Option<TranslatorConfig>,
+}
+
+/// `[translator]`: the program that speaks Bedrock for this agent's Bedrock
+/// bots (ADR-0067). It runs beside the agent, on a network the two share.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranslatorConfig {
+    /// The name or the IP address of `address`.
+    pub host: Host,
+    /// The port of `address`, on which it takes the bots' Java connections.
+    /// Never 0.
+    pub port: u16,
+    /// Whether a bot joins only servers that answer over HTTPS. Off, a server
+    /// without TLS is asked over plain HTTP, as the game itself does.
+    pub require_https: bool,
 }
 
 /// Where the agent's bots come from.

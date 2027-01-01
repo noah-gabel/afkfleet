@@ -82,7 +82,12 @@ allow-wildcard-paths = true
 deny = [
     { crate = "openssl-sys", reason = "rustls with aws-lc-rs is the only TLS stack" },
     { crate = "native-tls", reason = "rustls with aws-lc-rs is the only TLS stack" },
-    { crate = "ring", reason = "aws-lc-rs is the only rustls crypto provider (P0.10); an exception needs a `wrappers` entry and an ADR" },
+    # azalea turns on rustls's `ring` feature, so `ring` is compiled into the builds that
+    # contain fleet-mc; no provider of its is ever installed. A wrapper is a crate that
+    # depends on `ring` directly, and those are rustls's own two, which every member
+    # shares: this entry alone would let any member have it. scripts/ring-check.mjs, which
+    # `just deny` runs behind this, holds it to fleet-mc's builds (ADR-0064).
+    { crate = "ring", wrappers = ["rustls", "rustls-webpki"], reason = "aws-lc-rs is the only rustls crypto provider we install; ring enters only through rustls's own crates, for azalea (P0.10, ADR-0064)" },
     # Microsoft accounts go through fleet-server's own adapter, never azalea-auth
     # (ADR-0018). azalea-auth enters only through the azalea crates that depend on it
     # in azalea 0.17.0; an azalea bump that adds one updates this list (ADR-0018).

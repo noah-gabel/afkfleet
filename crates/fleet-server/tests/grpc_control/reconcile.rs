@@ -13,7 +13,7 @@ use chrono::DateTime;
 use fleet_core::agent::AgentStatus;
 use fleet_core::audit::AuditAction;
 use fleet_core::bot::{
-    BotAccount, BotState, DesiredRunState, LastState, Lifecycle, PauseReason, ShownState,
+    BotAccount, BotState, DesiredRunState, Hangs, LastState, Lifecycle, PauseReason, ShownState,
     StickyState, UnplacedWhy, UnreadKicks,
 };
 use fleet_core::disconnect::ConflictKind;
@@ -46,6 +46,7 @@ fn online() -> BotState {
         since: DateTime::from_timestamp_millis(1_790_000_000_000).unwrap(),
         attempt: NonZeroU32::MIN,
         unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
     }
 }
 

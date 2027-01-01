@@ -6,7 +6,8 @@ import type { FactsPart } from "./FactsPart";
  */
 export type WatchBotRequest = { 
 /**
- * The bot: one the caller may see.
+ * The bot: one the caller may see, and manage if `parts` names
+ * `place`.
  */
 bot_id: string, 
 /**

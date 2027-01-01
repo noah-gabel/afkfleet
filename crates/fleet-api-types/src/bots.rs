@@ -205,6 +205,8 @@ pub enum BotStateReason {
     /// Failed: the server kicked it several times in a row, and the bot
     /// couldn't read why.
     KickUnread,
+    /// Failed: its connection stopped answering several times within an hour.
+    ConnectionHung,
 }
 
 impl OpenEnum for BotStateReason {
@@ -219,6 +221,7 @@ impl OpenEnum for BotStateReason {
         Self::SessionDenied,
         Self::CrashLoop,
         Self::KickUnread,
+        Self::ConnectionHung,
     ];
 
     fn as_str(self) -> &'static str {
@@ -233,6 +236,7 @@ impl OpenEnum for BotStateReason {
             Self::SessionDenied => "session_denied",
             Self::CrashLoop => "crash_loop",
             Self::KickUnread => "kick_unread",
+            Self::ConnectionHung => "connection_hung",
         }
     }
 }
@@ -256,6 +260,7 @@ impl BotStateReason {
             LastState::Failed(FailReason::SessionDenied) => Self::SessionDenied,
             LastState::Failed(FailReason::CrashLoop) => Self::CrashLoop,
             LastState::Failed(FailReason::KickUnread) => Self::KickUnread,
+            LastState::Failed(FailReason::ConnectionHung) => Self::ConnectionHung,
             LastState::Stopped
             | LastState::AwaitingSession
             | LastState::Connecting
@@ -291,6 +296,9 @@ pub enum UnplacedReason {
     /// It may run, and its mode is a script that every live agent is too
     /// old to run: an agent must be updated (ADR-0036, D13).
     AgentTooOld,
+    /// It may run, and plays a Bedrock account, for which no live agent has
+    /// a translator (ADR-0071).
+    NoTranslator,
 }
 
 impl OpenEnum for UnplacedReason {
@@ -304,6 +312,7 @@ impl OpenEnum for UnplacedReason {
         Self::OfflineNotAllowed,
         Self::AwaitingAgent,
         Self::AgentTooOld,
+        Self::NoTranslator,
     ];
 
     fn as_str(self) -> &'static str {
@@ -317,6 +326,7 @@ impl OpenEnum for UnplacedReason {
             Self::OfflineNotAllowed => "offline_not_allowed",
             Self::AwaitingAgent => "awaiting_agent",
             Self::AgentTooOld => "agent_too_old",
+            Self::NoTranslator => "no_translator",
         }
     }
 }
@@ -335,6 +345,7 @@ impl From<UnplacedWhy> for UnplacedReason {
             },
             UnplacedWhy::AwaitingAgent => Self::AwaitingAgent,
             UnplacedWhy::AwaitingNewerAgent => Self::AgentTooOld,
+            UnplacedWhy::AwaitingTranslator => Self::NoTranslator,
         }
     }
 }
@@ -917,6 +928,10 @@ mod tests {
             UnplacedReason::from(UnplacedWhy::AwaitingNewerAgent).as_str(),
             "agent_too_old"
         );
+        assert_eq!(
+            UnplacedReason::from(UnplacedWhy::AwaitingTranslator).as_str(),
+            "no_translator"
+        );
     }
 
     #[rstest]
@@ -1025,6 +1040,7 @@ mod tests {
                 "id": "018bcfe5-6800-7101-8101-010101010101",
                 "name": "AfkBot1",
                 "kind": "microsoft",
+                "edition": "bedrock",
                 "status": "active",
                 "level": "manage",
                 "leavable": false,
@@ -1059,6 +1075,7 @@ mod tests {
                 "id": "018bcfe5-6800-7101-8101-010101010101",
                 "name": "AfkBot1",
                 "kind": "offline",
+                "edition": "java",
                 "status": "active",
                 "level": "view",
                 "leavable": true

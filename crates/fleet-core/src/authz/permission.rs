@@ -19,6 +19,12 @@ pub enum Permission {
     /// See a bot and its account: status, settings, chat history and live
     /// events (View).
     ViewBot,
+    /// See where a bot is: its position, where it looks and its dimension, the
+    /// `place` of its live facts (Manage; the user's decision, ADR-0063, F6).
+    /// Coordinates tell where a base is, and a server's own name for a
+    /// dimension can name the server. Its other live facts need
+    /// [`Permission::ViewBot`].
+    ViewBotPlace,
     /// Start, stop, restart, reset or resume a bot (Control).
     ControlBot,
     /// Send a chat message or command through the bot (Control; Manage for a

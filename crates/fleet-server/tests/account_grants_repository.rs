@@ -17,7 +17,7 @@ use fleet_core::account::AccountStatus;
 use fleet_core::audit::{AuditAction, AuditOutcome};
 use fleet_core::authz::{GrantLevel, Role};
 use fleet_core::id::{AccountId, UserId};
-use fleet_core::value::Username;
+use fleet_core::value::{Gamertag, McUsername, Username, Xuid};
 use fleet_server::infra::sqlite::{Database, DatabaseOptions};
 use fleet_server::ports::accounts::{AccountCredential, McAccount};
 use fleet_server::ports::audit::NewAuditEntry;
@@ -78,7 +78,7 @@ async fn add_account(db: &Database, owner: UserId, n: u8) -> AccountId {
     let account = McAccount {
         id: AccountId::new_v7(at(T0 + i64::from(n)), [n; 10]).unwrap(),
         owner,
-        name: format!("OffBot{n}").parse().unwrap(),
+        name: format!("OffBot{n}").parse::<McUsername>().unwrap().into(),
         created_at: at(T0),
         credential: AccountCredential::Offline,
     };
@@ -328,6 +328,47 @@ async fn the_grants_a_user_holds_page_newest_account_first_with_owner_and_grante
     assert_eq!(newest.grant.granted_by, c.other);
     assert_eq!(newest.granted_by_name.as_str(), "user3");
     assert!(first.iter().all(|g| g.grant.user == c.friend));
+}
+
+/// A shared Bedrock account is named by its gamertag, whichever form it has.
+#[sqlx::test(migrations = false)]
+async fn a_held_grant_names_a_bedrock_account_by_its_gamertag(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let c = cast(options).await;
+    let name = Gamertag::try_from("Afk Bot#1234").unwrap();
+    let bedrock = McAccount {
+        id: AccountId::new_v7(at(T0 + 2), [2; 10]).unwrap(),
+        owner: c.owner,
+        name: name.clone().into(),
+        created_at: at(T0),
+        credential: AccountCredential::Bedrock {
+            xuid: Xuid::try_from(2_535_285_000_000_001).unwrap(),
+            sign_in_envelope: vec![1; 61],
+            status: AccountStatus::Active,
+        },
+    };
+    let mut tx = c.db.write().await.unwrap();
+    tx.accounts().insert(&bedrock).await.unwrap();
+    tx.commit(setup_entry()).await.unwrap();
+    for account in [c.account, bedrock.id] {
+        insert(&c.db, &grant(account, c.friend, GrantLevel::View, c.owner))
+            .await
+            .unwrap();
+    }
+
+    let held =
+        c.db.grants()
+            .held_by(c.friend, page_of_accounts(None, 5))
+            .await
+            .unwrap();
+
+    let names: Vec<_> = held.into_iter().map(|held| held.account_name).collect();
+    assert_eq!(
+        names,
+        [name.into(), "OffBot1".parse::<McUsername>().unwrap().into()]
+    );
 }
 
 fn page_of_accounts(before: Option<AccountId>, limit: u32) -> Page<AccountId> {
@@ -642,7 +683,7 @@ async fn a_grant_on_a_pending_or_refused_account_is_stored_like_any_other(
     let pending = McAccount {
         id: AccountId::new_v7(at(T0 + 9), [9; 10]).unwrap(),
         owner: c.owner,
-        name: "AfkBot1".parse().unwrap(),
+        name: "AfkBot1".parse::<McUsername>().unwrap().into(),
         created_at: at(T0),
         credential: AccountCredential::Microsoft {
             uuid: "069a79f4-44e9-4726-a5be-fca90e38aaf5".parse().unwrap(),

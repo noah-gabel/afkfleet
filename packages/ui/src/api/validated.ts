@@ -94,6 +94,7 @@ export function validated(client: ApiClient): ApiClient {
     openVerificationLink: () => client.openVerificationLink(),
     // No input: the callback is the UI's own.
     watchEvents: (onUpdate) => client.watchEvents(onUpdate),
+    watchFacts: async (request) => client.watchFacts(check(schemas.watchRequest, request)),
     bots: async (before, limit) => {
       checkPage(before, limit);
       return client.bots(before, limit);

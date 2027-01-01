@@ -5,7 +5,8 @@ import type { BotScreenItem } from "@afkfleet/ui/generated/BotScreenItem";
 import type { BotScreenResponse } from "@afkfleet/ui/generated/BotScreenResponse";
 import type { BotScreenSlot } from "@afkfleet/ui/generated/BotScreenSlot";
 
-const POTION: BotScreenItem = {
+/** The auction house's listing. */
+export const POTION: BotScreenItem = {
   id: "minecraft:potion",
   count: 1,
   name: "Potion of the Turtle Master",
@@ -15,7 +16,8 @@ const POTION: BotScreenItem = {
   stored_enchantments: [],
 };
 
-const SWORD: BotScreenItem = {
+/** The bot's sword. */
+export const SWORD: BotScreenItem = {
   id: "minecraft:diamond_sword",
   count: 1,
   name: "Diamond Sword",
@@ -28,7 +30,8 @@ const SWORD: BotScreenItem = {
   durability: 1500,
 };
 
-const PAPER: BotScreenItem = {
+/** The bot's paper. */
+export const PAPER: BotScreenItem = {
   id: "minecraft:paper",
   count: 12,
   name: "Paper",

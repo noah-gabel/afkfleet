@@ -19,33 +19,54 @@ impl Server {
         command: &str,
         check: impl Fn(&str) -> bool,
     ) -> String {
+        (self.answers(command, check).await)
+            .unwrap_or_else(|last| panic!("{}", never_answered(what, command, &last)))
+    }
+
+    /// [`eventually`](Self::eventually), for a scene that has more to say of a
+    /// failure: the last output is the error then.
+    pub(crate) async fn answers(
+        &self,
+        command: &str,
+        check: impl Fn(&str) -> bool,
+    ) -> Result<String, String> {
         let deadline = Instant::now() + WITHIN;
         loop {
             let output = self.rcon(command).await;
             if check(&output) {
-                return output;
+                return Ok(output);
             }
-            assert!(
-                Instant::now() < deadline,
-                "{what}: `{command}` still answered {output:?} after {WITHIN:?}"
-            );
+            if Instant::now() >= deadline {
+                return Err(output);
+            }
         }
     }
 
-    /// Waits until the server sees `name` looking at `yaw` and `pitch`,
-    /// within half a degree: azalea rounds a look to the mouse's steps.
+    /// Waits until the server sees `name` looking at `yaw` and `pitch`, as
+    /// [`looks`] says.
     pub(crate) async fn sees_rotation(&self, name: &str, yaw: f32, pitch: f32) {
         self.eventually(
             &format!("{name} looking at ({yaw}, {pitch})"),
             &format!("data get entity {name} Rotation"),
-            |output| match data_floats(output).as_slice() {
-                [actual_yaw, actual_pitch] => {
-                    angle_distance(*actual_yaw, yaw) < 0.5 && (actual_pitch - pitch).abs() < 0.5
-                }
-                _ => false,
-            },
+            looks(yaw, pitch),
         )
         .await;
+    }
+}
+
+/// The message of a step whose check never passed.
+pub(crate) fn never_answered(what: &str, command: &str, last: &str) -> String {
+    format!("{what}: `{command}` still answered {last:?} after {WITHIN:?}")
+}
+
+/// Whether a `Rotation` answer is `yaw` and `pitch`, within half a degree:
+/// azalea rounds a look to the mouse's steps.
+pub(crate) fn looks(yaw: f32, pitch: f32) -> impl Fn(&str) -> bool {
+    move |output| match data_floats(output).as_slice() {
+        [actual_yaw, actual_pitch] => {
+            angle_distance(*actual_yaw, yaw) < 0.5 && (actual_pitch - pitch).abs() < 0.5
+        }
+        _ => false,
     }
 }
 

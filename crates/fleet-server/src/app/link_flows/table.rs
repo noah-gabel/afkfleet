@@ -341,6 +341,7 @@ mod tests {
 
     use fleet_core::account::{AccountStatus, RefusalReason};
     use fleet_core::id::AccountId;
+    use fleet_core::value::McUsername;
     use fleet_testkit::system::ManualClock;
 
     use super::*;
@@ -564,7 +565,7 @@ mod tests {
         let linked = LinkFlowStatus::Linked {
             account: AccountId::new_v7(at(T0), [9; 10]).unwrap(),
             status: AccountStatus::Pending,
-            name: "AfkBot1".parse().unwrap(),
+            name: "AfkBot1".parse::<McUsername>().unwrap().into(),
         };
 
         flows.end(user(1), flow_id(1), linked.clone());

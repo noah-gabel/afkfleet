@@ -29,20 +29,19 @@
 //! failure ends the flow `failed` with one `error` line.
 
 use chrono::{DateTime, Utc};
-use fleet_core::account::{
-    AccountKind, AccountStatus, RefusalReason, new_link_status, over_quota, relinkable,
-};
+use fleet_core::account::{AccountKind, AccountStatus, RefusalReason, new_link_status, over_quota};
 use fleet_core::audit::{AuditAction, AuditError, AuditMetadata, AuditOutcome, AuditTarget};
 use fleet_core::authz::{Permission, authorize};
 use fleet_core::id::{AccountId, BotId};
 use fleet_core::mode::ModePreset;
 use fleet_core::system::mint;
+use fleet_core::value::AccountName;
 use tracing::{error, info, warn};
 
 use super::poller::{Retries, Running, Target, pause};
-use super::{Inner, LinkFlowStatus};
+use super::{Inner, LinkFlowStatus, takes};
 use crate::app::users::recheck;
-use crate::ports::accounts::{AccountCredential, InsertAccountError, McAccount};
+use crate::ports::accounts::{AccountCredential, InsertAccountError, McAccount, Player};
 use crate::ports::audit::NewAuditEntry;
 use crate::ports::bots::NewBot;
 use crate::ports::msauth::{MinecraftSession, RefreshToken};
@@ -192,7 +191,7 @@ async fn commit(
     let account = McAccount {
         id,
         owner: creator,
-        name: session.name.clone(),
+        name: session.name.clone().into(),
         created_at,
         credential: AccountCredential::Microsoft {
             uuid: session.uuid,
@@ -226,7 +225,7 @@ async fn commit(
     Ok(LinkFlowStatus::Linked {
         account: id,
         status,
-        name: session.name.clone(),
+        name: session.name.clone().into(),
     })
 }
 
@@ -261,7 +260,7 @@ async fn relink(
     // the new one replaces.
     let listed = tx.accounts().listed(id, creator).await?.filter(|listed| {
         authorize(&acting.actor, Permission::RelinkAccount, &listed.context()).is_ok()
-            && relinkable(listed.kind, listed.status)
+            && takes(listed)
     });
     let stored = match listed {
         Some(_) => tx.accounts().find(id).await?,
@@ -277,13 +276,14 @@ async fn relink(
         info!(user_id = %creator, flow_id = %running.id, account_id = %id, "{NOT_RELINKABLE}");
         return Ok(LinkFlowStatus::Failed);
     };
-    if listed.uuid != Some(session.uuid) {
+    if listed.player != Player::Java(session.uuid) {
         tx.commit(mismatch).await?;
         return Ok(LinkFlowStatus::Refused(RefusalReason::ProfileMismatch));
     }
+    let name = AccountName::from(session.name.clone());
     if !tx
         .accounts()
-        .relink(id, &refresh_envelope, sealed, &session.name)
+        .relink(id, &refresh_envelope, sealed, &name)
         .await?
     {
         info!(user_id = %creator, flow_id = %running.id, account_id = %id, "{NOT_RELINKABLE}");
@@ -293,8 +293,8 @@ async fn relink(
     let mut metadata = AuditMetadata::new()
         .id("flow", running.id)?
         .text("previous_status", listed.status.as_str())?
-        .text("name", session.name.as_str())?;
-    if listed.name != session.name {
+        .text("name", name.as_str())?;
+    if listed.name != name {
         metadata = metadata.text("previous_name", listed.name.as_str())?;
     }
     tx.commit(entry(AuditOutcome::Success).metadata(metadata))
@@ -303,7 +303,7 @@ async fn relink(
     Ok(LinkFlowStatus::Linked {
         account: id,
         status: AccountStatus::Active,
-        name: session.name.clone(),
+        name: session.name.clone().into(),
     })
 }
 

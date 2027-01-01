@@ -17,6 +17,7 @@ use fleet_api_types::app::{CA_PEM_MAX_BYTES, SCRIPT_CHECK_MAX_BYTES, SERVER_URL_
 use fleet_api_types::auth::{NEW_PASSWORD_MAX_CHARS, PASSWORD_MAX_CHARS, USERNAME_MAX_CHARS};
 use fleet_api_types::bots::SERVER_ADDRESS_MAX_CHARS;
 use fleet_api_types::chat::CHAT_MESSAGE_MAX_UNITS;
+use fleet_api_types::facts::{WATCH_MAX_BOTS, WATCH_MAX_CLOSE};
 use fleet_api_types::ids::ID_CHARS;
 use fleet_api_types::mfa::{CODE_MAX_CHARS, TOKEN_MAX_CHARS};
 use fleet_api_types::modes::{MODE_MAX_STEPS, MODE_NAME_MAX_CHARS};
@@ -52,6 +53,8 @@ fn expected() -> BTreeMap<&'static str, u64> {
         ("SCRIPT_MAX_PATTERNS", usize(ChatPatterns::MAX_PATTERNS)),
         ("SCRIPT_MAX_SIGNS", usize(Script::MAX_SIGNS)),
         ("SCRIPT_MAX_CAPTURES", usize(ChatPattern::MAX_CAPTURES)),
+        ("WATCH_MAX_BOTS", usize(WATCH_MAX_BOTS)),
+        ("WATCH_MAX_CLOSE", usize(WATCH_MAX_CLOSE)),
         ("STEP_UP_WINDOW_SECS", STEP_UP_WINDOW.as_secs()),
         ("MC_NAME_MIN_CHARS", usize(McUsername::MIN_LEN)),
         ("MC_NAME_MAX_CHARS", usize(MC_NAME_MAX_CHARS)),

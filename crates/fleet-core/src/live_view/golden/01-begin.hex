@@ -1,0 +1,14 @@
+# A picture begins, in an overworld, one chunk to every side of chunk 0, 0.
+
+01                                               # kind 1: Begin
+78 56 34 12                                      # picture 0x12345678
+00 00 00 00                                      # place 0
+01                                               # version 1
+# dimension "minecraft:overworld":
+13 6d 69 6e 65 63 72 61 66 74 3a 6f 76 65 72 77 6f 72 6c 64
+07                                               # lowest section -4
+18                                               # 24 sections
+00 00                                            # middle chunk 0, 0
+01                                               # radius 1
+07                                               # lowest section shown -4
+18                                               # 24 sections shown

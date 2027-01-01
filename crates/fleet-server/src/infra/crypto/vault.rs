@@ -617,12 +617,14 @@ mod tests {
         match purpose {
             VaultPurpose::TotpSecret => "totp_secret",
             VaultPurpose::MsRefreshToken => "ms_refresh",
+            VaultPurpose::MsBedrockSignIn => "ms_bedrock",
         }
     }
 
     #[rstest]
     #[case::totp_secret(VaultPurpose::TotpSecret)]
     #[case::ms_refresh(VaultPurpose::MsRefreshToken)]
+    #[case::ms_bedrock(VaultPurpose::MsBedrockSignIn)]
     fn every_purpose_keeps_its_name(#[case] purpose: VaultPurpose) {
         assert_eq!(purpose.name(), pinned_name(purpose));
     }
@@ -630,6 +632,8 @@ mod tests {
     #[rstest]
     #[case::totp_secret_as_refresh_token(VaultPurpose::TotpSecret, VaultPurpose::MsRefreshToken)]
     #[case::refresh_token_as_totp_secret(VaultPurpose::MsRefreshToken, VaultPurpose::TotpSecret)]
+    #[case::bedrock_as_refresh_token(VaultPurpose::MsBedrockSignIn, VaultPurpose::MsRefreshToken)]
+    #[case::refresh_token_as_bedrock(VaultPurpose::MsRefreshToken, VaultPurpose::MsBedrockSignIn)]
     fn a_secret_never_opens_for_another_purpose(
         #[case] sealed_for: VaultPurpose,
         #[case] opened_as: VaultPurpose,

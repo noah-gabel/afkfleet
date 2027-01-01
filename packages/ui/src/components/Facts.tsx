@@ -3,6 +3,7 @@
 // larger name. A fact may lead somewhere, by a link after its value that sits above a card's own
 // link (U116).
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 
 import { ABOVE_LINK } from "./linkedCard";
 
@@ -19,14 +20,22 @@ export interface Fact {
   readonly link?: FactLink;
 }
 
+/** A fact as it's shown: a value that isn't known may be a placeholder instead of a text. */
+export interface ShownFact extends Omit<Fact, "value"> {
+  readonly value: ReactNode;
+}
+
 /** Where the facts show: a card only what matters at a glance (U35, U37). */
 export type Place = "card" | "screen";
 
-/** `facts`, each with its label. */
-export function Facts({ facts, place }: { facts: readonly Fact[]; place: Place }) {
+/**
+ * `facts`, each with its label. The values' column may be narrower than a word: a server's text of
+ * 128 characters without a break breaks there, and never widens what holds it.
+ */
+export function Facts({ facts, place }: { facts: readonly ShownFact[]; place: Place }) {
   const size = place === "card" ? "text-xs" : "text-sm";
   return (
-    <dl className={`grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 ${size}`}>
+    <dl className={`grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 ${size}`}>
       {facts.map((fact) => (
         <div key={fact.term} className="contents">
           <dt className="text-muted-foreground">{fact.term}</dt>

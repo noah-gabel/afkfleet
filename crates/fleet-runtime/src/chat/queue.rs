@@ -1,6 +1,7 @@
 //! [`ChatQueue`]: a bot's outbound chat, and [`ChatDelivery`], the task that
 //! sends it.
 
+use core::convert::Infallible;
 use core::num::NonZeroUsize;
 
 use chrono::{DateTime, Utc};
@@ -9,10 +10,11 @@ use fleet_core::id::BotId;
 use fleet_core::mc::{SessionError, SessionHandle};
 use fleet_core::script::{Ident, SendId};
 use tokio::sync::mpsc::error::TrySendError;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
+use super::order::Meant;
 use super::{ChatBucket, ChatError, ChatFailure, ChatTicket, ChatTickets};
 use crate::clock::RuntimeClock;
 use crate::event::{FleetEvent, FleetEventKind};
@@ -21,21 +23,53 @@ use crate::failure_log::{FailureKind, FailureLog, warn_or_debug};
 /// One message in a bot's chat queue.
 #[derive(Debug)]
 enum Outgoing {
-    /// User chat, with the ticket its caller got.
+    /// User chat, with the ticket its caller got. It's meant for no hotbar
+    /// slot and no server of its own: it goes out with the slot the bot has by
+    /// then, on the server it's on.
     User {
         ticket: ChatTicket,
         message: ChatMessage,
     },
     /// Chat from the bot's mode.
-    Mode { message: ChatMessage },
+    Mode {
+        message: ChatMessage,
+        /// What it's meant for ([`LineOrder`](super::LineOrder)); `None` as for
+        /// `User`.
+        meant: Option<Meant>,
+        /// Dropped once it's delivered ([`Queued`]).
+        way: oneshot::Sender<Infallible>,
+    },
     /// A declared message of the bot's script, whose runner hears what
     /// became of it.
     Script {
         send: SendId,
         key: Ident,
         message: ChatMessage,
+        /// What it's meant for, as for `Mode`.
+        meant: Meant,
         report: mpsc::Sender<SendOutcome>,
+        /// Dropped once it's delivered ([`Queued`]).
+        way: oneshot::Sender<Infallible>,
     },
+}
+
+/// A mode's message on its way through the queue: it's over once the session
+/// sent it or gave it up, or the queue is closed.
+#[derive(Debug)]
+pub(crate) struct Queued(oneshot::Receiver<Infallible>);
+
+impl Queued {
+    /// A message's way, and what ends it when it's dropped.
+    fn new() -> (oneshot::Sender<Infallible>, Self) {
+        let (way, over) = oneshot::channel();
+        (way, Self(over))
+    }
+
+    /// Waits until the message was delivered. Cancel-safe.
+    pub(super) async fn delivered(&mut self) {
+        // Nothing is ever sent: the sender's end is the news.
+        let _ = (&mut self.0).await;
+    }
 }
 
 /// What became of a declared message a script asked to send
@@ -193,21 +227,38 @@ pub struct ModeChat {
 }
 
 impl ModeChat {
-    /// Queues a chat message of the bot's mode. If the session sends it, a
+    /// Queues a chat message of the bot's mode, meant for no hotbar slot and no
+    /// server of its own, as a user's. If the session sends it, a
     /// `ModeChatSent` event follows; if it doesn't, that's only logged.
     ///
     /// # Errors
     /// As for [`ChatQueue::send`]: [`ChatError::NotOnline`] once the queue
     /// is closed, [`ChatError::QueueFull`] and [`ChatError::RateLimited`].
     pub fn send(&self, message: ChatMessage) -> Result<(), ChatError> {
-        admit(&self.sender, &self.bucket)?.send(Outgoing::Mode { message });
-        Ok(())
+        self.queue(message, None).map(drop)
     }
 
-    /// Queues a declared message of the bot's script, at the bot's own
-    /// chat rate like every other message. What becomes of it comes on
-    /// `report`: sent, or why not. If `report` is full the outcome is
-    /// lost, and a window that waited for it never opens.
+    /// The same for a message that's `meant` for a hotbar slot and a game, and
+    /// hands out the message's way, for a selection behind it
+    /// ([`LineOrder`](super::LineOrder)).
+    pub(crate) fn queue(
+        &self,
+        message: ChatMessage,
+        meant: Option<Meant>,
+    ) -> Result<Queued, ChatError> {
+        let (way, queued) = Queued::new();
+        admit(&self.sender, &self.bucket)?.send(Outgoing::Mode {
+            message,
+            meant,
+            way,
+        });
+        Ok(queued)
+    }
+
+    /// Queues a declared message of the bot's script, `meant` for a hotbar slot
+    /// and a game, at the bot's own chat rate like every other message. What
+    /// becomes of it comes on `report`: sent, or why not. If `report` is full
+    /// the outcome is lost, and a window that waited for it never opens.
     ///
     /// # Errors
     /// As for [`send`](Self::send); nothing is reported then.
@@ -216,15 +267,19 @@ impl ModeChat {
         send: SendId,
         key: Ident,
         message: ChatMessage,
+        meant: Meant,
         report: &mpsc::Sender<SendOutcome>,
-    ) -> Result<(), ChatError> {
+    ) -> Result<Queued, ChatError> {
+        let (way, queued) = Queued::new();
         admit(&self.sender, &self.bucket)?.send(Outgoing::Script {
             send,
             key,
             message,
+            meant,
             report: report.clone(),
+            way,
         });
-        Ok(())
+        Ok(queued)
     }
 
     /// Takes one message's worth of the bot's chat rate, for a message
@@ -277,7 +332,7 @@ impl<S: SessionHandle> ChatDelivery<S> {
     async fn deliver(&mut self, outgoing: Outgoing) {
         match outgoing {
             Outgoing::User { ticket, message } => {
-                let kind = match self.session.send_chat(message).await {
+                let kind = match self.session.send_chat(message, None).await {
                     Ok(()) => FleetEventKind::ChatSent { ticket },
                     Err(error) => {
                         debug!(ticket = ticket.get(), %error, "user chat wasn't sent");
@@ -289,9 +344,15 @@ impl<S: SessionHandle> ChatDelivery<S> {
                 };
                 self.publish(kind);
             }
-            Outgoing::Mode { message } => {
+            Outgoing::Mode {
+                message,
+                meant,
+                way,
+            } => {
                 // One copy goes to the session, the other into the event.
-                match self.session.send_chat(message.clone()).await {
+                let sent = self.hand_over(message.clone(), meant).await;
+                drop(way);
+                match sent {
                     Ok(()) => self.publish(FleetEventKind::ModeChatSent { message }),
                     // fleet-mc already warns about `ChatUnavailable` once per
                     // session. `Closed` only means the session has ended,
@@ -310,9 +371,12 @@ impl<S: SessionHandle> ChatDelivery<S> {
                 send,
                 key,
                 message,
+                meant,
                 report,
+                way,
             } => {
-                let result = self.session.send_chat(message.clone()).await;
+                let result = self.hand_over(message.clone(), Some(meant)).await;
+                drop(way);
                 if result.is_ok() {
                     self.publish(FleetEventKind::ModeChatSent {
                         message: message.clone(),
@@ -331,6 +395,18 @@ impl<S: SessionHandle> ChatDelivery<S> {
                     },
                 );
             }
+        }
+    }
+
+    /// Hands a mode's message to the session, with what it's `meant` for.
+    async fn hand_over(
+        &self,
+        message: ChatMessage,
+        meant: Option<Meant>,
+    ) -> Result<(), SessionError> {
+        match meant {
+            Some(Meant { game, slot }) => self.session.send_chat_in(game, message, slot).await,
+            None => self.session.send_chat(message, None).await,
         }
     }
 
@@ -358,6 +434,7 @@ impl<S: SessionHandle> ChatDelivery<S> {
                     key,
                     message,
                     report,
+                    ..
                 } => Self::report(
                     &report,
                     SendOutcome {

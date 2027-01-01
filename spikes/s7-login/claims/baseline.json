@@ -1,0 +1,753 @@
+{
+  "about": "Our translator's Bedrock login and the HTTP requests before it, as they were in the rig with made-up accounts: ViaProxy 3.5.1 with the plugin of spikes/s7-login. No account exists there. A digest stands for a value our translator makes up; where there's none, the value was another one in each login or with each account.",
+  "logins": 3,
+  "shown": {
+    "GameVersion": "1.26.70",
+    "ServerAddress": "http://mc.example.com:19132:19132"
+  },
+  "sorted": false,
+  "envelope": {
+    "AuthenticationType": {
+      "types": ["number"],
+      "formats": ["a whole number, 0 to 20"],
+      "digest": "3b236835eeb6f2de4428f3ebd2406216516513c1777b93ab88e54d903bea5eaa"
+    },
+    "Token": {
+      "types": ["string"],
+      "formats": ["a token of three parts, 65 to 1000 characters"]
+    }
+  },
+  "client header": {
+    "alg": {
+      "types": ["string"],
+      "formats": ["text of one word, up to 16 characters"],
+      "digest": "cad94fc555402350935f62e48a55877d91d9b24337c5fddb5b28335ba0705867"
+    },
+    "x5u": {
+      "types": ["string"],
+      "formats": ["base64 with bytes inside, 65 to 1000 characters"]
+    }
+  },
+  "client": {
+    "AnimatedImageData": {
+      "types": ["array"],
+      "formats": ["empty"],
+      "digest": "82f8ad23c5b084eaa8fb2308f11f6ad3e5bf0c07d91b63cc469791d26fb2f1cd"
+    },
+    "ArmSize": {
+      "types": ["string"],
+      "formats": ["text of one word, up to 16 characters"],
+      "digest": "fdc04808cde7ab09374771b22da0f48c88d068daa32974fd328e0e37d3778bb8"
+    },
+    "CapeData": {
+      "types": ["string"],
+      "formats": ["empty"],
+      "digest": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b"
+    },
+    "CapeId": {
+      "types": ["string"],
+      "formats": ["empty"],
+      "digest": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b"
+    },
+    "CapeImageHeight": {
+      "types": ["number"],
+      "formats": ["a whole number, 0 to 20"],
+      "digest": "3b236835eeb6f2de4428f3ebd2406216516513c1777b93ab88e54d903bea5eaa"
+    },
+    "CapeImageWidth": {
+      "types": ["number"],
+      "formats": ["a whole number, 0 to 20"],
+      "digest": "3b236835eeb6f2de4428f3ebd2406216516513c1777b93ab88e54d903bea5eaa"
+    },
+    "CapeOnClassicSkin": {
+      "types": ["boolean"],
+      "formats": ["true or false"],
+      "digest": "11fd56849e183b488d5ada157c9980aa82b86e828d3c71cf2f2c7a2d43687832"
+    },
+    "ClientEditorConnectionIntent": {
+      "types": ["number"],
+      "formats": ["a whole number, 0 to 20"],
+      "digest": "3b236835eeb6f2de4428f3ebd2406216516513c1777b93ab88e54d903bea5eaa"
+    },
+    "ClientIsEditorCapable": {
+      "types": ["boolean"],
+      "formats": ["true or false"],
+      "digest": "11fd56849e183b488d5ada157c9980aa82b86e828d3c71cf2f2c7a2d43687832"
+    },
+    "ClientRandomId": {
+      "types": ["number"],
+      "formats": ["a whole number beyond 32 bits"]
+    },
+    "CompatibleWithClientSideChunkGen": {
+      "types": ["boolean"],
+      "formats": ["true or false"],
+      "digest": "11fd56849e183b488d5ada157c9980aa82b86e828d3c71cf2f2c7a2d43687832"
+    },
+    "CurrentInputMode": {
+      "types": ["number"],
+      "formats": ["a whole number, 0 to 20"],
+      "digest": "d8b89b29cdb96b9b39a85d608d69375452486b80296aeb1673c8e573f75390b3"
+    },
+    "DefaultInputMode": {
+      "types": ["number"],
+      "formats": ["a whole number, 0 to 20"],
+      "digest": "d8b89b29cdb96b9b39a85d608d69375452486b80296aeb1673c8e573f75390b3"
+    },
+    "DeviceId": {
+      "types": ["string"],
+      "formats": ["hex, lower case, as long as a uuid without its dashes, 17 to 64 characters"]
+    },
+    "DeviceModel": {
+      "types": ["string"],
+      "formats": ["text of several words, up to 16 characters"],
+      "digest": "348d8a036533f585101d6aed59c2c9967033cb9dce1afb36399962b6e48c6bde"
+    },
+    "DeviceOS": {
+      "types": ["number"],
+      "formats": ["a whole number, 0 to 20"],
+      "digest": "d454ba98fc36de6e2bf3240a44cfe7e2c948bb95857c880d039c9de79d63cf07"
+    },
+    "FilterProfanity": {
+      "types": ["boolean"],
+      "formats": ["true or false"],
+      "digest": "11fd56849e183b488d5ada157c9980aa82b86e828d3c71cf2f2c7a2d43687832"
+    },
+    "GameVersion": {
+      "types": ["string"],
+      "formats": ["a dotted version of 3 parts"],
+      "digest": "85205d9ccf64d7cd91567510d64c28d901ae004ec6bc59b1980083dc5035adc9"
+    },
+    "GraphicsMode": {
+      "types": ["number"],
+      "formats": ["a whole number, 0 to 20"],
+      "digest": "d8b89b29cdb96b9b39a85d608d69375452486b80296aeb1673c8e573f75390b3"
+    },
+    "GuiScale": {
+      "types": ["number"],
+      "formats": ["a whole number, -20 to -1"],
+      "digest": "f6739e40779af863a752c5ebcb0d7e2b943f2f38391920eb4b28e0f98a69cbaa"
+    },
+    "LanguageCode": {
+      "types": ["string"],
+      "formats": ["a locale, with _"],
+      "digest": "ff8e3a5cb30eba3813c303a7e8413287d22b8f38a34a19d508a8f0273ce406c7"
+    },
+    "MaxViewDistance": {
+      "types": ["number"],
+      "formats": ["a whole number, 21 to 1000"],
+      "digest": "20984cf4a3bcf4cee2e05f9f08a1013cddfa55e9b9cc73c2333ce563f4a454c2"
+    },
+    "MemoryTier": {
+      "types": ["number"],
+      "formats": ["a whole number, 0 to 20"],
+      "digest": "4ef6d96c593a397ffee36e519efcacb839339c6ec5735d48e3780d0b8464ecd4"
+    },
+    "OverrideSkin": {
+      "types": ["boolean"],
+      "formats": ["true or false"],
+      "digest": "11fd56849e183b488d5ada157c9980aa82b86e828d3c71cf2f2c7a2d43687832"
+    },
+    "PersonaPieces": {
+      "types": ["array"],
+      "formats": ["empty"],
+      "digest": "82f8ad23c5b084eaa8fb2308f11f6ad3e5bf0c07d91b63cc469791d26fb2f1cd"
+    },
+    "PersonaSkin": {
+      "types": ["boolean"],
+      "formats": ["true or false"],
+      "digest": "11fd56849e183b488d5ada157c9980aa82b86e828d3c71cf2f2c7a2d43687832"
+    },
+    "PieceTintColors": {
+      "types": ["array"],
+      "formats": ["empty"],
+      "digest": "82f8ad23c5b084eaa8fb2308f11f6ad3e5bf0c07d91b63cc469791d26fb2f1cd"
+    },
+    "PlatformOfflineId": {
+      "types": ["string"],
+      "formats": ["empty"],
+      "digest": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b"
+    },
+    "PlatformOnlineId": {
+      "types": ["string"],
+      "formats": ["empty"],
+      "digest": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b"
+    },
+    "PlatformType": {
+      "types": ["number"],
+      "formats": ["a whole number, 0 to 20"],
+      "digest": "3b236835eeb6f2de4428f3ebd2406216516513c1777b93ab88e54d903bea5eaa"
+    },
+    "PremiumSkin": {
+      "types": ["boolean"],
+      "formats": ["true or false"],
+      "digest": "11fd56849e183b488d5ada157c9980aa82b86e828d3c71cf2f2c7a2d43687832"
+    },
+    "ProfileHash": {
+      "types": ["string"],
+      "formats": ["empty"],
+      "digest": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b"
+    },
+    "SelfSignedId": {
+      "types": ["string"],
+      "formats": ["empty"],
+      "digest": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b"
+    },
+    "ServerAddress": {
+      "types": ["string"],
+      "formats": ["an address with a scheme (http), the same port twice"],
+      "digest": "9c3167e00b88ca7b5e4c86989c3ef82ef32182bc6823bfc7105fa969ecb99962"
+    },
+    "SkinAnimationData": {
+      "types": ["string"],
+      "formats": ["empty"],
+      "digest": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b"
+    },
+    "SkinColor": {
+      "types": ["string"],
+      "formats": ["a colour, # and hex digits"],
+      "digest": "7e50f2d6bf2046619e1aa3c346d4bd21be42c80c424cf11fdb362f146fe0d193"
+    },
+    "SkinData": {
+      "types": ["string"],
+      "formats": ["base64 with bytes inside, more than 1000 characters"],
+      "digest": "a92a5a045e472ca3901c00852703d6c3b9f2e9531d3f8f2de2c631acc0fce6bc"
+    },
+    "SkinGeometryData": {
+      "types": ["string"],
+      "formats": ["base64 with JSON inside, more than 1000 characters"],
+      "digest": "c9c8c50058a8394ebbe8c1d4f97dde1b4979ba3790ebe128b3dc991e7510b404"
+    },
+    "SkinGeometryDataEngineVersion": {
+      "types": ["string"],
+      "formats": ["base64 with a dotted version of 3 parts inside, up to 16 characters"],
+      "digest": "596a46156e1bbc240e7379b8b5072c62e0b2e4218c7a48f27b31c715b235c284"
+    },
+    "SkinId": {
+      "types": ["string"],
+      "formats": ["a uuid, version 4"]
+    },
+    "SkinImageHeight": {
+      "types": ["number"],
+      "formats": ["a whole number, 21 to 1000"],
+      "digest": "bb770aa846a1e552210e05dd8444d3845a85b558c695707a1d59bec61274d295"
+    },
+    "SkinImageWidth": {
+      "types": ["number"],
+      "formats": ["a whole number, 21 to 1000"],
+      "digest": "bb770aa846a1e552210e05dd8444d3845a85b558c695707a1d59bec61274d295"
+    },
+    "SkinResourcePatch": {
+      "types": ["string"],
+      "formats": ["base64 with JSON inside, 65 to 1000 characters"],
+      "digest": "7912f29961d370521631468023f9c4f65618218672a6025e93032f2c927af637"
+    },
+    "ThirdPartyName": {
+      "types": ["string"],
+      "formats": ["text of several words, up to 16 characters"]
+    },
+    "TrustedSkin": {
+      "types": ["boolean"],
+      "formats": ["true or false"],
+      "digest": "11fd56849e183b488d5ada157c9980aa82b86e828d3c71cf2f2c7a2d43687832"
+    },
+    "UIProfile": {
+      "types": ["number"],
+      "formats": ["a whole number, 0 to 20"],
+      "digest": "3b236835eeb6f2de4428f3ebd2406216516513c1777b93ab88e54d903bea5eaa"
+    }
+  },
+  "names": {
+    "envelope": ["AuthenticationType", "Token"],
+    "client header": ["x5u", "alg"],
+    "client": [
+      "UIProfile",
+      "MemoryTier",
+      "SkinResourcePatch",
+      "CapeOnClassicSkin",
+      "SkinImageWidth",
+      "SkinGeometryData",
+      "CapeData",
+      "DeviceId",
+      "ClientEditorConnectionIntent",
+      "ServerAddress",
+      "ClientRandomId",
+      "PlatformOnlineId",
+      "ProfileHash",
+      "SkinAnimationData",
+      "CapeId",
+      "GameVersion",
+      "LanguageCode",
+      "SkinColor",
+      "CurrentInputMode",
+      "CompatibleWithClientSideChunkGen",
+      "SkinGeometryDataEngineVersion",
+      "DefaultInputMode",
+      "SkinImageHeight",
+      "PremiumSkin",
+      "GraphicsMode",
+      "MaxViewDistance",
+      "SelfSignedId",
+      "DeviceModel",
+      "ClientIsEditorCapable",
+      "ThirdPartyName",
+      "DeviceOS",
+      "SkinId",
+      "SkinData",
+      "PersonaSkin",
+      "FilterProfanity",
+      "PersonaPieces",
+      "PieceTintColors",
+      "TrustedSkin",
+      "OverrideSkin",
+      "GuiScale",
+      "ArmSize",
+      "CapeImageHeight",
+      "PlatformOfflineId",
+      "AnimatedImageData",
+      "PlatformType",
+      "CapeImageWidth"
+    ]
+  },
+  "requests": {
+    "GET /v1/join": {
+      "names": {
+        "line": ["method", "path 1", "path 2", "protocol"],
+        "query": ["version", "protocol", "id"],
+        "header": ["Connection", "Host", "HTTP2-Settings", "Upgrade", "User-Agent", "Accept"],
+        "body": []
+      },
+      "line": {
+        "method": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "c5138fecc1f91841c62b87389e93723e8a0e62c56a5e0492096325e07db982b3"
+        },
+        "path 1": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "85492b5e19b4e1d3c7bc378f8c2676a3cca46ee7c2e08f558cb90b07dfc97ff9"
+        },
+        "path 2": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "2b4ce2302f917652b8b67b460fc2f6b66bf81e40e40334a6fe4050911f8495aa"
+        },
+        "protocol": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "fc5d146ca5ced3771141ff6224ef50defff5ddfdac44836d5654f133f0d81362"
+        }
+      },
+      "query": {
+        "id": {
+          "types": ["string"],
+          "formats": ["decimal digits, 17 to 64 characters"]
+        },
+        "protocol": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"],
+          "digest": "6912a2fcd00288e3dd72492a8d52d2c639df1a0b30232b7f57c20c5425f01b43"
+        },
+        "version": {
+          "types": ["string"],
+          "formats": ["a dotted version of 3 parts"],
+          "digest": "85205d9ccf64d7cd91567510d64c28d901ae004ec6bc59b1980083dc5035adc9"
+        }
+      },
+      "header": {
+        "accept": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "b1dbc04fc3b92b60e9266bc451bfb4285cd5893dc5f7ba4296d8e1fcd7f4d2f8"
+        },
+        "connection": {
+          "types": ["string"],
+          "formats": ["text of several words, 17 to 64 characters"],
+          "digest": "12b9ad9767965704e2065401508b655dede6a7c659aba6200821960347b90c9b"
+        },
+        "host": {
+          "types": ["string"],
+          "formats": ["a host and a port, no scheme"]
+        },
+        "http2-settings": {
+          "types": ["string"],
+          "formats": ["base64 with bytes inside, 17 to 64 characters"],
+          "digest": "5bbe43563309e72116138e602c810a32482b8d5988071ac1fb8023772fa92add"
+        },
+        "upgrade": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "15408ad015c2df7636d9aa81f272ac78710a4d50c75a0af1ab59e74bb63f38da"
+        },
+        "user-agent": {
+          "types": ["string"],
+          "formats": ["text of one word, 17 to 64 characters"],
+          "digest": "b6ca2d917b55d01b581dbe41f93f98f5c7beabd8b7a4dcb8b0d806cb8c8fed08"
+        }
+      },
+      "body": {}
+    },
+    "POST /v1/join/…": {
+      "names": {
+        "line": ["method", "path 1", "path 2", "path 3", "protocol"],
+        "query": [],
+        "header": [
+          "Connection",
+          "Content-Length",
+          "Host",
+          "HTTP2-Settings",
+          "Upgrade",
+          "User-Agent",
+          "Accept",
+          "Content-Type"
+        ],
+        "body": [
+          "v",
+          "o",
+          "s",
+          "t",
+          "a group",
+          "a msid-semantic",
+          "a ice-options",
+          "a fingerprint",
+          "a identity",
+          "m",
+          "c",
+          "a mid",
+          "a sendrecv",
+          "a sctp-port",
+          "a max-message-size",
+          "a setup",
+          "a ice-ufrag",
+          "a ice-pwd",
+          "a candidate",
+          "a end-of-candidates"
+        ]
+      },
+      "line": {
+        "method": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "b6d5ceb0f1a6486e1ffb566ba16f16a69bd076af51718067c86070545e8a402d"
+        },
+        "path 1": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "85492b5e19b4e1d3c7bc378f8c2676a3cca46ee7c2e08f558cb90b07dfc97ff9"
+        },
+        "path 2": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "2b4ce2302f917652b8b67b460fc2f6b66bf81e40e40334a6fe4050911f8495aa"
+        },
+        "path 3": {
+          "types": ["string"],
+          "formats": ["decimal digits, 17 to 64 characters"]
+        },
+        "protocol": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "fc5d146ca5ced3771141ff6224ef50defff5ddfdac44836d5654f133f0d81362"
+        }
+      },
+      "query": {},
+      "header": {
+        "accept": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "c7e8deaa09d5adb4ee511b7abfe1d4a3f1ad1b75c38c0ca49737f8f802d7e3c4"
+        },
+        "connection": {
+          "types": ["string"],
+          "formats": ["text of several words, 17 to 64 characters"],
+          "digest": "12b9ad9767965704e2065401508b655dede6a7c659aba6200821960347b90c9b"
+        },
+        "content-length": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"]
+        },
+        "content-type": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "c7e8deaa09d5adb4ee511b7abfe1d4a3f1ad1b75c38c0ca49737f8f802d7e3c4"
+        },
+        "host": {
+          "types": ["string"],
+          "formats": ["a host and a port, no scheme"]
+        },
+        "http2-settings": {
+          "types": ["string"],
+          "formats": ["base64 with bytes inside, 17 to 64 characters"],
+          "digest": "5bbe43563309e72116138e602c810a32482b8d5988071ac1fb8023772fa92add"
+        },
+        "upgrade": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "15408ad015c2df7636d9aa81f272ac78710a4d50c75a0af1ab59e74bb63f38da"
+        },
+        "user-agent": {
+          "types": ["string"],
+          "formats": ["text of one word, 17 to 64 characters"],
+          "digest": "b6ca2d917b55d01b581dbe41f93f98f5c7beabd8b7a4dcb8b0d806cb8c8fed08"
+        }
+      },
+      "body": {
+        "a candidate": {
+          "types": ["object"],
+          "formats": ["names with values"]
+        },
+        "a candidate.address": {
+          "types": ["string"],
+          "formats": ["a dotted version of 4 parts"]
+        },
+        "a candidate.component": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"],
+          "digest": "b305c826a909d6e98d2c7c4a1fd6e1c4a0450080fedc00158423cb53ce90d79a"
+        },
+        "a candidate.foundation": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"]
+        },
+        "a candidate.port": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"]
+        },
+        "a candidate.priority": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"]
+        },
+        "a candidate.transport": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "0c41b71f4f0f83b8719e3564d90fef0f77b5ef3f86be8009f81bb2c629a4136d"
+        },
+        "a candidate.typ": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "1d90b0b9b61990e483c4027b9da38e8fc4c70702195d94f25163de9e1e30bab4"
+        },
+        "a candidate.type": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "b19a8af6eabb2a95b6bb89d6a3cdc85592a8975297165c8d02905315c42a3e9a"
+        },
+        "a end-of-candidates": {
+          "types": ["string"],
+          "formats": ["empty"],
+          "digest": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b"
+        },
+        "a fingerprint": {
+          "types": ["object"],
+          "formats": ["names with values"]
+        },
+        "a fingerprint.digest": {
+          "types": ["string"],
+          "formats": ["text of one word, 65 to 1000 characters"]
+        },
+        "a fingerprint.hash": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "bdccc50b25ab9744bdff70891c68266c8a0f54749a9c6d7a8f089998e033b703"
+        },
+        "a group": {
+          "types": ["object"],
+          "formats": ["names with values"],
+          "digest": "3f5da9efdd7d27a6ccce02be232ba581830e94b5f99c2b5676d3d07156c30c61"
+        },
+        "a group.kind": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "3800c4dfee892d88783a1474246cb4294f152a03298de3135efed1c993119feb"
+        },
+        "a group.of": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"],
+          "digest": "c4ee08328cf0f10de729ed687bd522929d4b9f9b67e2a64493f2e2d13aebaf33"
+        },
+        "a ice-options": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "a011c9c11af4ae7648614fc89913d0fcf5322fdc6bcecc2716653d2f54f03f12"
+        },
+        "a ice-pwd": {
+          "types": ["string"],
+          "formats": ["text of one word, 17 to 64 characters"]
+        },
+        "a ice-ufrag": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"]
+        },
+        "a identity": {
+          "types": ["object"],
+          "formats": ["names with values"]
+        },
+        "a identity.assertion": {
+          "types": ["object"],
+          "formats": ["names with values"]
+        },
+        "a identity.assertion.fingerprints": {
+          "types": ["object"],
+          "formats": ["names with values"]
+        },
+        "a identity.assertion.fingerprints.header": {
+          "types": ["object"],
+          "formats": ["names with values"],
+          "digest": "d73ee2b95c9ab55dc027c129cc85a8d6c672406061b2a1bd1e77015c49102d02"
+        },
+        "a identity.assertion.fingerprints.header.alg": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "cad94fc555402350935f62e48a55877d91d9b24337c5fddb5b28335ba0705867"
+        },
+        "a identity.assertion.fingerprints.signature": {
+          "types": ["string"],
+          "formats": ["base64 for addresses with bytes inside, 65 to 1000 characters"]
+        },
+        "a identity.idp": {
+          "types": ["object"],
+          "formats": ["names with values"],
+          "digest": "b3dc7cd8c93f926dba2e678b5c5900d7207359d10d975074f0053ea9da08c2fa"
+        },
+        "a identity.idp.domain": {
+          "types": ["string"],
+          "formats": ["an address with a scheme (https), no port, a path"],
+          "digest": "3ed6dd0f07da6eab261a3387087aeaabd1f82d0b8f513d711119b5cd5cf10e56"
+        },
+        "a identity.idp.protocol": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "8082b74cf92a84208403ba01e9b39eb86e5fa15a4c3880b63103e1143c3e1c52"
+        },
+        "a max-message-size": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"],
+          "digest": "2a8a72455a13c5a60a95b56c322e0f652b058be4f187778b044d4122955c5aa1"
+        },
+        "a mid": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"],
+          "digest": "c4ee08328cf0f10de729ed687bd522929d4b9f9b67e2a64493f2e2d13aebaf33"
+        },
+        "a msid-semantic": {
+          "types": ["string"],
+          "formats": ["text of several words, up to 16 characters"],
+          "digest": "707f11d20a2ee7aea3af692db7c425dc2cd5136adc88cfeb775086cb36a8743c"
+        },
+        "a sctp-port": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"],
+          "digest": "aa9878620300f8970ffc0ec165b328d7bd87401e2f9fb52f5bf3d78ad6d5e0d6"
+        },
+        "a sendrecv": {
+          "types": ["string"],
+          "formats": ["empty"],
+          "digest": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b"
+        },
+        "a setup": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "610c7807d97bdc98981693503324b6dd26f387942a9efc16aeffc6303bbab5bc"
+        },
+        "c": {
+          "types": ["object"],
+          "formats": ["names with values"]
+        },
+        "c.address": {
+          "types": ["string"],
+          "formats": ["a dotted version of 4 parts"]
+        },
+        "c.kind": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "f801d292bea34fc253591e4f2418252c59e1ae6a2e6880868372aeac6a506daf"
+        },
+        "c.network": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "7b9c33b76893dd98d4e13840f2a9d0ad6f175f94f346e3511735f1856126dc14"
+        },
+        "m": {
+          "types": ["object"],
+          "formats": ["names with values"]
+        },
+        "m.format": {
+          "types": ["string"],
+          "formats": ["text of one word, 17 to 64 characters"],
+          "digest": "9c100b7643dbd3636ac31a4d3192b1938d35ef21ec0b94caa07f56470baa13fe"
+        },
+        "m.media": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "78da9e5240f84a497441d170c33580ddfe0b9254c98a2aa672a707c91294db75"
+        },
+        "m.port": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"]
+        },
+        "m.protocol": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "79e607ba33b3d15681f4318b1fbf1be6c450585d79d6153ce71648e88298ecc1"
+        },
+        "o": {
+          "types": ["object"],
+          "formats": ["names with values"]
+        },
+        "o.address": {
+          "types": ["string"],
+          "formats": ["a dotted version of 4 parts"]
+        },
+        "o.kind": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "f801d292bea34fc253591e4f2418252c59e1ae6a2e6880868372aeac6a506daf"
+        },
+        "o.network": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "7b9c33b76893dd98d4e13840f2a9d0ad6f175f94f346e3511735f1856126dc14"
+        },
+        "o.session": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"]
+        },
+        "o.user": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "a6f97f2fe41831c6f49d81dda2d4a7f23c14c2661a880801ea86b8cd716dfe83"
+        },
+        "o.version": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"],
+          "digest": "c4ee08328cf0f10de729ed687bd522929d4b9f9b67e2a64493f2e2d13aebaf33"
+        },
+        "s": {
+          "types": ["string"],
+          "formats": ["text of one word, up to 16 characters"],
+          "digest": "bc3e1f5d82756e8ba841d4090bf36953649e4354184ccea3b0e34a3a7c71e6fa"
+        },
+        "t": {
+          "types": ["object"],
+          "formats": ["names with values"],
+          "digest": "14079df0d7b9fb6bc0dd769447a6fac71094d2904471181e9db0924a6e517b9d"
+        },
+        "t.start": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"],
+          "digest": "c4ee08328cf0f10de729ed687bd522929d4b9f9b67e2a64493f2e2d13aebaf33"
+        },
+        "t.stop": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"],
+          "digest": "c4ee08328cf0f10de729ed687bd522929d4b9f9b67e2a64493f2e2d13aebaf33"
+        },
+        "v": {
+          "types": ["string"],
+          "formats": ["decimal digits, up to 16 characters"],
+          "digest": "c4ee08328cf0f10de729ed687bd522929d4b9f9b67e2a64493f2e2d13aebaf33"
+        }
+      }
+    }
+  }
+}

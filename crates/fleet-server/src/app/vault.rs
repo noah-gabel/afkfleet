@@ -4,8 +4,8 @@
 //!
 //! # Status
 //! It reads only the envelopes' headers ([`key_id_of`]), never a key: how
-//! many TOTP secrets and Microsoft refresh tokens each key ID seals, which
-//! configured key seals nothing, which key ID seals secrets without being
+//! many TOTP secrets, Microsoft refresh tokens and Bedrock sign-ins each key
+//! ID seals, which configured key seals nothing, which key ID seals secrets without being
 //! configured, and how many envelopes are malformed.
 //!
 //! # Rotation
@@ -45,8 +45,10 @@ use crate::ports::vault::{Vault, VaultError, VaultPurpose, key_id_of};
 pub struct PurposeCounts {
     /// Users' TOTP secrets.
     pub totp_secrets: u64,
-    /// Microsoft accounts' refresh tokens.
+    /// Java accounts' Microsoft refresh tokens.
     pub refresh_tokens: u64,
+    /// Bedrock accounts' sign-ins.
+    pub bedrock_sign_ins: u64,
 }
 
 impl PurposeCounts {
@@ -55,14 +57,23 @@ impl PurposeCounts {
         let count = match purpose {
             VaultPurpose::TotpSecret => &mut self.totp_secrets,
             VaultPurpose::MsRefreshToken => &mut self.refresh_tokens,
+            VaultPurpose::MsBedrockSignIn => &mut self.bedrock_sign_ins,
         };
         *count = count.saturating_add(1);
+    }
+
+    /// How many there are together.
+    #[must_use]
+    pub const fn total(&self) -> u64 {
+        self.totp_secrets
+            .saturating_add(self.refresh_tokens)
+            .saturating_add(self.bedrock_sign_ins)
     }
 
     /// Whether there are none.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.totp_secrets == 0 && self.refresh_tokens == 0
+        self.total() == 0
     }
 }
 
@@ -109,10 +120,8 @@ pub enum Rotation {
     Rotated {
         /// The active key.
         key_id: u32,
-        /// How many TOTP secrets were re-encrypted.
-        totp_secrets: u64,
-        /// How many refresh tokens were re-encrypted.
-        refresh_tokens: u64,
+        /// How many of each purpose were re-encrypted.
+        counts: PurposeCounts,
     },
     /// These envelopes didn't open, so nothing was re-encrypted; each has a
     /// Failure entry.
@@ -259,15 +268,19 @@ impl VaultService {
         for (sealed, _) in &resealed {
             counts.add(sealed.record.purpose());
         }
+        let mut metadata = AuditMetadata::new()
+            .int("sealed_with", i64::from(active))?
+            .int("totp", count(counts.totp_secrets))?
+            .int("ms_refresh", count(counts.refresh_tokens))?;
+        // Named only where there are some: a host without Bedrock accounts
+        // reads what it always read (ADR-0074).
+        if counts.bedrock_sign_ins > 0 {
+            metadata = metadata.int("ms_bedrock", count(counts.bedrock_sign_ins))?;
+        }
         let entry = self
             .audit
             .entry(AuditAction::VAULT_ROTATE_KEY, AuditOutcome::Success)
-            .metadata(
-                AuditMetadata::new()
-                    .int("sealed_with", i64::from(active))?
-                    .int("totp", count(counts.totp_secrets))?
-                    .int("ms_refresh", count(counts.refresh_tokens))?,
-            );
+            .metadata(metadata);
         let mut tx = self.store.write().await?;
         for (sealed, new) in &resealed {
             if !tx
@@ -289,12 +302,12 @@ impl VaultService {
             key_id = active,
             totp_secrets = counts.totp_secrets,
             refresh_tokens = counts.refresh_tokens,
+            bedrock_sign_ins = (counts.bedrock_sign_ins > 0).then_some(counts.bedrock_sign_ins),
             "the vault's secrets are re-encrypted under the active key"
         );
         Ok(Rotation::Rotated {
             key_id: active,
-            totp_secrets: counts.totp_secrets,
-            refresh_tokens: counts.refresh_tokens,
+            counts,
         })
     }
 

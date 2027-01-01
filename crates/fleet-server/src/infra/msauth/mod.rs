@@ -16,8 +16,11 @@
 //! Its private modules:
 //! - `client`: the one client builder, the capped reader and what a reqwest
 //!   error means.
+//! - `oauth`: the device-code flow and the refresh, for one client ID.
 //! - `wire`: the requests and answers as JSON.
 //! - `answers`: what an answer means, as pure functions.
+//! - `bedrock`: a Bedrock account's sign-in, an adapter of its own on the
+//!   same client and reader ([`ReqwestBedrockAuth`]).
 //!
 //! Every call reads the clock just before the request whose `expires_in` it
 //! uses, so a computed expiry is never later than the real one. Each call
@@ -27,7 +30,11 @@
 //! reqwest's error text. A successful call logs nothing.
 
 mod answers;
+mod bedrock;
 mod client;
+#[cfg(any(test, feature = "fuzzing"))]
+pub mod fuzzing;
+mod oauth;
 mod wire;
 
 use core::fmt;
@@ -45,8 +52,10 @@ use tracing::debug;
 use zeroize::Zeroizing;
 
 use self::answers::Answer;
+pub use self::bedrock::{BedrockClient, BedrockKeySource, ReqwestBedrockAuth};
 pub use self::client::BuildError;
 use self::client::{HttpClient, Timeouts};
+use self::oauth::OAuth;
 use self::wire::{
     MinecraftLoginRequest, XboxUserProperties, XboxUserRequest, XstsProperties, XstsRequest,
 };
@@ -59,10 +68,6 @@ use crate::ports::msauth::{
 /// accounts under 18. A custom Azure app would need Mojang's approval
 /// (Plan.md P9.3).
 const CLIENT_ID: &str = "00000000441cc96b";
-/// azalea-auth's default scope.
-const SCOPE: &str = "service::user.auth.xboxlive.com::MBI_SSL";
-/// The device-code grant (RFC 8628).
-const DEVICE_CODE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 /// The content type of the JSON requests.
 const JSON: &str = "application/json";
 /// The message of the one log line a failed call writes.
@@ -161,28 +166,39 @@ impl ReqwestMicrosoftAuth {
         })
     }
 
-    /// Sends `request` to `endpoint`, reads the answer and maps it with
-    /// `map`. Any failure on the way logs the call's one line.
-    async fn exchange<T, E>(
-        &self,
-        endpoint: Endpoint,
-        request: RequestBuilder,
-        map: impl FnOnce(&Answer) -> Result<T, E> + Send,
-    ) -> Result<T, E>
-    where
-        E: From<Failure> + fmt::Display,
-    {
-        let response = match request.send().await {
-            Ok(response) => response,
-            Err(error) => return Err(failed(endpoint, None, client::classify(&error).into())),
-        };
-        let status = response.status().as_u16();
-        let answer = match client::read(endpoint, response).await {
-            Ok(answer) => answer,
-            Err(failure) => return Err(failed(endpoint, Some(status), failure.into())),
-        };
-        map(&answer).map_err(|error| failed(endpoint, Some(status), error))
+    /// Microsoft's sign-in with this adapter's client ID.
+    fn oauth(&self) -> OAuth<'_> {
+        OAuth {
+            client: &self.client,
+            device_code_url: &self.endpoints.device_code,
+            token_url: &self.endpoints.token,
+            client_id: CLIENT_ID,
+            bound: self.timeouts.call,
+            clock: self.clock.as_ref(),
+        }
     }
+}
+
+/// Sends `request` to `endpoint`, reads the answer and maps it with `map`.
+/// Any failure on the way logs the call's one line.
+async fn exchange<T, E>(
+    endpoint: Endpoint,
+    request: RequestBuilder,
+    map: impl FnOnce(&Answer) -> Result<T, E> + Send,
+) -> Result<T, E>
+where
+    E: From<Failure> + fmt::Display,
+{
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(error) => return Err(failed(endpoint, None, client::classify(&error).into())),
+    };
+    let status = response.status().as_u16();
+    let answer = match client::read(endpoint, response).await {
+        Ok(answer) => answer,
+        Err(failure) => return Err(failed(endpoint, Some(status), failure.into())),
+    };
+    map(&answer).map_err(|error| failed(endpoint, Some(status), error))
 }
 
 /// Logs a failed call's one line and returns `error`.
@@ -218,53 +234,15 @@ fn json_body<T: Serialize>(endpoint: Endpoint, value: &T) -> Result<Vec<u8>, Fai
 #[async_trait]
 impl MicrosoftAuthProvider for ReqwestMicrosoftAuth {
     async fn start_device_flow(&self) -> Result<DeviceFlow, Failure> {
-        bounded("start_device_flow", self.timeouts.call, async {
-            let now = self.clock.now();
-            let request = self.client.post(&self.endpoints.device_code).form(&[
-                ("scope", SCOPE),
-                ("client_id", CLIENT_ID),
-                ("response_type", "device_code"),
-            ]);
-            self.exchange(Endpoint::DeviceCode, request, |answer| {
-                answers::device_flow(answer, now)
-            })
-            .await
-        })
-        .await
+        self.oauth().start_device_flow().await
     }
 
     async fn poll(&self, code: &DeviceCode) -> Result<PollOutcome, Failure> {
-        bounded("poll", self.timeouts.call, async {
-            let now = self.clock.now();
-            let request = self
-                .client
-                .post(format!("{}?client_id={CLIENT_ID}", self.endpoints.token))
-                .form(&[
-                    ("client_id", CLIENT_ID),
-                    ("device_code", code.expose_secret()),
-                    ("grant_type", DEVICE_CODE_GRANT),
-                ]);
-            self.exchange(Endpoint::Poll, request, |answer| answers::poll(answer, now))
-                .await
-        })
-        .await
+        self.oauth().poll(code).await
     }
 
     async fn refresh(&self, token: &RefreshToken) -> Result<MicrosoftTokens, RefreshError> {
-        bounded("refresh", self.timeouts.call, async {
-            let now = self.clock.now();
-            let request = self.client.post(&self.endpoints.token).form(&[
-                ("scope", SCOPE),
-                ("client_id", CLIENT_ID),
-                ("grant_type", "refresh_token"),
-                ("refresh_token", token.expose_secret()),
-            ]);
-            self.exchange(Endpoint::Refresh, request, |answer| {
-                answers::refresh(answer, now, token)
-            })
-            .await
-        })
-        .await
+        self.oauth().refresh(token).await
     }
 
     async fn minecraft_session(
@@ -291,9 +269,7 @@ impl MicrosoftAuthProvider for ReqwestMicrosoftAuth {
                 .header(ACCEPT, JSON)
                 .header("x-xbl-contract-version", "1")
                 .body(body);
-            let xbox = self
-                .exchange(Endpoint::XboxUser, request, answers::xbox_user)
-                .await?;
+            let xbox = exchange(Endpoint::XboxUser, request, answers::xbox_user).await?;
 
             let body = json_body(
                 Endpoint::Xsts,
@@ -312,9 +288,7 @@ impl MicrosoftAuthProvider for ReqwestMicrosoftAuth {
                 .header(CONTENT_TYPE, JSON)
                 .header(ACCEPT, JSON)
                 .body(body);
-            let xsts = self
-                .exchange(Endpoint::Xsts, request, answers::xsts)
-                .await?;
+            let xsts = exchange(Endpoint::Xsts, request, answers::xsts).await?;
 
             let identity = Zeroizing::new(format!(
                 "XBL3.0 x={};{}",
@@ -334,26 +308,22 @@ impl MicrosoftAuthProvider for ReqwestMicrosoftAuth {
                 .header(CONTENT_TYPE, JSON)
                 .header(ACCEPT, JSON)
                 .body(body);
-            let (token, expires_at) = self
-                .exchange(Endpoint::MinecraftLogin, request, |answer| {
-                    answers::minecraft_login(answer, now)
-                })
-                .await?;
+            let (token, expires_at) = exchange(Endpoint::MinecraftLogin, request, |answer| {
+                answers::minecraft_login(answer, now)
+            })
+            .await?;
 
             let request = self
                 .client
                 .get(&self.endpoints.entitlements)
                 .bearer_auth(token.expose_secret());
-            self.exchange(Endpoint::Entitlements, request, answers::entitlements)
-                .await?;
+            exchange(Endpoint::Entitlements, request, answers::entitlements).await?;
 
             let request = self
                 .client
                 .get(&self.endpoints.profile)
                 .bearer_auth(token.expose_secret());
-            let (uuid, name) = self
-                .exchange(Endpoint::Profile, request, answers::profile)
-                .await?;
+            let (uuid, name) = exchange(Endpoint::Profile, request, answers::profile).await?;
 
             Ok(MinecraftSession {
                 token,

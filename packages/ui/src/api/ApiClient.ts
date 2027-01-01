@@ -66,6 +66,8 @@ import type { UpdateServerSettingsRequest } from "../generated/UpdateServerSetti
 import type { UserPage } from "../generated/UserPage";
 import type { UserPatchRequest } from "../generated/UserPatchRequest";
 import type { UserResponse } from "../generated/UserResponse";
+import type { WatchRequest } from "../generated/WatchRequest";
+import type { WatchResponse } from "../generated/WatchResponse";
 import type { WindowTheme } from "../generated/WindowTheme";
 
 /** The app's API; see the module comment. IDs are the server's UUID strings. */
@@ -153,6 +155,13 @@ export interface ApiClient {
    * ticket.
    */
   watchEvents(onUpdate: (update: LiveUpdateMessage) => void): Promise<void>;
+  /**
+   * Sets the session's whole watch of its bots' live facts (ADR-0063; docs/ui-contract.md, "A
+   * bot's live facts"), and answers each bot's facts whole, as they're known now: what changes
+   * after comes as `bot_facts` events of `watchEvents`. It's a lease of at most 30 seconds. Only
+   * the app's one watcher calls it (app/factsWatcher.ts), one request at a time.
+   */
+  watchFacts(request: WatchRequest): Promise<WatchResponse>;
   /** A page of the bots the caller may see, newest first (P11.9). */
   bots(before?: string, limit?: number): Promise<BotPage>;
   /** One bot, as the caller sees it. */
@@ -314,6 +323,7 @@ export const API_METHODS = [
   "revokeGrant",
   "openVerificationLink",
   "watchEvents",
+  "watchFacts",
   "bots",
   "bot",
   "modes",

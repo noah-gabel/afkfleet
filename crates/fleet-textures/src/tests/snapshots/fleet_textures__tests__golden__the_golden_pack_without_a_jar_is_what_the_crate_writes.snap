@@ -1,0 +1,26 @@
+---
+source: crates/fleet-textures/src/tests/golden.rs
+expression: "Seen::read(pack.bytes()).describe(&STATES)"
+---
+water 65535 lava 65535
+colours [[ff, ff, ff, ff], [66, b2, 33, ff], [4c, 80, 1a, ff], [33, 66, ff, ff], [cc, 1a, 1a, ff], [a0, 70, 40, ff], [e0, 80, 20, ff], [ff, ff, ff, ff]]
+minecraft:air: nothing, colour [80, 80, 80], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:stone: outline: no jar, colour [80, 80, 80], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:oak_log[axis=x]: outline: no jar, colour [c0, a0, 60], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:oak_log[axis=y]: outline: no jar, colour [c0, a0, 60], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:grass_block[snowy=false]: outline: no jar, colour [40, 80, 20], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:oak_stairs[facing=east,half=bottom]: outline: no jar, colour [c0, a0, 60], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:oak_stairs[facing=south,half=bottom]: outline: no jar, colour [c0, a0, 60], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:oak_fence[east=false,north=true,south=false,waterlogged=false,west=true]: outline: no jar, colour [c0, a0, 60], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:poppy: outline: no jar, colour [40, 80, 20], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:glass: outline: no jar, colour [a0, c0, e0], hides [], see-through 1, fluid (0, 0), group 1, from face 0
+minecraft:oak_leaves[distance=1,persistent=false,waterlogged=false]: outline: no jar, colour [40, 80, 20], hides [], see-through 1, fluid (0, 0), group 2, from face 0
+minecraft:oak_leaves[distance=2,persistent=false,waterlogged=false]: outline: no jar, colour [40, 80, 20], hides [], see-through 1, fluid (0, 0), group 2, from face 0
+minecraft:oak_slab[type=bottom,waterlogged=true]: outline: no jar, colour [c0, a0, 60], hides [], see-through 0, fluid (1, 8), group 0, from face 0
+minecraft:water[level=0]: nothing, colour [20, 60, e0], hides [], see-through 0, fluid (1, 8), group 0, from face 0
+minecraft:water[level=3]: nothing, colour [20, 60, e0], hides [], see-through 0, fluid (1, 5), group 0, from face 0
+minecraft:lava[level=0]: nothing, colour [e0, 80, 20], hides [], see-through 0, fluid (2, 8), group 0, from face 0
+minecraft:chest[facing=north]: outline: no jar, colour [a0, 80, 40], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:heavy_core: outline: no jar, colour [80, 80, 80], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:bell: outline: no jar, colour [e0, c0, 20], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+no name at all: outline: no name, colour [80, 80, 80], hides [], see-through 0, fluid (0, 0), group 0, from face 0

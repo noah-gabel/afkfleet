@@ -40,7 +40,7 @@ pub enum LinkStartError {
     /// Linking again: `authorize()` refused it on the fresh facts.
     #[error("linking the account again isn't allowed")]
     Denied(#[source] AuthzError),
-    /// Linking again: the account is pending, or an offline one.
+    /// Linking again: the account is pending, an offline one, or a Bedrock one.
     #[error("the account can't be linked again")]
     NotRelinkable,
     /// The acting user's session ended, or they were disabled, meanwhile.

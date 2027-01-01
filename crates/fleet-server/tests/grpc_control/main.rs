@@ -20,6 +20,8 @@
 //!   and what an agent hears of it (P10.5).
 //! - `grants`: the session grants: only to the stream that holds a bot,
 //!   never a later one, and their bounds (P10.6).
+//! - `bedrock`: a Bedrock bot goes only to an agent with a translator, and
+//!   never to one that can't read its account (ADR-0071, ADR-0074).
 //! - `ingest`: what a stream reports about the bots it holds, through the
 //!   ingest to the chat log, the sticky states and the bus (P10.8).
 //! - `in_memory`: the one test on paused time, over an in-memory pipe with a
@@ -34,7 +36,9 @@
 #![cfg(test)]
 
 mod admission;
+mod bedrock;
 mod bound;
+mod facts;
 mod grant_checks;
 mod grants;
 mod handshake;

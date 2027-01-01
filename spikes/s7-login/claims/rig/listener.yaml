@@ -1,0 +1,10 @@
+# Over ../compose.yaml, for the rig's runs that need more than the listener itself (rig/run.mjs): another of the
+# rig's programs in its place, or an address to announce.
+services:
+  listener:
+    build:
+      target: rig
+    image: afkfleet-s7-claims-rig:test
+    command: ["s7.claims.${S7_CLAIMS_MAIN:-Listen}"]
+    environment:
+      S7_ADVERTISE: "${S7_CLAIMS_ADVERTISE:-}"

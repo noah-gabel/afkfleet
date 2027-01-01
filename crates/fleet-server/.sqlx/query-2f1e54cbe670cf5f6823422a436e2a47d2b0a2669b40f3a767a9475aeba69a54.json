@@ -79,6 +79,17 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "name": "edition",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releasing_bots",
+            "name": "edition"
+          }
+        }
       }
     ],
     "parameters": {
@@ -90,6 +101,7 @@
       false,
       false,
       true,
+      false,
       false,
       false
     ]

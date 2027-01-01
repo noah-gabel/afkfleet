@@ -38,6 +38,8 @@ The queue and the mode runner are built against the fake before the actor, so th
 - **`BotSnapshot`:** `{ bot_id, state, since, last_disconnect }`. `attempt()` and `uptime(now)` are derived from the state when they're read, so nothing goes stale between state changes. `last_disconnect` also records failed connects and watchdog trips.
 - **`BotRules`.** `transition(&BotState, BotEvent, now, &BotRules)`, with `BotRules { retry: RetryPolicy, conflict_texts: ConflictTexts }`. The retry policy comes from the runtime's config, the texts from the bot's spec.
 - **`DisconnectReason::classify(&self)` stays unchanged.** fleet-mc's event mapping and tests call it. `ConflictTexts::classify(&self, &DisconnectReason)` applies the texts on top of it: a kick that `classify()` calls Transient, whatever its key (none, an unknown one, or a known transient one such as `multiplayer.disconnect.server_full`), whose sanitized message is on the list, becomes `Conflict{DuplicateLogin}`. A key that means Permanent, Conflict or AuthInvalid always wins. This applies in Connecting and Online alike, which covers a proxy's "already connected" kick.
+
+  > Refined by [ADR-0066](0066-a-kick-in-a-proxys-words.md) (P18.41): a server's own key inside a proxy's sentence is read since, so "You were kicked from lobby: You logged in from another location" needs no entry on the list. The list is for a proxy or a plugin that words a second login itself. "You are already connected to this proxy!" stays a passing fault unless an owner lists it: Velocity and BungeeCord say it to the newcomer, whom they turn away, and it can be about the bot's own old session.
 - **`ConflictTexts`:**
   - At most 16 entries, each 1–1024 characters, which is the kick-message cap. Matching is exact against the whole message, so a shorter cap could make a long custom proxy message impossible to configure.
   - Matching is exact and case-sensitive. Entries are taken as written, without trimming. Duplicates count once.
@@ -103,6 +105,8 @@ The queue and the mode runner are built against the fake before the actor, so th
 
 ### Watchdog (P4.6)
 It checks every 1 s while Online. A tick stall gives `WatchdogTimeout`, a packet stall `Disconnected(LivenessTimeout)`, and the tick stall wins when both are stale (ADR-0010).
+
+> Note (P18.49, 2026-12-30): amended by [ADR-0069](0069-a-bot-whose-session-keeps-hanging-stops.md). The watchdog looks from the moment the bot has a session, not only while Online; it adds a session's stalled time up look by look; a silent server counts only for the time the session ticked; and there is a third kind of trip, `world`, for a bot its server keeps in no world. The third hang within an hour fails the bot.
 
 *(group C, the user's decisions)* As built:
 - **It's a timer in the actor's `select!`,** armed when the bot goes Online and dropped when it leaves. The first check comes 1 s after the join, and each check arms the next one a period later. It reads the session's `Liveness` and feeds `transition()` directly, with no task or channel of its own.

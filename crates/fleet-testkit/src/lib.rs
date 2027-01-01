@@ -28,6 +28,7 @@
 //!   crate must never be more than a dev-dependency (`just testkit-check`).
 //! - [`stopwatch`]: a [`Stopwatch`](fleet_core::script::Stopwatch) that moves
 //!   only as the test says, to time a script's hook with.
+//! - [`tls`]: which TLS provider the process installed (ADR-0064).
 //!
 //! Fakes are preferred over mocks; `mockall` is only for checking interactions
 //! (CLAUDE.md, testing conventions).
@@ -42,3 +43,4 @@ pub mod log_capture;
 pub mod mc;
 pub mod stopwatch;
 pub mod system;
+pub mod tls;

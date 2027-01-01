@@ -30,7 +30,7 @@ use fleet_core::chat::{ChatMessage, IncomingChat, PlayerChatKind};
 use fleet_core::disconnect::ConflictKind;
 use fleet_core::id::{AccountId, AgentId, BotId, UserId};
 use fleet_core::mode::ModePreset;
-use fleet_core::value::{AgentName, Username};
+use fleet_core::value::{AgentName, McUsername, Username};
 use fleet_server::app::agents::ingest::{IngestBounds, IngestTimings, Tick, ingest};
 use fleet_server::app::events::EventBus;
 use fleet_server::infra::sqlite::{Database, DatabaseOptions};
@@ -131,7 +131,7 @@ async fn bot(db: &Database, owner: UserId, n: u8, agent: AgentId) -> (AccountId,
         .insert(&McAccount {
             id: account,
             owner,
-            name: format!("AfkBot{n}").parse().unwrap(),
+            name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
             created_at: at(T0),
             credential: AccountCredential::Offline,
         })

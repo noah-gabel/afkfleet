@@ -14,6 +14,7 @@
 - [Installing](#installing)
 - [First login and inviting friends](#first-login-and-inviting-friends)
 - [Settings](#settings)
+  - [The translator to Bedrock Edition](#the-translator-to-bedrock-edition)
 - [Updating](#updating)
 - [Backups](#backups)
 - [Keeping backups off the host](#keeping-backups-off-the-host)
@@ -29,6 +30,7 @@
 - [After a crash or a full disk](#after-a-crash-or-a-full-disk)
 - [When a service won't start or keeps restarting](#when-a-service-wont-start-or-keeps-restarting)
 - [Bots that don't come online](#bots-that-dont-come-online)
+  - [Bots on a server behind a proxy](#bots-on-a-server-behind-a-proxy)
 - [Incident response](#incident-response)
 - [Uninstalling](#uninstalling)
 
@@ -52,6 +54,7 @@ Everything below is afkfleet's own, and [Uninstalling](#uninstalling) removes it
 - **The backups' folder,** `/srv/afkfleet-backups/backups` by default, owned by the server's user (65532), inside a folder only root changes.
 - **The SFTP account** `afkfleet-backup`, if you let your PC pull the backups: the account, its key file and one sshd drop-in.
 - **The keys' copies** under `/root`, until you move them off the host.
+- **If you turn it on,** [the translator to Bedrock Edition](#the-translator-to-bedrock-edition): the container `translator`, the network `afkfleet_bedrock` and one more image; no volume, and no port of the host's.
 - **If you use them:** a dynamic-DNS update (a root-only file and a systemd timer) and the firewall openings you made.
 
 Success, once afkfleet runs: the host's other services run as they did before, and nothing on the host is new but what this list names.
@@ -266,14 +269,49 @@ Every setting is a line in `.env`, which an update never replaces; never edit a 
 
 Every line of `.env` also reaches the agent's process as it is, so two variables that aren't afkfleet's still change what it does:
 
-- **`AZALEA_PANIC_ON_PACKET_ERROR`: never set it.** The agent never does. azalea, the agent's Minecraft client, drops a packet it can't read and logs "Error reading packet" at `error`, with the target `azalea_client::plugins::connection`, and the bot plays on. Set to `1` or `true`, the variable makes that packet end the bot's session as a crash instead, so a server that sends one can end the session at every join. With a backtrace, azalea also writes a plain `---` line to the agent's stdout, between its JSON lines.
-- **`RUST_BACKTRACE` (or `RUST_LIB_BACKTRACE`), for a bug report only.** It adds a `backtrace` field to the agent's and the server's panic reports. It also has azalea write the backtrace of every packet it can't read, as plain text on the agent's stderr, between its JSON lines (the "Error reading packet" line itself stays in the JSON log), so a log reader that wants JSON alone stumbles on those lines. Remove it once the report is written.
+- **`AZALEA_PANIC_ON_PACKET_ERROR`: never set it.** The agent never does. azalea, the agent's Minecraft client, drops a packet it can't read, and the bot plays on; the agent's log says how many of which kind were lost ("azalea couldn't read packets the server sent", at `info`, once a minute at most for each bot). Set to `1` or `true`, the variable makes that packet end the bot's session as a crash instead, so a server that sends one can end the session at every join. With a backtrace, azalea also writes a plain `---` line to the agent's stdout, between its JSON lines.
+- **`RUST_BACKTRACE` (or `RUST_LIB_BACKTRACE`), for a bug report only.** It adds a `backtrace` field to the agent's and the server's panic reports. It also has azalea write the backtrace of every packet it can't read, as plain text on the agent's stderr, between its JSON lines, which no `[log] filter` holds back, so a log reader that wants JSON alone stumbles on those lines. Remove it once the report is written.
 
 What `.env` can't express (another network for the agent, say) goes into a `compose.override.yaml` of your own beside it, added last to `COMPOSE_FILE` (`…:compose.override.yaml`); updates never touch it either. After a change, apply it. Success: it ends without an error, every container started and the server and the agent `Healthy`.
 
 ```sh
 docker compose up --detach --wait
 ```
+
+### The translator to Bedrock Edition
+
+A service beside the agent, for bots on servers of Minecraft's Bedrock Edition ([ADR-0070](adr/0070-the-translator-as-a-third-image.md)). It's off by default, and **no bot uses it yet**: a host needs it for nothing today. It shares a network with the agent alone, which leads nowhere else, and takes up to 1 GiB of memory.
+
+**To turn it on,** add `:compose.bedrock.yaml` to `COMPOSE_FILE` in `.env`: behind the proxy path's files and `compose.grpc.yaml` (or behind `compose.agent.yaml`, on [an agent's own host](#agents-on-other-hosts)), and before a `compose.override.yaml` of yours. **On an agent's own host, also add the line `AFKFLEET_AGENT_NETWORK=default`** to that folder's `.env`: the translator's file names the network the agent is on, and there that's compose's default one. The check below asks for the line. Then check the line and apply it. The server and the agent start anew, as after every change of `.env`, so this agent's bots leave and come back. Success: `check`'s line about `.env` names "and the translator", and compose says `Healthy` for it.
+
+```sh
+sh setup.sh check
+docker compose up --detach --wait
+```
+
+**To turn it off,** take `:compose.bedrock.yaml` out of `COMPOSE_FILE` again, then run the three lines below. The first names your proxy path: **go on only if it's still the one you had,** since the next line ends every service the files no longer name, your Caddy too if its file went out by mistake. The second ends the translator's container, which would run on without `--remove-orphans`; the server and the agent start anew once more. The third removes its network, which compose leaves behind, and which an uninstall no longer finds (on an agent's own host it's `afkfleet-agent_bedrock`). Success: `check`'s line about `.env` no longer names the translator, compose says `Removed` for it, and Docker answers with the network's name.
+
+```sh
+sh setup.sh check
+docker compose up --detach --wait --remove-orphans
+docker network rm afkfleet_bedrock
+```
+
+**What it says** is counts and fixed texts, never a name, an address or chat: its log tells that something failed and how often, not for whom. It writes no log file, and its one folder is in memory and empty again at every start.
+
+**If it runs out of its 1 GiB,** nobody else is touched: the agent, its bots on Java Edition, the server and the rest of the host go on. Mostly the kernel then ends the translator, its log says `ERROR the translator was ended by signal 9`, and Docker starts it again within seconds. It can also stand still at its limit instead: compose then lists it as `unhealthy`, and Docker does nothing about that by itself. Start it anew by hand; nothing else restarts:
+
+```sh
+docker compose restart translator
+```
+
+**If a Minecraft server ever breaks into it,** its log still holds our own lines alone: a small program of ours writes it, and nothing else in the container can. What isn't promised then:
+
+- **That its lines are true.** Code in there can make our program say one of its own sentences, or count what never happened, and so often that the older lines are gone. Docker keeps 50 MB of the log at most.
+- **That Linux and Docker have no hole** through which it gets further.
+- **The same on a host with `fs.suid_dumpable` set to 1,** a setting for debugging: there such code can write what it likes into the log.
+
+Every line of ours starts with `INFO`, `WARN` or `ERROR`, behind compose's `translator-1  |`. If you find others, don't act on what they say: turn the translator off, and report it.
 
 ## Updating
 
@@ -284,11 +322,12 @@ sh setup.sh fetch X.Y.Z
 sh setup.sh update
 ```
 
+- **The release after 0.5.1 changes the database, so going back from it loses what happened since the update.** An older server refuses the changed database on every host, whether you use Bedrock or not. The only way back is the backup `update` takes first: note its name, which `update` prints (`/backups/afkfleet-backup-….db`), and copy the file away from the backups' folder if you want that way for longer than `backup_keep` newer backups last (14 days by default), since it's removed like any other. The steps are under **Going back from the release after 0.5.1** below.
 - **The server goes first:** [agents on other hosts](#agents-on-other-hosts) update after it, with the same two commands.
 - **Agents older than 0.1.2 never renew their certificate.** Update each before its certificate ends, 60 days after it enrolled ([Agents' certificates](#agents-certificates)): it renews at its first connection. An agent on 0.1.2 beside a server that's still older keeps running, logs "the server doesn't renew certificates yet" and renews within an hour of the server's update.
 - **The app from 0.1.2 on asks for the password once, at login.** Only a new password and a new authenticator ask again ([ADR-0028](adr/0028-a-session-is-enough.md)). An app on 0.1.2 beside a server that's still older says "This server is older than the app and still asks for your password here. Ask its owner to update it." where the older server wants the password: update the server. An older app beside a server on 0.1.2 works, and already without those prompts.
 - **An agent older than its server's modes** can't read a schedule or an action it doesn't know (`on_respawn`, say), and refuses a step its own version's rules don't allow (a right-click every 200 ms, allowed from 0.1.3 on, where older agents want 250 ms): its stream ends as `unreadable` and reconnects in a loop, logging "a message from the server couldn't be read" with the field, while its bots keep their old modes and take no command. Update the agent; until then, switching its bots off that mode brings the stream back. So after the server's update, update every agent before a mode uses what's new.
-- **A release that changes the Minecraft version updates every agent together.** An agent speaks only its release's Minecraft version (every release up to 0.3.0 speaks 26.1, and 0.4.1 speaks 26.4.1; each release's notes name it), and the server doesn't know which one an agent speaks, so a bot may run on an agent of either. Update the server, then every agent straight after it, those on other hosts too ([Agents on other hosts](#agents-on-other-hosts)), and move the Minecraft servers to the new version at the same time, unless they run a translation plugin. A bot that joined while the two differed is `Failed` with `wrong_version` ([Bots that don't come online](#bots-that-dont-come-online)): Reset it once both match.
+- **A release that changes the Minecraft version updates every agent together.** An agent speaks only its release's Minecraft version (every release up to 0.3.0 speaks 26.1, and 0.4.1, 0.5.0 and 0.5.1 speak 26.4.1; each release's notes name it), and the server doesn't know which one an agent speaks, so a bot may run on an agent of either. Update the server, then every agent straight after it, those on other hosts too ([Agents on other hosts](#agents-on-other-hosts)), and move the Minecraft servers to the new version at the same time, unless they run a translation plugin. A bot that joined while the two differed is `Failed` with `wrong_version` ([Bots that don't come online](#bots-that-dont-come-online)): Reset it once both match.
 - **Scripted modes need agents that run scripts.** The server sends a scripted mode only to an agent whose version runs its script API level: setting one on a bot whose agent is older answers "This bot's agent runs a version that can't run this scripted mode. Update the agent first.", and a bot on an older agent is let go and waits for one that runs it. Update every agent before you write scripted modes.
 - **This release, the first with scripted modes, goes in this order:**
   1. **The server**, with the two commands above. An agent of 0.1.3 beside it keeps running its bots on their step modes and is never sent a script; a scripted mode can't be set on one of its bots, and a bot on a scripted mode waits for an updated agent.
@@ -312,12 +351,71 @@ sh setup.sh update
 
   Only then write scripts that use `menu.shift_click_all`.
   - **Scripts that strafe move the other way.** `keys.left` and `keys.right` were swapped up to 0.3.0: a bot holding `left` walked right. From 0.4.1 on `left` goes to the left of where the bot looks ([ADR-0055](adr/0055-minecraft-26-3-and-where-azalea-comes-from.md)). A script written around the old direction needs its two keys swapped.
-- **Going back from 0.4.1 to 0.3.0** needs no restore either: no release since 0.1.0 has added a migration, and 0.4.1's compose files are 0.3.0's. It is the same steps as **Going back from 0.3.0 to 0.2.1** below, with three differences: switch the bots off every mode that uses level 3 first; move the Minecraft servers back to 26.1 with the agents; and the two lines are the images v0.3.0's release page names:
+- **0.5.0 adds a bot's live values** (the **Live** card on a bot's screen: health, hunger, the inventory, and the position for whoever manages the bot; [ADR-0063](adr/0063-a-bots-live-facts.md)) **and fixes faults in the bots.** The Minecraft version stays 26.4.1, so the agents needn't follow in the same minute. Update in the usual order:
+  1. **The server.** An agent of 0.4.1 beside it runs its bots as before, on every mode. It's never asked for live values: the card says "The bot's agent is too old to send live values. It needs an update."
+  2. **Every agent**, those on other hosts too. The fixes below are the agent's, so a bot has them once its agent is updated.
+  3. **The app.** An app of 0.4.1 has no Live card, and shows the bare value `kick_unread` where 0.5.0 says "Kicked, the reason couldn't be read". An app of 0.5.0 beside a server of 0.4.1 says "No live values come for this bot." until the server is updated.
+
+  What an operator sees differently:
+  - **An agent's log holds none of the Minecraft library's own lines.** They could carry a server's text or a bot's chat, so the agent counts them and writes how many there were, by the place in the library, at most once a minute ([ADR-0065](adr/0065-azaleas-own-log-lines-are-counted-and-nothing-is-sent-outside-the-game.md)). To see them while looking for a fault, name their target in `[log] filter`, as [Bots that don't come online](#bots-that-dont-come-online) says. A packet the library can't read is counted by its name in the same way ([ADR-0062](adr/0062-a-packet-azalea-cant-read.md)).
+  - **A kick whose reason couldn't be read** no longer brings the bot straight back: it waits 5 minutes, and the third in a row stops the bot as Failed with "Kicked, the reason couldn't be read". Reset it once you know why the server kicks it.
+  - **Texts with a dark shadow are read.** Many servers use them in their sidebar, menus and messages; an agent of 0.4.1 lost the whole packet such a text came in ([ADR-0064](adr/0064-azaleas-pin-at-the-shadow-colours-fix-and-ring.md)).
+
+  What a script does differently, without a new script API level (the release's notes list every point):
+  - **A farm that holds its button** keeps holding it when a server's screen opens at the wrong moment ([ADR-0061](adr/0061-a-servers-screen-and-a-script-without-a-hook-for-it.md)).
+  - **A click is refused as `screen_unsure`** while the bot can't be sure what its screen shows, because a packet that changes it couldn't be read; a new opening makes it sure again.
+  - **A chat line or command right behind a close or a click** waits for the server's answer to that, a second at most. **While a proxy moves a bot between its servers** a line is refused as not in a world; before, it was lost and shown as sent.
+  - **The hotbar slot a script selected is the one the server uses** for a drop, an attack, a swap of the hands and the start of mining right behind it, and after a death. The drop keys count at once in `inventory` and `bot.held`.
+  - **On Paper, `inventory` no longer holds outdated armor or an outdated offhand item** after a screen was open.
+- **0.5.1 fixes faults in the bots** and changes nothing else: no setting, no file a host gets and no migration, and the Minecraft version stays 26.4.1. Update in the usual order:
+  1. **The server.** An agent of 0.5.0 beside it runs its bots as before, on every mode, and sends their live values.
+  2. **Every agent**, those on other hosts too. The fixes below are the agent's, so a bot has them once its agent is updated.
+  3. **The app.** Only its version changes: an app of 0.5.0 works with a server of 0.5.1 as before, and an app of 0.5.1 with a server of 0.5.0.
+
+  What an operator sees differently:
+  - **Behind a Velocity or Gate proxy a bot reads why the server kicked it** ([Bots on a server behind a proxy](#bots-on-a-server-behind-a-proxy), [ADR-0066](adr/0066-a-kick-in-a-proxys-words.md)): a ban, an IP ban or the whitelist stops it as Failed, and a second login with its account pauses it. Up to 0.5.0 it kept coming back. So a bot that has been coming back for one of these stops or pauses after the update: Reset or Resume it once the reason is gone.
+
+  What a script does differently, without a new script API level ([Scripted modes](scripting.md) has every case, and the release's notes list the points):
+  - **A chat line or command behind `hotbar.select`** goes out once the server has said that it has the new slot, about one trip there and back, or it isn't sent: after a second without that word, and where the bot is on another slot by then. The script's log says which. Up to 0.5.0 the server could run the command with the item of the slot before. A login lobby that keeps no hotbar still gets its `/login`.
+  - **What a script or a mode asked for on one server isn't done on the next** when a proxy moves the bot: a chat line, a hotbar selection, a press, a look, a drop, a use or a mount that the move overtakes isn't sent, and the script's log says "the bot wasn't in a world". Letting go of a key or a button is always done.
+  - **The bundled auction lister** can no longer list the item of the slot before, and it collects its expired listings on a server that lists without a confirm screen too. A script that sends its command from a short timer, as 0.5.0's notes advised, can send it right behind `hotbar.select` again; the timer does no harm.
+- **Going back from the release after 0.5.1 to 0.5.1 needs the restore of the backup `update` took.** On the changed database 0.5.1's server doesn't start: "the database has migration 22, which this server doesn't know: a newer server migrated it".
+
+  **What's lost** is everything since that backup: accounts linked, bots and their settings, modes, users, grants, chat and the audit log. An account whose refresh token Microsoft renewed since may say that it has to be linked again.
+  1. **Every agent on another host that was updated:** the agent's line below into its folder's `.env`, then the start there. Success: every service healthy.
+     ```ini
+     AFKFLEET_SERVER_IMAGE=<the server's image, from v0.5.1's release page>
+     AFKFLEET_AGENT_IMAGE=<the agent's image, from v0.5.1's release page>
+     ```
+     ```sh
+     docker compose up --detach --wait
+     ```
+  2. **The server's host:** both lines into `.env`, the images v0.5.1's release page names under "Server images:". Don't start anything yet.
+  3. **The restore,** with the backup's name. It stops the server, puts the backup in place and starts afkfleet from the two images. Success: `ok: afkfleet runs on afkfleet-backup-….db`.
+     ```sh
+     sh setup.sh restore afkfleet-backup-YYYYMMDDTHHMMSSZ.db
+     ```
+     If the new server wasn't running when you began, it ends with the server stopped and says what to do before you start it ([Restoring a backup](#restoring-a-backup), **After a crash**).
+  - **"the backup is from a newer server than this one"** means the backup was taken after the update: put the old database back with the command it prints, then restore an older backup.
+  - **Then** redo in the app what [Restoring a backup](#restoring-a-backup) lists. Apps keep their version. To update again, remove the two lines and run `update`.
+- **Going back from 0.5.1 to 0.5.0** needs no restore: no release from 0.1.0 to 0.5.1 has added a migration, and 0.5.1's compose files are 0.5.0's. It is the same steps as **Going back from 0.3.0 to 0.2.1** below, with two differences: no mode needs switching off and no bot needs a reset, and the two lines are the images v0.5.0's release page names:
+  ```ini
+  AFKFLEET_SERVER_IMAGE=ghcr.io/noah-gabel/afkfleet-server:0.5.0@sha256:5b903a66534905319a7203139defb59f801da5a3e90ffb14f2b430fea7181b7f
+  AFKFLEET_AGENT_IMAGE=ghcr.io/noah-gabel/afkfleet-agent:0.5.0@sha256:9657f2edf13980f5ded844404a0c7b2bd8d35006c7ea8d1ca58c4ab8d41526ad
+  ```
+  The Minecraft servers stay as they are, and apps keep 0.5.1. The bots have 0.5.0's faults again: behind a proxy a banned bot keeps coming back, and a command behind `hotbar.select` can act on the item of the slot before unless it's sent from a short timer.
+- **Going back from 0.5.0 to 0.4.1** needs no restore either: no release from 0.1.0 to 0.5.1 has added a migration, and 0.5.0's compose files are 0.4.1's. It is the same steps as **Going back from 0.3.0 to 0.2.1** below, with two differences: no mode needs switching off, but every bot that shows "Kicked, the reason couldn't be read" is reset first, as **Going back** in general says below; and the two lines are the images v0.4.1's release page names:
+  ```ini
+  AFKFLEET_SERVER_IMAGE=ghcr.io/noah-gabel/afkfleet-server:0.4.1@sha256:ab103bb5419765ef41b43b342842bc7ea4e55c7082d83871a32e27faf46992cb
+  AFKFLEET_AGENT_IMAGE=ghcr.io/noah-gabel/afkfleet-agent:0.4.1@sha256:257c6ed9595083e7e0064decf865ddcac1e6f384fcfebec3fe326673d80fd0a4
+  ```
+  The Minecraft servers stay as they are. Apps keep 0.5.0 and say "No live values come for this bot."
+- **Going back from 0.4.1 to 0.3.0** needs no restore either: no release from 0.1.0 to 0.5.1 has added a migration, and 0.4.1's compose files are 0.3.0's. It is the same steps as **Going back from 0.3.0 to 0.2.1** below, with three differences: switch the bots off every mode that uses level 3 first; move the Minecraft servers back to 26.1 with the agents; and the two lines are the images v0.3.0's release page names:
   ```ini
   AFKFLEET_SERVER_IMAGE=ghcr.io/noah-gabel/afkfleet-server:0.3.0@sha256:663de0e8dd21c4c82d558ac26ad6b6d22856bc4c33a7549102902d1c022dede5
   AFKFLEET_AGENT_IMAGE=ghcr.io/noah-gabel/afkfleet-agent:0.3.0@sha256:1c7cf7be2be73f9079e1305ce3b51fac6dd969c06be2e5b74aa6123eb46c5714
   ```
-- **Going back from 0.3.0 to 0.2.1** needs no restore: no release since 0.1.0 has added a migration, so 0.2.1 reads the database as it is, and 0.3.0's compose files are 0.2.1's. `.env` names 0.2.1's images, in the update's reverse order:
+- **Going back from 0.3.0 to 0.2.1** needs no restore: no release from 0.1.0 to 0.5.1 has added a migration, so 0.2.1 reads the database as it is, and 0.3.0's compose files are 0.2.1's. `.env` names 0.2.1's images, in the update's reverse order:
   1. **In the app,** switch the bots off every mode that uses level 2: 0.2.1 reads such a mode as corrupt.
   2. **Every agent on another host that runs 0.3.0:** the agent's line below into its folder's `.env`, then the commands below.
   3. **The server's host:** both lines into `.env`, then the same commands.
@@ -333,7 +431,7 @@ sh setup.sh update
   docker compose ps
   ```
   Apps keep their version, since an app never installs an older one: beside 0.2.1 they show an error where they ask for what it lacks, such as a bot's "What it sees". To update again, remove the lines and run `update` as above, on the server's host first.
-- **Going back** in general is never an older `fetch`, which refuses: it's the older release's images named in `.env`, as above. A server rolled back past a mode feature reads such modes as corrupt: switch the bots off them, or delete them, before you go back. A server rolled back to 0.4.1 or older can't read a bot that failed with "Kicked, the reason couldn't be read" either, and answers its bots list with an error while one is stored: reset every such bot before you go back ([ADR-0062](adr/0062-a-packet-azalea-cant-read.md), U4).
+- **Going back** in general is never an older `fetch`, which refuses: it's the older release's images named in `.env`, as above, and to 0.5.1 or older from a newer release the backup's restore with them. If [the translator](#the-translator-to-bedrock-edition) is on and you go back to 0.5.1 or older, turn it off first: the folder keeps the newer release's files, so it would run on beside an agent that doesn't know it. A server rolled back past a mode feature reads such modes as corrupt: switch the bots off them, or delete them, before you go back. A server rolled back to 0.4.1 or older can't read a bot that failed with "Kicked, the reason couldn't be read" either, and answers its bots list with an error while one is stored: reset every such bot before you go back ([ADR-0062](adr/0062-a-packet-azalea-cant-read.md), U4).
 - **When `fetch` stops halfway** it leaves `.afkfleet-fetch` for a look and says why; `RELEASE` still names the old release. Fix what it named, then remove the folder and fetch again. Success: as above.
   ```sh
   rm -r .afkfleet-fetch
@@ -590,7 +688,7 @@ The old host is gone, and you have a backup (pulled by your PC) and [the keys' c
 
 ## Metrics
 
-The server and the agent answer `GET /metrics` in Prometheus' text format, each on a port of its own, on the project's `fleet` network alone: nothing publishes either, and no proxy reaches them. The server's listens on its fixed address there (`AFKFLEET_SERVER_FLEET_ADDRESS`, `172.30.0.10` by default) port 9480, the agent's on 9481. The `probe` service (Caddy's pinned image and its `wget`, as the nonroot user) reads them from inside. Success: `# HELP afkfleet_…` and `# TYPE …` lines, then a line per series, such as `afkfleet_refresh_token_reuses_total 0`.
+The server and the agent answer `GET /metrics` in Prometheus' text format, each on a port of its own, on the project's `fleet` network alone: nothing publishes either, and no proxy reaches them. (With [the translator](#the-translator-to-bedrock-edition) on, it reaches the agent's too, over the network the two share.) The server's listens on its fixed address there (`AFKFLEET_SERVER_FLEET_ADDRESS`, `172.30.0.10` by default) port 9480, the agent's on 9481. The `probe` service (Caddy's pinned image and its `wget`, as the nonroot user) reads them from inside. Success: `# HELP afkfleet_…` and `# TYPE …` lines, then a line per series, such as `afkfleet_refresh_token_reuses_total 0`.
 
 ```sh
 docker compose run --rm probe
@@ -617,7 +715,7 @@ The key metrics (all counters end in `_total`; times are Unix seconds, 0 until t
 |---|---|---|
 | **Server** | | |
 | `afkfleet_refresh_token_reuses_total` | | Refresh tokens presented again after their rotation, each revoking its session: any is a possible token theft |
-| `afkfleet_rate_limit_refusals_total` | `limit`: `per_ip`, `per_user`, `login`, `refresh`, `register`, `enroll`, `connect`, `bot_actions`, `chat_per_bot`, `chat_per_user`, `grants_by_name`, `grant_candidates`, `screen_reads`, `ws_connections`, `fresh_sessions` | Requests a rate limit refused |
+| `afkfleet_rate_limit_refusals_total` | `limit`: `per_ip`, `per_user`, `login`, `refresh`, `register`, `enroll`, `connect`, `bot_actions`, `chat_per_bot`, `chat_per_user`, `grants_by_name`, `grant_candidates`, `screen_reads`, `facts_watches`, `facts_sessions`, `ws_connections`, `fresh_sessions` | Requests a rate limit refused |
 | `afkfleet_login_lockout_refusals_total` | `reason`: `locked`, `in_flight` | Logins the per-username lockout refused |
 | `afkfleet_agent_connects_refused_total` | `reason`: `revoked`, `expired`, `disabled`, `san_mismatch`, `name_mismatch`, `unknown_certificate`, `no_certificate`, `already_connected` | Agent connections refused, past the audit log's daily cap too |
 | `afkfleet_agent_identity_conflicts_total` | | Two processes found holding one agent's identity, every time |
@@ -639,7 +737,7 @@ The key metrics (all counters end in `_total`; times are Unix seconds, 0 until t
 | `afkfleet_backup_last_duration_seconds`, `afkfleet_backup_last_size_bytes` | | The last scheduled backup's duration and size |
 | **Agent** | | |
 | `afkfleet_bots` | `state`: each bot state | The fleet's bots in each state |
-| `afkfleet_bot_reconnects_total`, `afkfleet_watchdog_trips_total` (`kind`: `tick`, `packet`), `afkfleet_actor_restarts_total` | | The bots' own reconnects, the watchdog's trips, the supervisor's restarts |
+| `afkfleet_bot_reconnects_total`, `afkfleet_watchdog_trips_total` (`kind`: `tick` for a session that hung, `packet` for a server that went silent, `world` for a bot its server kept in no world), `afkfleet_actor_restarts_total` | | The bots' own reconnects, the watchdog's trips, the supervisor's restarts |
 | `afkfleet_script_hooks_total`, `afkfleet_script_hook_microseconds_total` (both `hook`: `on_join`, `on_world_change`, `on_death`, `on_respawn`, `on_timer`, `on_chat`, `on_stop`) | | The hooks the bots' scripts ran and the time they took together; their quotient is a hook's mean time. A script may take 5 ms a hook and 20 ms a second |
 | `afkfleet_script_refused_actions_total` | `reason`: what a script reads as a result's reason (`too_soon`, `leashed`, `block_guard`, …) | What scripts asked for and weren't given |
 | `afkfleet_scripts_stopped_total` | `reason`: `limit`, `error`, `misuse`, `state`, `refused`, `crashed` | Scripts that stopped running: by their own doing, refused by this agent's engine, or `crashed` for a fault of the agent's own, which is worth a report |
@@ -834,9 +932,25 @@ docker compose logs --tail 50 agent
 - **"session-token refreshes were still running…"** at a shutdown, then `reauth_required`: a rotated refresh token was lost; link the account again.
 - **Backing off while the minute's summary shows `fresh_sessions` refusals:** the bot asked for more fresh sessions than its hourly limit allows.
 - **"the server didn't confirm a respawn; retrying"** at `warn`: the Minecraft server ignored a respawn request for 5 s; twelve in a row end the session `respawn_failed`, and the bot joins again.
+- **"azalea wrote lines the log holds back"** at `info`: azalea, the agent's Minecraft client, had something to say, and the agent's log keeps only where (`place`, `place_level`, `place_line`) and how often (`count`), at most once a minute for each place. Nothing to do about it: what a bot meets is in the agent's own lines, a refused connection or a kick among them. azalea's own lines can carry a server's text, a kick's text and the bot's own chat or command, of any length, so they're written only where the filter names their target: for a bug report, set the agent's `[log] filter` to `info,azalea_client=warn`, or to the target the line named, as a line in `.env` ([Settings](#settings) says how a config key is written there), apply it, and take it out again once you have the lines. The agent warns at its start while such a directive is there. Read the lines before you share them.
 - **A bot on a scripted mode that waits for an agent** while agents are online: none of them runs scripts yet. Update the agents (see [Updating](#updating)).
 - **`connect_failed` with `blocked`:** the bot points at an address its agent refuses ([An agent next to a local Minecraft server](#an-agent-next-to-a-local-minecraft-server)).
-- **`Failed` with `wrong_version`** ("Server runs another Minecraft version" in the app, and "the bot failed; Reset connects it again" at `error` in its agent's log): the Minecraft server refused the bot's Minecraft version at login. An agent speaks exactly one, its release's: every release up to 0.3.0 speaks 26.1, and the release after it 26.4.1. So an agent of 0.3.0 is refused by a server on 26.4.1, and a newer agent by a server on 26.1. Bring the two together: update the agents ([Updating](#updating)), or run the Minecraft server on the agents' version, or give it a translation plugin (ViaVersion, with ViaBackwards for older clients). Then Reset each such bot: `Failed` stays until a Reset, on whichever agent the bot runs. A server behind a proxy may refuse with a text of its own rather than vanilla's: then the kick reads as transient, and the bot backs off and tries again rather than failing; the Minecraft server's or the proxy's log names the version it wants.
+- **`Failed` with `wrong_version`** ("Server runs another Minecraft version" in the app, and "the bot failed; Reset connects it again" at `error` in its agent's log): the Minecraft server refused the bot's Minecraft version at login. An agent speaks exactly one, its release's: every release up to 0.3.0 speaks 26.1, and every release since (0.4.1, 0.5.0, 0.5.1) 26.4.1. So an agent of 0.3.0 is refused by a server on 26.4.1, and a newer agent by a server on 26.1. Bring the two together: update the agents ([Updating](#updating)), or run the Minecraft server on the agents' version, or give it a translation plugin (ViaVersion, with ViaBackwards for older clients). Then Reset each such bot: `Failed` stays until a Reset, on whichever agent the bot runs. A server behind a proxy may refuse with a text of its own rather than vanilla's: then the kick reads as transient, and the bot backs off and tries again rather than failing ([Bots on a server behind a proxy](#bots-on-a-server-behind-a-proxy) says which kicks are read there); the Minecraft server's or the proxy's log names the version it wants.
+- **`Failed` with `connection_hung`** ("Stopped responding several times within an hour" in the app): the bot's session hung three times within an hour, and the bot stays stopped until you reset it ([ADR-0069](adr/0069-a-bot-whose-session-keeps-hanging-stops.md)). A server that's down or silent never leads to this, and a host that stood still for a while doesn't either; a host that gives the agent no processor time for half a minute at a stretch, again and again, can. The count holds across an agent's restart; a Reset or a Start begins it anew.
+
+### Bots on a server behind a proxy
+
+Many networks put a proxy in front of their Minecraft servers, most often Velocity. It passes a server's kick on with a sentence of its own in front: "You were kicked from lobby: You are banned from this server".
+
+- **What a bot reads there** ([ADR-0066](adr/0066-a-kick-in-a-proxys-words.md)): behind Velocity with its own texts, and behind Gate, what the server said, as without a proxy. A ban, an IP ban or the whitelist stops the bot, and it rests as Failed until you Reset it. A second login with the bot's account that the *server* sees (through another proxy of the same network) pauses it. Up to 0.5.0 all of these read as a passing fault, and the bot kept coming back.
+- **Two networks where that isn't so:**
+  - **Several proxies linked by a plugin** (ValioBungee, once RedisBungee). By default the plugin itself puts the older session off, in words: "You logged in from another location!". The bot reads a passing fault, comes back, and the plugin then puts *you* off. Put exactly that text, with its exclamation mark, on the list of conflict texts (below) before you play on such a network.
+  - **A Velocity whose owner rewrote its kick sentence with one part in another colour.** The server's key can then sit too deep to be read, and every kick is a passing fault as before. A second login can go on the list of conflict texts, as the whole message; a ban can't, and a banned bot goes on trying until you stop it.
+- **Behind BungeeCord and Waterfall** the same holds for a bot that is on. A login the server refuses ("Kicked whilst connecting to lobby: …") arrives as words alone, so a bot that was banned or taken off the whitelist while it was off goes on trying. Stop it, or have it let in.
+- **You can't get in with the bot's account while the bot is on.** Such a proxy turns the second login away ("You are already connected to this proxy!"; Gate says "… to this server!"), and the bot hears nothing of it. Stop the bot first, then log in. The exception is a proxy set to put the older session off (Velocity's `kick-existing-players`, with real accounts only, and Gate's setting like it): there your login puts the bot off with Minecraft's own message, and it pauses. **And stop the bot before you play even if it's off the server:** a bot that keeps trying while you play gets in the moment your connection drops, and then you are the one turned away.
+- **When to use conflict texts there** (**Minecraft servers** in the app, for Admins and the Owner; `conflict_texts` for a standalone agent's bot): when the network puts the *bot* off for your login with words of its own. Copy that message from the bot's **Last disconnect**. "You were kicked from lobby: You logged in from another location" needs no entry any more; one you already have does no harm.
+- **Think twice about "You are already connected to this proxy!".** Listed, it keeps a bot that starts while you play from trying again and again. But after a dropped connection the proxy can still hold the bot's own old session for a while. The bot's next try then gets this very message, and it pauses for someone who isn't there, until you Resume it.
+- **A network with a second server to fall back on** sends no kick: it moves the bot there and says why in chat. The bot stays Online, standing somewhere else.
 
 ## Incident response
 
@@ -879,10 +993,16 @@ docker compose down --volumes --remove-orphans
 sudo sh host/sftp-backups.sh uninstall
 ```
 
-Then the release's two images, still from the folder: they were pulled by digest, so they carry no tag, and each goes by the digest reference `RELEASE` names. Success: for each, an `Untagged:` line with its `…@sha256:` reference, then `Deleted:` lines.
+Then the server's and the agent's images, still from the folder: they were pulled by digest, so they carry no tag, and each goes by the digest reference `RELEASE` names. Success: for each, an `Untagged:` line with its `…@sha256:` reference, then `Deleted:` lines.
 
 ```sh
 docker image rm "$(sed -n 's/^server_image=\([^:@]*\):[^@]*@/\1@/p' RELEASE)" "$(sed -n 's/^agent_image=\([^:@]*\):[^@]*@/\1@/p' RELEASE)"
+```
+
+And the translator's, if you ever turned it on. Success: the same for it; "No such image" means that it was never pulled.
+
+```sh
+docker image rm "$(sed -n 's/^translator_image=\([^:@]*\):[^@]*@/\1@/p' RELEASE)"
 ```
 
 Then the folders, the keys' copies under `/root` (each by its name) and the dynamic-DNS update if you made one. Success: no output.

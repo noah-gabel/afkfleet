@@ -1,0 +1,11 @@
+# Over server.yaml: the same Geyser with a certificate (Geyser's own setting for its signaling), so the
+# way in is HTTPS and no plain HTTP. The certificate is the stand-in's, which the rig alone trusts.
+services:
+  geyser:
+    entrypoint:
+      - "sh"
+      - "-c"
+      - |
+        sed -i 's|^    mode: builtin$$|&\n    builtin:\n      https:\n        certificate: /trust/own.p12\n        password: s7-rig|' /geyser/config.yml
+        exec java "$$@"
+      - "geyser"

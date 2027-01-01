@@ -1,0 +1,19 @@
+# Over compose.yaml and compose.proxy.yaml, for Geyser as a plugin of the proxy instead of beside it:
+#   docker compose -f compose.yaml -f compose.proxy.yaml -f compose.proxygeyser.yaml up -d --build --wait
+services:
+  velocity:
+    build:
+      context: proxy
+      target: velocity-geyser
+    image: afkfleet-s7-velocity-geyser:test
+    networks:
+      rig:
+        aliases: [geyser]
+    depends_on:
+      discovery:
+        condition: service_started
+  geyser: !reset null
+  translator:
+    depends_on: !override
+      paper:
+        condition: service_healthy

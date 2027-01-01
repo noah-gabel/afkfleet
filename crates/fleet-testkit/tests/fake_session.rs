@@ -9,6 +9,10 @@ use core::time::Duration;
 
 use fleet_core::chat::{ChatMessage, IncomingChat};
 use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
+use fleet_core::hud::{
+    Board, BoardUpdate, Label, NumberFormat, Sidebar, SidebarSlot, Value, ValueKind, ValueRead,
+};
+use fleet_core::live::{Food, Health, LiveFacts, LivePart, LiveParts, Vitals};
 use fleet_core::mc::{
     ConnectParams, Guards, LetGo, MenuCommand, MenuError, MenuView, MinecraftConnector,
     Observation, SessionCredentials, SessionError, SessionEvent, SessionEvents, SessionHandle,
@@ -22,6 +26,7 @@ use fleet_core::script::{
 use fleet_testkit::mc::{
     EmitOutcome, FakeConnector, FakeEvents, FakeSession, Performed, SessionController,
 };
+use tokio::time::Instant;
 
 fn params() -> ConnectParams {
     ConnectParams {
@@ -337,7 +342,7 @@ async fn calls_before_joined_fail_with_not_in_world() {
         Err(SessionError::NotInWorld)
     );
     assert_eq!(
-        session.send_chat(message("hi")).await,
+        session.send_chat(message("hi"), None).await,
         Err(SessionError::NotInWorld)
     );
     assert_eq!(session.respawn().await, Err(SessionError::NotInWorld));
@@ -349,7 +354,7 @@ async fn calls_after_joined_are_logged_in_order() {
     let (session, _events, controller) = start_joined().await;
 
     session.perform(GameAction::SwingArm).await.unwrap();
-    session.send_chat(message("hello")).await.unwrap();
+    session.send_chat(message("hello"), None).await.unwrap();
     session.respawn().await.unwrap();
     session.clone().perform(GameAction::Jump).await.unwrap();
 
@@ -364,13 +369,175 @@ async fn calls_after_joined_are_logged_in_order() {
     );
 }
 
+/// As in fleet-mc: once a slot was selected, a message goes out only with the
+/// slot it's meant for in the bot's hand, whoever put another one there. One
+/// that's meant for none goes out, and so does each one before that.
+#[tokio::test(start_paused = true)]
+async fn a_message_meant_for_another_slot_than_the_bots_isnt_sent() {
+    let (session, _events, controller) = start_joined().await;
+    let slot = |slot: u8| HotbarSlot::try_from(slot).unwrap();
+    let says = |text: &str, meant: Option<u8>| session.send_chat(message(text), meant.map(slot));
+
+    controller.server_selects(slot(1));
+    let nobody_selected = says("one", Some(7)).await;
+    let select = GameAction::SelectHotbarSlot { slot: slot(2) };
+    session.perform(select).await.unwrap();
+    let its_own = says("two", Some(2)).await;
+    controller.server_selects(slot(5));
+    let answers = [
+        says("three", Some(2)).await,
+        says("four", Some(5)).await,
+        says("five", None).await,
+    ];
+
+    assert_eq!([nobody_selected, its_own], [Ok(()); 2]);
+    assert_eq!(answers, [Err(SessionError::AnotherSlot), Ok(()), Ok(())]);
+    assert_eq!(
+        controller.meant(),
+        [Some(slot(7)), Some(slot(2)), Some(slot(5)), None]
+    );
+}
+
+/// As in fleet-mc: a message or a hotbar slot of a mode that saw the game before
+/// a proxy moved the bot is nothing for the next server (Plan.md P18.37).
+#[tokio::test(start_paused = true)]
+async fn what_was_asked_for_in_the_game_before_a_move_is_refused() {
+    let (session, _events, controller) = start_joined().await;
+    let slot = HotbarSlot::try_from(3).unwrap();
+    let select = GameAction::SelectHotbarSlot { slot };
+    let before = session.game();
+
+    controller.moves();
+    let too_late = [
+        session.perform_in(before, select).await,
+        session
+            .send_chat_in(before, message("one"), Some(slot))
+            .await,
+    ];
+    let nothing_done = controller.log();
+    let now = session.game();
+    let in_time = [
+        session.perform_in(now, select).await,
+        session.send_chat_in(now, message("two"), Some(slot)).await,
+    ];
+
+    assert_eq!(too_late, [Err(SessionError::NotInWorld); 2]);
+    assert_eq!(nothing_done, []);
+    assert_eq!(in_time, [Ok(()); 2]);
+    assert_eq!(
+        controller.log(),
+        [Performed::Action(select), Performed::Chat(message("two"))]
+    );
+}
+
+/// The two calls that may wait are for the game they were made in, whoever
+/// made them.
+#[tokio::test(start_paused = true)]
+async fn a_message_and_a_slot_that_wait_as_the_bot_is_moved_are_refused() {
+    let (session, _events, controller) = start_joined().await;
+    controller.delay_chat(Duration::from_secs(1));
+    controller.delay_perform(Duration::from_secs(1));
+    let slot = HotbarSlot::try_from(3).unwrap();
+    let says = session.send_chat(message("one"), None);
+    let selects = session.perform(GameAction::SelectHotbarSlot { slot });
+
+    controller.moves();
+    let answers = [says.await, selects.await];
+
+    assert_eq!(answers, [Err(SessionError::NotInWorld); 2]);
+    assert_eq!(controller.log(), []);
+}
+
+/// As in fleet-mc, whoever waits hears of the move as it begins, not at the end of a
+/// wait that's for nothing by then.
+#[tokio::test(start_paused = true)]
+async fn whoever_waits_as_the_bot_is_moved_is_refused_at_once() {
+    let (session, _events, controller) = start_joined().await;
+    controller.delay_chat(Duration::from_secs(10));
+    controller.delay_perform(Duration::from_secs(10));
+    let slot = HotbarSlot::try_from(3).unwrap();
+    let began = Instant::now();
+
+    let (says, selects, ()) = tokio::join!(
+        session.send_chat(message("one"), None),
+        session.perform(GameAction::SelectHotbarSlot { slot }),
+        async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            controller.moves();
+        }
+    );
+
+    assert_eq!([says, selects], [Err(SessionError::NotInWorld); 2]);
+    assert_eq!(began.elapsed(), Duration::from_secs(1));
+}
+
+/// The bot's own inventory is asked for as the E key asks: on the server the bot is
+/// on then.
+#[tokio::test(start_paused = true)]
+async fn an_inventory_asked_for_before_a_move_isnt_opened_behind_it() {
+    let (session, _events, controller) = start_joined().await;
+    let opens = session.menu(MenuCommand::OpenInventory);
+
+    controller.moves();
+    let too_late = opens.await;
+    let nothing_done = controller.log();
+    let in_time = session.menu(MenuCommand::OpenInventory).await;
+
+    assert_eq!(too_late, Err(SessionError::NotInWorld.into()));
+    assert_eq!(nothing_done, []);
+    assert_eq!(in_time, Ok(()));
+}
+
+/// Letting go is never refused for a move: the bot holds nothing afterwards.
+#[tokio::test(start_paused = true)]
+async fn letting_go_goes_through_over_a_move() {
+    let (session, _events, controller) = start_joined().await;
+    controller.delay_perform(Duration::from_secs(1));
+    let lets_go = session.perform(GameAction::ReleaseAll);
+
+    controller.moves();
+
+    assert_eq!(lets_go.await, Ok(()));
+}
+
+/// What the test shows of the bot follows its hand, and the hand what the test
+/// shows. The live facts hear of a selected slot later, as fleet-mc's do: only
+/// once it was named to the server.
+#[tokio::test(start_paused = true)]
+async fn the_bots_hand_is_the_one_it_shows() {
+    let (session, _events, controller) = start_joined().await;
+    let slot = |slot: u8| HotbarSlot::try_from(slot).unwrap();
+    controller.show(Observation {
+        facts: Snapshot::nowhere(),
+        anchor: None,
+        menu: MenuView::default(),
+    });
+    controller.show_facts(LiveFacts::new().with_inventory(slot(1), []));
+    let hand = async || {
+        let known = session.facts(LiveParts::of([LivePart::Inventory])).await;
+        let seen = session.observe().await.unwrap();
+        (seen.facts.bot().selected, known.unwrap().held())
+    };
+
+    let select = GameAction::SelectHotbarSlot { slot: slot(3) };
+    session.perform(select).await.unwrap();
+    let selected = hand().await;
+    let for_another = session.send_chat(message("one"), Some(slot(1))).await;
+    controller.server_selects(slot(6));
+    let taken = hand().await;
+
+    assert_eq!(for_another, Err(SessionError::AnotherSlot));
+    assert_eq!(selected, (slot(3), Some(slot(1))));
+    assert_eq!(taken, (slot(6), Some(slot(6))));
+}
+
 #[tokio::test(start_paused = true)]
 async fn failing_actions_fail_perform_only_until_they_succeed_again() {
     let (session, _events, controller) = start_joined().await;
     controller.fail_actions(SessionError::QueueFull);
 
     let failed = session.perform(GameAction::Jump).await;
-    let chat = session.send_chat(message("still works")).await;
+    let chat = session.send_chat(message("still works"), None).await;
     controller.succeed_actions();
     let again = session.perform(GameAction::Jump).await;
 
@@ -391,10 +558,10 @@ async fn failing_chat_fails_send_chat_only_until_it_succeeds_again() {
     let (session, _events, controller) = start_joined().await;
     controller.fail_chat(SessionError::ChatUnavailable);
 
-    let failed = session.send_chat(message("not signed")).await;
+    let failed = session.send_chat(message("not signed"), None).await;
     let action = session.perform(GameAction::Jump).await;
     controller.succeed_chat();
-    let again = session.send_chat(message("signed")).await;
+    let again = session.send_chat(message("signed"), None).await;
 
     assert_eq!(failed, Err(SessionError::ChatUnavailable));
     assert_eq!(action, Ok(()));
@@ -456,7 +623,7 @@ async fn calls_after_a_terminal_event_fail_with_closed() {
         Err(SessionError::Closed)
     );
     assert_eq!(
-        session.send_chat(message("hi")).await,
+        session.send_chat(message("hi"), None).await,
         Err(SessionError::Closed)
     );
     assert_eq!(session.respawn().await, Err(SessionError::Closed));
@@ -473,7 +640,7 @@ async fn hang_makes_every_call_time_out() {
         Err(SessionError::TimedOut)
     );
     assert_eq!(
-        session.send_chat(message("hi")).await,
+        session.send_chat(message("hi"), None).await,
         Err(SessionError::TimedOut)
     );
     assert_eq!(session.respawn().await, Err(SessionError::TimedOut));
@@ -637,6 +804,73 @@ async fn unfreeze_lets_both_stamps_follow_the_clock_again() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_bot_that_left_its_world_ticks_on_in_none() {
+    let (session, _events, controller) = start().await;
+    let left_at = session.liveness();
+
+    controller.leave_world();
+    tokio::time::advance(Duration::from_secs(10)).await;
+    let outside = session.liveness();
+    controller.unfreeze();
+    let back = session.liveness();
+
+    let now = tokio::time::Instant::now().into_std();
+    assert_eq!(outside.last_in_world, left_at.last_in_world);
+    assert_eq!([outside.last_tick, outside.last_packet], [now; 2]);
+    assert_eq!(back.last_in_world, now);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frozen_session_that_ticks_once_stands_still_from_there() {
+    let (session, _events, controller) = start().await;
+    let start = tokio::time::Instant::now().into_std();
+    controller.freeze_ticks();
+    controller.freeze_packets();
+    tokio::time::advance(Duration::from_secs(10)).await;
+
+    controller.tick_once();
+    tokio::time::advance(Duration::from_secs(10)).await;
+    let liveness = session.liveness();
+
+    let ticked = start + Duration::from_secs(10);
+    assert_eq!([liveness.last_tick, liveness.last_in_world], [ticked; 2]);
+    assert_eq!(liveness.last_packet, start);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_single_tick_stops_no_session_that_ticks() {
+    let (session, _events, controller) = start().await;
+
+    controller.tick_once();
+    tokio::time::advance(Duration::from_secs(10)).await;
+
+    let now = tokio::time::Instant::now().into_std();
+    assert_eq!(session.liveness().last_tick, now);
+}
+
+#[tokio::test(start_paused = true)]
+async fn hang_after_ticks_on_without_a_packet_and_then_stops() {
+    let (session, _events, controller) = start().await;
+    let start = tokio::time::Instant::now().into_std();
+    let second = Duration::from_secs(1);
+
+    controller.hang_after(2 * second);
+    tokio::time::advance(second).await;
+    let ticking = session.liveness();
+    tokio::time::advance(60 * second).await;
+    controller.tick_once();
+    controller.unfreeze();
+    let hung = session.liveness();
+
+    assert_eq!(ticking.last_tick, start + second);
+    assert_eq!(
+        [hung.last_tick, hung.last_in_world],
+        [start + 2 * second; 2]
+    );
+    assert_eq!([ticking.last_packet, hung.last_packet], [start; 2]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn hang_freezes_both_stamps_for_good() {
     let (session, _events, controller) = start().await;
     let hung_at = session.liveness();
@@ -719,6 +953,94 @@ async fn observing_answers_with_what_the_test_last_showed_and_is_logged() {
     assert_eq!(first, Ok(observation(1.5)));
     assert_eq!(second, Ok(observation(7.5)));
     assert_eq!(controller.log(), [Performed::Observed, Performed::Observed]);
+}
+
+// --- A bot's live facts (Plan.md P18.7) ---
+
+/// Facts of a bot with `food` and an empty inventory.
+fn live(food: u8) -> LiveFacts {
+    LiveFacts::new()
+        .with_vitals(Vitals {
+            health: Some(Health::try_new(20.0).unwrap()),
+            max_health: None,
+            food: Some(Food::try_new(food).unwrap()),
+        })
+        .with_inventory(HotbarSlot::FIRST, [])
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_look_answers_with_the_parts_it_asks_for_of_what_the_test_last_showed() {
+    let vitals = LiveParts::of([LivePart::Vitals]);
+    let (session, _events, controller) = start_joined().await;
+
+    let unknown = session.facts(LiveParts::ALL).await;
+    controller.show_facts(live(3));
+    let first = session.facts(vitals).await;
+    controller.show_facts(live(4));
+    let second = session.facts(LiveParts::ALL).await;
+
+    assert_eq!(unknown, Ok(LiveFacts::new()));
+    assert_eq!(first, Ok(live(3).only(vitals)));
+    assert_eq!(second, Ok(live(4)));
+    assert_eq!(controller.looks(), [LiveParts::ALL, vitals, LiveParts::ALL]);
+    assert_eq!(controller.log(), [], "a look changes nothing");
+}
+
+/// As the port says: a bot that isn't in a world knows nothing, and that's
+/// an answer.
+#[tokio::test(start_paused = true)]
+async fn a_look_before_the_join_is_answered_and_one_after_the_end_is_not() {
+    let (session, _events, controller) = start().await;
+    controller.show_facts(live(3));
+
+    let before = session.facts(LiveParts::ALL).await;
+    session.disconnect().await;
+    let after = session.facts(LiveParts::ALL).await;
+
+    assert_eq!(before, Ok(LiveFacts::new()));
+    assert_eq!(after, Err(SessionError::Closed));
+}
+
+#[tokio::test(start_paused = true)]
+async fn failing_facts_fail_the_looks_alone_until_they_succeed_again() {
+    let (session, _events, controller) = start_joined().await;
+    controller.show_facts(live(3));
+
+    controller.fail_facts(SessionError::QueueFull);
+    let failed = session.facts(LiveParts::ALL).await;
+    let performed = session.perform(GameAction::Jump).await;
+    controller.succeed_facts();
+    let again = session.facts(LiveParts::ALL).await;
+    controller.hang();
+    let hung = session.facts(LiveParts::ALL).await;
+
+    assert_eq!(failed, Err(SessionError::QueueFull));
+    assert_eq!(performed, Ok(()));
+    assert_eq!(again, Ok(live(3)));
+    assert_eq!(hung, Err(SessionError::TimedOut));
+    assert_eq!(controller.looks().len(), 3, "asked, answered or not");
+}
+
+/// The answer is what's known when it's given, as a busy host thread's is.
+#[tokio::test(start_paused = true)]
+async fn a_slow_look_answers_after_its_delay_with_what_is_known_then() {
+    let (session, _events, controller) = start_joined().await;
+    controller.show_facts(live(3));
+    controller.delay_facts(Duration::from_millis(400));
+    let begun = tokio::time::Instant::now();
+
+    let looking = tokio::spawn({
+        let session = session.clone();
+        async move { session.facts(LiveParts::ALL).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let asked = controller.looks().len();
+    controller.show_facts(live(4));
+    let answer = looking.await.unwrap();
+
+    assert_eq!(asked, 1, "counted when it's asked");
+    assert_eq!(answer, Ok(live(4)));
+    assert_eq!(begun.elapsed(), Duration::from_millis(400));
 }
 
 #[tokio::test(start_paused = true)]
@@ -1057,4 +1379,59 @@ async fn the_other_menu_events_are_delivered_as_emitted() {
     for event in emitted {
         assert_eq!(next(&mut events).await, Some(event));
     }
+}
+
+/// A board that shows everyone one line about money.
+fn board(money: &str) -> Board {
+    let mut board = Board::default();
+    board.apply(BoardUpdate::ObjectiveAdded {
+        objective: "hud",
+        format: NumberFormat::Blank,
+    });
+    board.apply(BoardUpdate::Slot {
+        slot: SidebarSlot::Everyone,
+        objective: Some("hud"),
+    });
+    board.apply(BoardUpdate::Score {
+        objective: "hud",
+        owner: money,
+        score: 1,
+        name: None,
+        format: None,
+    });
+    board
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_sidebar_is_the_one_of_the_board_the_test_showed() {
+    let (session, _events, controller) = start_joined().await;
+    let money = Label::try_new("Money").unwrap();
+    let amount = ValueKind::Amount { mark: None };
+    assert_eq!(session.sidebar().await, Ok(Sidebar::not_known()));
+
+    controller.show_board(&board("Money 5M"), "AfkBot1");
+    let first = session.sidebar().await.unwrap();
+    controller.show_board(&board("Money 7M"), "AfkBot1");
+    let second = session.sidebar().await.unwrap();
+
+    let value = |sidebar: &Sidebar| match sidebar.read(&money, amount) {
+        ValueRead::Read { value, .. } => value,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(value(&first), Value::Amount(5_000_000.0));
+    assert_eq!(value(&second), Value::Amount(7_000_000.0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_out_of_the_world_knows_no_sidebar_and_one_that_ended_answers_nothing() {
+    let (session, _events, controller) = start().await;
+    controller.show_board(&board("Money 5M"), "AfkBot1");
+    assert_eq!(session.sidebar().await, Ok(Sidebar::not_known()));
+
+    assert_eq!(controller.emit(SessionEvent::Joined), EmitOutcome::Queued);
+    assert_ne!(session.sidebar().await, Ok(Sidebar::not_known()));
+    controller.hang();
+    assert_eq!(session.sidebar().await, Err(SessionError::TimedOut));
+    session.disconnect().await;
+    assert_eq!(session.sidebar().await, Err(SessionError::Closed));
 }

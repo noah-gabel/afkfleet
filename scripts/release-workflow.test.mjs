@@ -244,9 +244,10 @@ const MERGE_STEPS = [
     "        env:",
     `          SERVER_DIGEST: \${{ steps.merge.outputs.server_digest }}`,
     `          AGENT_DIGEST: \${{ steps.merge.outputs.agent_digest }}`,
+    `          TRANSLATOR_DIGEST: \${{ steps.merge.outputs.translator_digest }}`,
     "        run: |",
     '          mkdir "$RUNNER_TEMP/notes"',
-    '          node scripts/release.mjs notes "$AFKFLEET_IMAGE_VERSION" "$SERVER_DIGEST" "$AGENT_DIGEST" > "$RUNNER_TEMP/notes/notes.md"',
+    '          node scripts/release.mjs notes "$AFKFLEET_IMAGE_VERSION" "$SERVER_DIGEST" "$AGENT_DIGEST" "$TRANSLATOR_DIGEST" > "$RUNNER_TEMP/notes/notes.md"',
   ),
   step(
     UPLOAD,
@@ -276,7 +277,7 @@ const BUNDLE_STEPS = [
     "      - name: The host's release files",
     "        run: |",
     '          mkdir "$RUNNER_TEMP/bundle"',
-    '          node scripts/deploy-bundle.mjs "$VERSION" "$CREATED" "$SERVER_DIGEST" "$AGENT_DIGEST" "$RUNNER_TEMP/bundle"',
+    '          node scripts/deploy-bundle.mjs "$VERSION" "$CREATED" "$SERVER_DIGEST" "$AGENT_DIGEST" "$TRANSLATOR_DIGEST" "$RUNNER_TEMP/bundle"',
   ),
   step(
     UPLOAD,
@@ -579,6 +580,7 @@ describe("the merge job", () => {
         "    outputs:",
         `      server_digest: \${{ steps.merge.outputs.server_digest }}`,
         `      agent_digest: \${{ steps.merge.outputs.agent_digest }}`,
+        `      translator_digest: \${{ steps.merge.outputs.translator_digest }}`,
       ),
     );
     assert.deepEqual(steps(merge), MERGE_STEPS);
@@ -644,6 +646,7 @@ describe("the bundle job", () => {
         `      CREATED: \${{ needs.guard.outputs.created }}`,
         `      SERVER_DIGEST: \${{ needs.merge.outputs.server_digest }}`,
         `      AGENT_DIGEST: \${{ needs.merge.outputs.agent_digest }}`,
+        `      TRANSLATOR_DIGEST: \${{ needs.merge.outputs.translator_digest }}`,
       ),
     );
     assert.deepEqual(steps(bundle), BUNDLE_STEPS);
@@ -699,5 +702,51 @@ describe("the release job", () => {
     for (const banned of ["actions/checkout", "node ", "scripts/"]) {
       assert.equal(release.includes(banned), false, banned);
     }
+  });
+});
+
+describe("the stack job's runner (Plan.md P17.21)", () => {
+  // Some hosted runners run a program of GitHub's own on 127.0.0.2:443, and one listener on a
+  // port refuses Docker's publish of it on every address, which is what setup.sh's own port
+  // check asks for. The job changes its runner's Docker, never a file a host uses.
+  const LOOPBACK = step(
+    "      - name: Publish the default bridge's ports on loopback only (this runner's Docker)",
+    "        run: |",
+    "          sudo ss -Htlnp '( sport = :80 or sport = :443 )'",
+    "          sudo test -e /etc/docker/daemon.json || echo '{}' | sudo tee /etc/docker/daemon.json > /dev/null",
+    '          sudo jq \'.ip = "127.0.0.1"\' /etc/docker/daemon.json > "$RUNNER_TEMP/daemon.json"',
+    '          sudo install -m 644 "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json',
+    "          sudo systemctl restart docker",
+    "          bound=$(docker network inspect bridge --format '{{index .Options \"com.docker.network.bridge.host_binding_ipv4\"}}')",
+    '          test "$bound" = 127.0.0.1',
+    "          if sudo ss -Htln '( sport = :80 or sport = :443 )' | grep -E '[[:space:]](127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\*):(80|443)[[:space:]]'; then",
+    '            echo "::error::a program on this runner holds port 80 or 443 where Docker publishes: re-run the job"',
+    "            exit 1",
+    "          fi",
+  );
+  const found = steps(jobs(stack).get("stack"));
+
+  it("sets its own Docker's publish address before the first step that uses Docker", () => {
+    const at = found.indexOf(LOOPBACK);
+    const docker = found.findIndex((each) => /\b(just|docker compose|docker build)\b/.test(each));
+
+    assert.ok(at >= 0, "the stack job lacks the step, or its text differs");
+    assert.ok(docker > at, "a step uses Docker before its publish address is set");
+    assert.equal(found.filter((each) => each.includes("daemon.json")).length, 1);
+  });
+
+  it("changes nothing a host uses: no file under deploy/ and no variable of setup.sh's or compose's", () => {
+    assert.equal(/deploy\/|setup\.sh|COMPOSE_|AFKFLEET_/.test(LOOPBACK), false);
+    assert.equal(/127\.0\.0\.1|host_binding|"ip"/.test(read("deploy/setup.sh")), false);
+    assert.equal(/host_binding|"ip"/.test(read("deploy/compose.caddy.yaml")), false);
+    assert.match(read("deploy/compose.caddy.yaml"), /^ {6}- "80:80"\n {6}- "443:443"$/m);
+    assert.match(
+      read("deploy/setup.sh"),
+      /docker run --rm -p "\$1:8080" "\$SERVER_IMAGE" --version/,
+    );
+  });
+
+  it("leaves the chaos job alone, whose stacks never ask setup.sh for a host port", () => {
+    assert.equal(jobs(stack).get("chaos").includes("daemon.json"), false);
   });
 });

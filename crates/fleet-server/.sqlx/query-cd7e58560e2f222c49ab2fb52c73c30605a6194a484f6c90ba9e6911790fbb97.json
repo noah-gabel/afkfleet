@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE mc_accounts SET refresh_envelope = ?\n         WHERE id = ? AND edition = ? AND refresh_envelope = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "cd7e58560e2f222c49ab2fb52c73c30605a6194a484f6c90ba9e6911790fbb97"
+}

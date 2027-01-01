@@ -1,12 +1,14 @@
 // One App's moving parts (Plan.md P8.6, ADR-0017), built together: the UI stores, the
 // QueryClient, the API client (validated, then watched) and the router, whose context
-// holds the other three, and the live events layer (live.ts). Building it has no side
+// holds the other three, the live events layer (live.ts) and the facts watcher
+// (factsWatcher.ts). Building it has no side
 // effects (no timer, no call), since React may build it twice in StrictMode; the router's
-// first load starts the launch, and `AppRoot` attaches the live events layer.
+// first load starts the launch, and `AppRoot` attaches the other two.
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { ApiClient } from "../api/ApiClient";
 import { validated } from "../api/validated";
+import { createFactsWatcher, type FactsWatcher } from "./factsWatcher";
 import { endSession } from "./leave";
 import { createLiveLayer, type LiveLayer } from "./live";
 import { createQueryClient } from "./queryClient";
@@ -23,6 +25,8 @@ export interface AppRuntime {
   readonly router: AppRouter;
   /** The live events layer: `AppRoot` attaches it. */
   readonly live: LiveLayer;
+  /** The watcher of the bots' live facts: `AppRoot` attaches it. */
+  readonly facts: FactsWatcher;
 }
 
 /** The runtime of an App over the platform's `apiClient`. */
@@ -45,7 +49,8 @@ export function createAppRuntime(apiClient: ApiClient): AppRuntime {
   });
   const live = createLiveLayer(client, queryClient, stores);
   liveRef.current = live;
+  const facts = createFactsWatcher(client, stores);
   const router = createAppRouter({ queryClient, apiClient: client, stores });
   routerRef.current = router;
-  return { stores, queryClient, apiClient: client, router, live };
+  return { stores, queryClient, apiClient: client, router, live, facts };
 }

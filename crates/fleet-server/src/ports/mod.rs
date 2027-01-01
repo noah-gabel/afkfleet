@@ -29,6 +29,9 @@
 //! - [`live_agents`]: what the app asks of the live streams: ending one
 //!   whose permission ended, what's known of one and its bots (P10.5), and
 //!   a session request's answer for the stream that asked (P10.6).
+//! - [`live_facts`]: what the live streams tell whoever keeps the bots'
+//!   live facts: a bot whose stream changed, and what a bot said of itself
+//!   (P18.7).
 //! - [`session_grants`]: what a `Connect` stream asks the app for a session
 //!   request: its grant or its denial, sent to that stream (P10.6).
 //! - [`ingest`]: what a `Connect` stream hands the server's ingest: the
@@ -68,6 +71,8 @@
 //!   `vault rotate-key` (P9.2).
 //! - [`msauth`]: Microsoft's account flows, the device code, the refresh and
 //!   the Minecraft session (P9.3).
+//! - [`bedrock_auth`]: the same for a Bedrock account, with the keys it logs
+//!   in with (P18.54).
 //! - [`pace`]: how a background task waits between its calls (P9.4).
 //! - [`audit`]: the audit log. It's append-only: the only operations are
 //!   recording (inside a write transaction) and listing.
@@ -78,6 +83,7 @@ pub mod agent_connections;
 pub mod agents;
 pub mod assignments;
 pub mod audit;
+pub mod bedrock_auth;
 pub mod bots;
 pub mod chat;
 pub mod enrollment_tokens;
@@ -86,6 +92,7 @@ pub mod grants;
 pub mod ingest;
 pub mod invites;
 pub mod live_agents;
+pub mod live_facts;
 pub mod live_hints;
 pub mod login_attempts;
 pub mod mfa;

@@ -20,7 +20,8 @@
 use axum::Json;
 use axum::extract::State;
 use fleet_api_types::accounts::{
-    AccountLabel, AccountPage, GrantLevel as ApiGrantLevel, HeldGrantPage, HeldGrantResponse,
+    AccountLabel, AccountPage, Edition, GrantLevel as ApiGrantLevel, HeldGrantPage,
+    HeldGrantResponse,
 };
 use fleet_api_types::users::{UserPage, UserPatchRequest, UserResponse, UserRole};
 use fleet_api_types::{BoundedText, ErrorResponse, PageQuery};
@@ -151,6 +152,7 @@ fn held_grant_response(view: &HeldView) -> Result<HeldGrantResponse, ApiError> {
         account: AccountLabel {
             id: grant.account,
             name: BoundedText::new(held.account_name.as_str()),
+            edition: Edition::from(held.account_name.edition()).into(),
         },
         owner: label(held.owner.id, &held.owner_name),
         level: ApiGrantLevel::from(grant.level).into(),

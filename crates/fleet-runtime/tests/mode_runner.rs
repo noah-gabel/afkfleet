@@ -12,10 +12,13 @@ use core::time::Duration;
 use chrono::{DateTime, Utc};
 use fleet_core::chat::ChatMessage;
 use fleet_core::disconnect::DisconnectReason;
+use fleet_core::live::LiveFacts;
 use fleet_core::mc::{
-    ConnectParams, MinecraftConnector, SessionCredentials, SessionError, SessionEvent,
+    ConnectParams, MenuView, MinecraftConnector, Observation, SessionCredentials, SessionError,
+    SessionEvent,
 };
 use fleet_core::mode::{Action, GameAction, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
+use fleet_core::script::Snapshot;
 use fleet_core::time;
 use fleet_runtime::{
     ChatBucket, ChatQueue, ChatTickets, FleetEvent, FleetEventKind, ModeRunner, RuntimeClock,
@@ -24,6 +27,7 @@ use fleet_runtime::{
 use fleet_testkit::mc::{EmitOutcome, FakeConnector, Performed, SessionController};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
+use rstest::rstest;
 use tokio::sync::{broadcast, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
@@ -473,6 +477,317 @@ async fn mode_chat_goes_through_the_chat_queue() {
             },
         }
     );
+}
+
+/// Selects slot 2 every 30 s, as `chat_step`'s line goes out.
+fn select_step() -> Step {
+    let action = Action::SelectHotbarSlot { slot: slot(2) };
+    step(action, every(ms(30_000), Duration::ZERO))
+}
+
+const fn selection(slot: HotbarSlot) -> Performed {
+    action(GameAction::SelectHotbarSlot { slot })
+}
+
+/// A line is meant for the slot the bot has when its step runs, however long
+/// the session holds it (Plan.md P18.36).
+#[tokio::test(start_paused = true)]
+async fn a_slot_step_behind_a_chat_step_of_the_same_tick_waits_for_the_line() {
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), select_step()])).await;
+    runner.controller.delay_chat(ms(400));
+
+    advance(30_000).await;
+    let while_it_waits = runner.log();
+    advance(400).await;
+
+    assert_eq!(while_it_waits, []);
+    assert_eq!(
+        runner.log(),
+        [Performed::Chat(message("/spawn")), selection(slot(2))]
+    );
+}
+
+/// Nobody knows which slot the bot has then: the line behind it waits for its
+/// next turn.
+#[tokio::test(start_paused = true)]
+async fn a_chat_step_behind_a_slot_step_that_failed_is_skipped() {
+    let runner = Runner::start(mode(vec![select_step(), chat_step("/spawn")])).await;
+    runner.controller.fail_performs(SessionError::TimedOut);
+
+    advance(30_000).await;
+    let without_the_slot = runner.log();
+    runner.controller.succeed_performs();
+    advance(30_000).await;
+
+    let line = Performed::Chat(message("/spawn"));
+    assert!(!without_the_slot.contains(&line), "{without_the_slot:?}");
+    assert!(runner.log().contains(&line), "the next one is sent");
+}
+
+/// The wait for a line ends with the runner.
+#[tokio::test(start_paused = true)]
+async fn a_runner_whose_slot_waits_behind_a_line_is_cancelled_at_once() {
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), select_step()])).await;
+    runner.controller.delay_chat(ms(60_000));
+    advance(30_000).await;
+    assert!(!runner.task.is_finished());
+
+    runner.cancel.cancel();
+    settle().await;
+
+    assert!(runner.task.is_finished());
+    assert_eq!(runner.log(), []);
+}
+
+/// Nor does it hold up another mode.
+#[tokio::test(start_paused = true)]
+async fn a_slot_that_waits_behind_a_line_holds_up_no_other_mode() {
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), select_step()])).await;
+    runner.controller.delay_chat(ms(60_000));
+    advance(30_000).await;
+    let waiting = runner.log();
+
+    runner.change_mode(mode(vec![at_start(Action::Jump)])).await;
+
+    assert_eq!(waiting, []);
+    let log = runner.log();
+    assert!(!log.contains(&selection(slot(2))), "{log:?}");
+    assert!(log.contains(&JUMP), "the new mode runs: {log:?}");
+}
+
+/// The same mode told again is no change: the slot waits on for its line, and
+/// the steps behind it still run.
+#[tokio::test(start_paused = true)]
+async fn a_slot_that_waits_behind_a_line_waits_on_through_an_equal_mode() {
+    let definition = mode(vec![chat_step("/spawn"), select_step()]);
+    let runner = Runner::start(definition.clone()).await;
+    runner.controller.delay_chat(ms(400));
+    advance(30_000).await;
+
+    runner.change_mode(definition).await;
+    let while_it_waits = runner.log();
+    advance(400).await;
+
+    assert_eq!(while_it_waits, []);
+    assert_eq!(
+        runner.log(),
+        [Performed::Chat(message("/spawn")), selection(slot(2))]
+    );
+}
+
+/// Shows the session a bot that has the hotbar slot `held` selected.
+fn holds(controller: &SessionController, held: u8) {
+    controller.show(Observation {
+        facts: Snapshot::nowhere(),
+        anchor: None,
+        menu: MenuView::default(),
+    });
+    controller.server_selects(slot(held));
+}
+
+/// A line of a step is meant for the slot its tick selected before it, else for
+/// the one the bot has when its step runs, as far as that's known.
+#[rstest]
+#[case::the_ticks_own(vec![select_step(), chat_step("/spawn")], Some(5), Some(2))]
+#[case::the_bots(vec![chat_step("/spawn")], Some(5), Some(5))]
+#[case::nobody_knows(vec![chat_step("/spawn")], None, None)]
+#[tokio::test(start_paused = true)]
+async fn a_chat_steps_line_carries_its_slot(
+    #[case] steps: Vec<Step>,
+    #[case] held: Option<u8>,
+    #[case] meant: Option<u8>,
+) {
+    let runner = Runner::start(mode(steps)).await;
+    if let Some(held) = held {
+        holds(&runner.controller, held);
+    }
+
+    advance(30_000).await;
+
+    assert_eq!(runner.controller.meant(), [meant.map(slot)]);
+}
+
+/// One step selects a slot, and another step's line is due a moment later. The
+/// bot has the slot by then, and its live facts still tell the one from before:
+/// they hear of it once it was named to the server, up to a game tick later. The
+/// line is meant for the bot's, so it goes out.
+#[tokio::test(start_paused = true)]
+async fn a_line_is_meant_for_the_slot_another_step_selected_a_moment_before() {
+    let line = step(
+        Action::SendChat {
+            message: message("/spawn"),
+        },
+        every(ms(30_020), Duration::ZERO),
+    );
+    let runner = Runner::start(mode(vec![select_step(), line])).await;
+    holds(&runner.controller, 5);
+    let known = LiveFacts::new().with_inventory(slot(5), []);
+    runner.controller.show_facts(known);
+
+    advance(30_000).await;
+    advance(20).await;
+
+    assert_eq!(runner.controller.meant(), [Some(slot(2))]);
+    assert_eq!(
+        runner.log().last(),
+        Some(&Performed::Chat(message("/spawn")))
+    );
+}
+
+/// Shows the session a bot that isn't placed in its world yet, as right after a
+/// change of dimension: nothing of the game is there to see, and its live facts
+/// still know the hotbar slot `held`.
+fn is_on_its_way_with(controller: &SessionController, held: u8) {
+    controller.show_facts(LiveFacts::new().with_inventory(slot(held), []));
+}
+
+/// A line whose step is due in that moment is meant for the slot the bot kept.
+#[tokio::test(start_paused = true)]
+async fn a_line_is_meant_for_the_slot_the_bot_kept_while_it_isnt_placed_yet() {
+    let runner = Runner::start(mode(vec![chat_step("/spawn")])).await;
+    is_on_its_way_with(&runner.controller, 5);
+
+    advance(30_000).await;
+
+    assert_eq!(runner.controller.meant(), [Some(slot(5))]);
+}
+
+/// A line that still waits in the bot's chat queue when a later tick selects
+/// another slot isn't sent with it, wherever the bot was when its step ran.
+#[rstest]
+#[tokio::test(start_paused = true)]
+async fn a_queued_line_isnt_sent_with_the_slot_a_later_tick_selected(
+    #[values(true, false)] placed: bool,
+) {
+    let later = step(
+        Action::SelectHotbarSlot { slot: slot(2) },
+        every(ms(30_200), Duration::ZERO),
+    );
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), later])).await;
+    if placed {
+        holds(&runner.controller, 5);
+    } else {
+        is_on_its_way_with(&runner.controller, 5);
+    }
+    runner.controller.delay_chat(ms(400));
+
+    advance(30_000).await;
+    advance(200).await;
+    advance(200).await;
+
+    let did = runner.log();
+    assert_eq!(did.last(), Some(&selection(slot(2))));
+    assert!(!did.iter().any(|did| matches!(did, Performed::Chat(_))));
+}
+
+/// A tick's line waits in the session as a proxy moves the bot, and its slot for
+/// that line. Both were for the last server; the next tick's are for the next one
+/// (Plan.md P18.37).
+#[tokio::test(start_paused = true)]
+async fn what_a_tick_left_waiting_as_the_bot_was_moved_is_nothing_for_the_next_server() {
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), select_step()])).await;
+    runner.controller.delay_chat(ms(400));
+    advance(30_000).await;
+
+    runner.controller.moves();
+    advance(400).await;
+    let on_the_next_server = runner.log();
+    advance(29_600).await;
+    advance(400).await;
+
+    assert_eq!(on_the_next_server, []);
+    assert_eq!(
+        runner.log(),
+        [Performed::Chat(message("/spawn")), selection(slot(2))]
+    );
+}
+
+/// A tick's line waits in the bot's chat queue behind a person's, or the tick has
+/// yet to hear which slot the bot has, as a proxy moves the bot.
+#[rstest]
+#[case::in_the_queue(400, 0)]
+#[case::before_it(0, 400)]
+#[tokio::test(start_paused = true)]
+async fn a_ticks_line_for_the_last_server_isnt_sent_on_the_next(
+    #[case] chat_takes: u64,
+    #[case] answers_take: u64,
+) {
+    let runner = Runner::start(mode(vec![chat_step("/spawn")])).await;
+    holds(&runner.controller, 5);
+    runner.controller.delay_chat(ms(chat_takes));
+    runner.controller.delay_answer(ms(answers_take));
+    advance(29_800).await;
+    if chat_takes > 0 {
+        runner.queue.send(message("hello")).unwrap();
+    }
+    advance(200).await;
+
+    runner.controller.moves();
+    advance(400).await;
+    advance(400).await;
+
+    let mut log = runner.log();
+    log.retain(|did| *did != Performed::Observed);
+    assert_eq!(log, []);
+}
+
+/// A step's line waits as a proxy moves the bot, and its slot for that line. What
+/// the same tick does behind them would be done with the next server's item.
+#[tokio::test(start_paused = true)]
+async fn what_a_tick_does_behind_a_slot_that_waits_isnt_done_on_the_next_server() {
+    let uses = step(Action::UseItem, every(ms(30_000), Duration::ZERO));
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), select_step(), uses])).await;
+    runner.controller.delay_chat(ms(400));
+    advance(30_000).await;
+
+    runner.controller.moves();
+    advance(400).await;
+    let on_the_next_server = runner.log();
+    advance(29_600).await;
+    advance(400).await;
+
+    assert_eq!(on_the_next_server, []);
+    assert_eq!(
+        runner.log(),
+        [
+            Performed::Chat(message("/spawn")),
+            selection(slot(2)),
+            action(GameAction::UseItem)
+        ]
+    );
+}
+
+/// The bot is moved while a tick has yet to hear which slot it has: every step of
+/// the tick was for the last server, but for the ones that only let go.
+#[rstest]
+#[case::a_look(Action::Look { yaw: 90.0, pitch: 0.0 }, false)]
+#[case::a_turn(Action::RotateRandom { max_yaw: 90.0, max_pitch: 10.0 }, false)]
+#[case::a_jump(Action::Jump, false)]
+#[case::sneaking(Action::Sneak { on: true }, false)]
+#[case::no_more_sneaking(Action::Sneak { on: false }, true)]
+#[case::a_swing(Action::SwingArm, false)]
+#[case::a_use(Action::UseItem, false)]
+#[case::a_held_use(Action::HoldUse { on: true }, false)]
+#[case::no_more_use(Action::HoldUse { on: false }, true)]
+#[case::an_attack(Action::AttackFacingEntity, false)]
+#[tokio::test(start_paused = true)]
+async fn a_tick_that_began_on_the_last_server_only_lets_go_on_the_next(
+    #[case] does: Action,
+    #[case] lets_go: bool,
+) {
+    let does = step(does, every(ms(30_000), Duration::ZERO));
+    let runner = Runner::start(mode(vec![chat_step("/spawn"), does])).await;
+    holds(&runner.controller, 5);
+    runner.controller.delay_answer(ms(400));
+    advance(30_000).await;
+
+    runner.controller.moves();
+    advance(400).await;
+
+    let done = (runner.log().iter())
+        .filter(|did| matches!(did, Performed::Action(_)))
+        .count();
+    assert_eq!(done, usize::from(lets_go));
 }
 
 #[tokio::test(start_paused = true)]

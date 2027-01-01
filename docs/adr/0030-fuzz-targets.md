@@ -39,6 +39,12 @@ None may panic. Beyond that:
 
 **Since Phase 15's group B, five more** for scripted modes, in `fleet-fuzz`'s `script` module: `script_compile`, `script_run`, `script_api`, `message_template` and `chat_pattern`. What each reads and holds is in [ADR-0040](0040-fleet-script-as-built.md), E12.
 
+**Since P18.21, two more that reach azalea,** in `fleet-fuzz`'s `minecraft` module: `minecraft_packet` and `minecraft_identifier`. Until then no target read a packet. What each reads and holds is in [ADR-0064](0064-azaleas-pin-at-the-shadow-colours-fix-and-ring.md), "The fuzz targets".
+
+**Since P18.54, two more over a Bedrock account's sign-in** ([ADR-0072](0072-a-bedrock-accounts-sign-in.md)), in `fleet-fuzz`'s `bedrock` module. `bedrock_answer` reads any body, with eight statuses and Xbox Live's codes, as the answer to each of the six requests: a session is one only with a header that can't end a line and with a minute left, and a refusal's text is plain ASCII of at most 160 characters. `bedrock_token` reads any text, and any claims in the middle of one, as a multiplayer token: a login is made only from that very text, for the key it was asked for, and with an end between a minute and the service's own. fleet-server's `fuzzing` feature, which only fleet-fuzz turns on, opens the adapter's readers.
+
+**Since P18.55, two more over the gate to a Bedrock server** ([ADR-0073](0073-the-gate-to-a-bedrock-server.md)), in `fleet-fuzz`'s `gate` module. `gate_answer` reads any text as a server's answer, for a server on a public and on a private address: what's left to dial passes the agent's own policy, is never the agent or the translator and never a private address from a public server, and the text the translator gets has the gate's lines and the gate's addresses alone. `gate_offer` reads any text as the translator's offer: no line that could name an address goes on, and the login's two lines go on as they came. Both also run over made-up descriptions from seeded randomness, mostly right ones, which chance alone never draws.
+
 **Each property's check has a test that shows it failing** on a value built to break it (a type that writes what its parser refuses, a hello over the bound that was let through, an answer with another status), so a target that silently checks nothing fails the build.
 
 ### Seeds

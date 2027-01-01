@@ -1,4 +1,4 @@
-// Checks the DoD's 24-hour run by its logs (ADR-0020, S135, U129, U133): the user runs it
+// Checks the DoD's 24-hour run by its logs (ADR-0020, S135, U129): the user runs it
 // after the run, as `just dod-log-check`, and the AI never does.
 //
 //   node scripts/dod-log-check.mjs <logs folder>
@@ -13,10 +13,11 @@
 // error's code alone) or a wrong command line, exit 2.
 //
 // PASS needs: exactly one start of each that ended with code 0 after its stop line; every
-// log line one of the binaries' JSON lines and every stderr line cargo's; no ERROR but
-// azalea's one ConnectionReset read error in a restart's window (U133); no panic; and every
-// bot's session renewed after its lifetime while it reconnected by itself (U129), Online for
-// at least the run's 25 h. Tests: scripts/dod-log-check.test.mjs.
+// log line one of the binaries' JSON lines and every stderr line cargo's; no ERROR, azalea's
+// included, since the agent writes none of its lines (P18.33: the connection reset U133 once
+// allowed is only counted now); no panic; and every bot's session renewed after its lifetime
+// while it reconnected by itself (U129), Online for at least the run's 25 h.
+// Tests: scripts/dod-log-check.test.mjs.
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -30,8 +31,6 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** fleet-server's `REUSE_MARGIN`: a session is reused until this long before it expires. */
 export const REUSE_MARGIN_MS = 10 * MINUTE;
-/** How long before the bot leaves Online azalea's reset may be logged (U133). */
-const RESTART_LEAD_MS = 10_000;
 /** The run's length, which every bot must be Online for (U129). */
 const RUN_MS = 25 * HOUR;
 /** `fleet_core::bot::BotState`'s variants, in their order there. */
@@ -66,16 +65,9 @@ const LIFECYCLE_ROUTE = /\/bots\/\{id\}\/(start|stop|restart|reset|resume)$/;
 const LEVELS = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"];
 /** cargo's own stderr lines. */
 const CARGO = /^\s*(Compiling|Finished|Running|Blocking)\b/;
-/** U133's one allowed error: azalea's read of a socket the closing server reset. */
-const RESET = {
-  target: "azalea_client::plugins::connection",
-  prefix: "Error reading packet from Client: IoError",
-  kind: "kind: ConnectionReset",
-};
 const ANOTHER_TARGET = "(another target)";
 const NOT_OURS = "(message not shown: not afkfleet's own)";
 const NOT_FIXED = "(message not shown: not a fixed text of afkfleet's sources)";
-const ALLOWED = "(allowed: the container's restart)";
 const USAGE = "usage: node scripts/dod-log-check.mjs <logs folder>";
 const PASS =
   "PASS: no error, no panic, nothing unhandled, and every bot's session was renewed after its lifetime while it reconnected by itself.";
@@ -419,31 +411,27 @@ function isLifecycle(line, bot) {
 /**
  * Why a renewal at `at` wasn't a reconnect by itself, or null when it was: the bot's last
  * Online before it ended in a Backoff, only a reconnect's states followed until it was Online
- * again after the grant, and no lifecycle call came in between. Also gives the window.
+ * again after the grant, and no lifecycle call came in between.
  */
 function reconnect(states, at, serverLines, bot) {
   const lastOnline = states.findLastIndex((each) => each.name === "Online" && each.at <= at);
   const left = states[lastOnline + 1];
   if (lastOnline === -1 || left === undefined || left.name !== "Backoff" || left.at > at) {
-    return { why: "it didn't follow a session that ended by itself" };
+    return "it didn't follow a session that ended by itself";
   }
   const back = states.findIndex((each, index) => index > lastOnline && each.name === "Online");
   const between = states.slice(lastOnline + 1, back === -1 ? undefined : back);
   if (between.some((each) => !RECONNECTING.has(each.name))) {
-    return { why: "it stopped, paused or failed in between" };
+    return "it stopped, paused or failed in between";
   }
   if (back === -1) {
-    return { why: "it wasn't Online again after it" };
+    return "it wasn't Online again after it";
   }
-  const window = { from: left.at, to: states[back].at };
-  if (
-    serverLines.some(
-      (line) => line.at >= window.from && line.at <= window.to && isLifecycle(line, bot),
-    )
-  ) {
-    return { why: "a Start, Stop, Restart, Reset or Resume came in between" };
+  const [from, to] = [left.at, states[back].at];
+  if (serverLines.some((line) => line.at >= from && line.at <= to && isLifecycle(line, bot))) {
+    return "a Start, Stop, Restart, Reset or Resume came in between";
   }
-  return { why: null, window };
+  return null;
 }
 
 /** When `states` were first Online and last left it, and the time not Online between. */
@@ -476,11 +464,10 @@ function judgeBots(serverLines, agentLines, reasons) {
   const grants = grantsByBot(serverLines, reasons);
   const states = statesByBot(agentLines);
   const lastLine = agentLines.at(-1)?.at ?? 0;
-  const windows = [];
   const report = [];
   if (grants.length === 0) {
     reasons.add("no bot got a session");
-    return { report, windows };
+    return report;
   }
   const t0 = grants[0][1][0].at;
   report.push("Bots (times from the first session):");
@@ -500,10 +487,9 @@ function judgeBots(serverLines, agentLines, reasons) {
       if (grant.at < latest - REUSE_MARGIN_MS) {
         early += 1;
       } else {
-        const { why, window } = reconnect(own, grant.at, serverLines, bot);
+        const why = reconnect(own, grant.at, serverLines, bot);
         if (why === null) {
           renewed.push(grant.at);
-          windows.push(window);
         } else {
           failures.push(
             `bot ${k}'s renewal at ${since(grant.at, t0)} wasn't a reconnect by itself: ${why}`,
@@ -538,37 +524,15 @@ function judgeBots(serverLines, agentLines, reasons) {
       reasons.add(`bot ${k} was Online from ${from} to ${to}, under the run's 25 h`);
     }
   });
-  return { report, windows };
-}
-
-/** Whether `line` is U133's reset, inside one of `windows` that hasn't used its one yet. */
-function allowedReset(line, windows, used) {
-  const message = String(line.fields.message ?? "");
-  if (
-    line.level !== "ERROR" ||
-    line.target !== RESET.target ||
-    !message.startsWith(RESET.prefix) ||
-    !message.includes(RESET.kind)
-  ) {
-    return false;
-  }
-  const window = windows.find(
-    (each) => !used.has(each) && line.at >= each.from - RESTART_LEAD_MS && line.at <= each.to,
-  );
-  if (window === undefined) {
-    return false;
-  }
-  used.add(window);
-  return true;
+  return report;
 }
 
 /** One process's part of the report, and its reasons. */
-function judgeProcess(kind, start, log, context, windows, reasons) {
+function judgeProcess(kind, start, log, context, reasons) {
   const label = kind === "server" ? "The server's log" : "The agent's log";
   const levels = new Map(LEVELS.map((level) => [level, 0]));
   const targets = new Map();
   const rows = new Map();
-  const used = new Set();
   let errors = 0;
   let panics = 0;
   for (const line of log.lines) {
@@ -582,15 +546,14 @@ function judgeProcess(kind, start, log, context, windows, reasons) {
     if (line.level !== "WARN" && line.level !== "ERROR") {
       continue;
     }
-    const allowed = kind === "agent" && allowedReset(line, windows, used);
-    if (line.level === "ERROR" && !allowed) {
+    if (line.level === "ERROR") {
       if (line.target === TEXTS.panicTarget) {
         panics += 1;
       } else {
         errors += 1;
       }
     }
-    const shown = `${shownMessage(line, context)}${allowed ? ` ${ALLOWED}` : ""}`;
+    const shown = shownMessage(line, context);
     const key = `${line.level}\u0000${target}\u0000${shown}`;
     const row = rows.get(key) ?? { level: line.level, target, shown, count: 0 };
     row.count += 1;
@@ -699,11 +662,11 @@ export function checkLogs(folder, context) {
     const bots = judgeBots(serverLog.lines, agentLog.lines, reasons);
     out.push(
       "",
-      ...judgeProcess("server", server, serverLog, context, bots.windows, reasons),
+      ...judgeProcess("server", server, serverLog, context, reasons),
       "",
-      ...judgeProcess("agent", agent, agentLog, context, bots.windows, reasons),
+      ...judgeProcess("agent", agent, agentLog, context, reasons),
       "",
-      ...bots.report,
+      ...bots,
     );
   }
   out.push("");

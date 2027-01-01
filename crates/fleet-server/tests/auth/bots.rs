@@ -12,14 +12,14 @@ use fleet_core::audit::{
 };
 use fleet_core::authz::{CommandAllowlist, GrantLevel, Role};
 use fleet_core::bot::{
-    BotSnapshot, BotState, LastReport, LastState, Lifecycle, PauseReason, UnreadKicks,
+    BotSnapshot, BotState, Hangs, LastReport, LastState, Lifecycle, PauseReason, UnreadKicks,
 };
 use fleet_core::disconnect::{ConflictKind, DisconnectReason};
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
 use fleet_core::system::Clock as _;
-use fleet_core::value::AgentName;
+use fleet_core::value::{AgentName, McUsername};
 use fleet_proto::control::{AgentMessage, LifecycleCommand, ServerMessage};
 use fleet_server::config::{Rate, RateLimitConfig};
 use fleet_server::grpc::registry::{Hold, HoldEntry, Lease};
@@ -79,7 +79,7 @@ pub(crate) struct Stream {
 
 impl Stream {
     /// The next message queued for the agent, read back, if any.
-    fn next(&mut self) -> Option<ServerMessage> {
+    pub(crate) fn next(&mut self) -> Option<ServerMessage> {
         let message = self.queued.try_recv().ok()?;
         Some(ServerMessage::try_from(message).unwrap())
     }
@@ -97,7 +97,7 @@ impl Setup {
             .insert(&McAccount {
                 id: account,
                 owner,
-                name: format!("AfkBot{n}").parse().unwrap(),
+                name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
                 created_at: at(T0 + i64::from(n)),
                 credential: AccountCredential::Offline,
             })
@@ -208,7 +208,25 @@ impl Setup {
     /// The same, its hello at script API level `script_api`: 0 for an
     /// agent from before scripts.
     pub(crate) fn holding_at(&self, n: u8, script_api: u32, bots: &[BotId]) -> Stream {
-        let (lease, queued, ended) = self.stream_at(n, script_api);
+        self.held_by(self.stream_at(n, script_api), bots)
+    }
+
+    /// The same, its hello at the facts level `facts`: 0 for an agent from
+    /// before live facts (P18.7).
+    pub(crate) fn holding_facts(&self, n: u8, facts: u32, bots: &[BotId]) -> Stream {
+        self.held_by(self.stream_of(n, (1, facts), 256), bots)
+    }
+
+    /// The welcomed stream, reconciled, holding `bots` assigned.
+    fn held_by(
+        &self,
+        (lease, queued, ended): (
+            Lease,
+            mpsc::Receiver<fleet_proto::generated::ServerMessage>,
+            oneshot::Receiver<StreamEnd>,
+        ),
+        bots: &[BotId],
+    ) -> Stream {
         self.registry
             .settle(
                 lease.agent(),
@@ -466,6 +484,7 @@ async fn a_bots_status_reads_as_each_shown_state(
             since: at(T0 + 4000),
             attempt: core::num::NonZeroU32::new(2).unwrap(),
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         },
         Some(DisconnectReason::kicked(
             Some("multiplayer.disconnect.server_shutdown"),
@@ -1308,6 +1327,7 @@ async fn a_command_goes_to_the_stream_that_holds_the_bot_recorded_first_and_answ
             since: at(T0),
             attempt: core::num::NonZeroU32::MIN,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         },
         None,
     );

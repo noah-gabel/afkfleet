@@ -26,7 +26,13 @@ mod chat_lines;
 mod checks;
 #[cfg(feature = "fault-injection")]
 mod containment;
+#[cfg(feature = "fault-injection")]
+mod hand;
 mod harness;
+#[cfg(feature = "fault-injection")]
+mod hud;
+#[cfg(feature = "fault-injection")]
+mod live;
 #[cfg(feature = "fault-injection")]
 mod menus;
 mod offline;
@@ -41,5 +47,9 @@ mod riding;
 mod screens;
 #[cfg(feature = "fault-injection")]
 mod scripted;
+#[cfg(feature = "fault-injection")]
+mod slot_and_line;
 mod teardown;
 mod threads;
+#[cfg(feature = "fault-injection")]
+mod witness;

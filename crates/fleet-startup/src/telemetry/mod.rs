@@ -22,6 +22,9 @@
 //!   text, so it's sanitized into one line and capped.
 //! - `log` records (reqwest, rustls, hickory) are bridged into `tracing` and
 //!   filtered by their own targets.
+//! - **Beside the log** a binary may have a layer of its own
+//!   ([`init_beside`]), which gets what the log's filter holds back too: the
+//!   agent counts azalea's lines with one (Plan.md P18.33).
 
 mod filter;
 mod format;
@@ -29,7 +32,9 @@ mod panic;
 
 use std::io::IsTerminal as _;
 
-use tracing_subscriber::layer::SubscriberExt as _;
+use tracing::Subscriber;
+use tracing_subscriber::layer::{Layer, SubscriberExt as _};
+use tracing_subscriber::registry::{LookupSpan, Registry};
 use tracing_subscriber::util::SubscriberInitExt as _;
 
 use crate::config::LogConfig;
@@ -82,7 +87,41 @@ pub fn init_on<R>(config: &LogConfig, rules: &R, output: LogOutput) -> Result<()
 where
     R: FilterRules + ?Sized,
 {
-    let registry = tracing_subscriber::registry();
+    install(tracing_subscriber::registry(), config, rules, output)
+}
+
+/// [`init_on`], with the binary's own layer `beside` the log's. It needs a
+/// filter of its own ([`Layer::with_filter`]): the log's doesn't hold for it,
+/// and without one every callsite of the process would be on for it.
+///
+/// # Errors
+/// [`TelemetryError::AlreadyInstalled`] if a global subscriber or logger is
+/// already installed.
+pub fn init_beside<R, L>(
+    config: &LogConfig,
+    rules: &R,
+    output: LogOutput,
+    beside: L,
+) -> Result<(), TelemetryError>
+where
+    R: FilterRules + ?Sized,
+    L: Layer<Registry> + Send + Sync + 'static,
+{
+    let registry = tracing_subscriber::registry().with(beside);
+    install(registry, config, rules, output)
+}
+
+/// Installs `registry` with the log's layer on top, then as [`init_on`] says.
+fn install<S, R>(
+    registry: S,
+    config: &LogConfig,
+    rules: &R,
+    output: LogOutput,
+) -> Result<(), TelemetryError>
+where
+    S: Subscriber + for<'a> LookupSpan<'a> + Send + Sync + 'static,
+    R: FilterRules + ?Sized,
+{
     let installed = match output {
         LogOutput::Stdout => {
             let colored = std::io::stdout().is_terminal();

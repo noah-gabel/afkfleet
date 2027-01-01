@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
 use super::BotActor;
+use super::watchdog::Watch;
 use crate::event::FleetEventKind;
 use crate::script::{Life, ScriptFeed};
 
@@ -22,6 +23,8 @@ pub(super) struct Session<S> {
     /// `SessionClosed` only while no newer session has connected
     /// (ADR-0010).
     pub(super) generation: u64,
+    /// What the watchdog has seen of it.
+    pub(super) watch: Watch,
     /// The parent of the mode runner's and the chat delivery's tokens.
     pub(super) token: CancellationToken,
     /// The mode runner, while the mode runs.

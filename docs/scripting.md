@@ -90,7 +90,7 @@ A script defines the hooks it needs and leaves the others out. A function whose 
 - **`on_join(first)`:** `first` is `true` for the first join since the bot was started, and `false` after a reconnect.
 - **`on_world_change()`:** a proxy's lobby and then the real server, or a portal.
 - **`on_death()`:** the bot can't act until it's back.
-- **`on_stop()`** runs when the bot is stopped or removed, its agent shuts down, its mode is changed, or the mode was edited. It can change `state` and send one declared message, which goes out at once, ahead of anything still waiting in the bot's chat queue; every key and button is released by the runtime right after it. It doesn't run after an error or a disconnect, and a bot whose session doesn't answer is stopped without it after two seconds.
+- **`on_stop()`** runs when the bot is stopped or removed, its agent shuts down, its mode is changed, or the mode was edited. It can change `state` and send one declared message, which goes out ahead of anything still waiting in the bot's chat queue, at once or, right after a close or a click, when the server has answered that one (a second at most); every key and button is released by the runtime right after it. It doesn't run after an error or a disconnect, and a bot whose session doesn't answer is stopped without it after two seconds.
 
 **Nothing is held at the start of `on_join`, `on_world_change`, `on_death` and `on_respawn`.** Each of them puts the bot somewhere new, so the runtime lets go of every key and button first, and the hook decides again.
 
@@ -190,6 +190,12 @@ Every key has `tap()`, and the first seven can also be held. Each of them is an 
 
 Holding one of the three keys that only tap (`keys.drop.hold()`) is a mistake no value excuses: the script stops there, with the line.
 
+**The drop keys count at once:** after `keys.drop.tap()` the stack in `inventory` and `bot.held` is one less, and after `keys.drop_stack.tap()` the slot is empty. Up to v0.4.1 both showed the old stack until the server happened to mention the slot.
+- **If a plugin on the server forbids the drop,** the count goes down for a moment and comes back when the server says so.
+- **As a spectator and while dead,** the key changes nothing.
+- **Right after the bot entered a world, respawned or changed dimension,** until the server heard that the bot is ready (a few ticks), the count stays as it was, although a vanilla server may have dropped the item. After a proxy moved the bot to another server it stays so until the bot's next respawn or change of dimension.
+- **The count can be off by what was dropped** if the server did something else with that slot in the same moment, such as a block the bot placed from the stack. It's right again when the server next says the slot.
+
 ```rhai
 // Three seconds forward, sprinting.
 keys.sprint.hold_for(3000);
@@ -222,11 +228,13 @@ Each button is an input, with the same methods and `held` as a key.
 - **The tool guard.** When the held tool has only a few uses left (2 unless the mode's setting says otherwise), mining stops, `held` turns `false`, and a new hold returns `tool_guard` until another item is in hand. `bot.held.durability` says how many uses are left.
 - **The block guard.** A held button mines whatever the crosshair lands on next. Once a block is gone, that's the block behind it, exactly as in vanilla: at a cobblestone generator it's the wall behind the generator's block while the next one forms, and on a real farm that wall may hold the lava. So a mode can list the blocks its script mines: a setting of the mode, up to 16 block IDs such as `cobblestone`. On any other block a hold pauses, and goes on by itself once the bot looks at a listed block again; a new hold on a block that isn't listed returns `block_guard`. A mode that lists nothing mines any block. The three guards answer in this order: `mining_guard`, `tool_guard`, `block_guard`.
 - **A block the server won't let the bot break** (a spawn protection, a claim) is mined to its end, put back by the server, and mined again, for as long as the button is held. Nothing is gained and the tool isn't worn, and a script can't tell it from a block that grows back.
+- **A drop from the stack the bot mines with starts the block again.** It takes longer, and no hook hears of it.
 
 **Right button**
 - `tap()` uses the held item, or the block or entity the bot looks at.
 - `hold()` keeps the button down. With an item that's used over time (a bow, a shield, food, a spear, a bundle) it's one long use. With anything else it clicks again every 4 ticks, as the vanilla client does.
-- `hold_until_used()` holds until the item is used up once (one piece of food eaten, one potion drunk) and then lets go by itself.
+- `hold_until_used()` holds until the item is used up once (one piece of food eaten, one potion drunk) and then lets go by itself. Dropping some of the stack with `keys.drop` is no use of it; dropping all of it lets go.
+- `release()` right after `hotbar.select(n)` no longer shoots a drawn bow: the server hears of the new slot first and stops the use, as for a vanilla client.
 
 ### `look`
 
@@ -254,6 +262,24 @@ Angles are in degrees as the debug screen shows them: yaw âˆ’180 to 180, pitch â
 
 The slots are numbered 1 to 9, as the number keys are.
 
+**What the bot does right after `hotbar.select(n)` is done with slot `n`:** an attack, a drop, a swap of the hands, the start of mining and a use. Up to v0.4.1 all but the use went with the slot selected before. **So is a command or a chat line,** such as an auction house's sell command, which takes what's in the hand. Up to v0.5.0 the server could still have the slot from before when it ran the command.
+- **A line behind a selection waits until the server has said that it has the slot:** about one trip to the server and back, a second at most. That's any command or chat line in that world until the server has said so once, also one a user types later. **If the server doesn't say so in that time, the line isn't sent,** and the script's log says "the server didn't confirm the selected hotbar slot in time".
+- **A line is meant for the slot the hook selected last before it, or else the one it saw.** If the bot has another one by the time the line can go out (a plugin took the selection back, or a later hook selected another slot), it isn't sent either: "the bot was on another hotbar slot than the message was meant for". **That holds once your script, or a mode before it, selected a slot since the bot joined.** A script that never calls `hotbar.select` loses no line, whatever slot the server puts the bot on. So if a command needs the slot you read in `hotbar.selected`, select it, even if the bot has it already. A line behind a selection the bot couldn't make isn't sent, for the same reason as the selection. A line that isn't sent still used its turn, so the next one waits for its limit.
+- **In a login lobby a line goes out all the same.** Such a server keeps no hotbar for the bot: it names no slot and answers nothing. The first line behind a selection waits its second there, also if the script selected the slot before a proxy moved the bot to the lobby, and later ones don't wait. So `/login` works, whatever a script or a mode like `farm` selected before.
+- **A server that does name a slot, and doesn't answer in time, gets the line only if the slots are empty:** the one it has by its last word, the one the bot selected, and any the bot selected in between, by what the bot knows of its inventory. Then no wrong item can be used. Where the bot isn't sure, the line isn't sent: after a click, a close, a drop or a swap the server hasn't read yet, or behind a command of the bot's own that it may still have to run, since `/kit` could fill the slot. If a lobby like that keeps back your `/login`, send it before the script selects a slot.
+- **After a death the server has to say again that it has the slot.** So a `/back` right after it isn't sent on a server that takes longer than a second to answer. **While the bot sleeps or is dead,** no answer counts, and a line whose slot isn't confirmed isn't sent, also one a user types.
+- **What a hook asked for on one server isn't done on the next, when a proxy moves the bot.** That holds for every line and every `hotbar.select`, and for every press, look, drop, use and mount, wherever it waited as the move began: for the server, in the bot's chat queue behind another line, or in a hook that was still running. The next server has other items in the same slots, and puts the bot somewhere else. So in `chat.send("sell"); hotbar.select(3); keys.drop.tap();` a move in the middle drops nothing.
+  - **The script's log says "the bot wasn't in a world"** for the line, and for a line behind such a selection; `inventory.open()` gets its own line there, with `not_in_world`. The selection, a press and a look are named only in the agent's log. A key or a button whose `hold()` was refused isn't held: `held` is `false` in the next hook.
+  - **Letting go is the exception:** `release()` and `keys.release_all()` are done wherever the bot is by then.
+  - What a hook asks for that runs once the bot is on the next server is done there.
+- **A line a user types belongs to no server:** it goes out on the one the bot is on when its turn comes. Only a line that was already waiting for the last server's answer as the move began isn't sent.
+- **A selection the call itself refuses holds nothing back:** where `hotbar.select(n)` answers `too_soon` or `screen_open`, the bot keeps its slot, and a command behind it goes out with that one. Check `ok` where the item matters.
+- **A selection behind a command in the same hook doesn't change the command's slot:** the bot selects only once the server has the command, or after a second. So `hotbar.select(3); chat.send("sell"); hotbar.select(1);` sells what's in slot 3, and `hotbar.select(3); chat.send("sell"); hotbar.select(4); chat.send("sell");` sells both. The script does nothing else while it waits.
+- **A later hook's selection doesn't wait for a command that's still in the bot's chat queue** behind another line. The command isn't sent then, since the bot has another slot. A line waits there until the ones ahead of it were sent: a moment as a rule, up to a second for each, and up to eleven seconds for a chat line that waits for its signature. So after a command that needs the slot, stay on it until the command's answer came: its reply, or its screen.
+- **`ok` says the action was taken, not that it's done.** Where a wrong item would cost something, read the server's screen before the last click, as the auction listers do.
+- **An attack in the same go is with the right item, and weak:** a server counts a newly selected item's damage and charge only from its next tick on. A sword hits fully about 13 ticks (650 ms) after it was selected, so select once and stay on the slot, or wait before the first swing.
+- **After a death the bot goes on with the slot it had,** and the server does too. Up to v0.4.1 a vanilla server that dropped the inventory used the first slot for everything the bot did.
+
 ### `vehicle`
 
 <!-- generated table: vehicle -->
@@ -263,7 +289,7 @@ The slots are numbered 1 to 9, as the number keys are.
 | `vehicle.dismount()` | Get out. |
 <!-- end of generated table -->
 
-- `vehicle.mount("minecart")` gets into the nearest free minecart within reach, passing over one someone sits in. A bot that already rides does nothing. With none in reach it keeps looking for ten seconds, then gives up. Whether it worked shows in `bot.riding` at a later hook.
+- `vehicle.mount("minecart")` gets into the nearest free minecart within reach, passing over one someone sits in. A bot that already rides does nothing. With none in reach it keeps looking for ten seconds, also over a respawn, then gives up; it stops at once when a proxy moves the bot to another server. Whether it worked shows in `bot.riding` at a later hook.
 - `vehicle.dismount()` gets out, as sneaking does.
 
 Minecarts only, for now: fleet-mc keeps a bot's seat only there ([ADR-0026](adr/0026-a-bot-in-a-minecart.md)).
@@ -649,6 +675,9 @@ for n in menu.slots {
 | `inventory.open()` | E: opens the inventory screen; only with no screen open. Nothing goes to the server. |
 <!-- end of generated table -->
 
+- **While a chest or another screen is open, the armour and the offhand are as the server last said them.** A Paper server says at once when they change, a vanilla server only after the screen closed.
+- **An item that lists more than 64 enchantments shows vanilla's own alone.** No vanilla item has that many.
+
 ### `menu`
 <!-- generated table: menu -->
 | Member | What it is or does |
@@ -686,7 +715,7 @@ for n in menu.slots {
 
 - **Slots are the screen's own numbers:** a chest's own first, from 0, then the bot's 36, the hotbar last. A grid has rows and columns from 0 at the top left: the chests, the 3-by-3 screens, the shulker box and the hopper; `menu.at(menu.rows - 1, 4)` is the middle of the bottom row. Any other screen has neither.
 - **A screen opens** when the script sends a declared command, right-clicks a block or an entity, or calls `inventory.open()`, and the server answers with one. **A new screen is a new screen,** whatever its title: `menu.screen` is new at every opening.
-- **A screen that opens just after your script closed one may be closed again before your script hears of it.** A close names no screen the server checks, so until the server has answered the close, the bot can't tell whether it closed the new screen, and closes that one too. Your script sees no screen. A command can always bring none, so a script that asks for a screen asks again when none comes; closing a screen and sending the next command from `on_menu_close` or a short timer, not in the same hook, keeps the two apart.
+- **A screen that opens just after your script closed one may be closed again before your script hears of it.** A close names no screen the server checks, so until the server has answered the close, the bot can't tell whether it closed the new screen, and closes that one too. Your script sees no screen. A command can always bring none, so a script that asks for a screen asks again when none comes. **A chat line or command your script sends right after a close or a click waits until the server has answered that one,** a second at most, so the command's screen is yours whether you send it in the same hook, from `on_menu_close` or from a timer. Only on a server that takes longer than a second to answer can the screen still be closed again; a command sent while a batch of moves is still going waits a second at most too, and its screen then ends the batch as `replaced`. **What the same hook does after such a line can reach the server before it:** an attack, a drop, a swap of the hands or a use. Do in a later hook, once the command's answer came, what must come after the command. Only a [hotbar selection](#hotbar) keeps its place behind the line.
 - **While a screen is open, nothing else of the player's moves:** keys, buttons, looks, the hotbar and vehicles answer `screen_open`, as a vanilla player's hands are on the screen. A release is never refused.
 - **A screen that opens lets go of every key and button,** as in a vanilla client, and the script hears it as a let-go: `held` is `false` again. A script that defines `on_menu_open` handles the screen itself, and holds again what it wants once the screen has closed (`on_menu_close`). **A script that doesn't define it, whatever its level, has a server's screen closed at once and what it held pressed again,** past the same limits as any press, so a farm that holds a button from `on_join` farms on. The bot's own inventory is only opened by a script: it's never closed for it, and what it let go of isn't pressed again.
   - **No hook of such a script meets a server's screen.** One that's open when a hook is about to run, at the join as well, is closed first: the hook reads `menu.open` as `false`, its hands are free, and it may open the inventory. To read or click a server's screen, define `on_menu_open`, even an empty one.
@@ -747,7 +776,7 @@ Every action a hook was given `ok` for gets exactly one `on_click(result)`: the 
 **Every click that wasn't sent, came back other than `ok` or got no answer is a line in the script's log,** written by the runtime, and so is every click a hook was refused: the click limit bounds them, so none is ever dropped. The app labels them "Click": what was clicked, what came of it in words, and the name `on_click` reads, as in "a click on slot 13 may have worked: the script checks the next screen (unclear)".
 
 #### A screen the bot couldn't read
-The bot can't read every packet a server sends: some texts with newer styles (a shadow's color, an icon, a player's head) are beyond the library it's built on, and it then loses the whole packet they came in. When what was lost belongs to the screen, the cursor or the inventory, what the script sees may be a page that's gone, so **no click, button, trade or name goes out:** each is refused as `screen_unsure`, a refusal like any other, and nothing of a script's code has to change for it.
+The bot can't read every packet a server sends: some texts with newer styles (an icon, a player's head) are beyond the library it's built on, and it then loses the whole packet they came in. When what was lost belongs to the screen, the cursor or the inventory, what the script sees may be a page that's gone, so **no click, button, trade or name goes out:** each is refused as `screen_unsure`, a refusal like any other, and nothing of a script's code has to change for it.
 
 - **The screen is good again** when the server opens a screen, or when it sends the open one's whole content once more (the next page, say). If the opening itself was lost, only the next opening helps: the bot doesn't know what the server has open. The bot's own inventory waits for the same.
 - **`menu.close()` always goes out.** It's the way on: close the screen and ask the server for it anew.
@@ -1145,7 +1174,8 @@ The mode declares `auction`: `/ah`, `sell`: `/ah sell {price}` with `price` a wh
 // prices on the auction house's first page, skips its own listings, and
 // lists one potion at the middle of the three cheapest with
 // "/ah sell {price}", confirming it on its screen once. Then it collects its
-// expired listings.
+// expired listings. Where the server lists at once and asks nothing, it goes
+// on once the potion has left the hotbar.
 //
 // The declared price's range starts at 100: that's the floor a bait listing
 // can't push the price below. A price under it is refused (bad_value), and
@@ -1167,6 +1197,11 @@ fn on_timer(name) {
         if !menu.open && potion_key() != () {
             state.task = "prices";
             chat.send("auction");
+        }
+    } else if name == "listed" {
+        // No screen asked, and the potion is gone: the server listed it.
+        if !menu.open && state.task == "listing" && potions_at(state.key) < state.potions {
+            collect();
         }
     } else if name == "step" {
         step();
@@ -1190,11 +1225,16 @@ fn on_menu_close() {
     // Only the confirm's own close moves on: the auction house, which it
     // closes itself before it lists, closes too.
     if state.task == "listing" && state.on == "Confirm Listing" {
-        state.task = "expired";
-        chat.send("expired");
+        collect();
     } else if state.task == "expired" && state.on == "Expired Listings" {
         state.task = "";
     }
+}
+
+// Asks for the expired listings.
+fn collect() {
+    state.task = "expired";
+    chat.send("expired");
 }
 
 fn later() {
@@ -1245,12 +1285,23 @@ fn list() {
         state.task = "";
         return;
     }
-    hotbar.select(key);
+    // The command lists what's in the hand: nothing goes out if that isn't
+    // the potion.
+    let selected = hotbar.select(key);
+    if !selected.ok {
+        log.info(`The potion's slot couldn't be selected: ${selected.reason}`);
+        state.task = "";
+        return;
+    }
     state.task = "listing";
+    state.key = key;
+    state.potions = potions_at(key);
     if !chat.send("sell", #{ price: price }).ok {
         log.info(`Not listed at ${price}: below the floor.`);
         state.task = "";
+        return;
     }
+    timer.after(10000, "listed");
 }
 
 // The middle of the three cheapest Turtle Master potions others list.
@@ -1280,6 +1331,12 @@ fn potion_key() {
         }
     }
     ()
+}
+
+// How many Turtle Master potions the hotbar slot of a number key holds.
+fn potions_at(key) {
+    let slot = inventory.hotbar(key);
+    if turtle_master(slot) { slot.count } else { 0 }
 }
 
 fn turtle_master(slot) {

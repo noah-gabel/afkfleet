@@ -4,6 +4,10 @@ The answer is in [docs/spikes/S2.md](../../docs/spikes/S2.md); this folder is wh
 measured with. Throwaway code (ADR-0060, T2): outside the workspace, not linted, not tested,
 never part of a release.
 
+**It doesn't build any more.** It built last with `c93686e5`, the commit before #202: since then
+`SessionHandle::send_chat` takes a second argument, the slot a line is meant for, and the calls in
+`src/main.rs` pass one (E0061).
+
 - `server/`: the Paper harness (`afkfleet-paper:test`) with Floodgate, ViaVersion and
   ViaBackwards. The bots' direct way in, 127.0.0.1:25570.
 - `geyser/`: Geyser beside it, as a program of its own: as a plugin it doesn't start on Paper

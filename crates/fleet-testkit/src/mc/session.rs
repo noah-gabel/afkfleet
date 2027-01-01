@@ -8,14 +8,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use fleet_core::chat::ChatMessage;
-use fleet_core::live::{LiveFacts, LiveParts};
+use fleet_core::hud::{Board, Sidebar};
+use fleet_core::live::{LiveFacts, LiveParts, LiveSlot};
 use fleet_core::mc::{
-    Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionEvent,
+    Game, Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionEvent,
     SessionEvents, SessionHandle,
 };
-use fleet_core::mode::GameAction;
+use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_core::script::menu::{MenuRefusal, Screen, ScreenId};
-use fleet_core::script::{Input, MouseButton};
+use fleet_core::script::{BotFacts, Input, MouseButton, Snapshot};
 use tokio::sync::Notify;
 
 /// Something the code under test did in a session, in the order it happened.
@@ -80,6 +81,8 @@ struct Shared {
     /// torn down. `notify_one` keeps a permit when nobody waits yet, so no
     /// wake-up is lost between checking the queue and waiting.
     events_ready: Notify,
+    /// Wakes every call that waits as a proxy moves the bot.
+    moved: Notify,
 }
 
 #[derive(Debug, Default)]
@@ -107,10 +110,25 @@ struct State {
     /// How long the answer to an action is on its way after it was carried
     /// out.
     performed_delay: Duration,
+    /// How long a chat message waits in [`SessionHandle::send_chat`] before
+    /// it's sent.
+    chat_delay: Duration,
     frozen_tick: Option<Instant>,
+    /// When the bot was last in a world, while it's in none.
+    frozen_world: Option<Instant>,
     frozen_packet: Option<Instant>,
     dropped_chat: u64,
     log: Vec<Performed>,
+    /// The hotbar slot in the bot's hand, once the test showed one or the
+    /// code under test selected one.
+    hand: Option<HotbarSlot>,
+    /// The slot the code under test selected last, whatever the server did
+    /// since.
+    chosen: Option<HotbarSlot>,
+    /// The slot each chat message that was sent was meant for, in order.
+    meant: Vec<Option<HotbarSlot>>,
+    /// How often a proxy has moved the bot to another server.
+    moves: u32,
     /// What [`SessionHandle::observe`] answers with, once the test has
     /// shown the session something.
     shown: Option<Observation>,
@@ -134,6 +152,15 @@ struct State {
     inventory: Option<Box<Screen>>,
     /// How often [`SessionHandle::observe`] was asked.
     asked: u64,
+    /// What is known of the bot, for [`SessionHandle::facts`].
+    facts: LiveFacts,
+    failing_facts: Option<SessionError>,
+    /// How long [`SessionHandle::facts`] takes before it answers.
+    facts_delay: Duration,
+    /// The parts each [`SessionHandle::facts`] was asked for.
+    looks: Vec<LiveParts>,
+    /// What [`SessionHandle::sidebar`] answers with.
+    sidebar: Sidebar,
 }
 
 /// The server's screen as [`SessionController::open_screen`] keeps it: what
@@ -225,6 +252,35 @@ impl State {
         }
     }
 
+    /// The bot has the hotbar slot `slot` in its hand now, and what the session
+    /// shows says so too. Its live facts don't yet: fleet-mc's tell a slot once
+    /// it was named to or by the server, and a selected one is named in the
+    /// next game tick.
+    fn selects(&mut self, slot: HotbarSlot) {
+        self.hand = Some(slot);
+        if let Some(shown) = &mut self.shown {
+            let bot = BotFacts {
+                selected: slot,
+                ..shown.facts.bot().clone()
+            };
+            let entities = shown.facts.entities().to_vec();
+            shown.facts = Snapshot::new(bot, entities, shown.facts.blocks().clone());
+        }
+    }
+
+    /// The server puts the bot on the hotbar slot `slot`: what the session
+    /// shows and knows of it says so too.
+    fn is_put_on(&mut self, slot: HotbarSlot) {
+        self.selects(slot);
+        if self.facts.held().is_some() {
+            let facts = core::mem::take(&mut self.facts);
+            let slots: Vec<_> = LiveSlot::all()
+                .map(|at| (at, facts.slot(at).clone()))
+                .collect();
+            self.facts = facts.with_known_slots(slot, slots);
+        }
+    }
+
     /// Puts `input` down, unless a screen is open, and notes what came of the
     /// press.
     fn put_down(&mut self, input: Input) {
@@ -300,6 +356,44 @@ impl State {
             Phase::Ended | Phase::TornDown => Err(SessionError::Closed),
         }
     }
+
+    /// The game the session is in.
+    const fn game(&self) -> Game {
+        Game::new(self.moves)
+    }
+
+    /// Whether a call that's for `game` runs now: as [`ready`](Self::ready), and
+    /// in that game alone.
+    fn ready_in(&self, game: Game) -> Result<(), SessionError> {
+        self.ready()?;
+        if self.game() == game {
+            Ok(())
+        } else {
+            Err(SessionError::NotInWorld)
+        }
+    }
+}
+
+impl State {
+    /// `parts` of what's known of the bot. One that isn't in a world yet
+    /// knows nothing, which is an answer (the port's contract).
+    fn facts(&self, parts: LiveParts) -> Result<LiveFacts, SessionError> {
+        match (self.ready(), self.failing_facts) {
+            (Err(SessionError::NotInWorld), _) => Ok(LiveFacts::new()),
+            (Err(error), _) | (Ok(()), Some(error)) => Err(error),
+            (Ok(()), None) => Ok(self.facts.only(parts)),
+        }
+    }
+
+    /// The sidebar the test showed. A bot that isn't in a world yet knows of
+    /// none, which is an answer (the port's contract).
+    fn sidebar(&self) -> Result<Sidebar, SessionError> {
+        match self.ready() {
+            Err(SessionError::NotInWorld) => Ok(Sidebar::not_known()),
+            Err(error) => Err(error),
+            Ok(()) => Ok(self.sidebar.clone()),
+        }
+    }
 }
 
 impl Shared {
@@ -308,6 +402,7 @@ impl Shared {
             capacity,
             state: Mutex::new(State::default()),
             events_ready: Notify::new(),
+            moved: Notify::new(),
         }
     }
 
@@ -341,6 +436,10 @@ impl Shared {
             let respawn = matches!(call, Performed::Respawn);
             if let Performed::Action(action) = &call {
                 state.hold(*action);
+                if let GameAction::SelectHotbarSlot { slot } = action {
+                    state.chosen = Some(*slot);
+                    state.selects(*slot);
+                }
             }
             state.log.push(call);
             respawn && state.respawn_asked()
@@ -349,6 +448,50 @@ impl Shared {
             self.events_ready.notify_one();
         }
         Ok(())
+    }
+
+    /// Runs one [`SessionHandle::send_chat_in`] call: a message for another game
+    /// isn't sent, nor one meant for another slot than the one in the bot's hand
+    /// once the code under test selected one, as in fleet-mc.
+    fn chat(
+        &self,
+        game: Game,
+        message: ChatMessage,
+        meant: Option<HotbarSlot>,
+    ) -> Result<(), SessionError> {
+        {
+            let state = self.lock();
+            state.ready_in(game)?;
+            if state.failing_chat.is_none()
+                && state.chosen.is_some()
+                && let (Some(meant), Some(hand)) = (meant, state.hand)
+                && meant != hand
+            {
+                return Err(SessionError::AnotherSlot);
+            }
+        }
+        self.run(Performed::Chat(message))?;
+        self.lock().meant.push(meant);
+        Ok(())
+    }
+
+    /// A call's wait of `delay` on tokio's clock. One that's for `game` waits no
+    /// longer than that game lasts, as in fleet-mc.
+    async fn wait(&self, delay: Duration, game: Option<Game>) {
+        if delay.is_zero() {
+            return;
+        }
+        let over = async {
+            loop {
+                // Made before the look at the game, so that no move is missed.
+                let moved = self.moved.notified();
+                if game.is_some_and(|game| self.lock().game() != game) {
+                    return;
+                }
+                moved.await;
+            }
+        };
+        let _ = tokio::time::timeout(delay, over).await;
     }
 
     /// Takes a snapshot: checks that the session can answer, logs it, and
@@ -465,13 +608,19 @@ pub struct FakeSession {
     shared: Arc<Shared>,
 }
 
-impl SessionHandle for FakeSession {
-    fn perform(&self, action: GameAction) -> impl Future<Output = Result<(), SessionError>> + Send {
+impl FakeSession {
+    /// Performs `action`, in `game` alone if it's for one.
+    fn act(
+        &self,
+        game: Option<Game>,
+        action: GameAction,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send + use<> {
         let shared = Arc::clone(&self.shared);
         async move {
             let delay = shared.lock().perform_delay;
-            if !delay.is_zero() {
-                tokio::time::sleep(delay).await;
+            shared.wait(delay, game).await;
+            if let Some(game) = game {
+                shared.lock().ready_in(game)?;
             }
             let performed = shared.run(Performed::Action(action));
             let on_its_way = shared.lock().performed_delay;
@@ -481,22 +630,71 @@ impl SessionHandle for FakeSession {
             performed
         }
     }
+}
+
+impl SessionHandle for FakeSession {
+    fn perform(&self, action: GameAction) -> impl Future<Output = Result<(), SessionError>> + Send {
+        // As in fleet-mc, the one action that waits is for the game it's asked
+        // for in.
+        let waits = matches!(action, GameAction::SelectHotbarSlot { .. });
+        self.act(waits.then(|| self.game()), action)
+    }
 
     fn send_chat(
         &self,
         message: ChatMessage,
+        meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        let shared = Arc::clone(&self.shared);
-        async move { shared.run(Performed::Chat(message)) }
+        self.send_chat_in(self.game(), message, meant)
     }
 
-    /// Nothing is known yet: what a test shows of a bot's facts comes with
-    /// P18.7's group B.
+    fn game(&self) -> Game {
+        self.shared.lock().game()
+    }
+
+    fn perform_in(
+        &self,
+        game: Game,
+        action: GameAction,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.act(Some(game), action)
+    }
+
+    fn send_chat_in(
+        &self,
+        game: Game,
+        message: ChatMessage,
+        meant: Option<HotbarSlot>,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        let shared = Arc::clone(&self.shared);
+        async move {
+            let delay = shared.lock().chat_delay;
+            shared.wait(delay, Some(game)).await;
+            shared.chat(game, message, meant)
+        }
+    }
+
     fn facts(
         &self,
-        _parts: LiveParts,
+        parts: LiveParts,
     ) -> impl Future<Output = Result<LiveFacts, SessionError>> + Send {
-        core::future::ready(Ok(LiveFacts::new()))
+        let shared = Arc::clone(&self.shared);
+        async move {
+            let delay = {
+                let mut state = shared.lock();
+                state.looks.push(parts);
+                state.facts_delay
+            };
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            shared.lock().facts(parts)
+        }
+    }
+
+    fn sidebar(&self) -> impl Future<Output = Result<Sidebar, SessionError>> + Send {
+        let shared = Arc::clone(&self.shared);
+        async move { shared.lock().sidebar() }
     }
 
     fn observe(&self) -> impl Future<Output = Result<Observation, SessionError>> + Send {
@@ -527,7 +725,15 @@ impl SessionHandle for FakeSession {
 
     fn menu(&self, command: MenuCommand) -> impl Future<Output = Result<(), MenuError>> + Send {
         let shared = Arc::clone(&self.shared);
-        async move { shared.menu(command) }
+        // As in fleet-mc: every other command names a screen or an editor, which
+        // ends with its game.
+        let game = (command == MenuCommand::OpenInventory).then(|| self.game());
+        async move {
+            if let Some(game) = game {
+                shared.lock().ready_in(game)?;
+            }
+            shared.menu(command)
+        }
     }
 
     fn disconnect(&self) -> impl Future<Output = ()> + Send {
@@ -543,8 +749,11 @@ impl SessionHandle for FakeSession {
     fn liveness(&self) -> Liveness {
         let state = self.shared.lock();
         let now = now();
+        let last_tick = state.frozen_tick.map_or(now, |stops| stops.min(now));
         Liveness {
-            last_tick: state.frozen_tick.unwrap_or(now),
+            last_tick,
+            // Only a tick can find the bot in a world.
+            last_in_world: state.frozen_world.unwrap_or(last_tick),
             last_packet: state.frozen_packet.unwrap_or(now),
         }
     }
@@ -659,7 +868,80 @@ impl SessionController {
     /// world still sees nothing, and `observe` fails with
     /// [`SessionError::NotInWorld`].
     pub fn show(&self, observation: Observation) {
-        self.shared.lock().shown = Some(observation);
+        let mut state = self.shared.lock();
+        state.hand = Some(observation.facts.bot().selected);
+        state.shown = Some(observation);
+    }
+
+    /// Shows the session a bot of which `facts` are known: what
+    /// [`SessionHandle::facts`] answers with from now on, the parts it's
+    /// asked for alone. Before the first, a bot in its world knows nothing.
+    /// The test changes them by showing others: a slot the bot selects isn't
+    /// in them by itself, as before fleet-mc named it to the server.
+    pub fn show_facts(&self, facts: LiveFacts) {
+        let mut state = self.shared.lock();
+        state.hand = facts.held().or(state.hand);
+        state.facts = facts;
+    }
+
+    /// Shows the session the sidebar that `me` sees of `board`: what
+    /// [`SessionHandle::sidebar`] answers with from now on. Before the first,
+    /// nobody knows of one. A board that a server changes later is shown
+    /// again.
+    pub fn show_board(&self, board: &Board, me: &str) {
+        self.shared.lock().sidebar = board.sidebar(me);
+    }
+
+    /// The server puts the bot on the hotbar slot `slot` by itself, as a
+    /// plugin that takes a selection back does.
+    pub fn server_selects(&self, slot: HotbarSlot) {
+        self.shared.lock().is_put_on(slot);
+    }
+
+    /// A proxy moves the bot to another of its servers: the session is in its
+    /// next game from now on, and whatever was asked for in the one before is
+    /// refused with [`SessionError::NotInWorld`], as in fleet-mc: a message or an
+    /// action that waits, right now. What the session shows, knows and reports is
+    /// the test's to say.
+    pub fn moves(&self) {
+        {
+            let mut state = self.shared.lock();
+            state.moves = state.moves.wrapping_add(1);
+        }
+        self.shared.moved.notify_waiters();
+    }
+
+    /// Returns the hotbar slot each chat message that was sent was meant for,
+    /// in the order they were sent.
+    #[must_use]
+    pub fn meant(&self) -> Vec<Option<HotbarSlot>> {
+        self.shared.lock().meant.clone()
+    }
+
+    /// Makes [`SessionHandle::facts`] fail with `error` until
+    /// [`succeed_facts`](Self::succeed_facts). Every other call still works.
+    pub fn fail_facts(&self, error: SessionError) {
+        self.shared.lock().failing_facts = Some(error);
+    }
+
+    /// Lets [`SessionHandle::facts`] succeed again.
+    pub fn succeed_facts(&self) {
+        self.shared.lock().failing_facts = None;
+    }
+
+    /// Makes every later [`SessionHandle::facts`] take `delay` on tokio's
+    /// clock before it answers, as a host thread busy with a long job does.
+    pub fn delay_facts(&self, delay: Duration) {
+        self.shared.lock().facts_delay = delay;
+    }
+
+    /// Returns the parts of every look at the bot's live facts
+    /// ([`SessionHandle::facts`]) so far, in order, whether the session
+    /// answered or not. A look isn't in the [`log`](Self::log): it changes
+    /// nothing, and a watched bot has some a second.
+    #[must_use]
+    pub fn looks(&self) -> Vec<LiveParts> {
+        self.shared.lock().looks.clone()
     }
 
     /// Opens `screen` as a server does, with everything that goes with it, as
@@ -724,6 +1006,15 @@ impl SessionController {
         state.frozen_tick = Some(state.frozen_tick.unwrap_or_else(now));
     }
 
+    /// Makes a session whose ticks are frozen tick once more, now: its thread
+    /// got on for one moment. One that ticks, or that hung, stays as it is.
+    pub fn tick_once(&self) {
+        let mut state = self.shared.lock();
+        if !state.hung {
+            state.frozen_tick = state.frozen_tick.map(|_| now());
+        }
+    }
+
     /// Stops the packet stamp where it is now, as if the server went silent.
     /// A stamp that's already frozen stays where it was.
     pub fn freeze_packets(&self) {
@@ -731,11 +1022,21 @@ impl SessionController {
         state.frozen_packet = Some(state.frozen_packet.unwrap_or_else(now));
     }
 
-    /// Lets both stamps follow the clock again. A hung session stays frozen.
+    /// Takes the bot out of its world from now on, as a server that
+    /// configures it anew and gives it no next world: the session goes on
+    /// ticking.
+    pub fn leave_world(&self) {
+        let mut state = self.shared.lock();
+        let left = state.frozen_tick.unwrap_or_else(now);
+        state.frozen_world = Some(state.frozen_world.unwrap_or(left));
+    }
+
+    /// Lets every stamp follow the clock again. A hung session stays frozen.
     pub fn unfreeze(&self) {
         let mut state = self.shared.lock();
         if !state.hung {
             state.frozen_tick = None;
+            state.frozen_world = None;
             state.frozen_packet = None;
         }
     }
@@ -743,12 +1044,25 @@ impl SessionController {
     /// Makes the session hang for good: both stamps freeze, and every
     /// [`SessionHandle`] call fails with [`SessionError::TimedOut`].
     /// [`SessionHandle::disconnect`] still finishes, as fleet-mc abandons a
-    /// hung host thread.
+    /// hung host thread. Packets that were silent before stay as old as they
+    /// were.
     pub fn hang(&self) {
         let mut state = self.shared.lock();
         state.hung = true;
         state.frozen_tick = Some(state.frozen_tick.unwrap_or_else(now));
         state.frozen_packet = Some(state.frozen_packet.unwrap_or_else(now));
+    }
+
+    /// Makes the session [`hang`](Self::hang) for good, but tick on for
+    /// `quiet` before it stops, without another packet: a server doesn't send
+    /// all the time, so a session that hangs last ticked later than it last
+    /// heard from the server.
+    pub fn hang_after(&self, quiet: Duration) {
+        self.hang();
+        let mut state = self.shared.lock();
+        state.frozen_tick = state
+            .frozen_tick
+            .map(|now| now.checked_add(quiet).unwrap_or(now));
     }
 
     /// Makes [`SessionHandle::perform`], [`SessionHandle::set_guards`],
@@ -874,6 +1188,13 @@ impl SessionController {
         self.shared.lock().performed_delay = delay;
     }
 
+    /// Makes every later [`SessionHandle::send_chat`] send its message `delay`
+    /// after it was asked, on tokio's clock, as one that waits for the
+    /// server's reply does: what the session does in between comes before it.
+    pub fn delay_chat(&self, delay: Duration) {
+        self.shared.lock().chat_delay = delay;
+    }
+
     /// Returns what the code under test did in this session, in order.
     #[must_use]
     pub fn log(&self) -> Vec<Performed> {
@@ -915,7 +1236,6 @@ impl SessionController {
 #[cfg(test)]
 mod tests {
     use fleet_core::mc::MenuView;
-    use fleet_core::script::Snapshot;
     use fleet_core::script::menu::{ClickGate, MenuRefusal, ScreenKind, StateId, WindowId};
 
     use super::*;
@@ -1151,6 +1471,33 @@ mod tests {
         assert_eq!(sent.elapsed(), Duration::from_millis(50));
         assert_eq!(down, [RIGHT]);
         assert_eq!(controller.held(), [left]);
+    }
+
+    /// A message that waits in the session goes out after what came meanwhile.
+    #[tokio::test(start_paused = true)]
+    async fn a_chat_message_that_waits_is_sent_after_what_came_meanwhile() {
+        let (session, controller) = holding().await;
+        controller.delay_chat(Duration::from_millis(50));
+        let asked = tokio::time::Instant::now();
+        let before = controller.log().len();
+
+        let (sent, pressed) = tokio::join!(
+            session.send_chat("hello".parse().unwrap(), None),
+            session.perform(GameAction::Jump)
+        );
+
+        assert_eq!((sent, pressed), (Ok(()), Ok(())));
+        assert_eq!(asked.elapsed(), Duration::from_millis(50));
+        assert_eq!(
+            controller.log().get(before..),
+            Some(
+                [
+                    Performed::Action(GameAction::Jump),
+                    Performed::Chat("hello".parse().unwrap())
+                ]
+                .as_slice()
+            )
+        );
     }
 
     /// What came of a press is the session's to know: down, down already, or

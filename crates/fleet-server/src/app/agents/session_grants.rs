@@ -109,7 +109,9 @@ enum Denial {
     Store(StoreError),
     /// The session-token service's refusal.
     Tokens(SessionTokenError),
-    /// The grant couldn't be written for the wire.
+    /// The grant couldn't be written for the wire, or this version writes
+    /// none for the account: a Bedrock one, whose login nothing makes yet
+    /// (ADR-0067).
     Unsendable,
     /// The stream that asked ended: nobody is left to answer.
     Undelivered,
@@ -185,11 +187,14 @@ impl SessionGrantService {
                 let expires_at = session.expires_at;
                 (online(session), Issued::Online(expires_at))
             }
+            // The server can't sign it in yet (ADR-0074). Its bot must never
+            // get a Java session, so it gets none.
+            BotAccount::Bedrock(_) => return Err(Denial::Unsendable),
         };
         let answer = SessionAnswer {
             number: request.number,
             bot: request.bot,
-            outcome: SessionOutcome::Grant(credentials),
+            outcome: SessionOutcome::Grant(credentials.into()),
         };
         // At the moment of issue (S59): while this transaction holds the
         // write lock, nothing commits, the host's disable included, so what
@@ -407,7 +412,9 @@ const fn level(denial: &Denial) -> Level {
         | Denial::Unsendable
         | Denial::Tokens(
             SessionTokenError::Store(StoreError::Corrupt { .. } | StoreError::Unstorable { .. })
-            | SessionTokenError::Audit(_),
+            | SessionTokenError::Audit(_)
+            // Asked for a bot of another account than its row's.
+            | SessionTokenError::Bedrock,
         ) => Level::ERROR,
     }
 }

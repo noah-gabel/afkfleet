@@ -1,0 +1,18 @@
+# Spike S7: what differs from the Geyser plugin's defaults. Geyser writes every other option beside
+# these. geyser/config.yml says why each is there.
+bedrock:
+  port: 19132
+  transport: nethernet
+  signaling:
+    mode: builtin
+    stun-discovery: false
+java:
+  auth-type: floodgate
+gameplay:
+  enable-integrated-pack: false
+notify-on-new-bedrock-update: false
+enable-metrics: false
+advanced:
+  bedrock:
+    # THE RIG ONLY: a login nobody signed is accepted, so no account is needed.
+    validate-bedrock-login: false

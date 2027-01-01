@@ -72,6 +72,7 @@
 //! | `POST /api/v1/server-settings/chat-format-preview` | user (Admin+) | which sender unsaved chat formats read from a line; nothing stored |
 //! | `POST /api/v1/events/ticket` | user | a single-use ticket for one live events socket of this session, 30 s |
 //! | `GET /api/v1/events` | user, with a ticket of this session | the live events socket (101); any other ticket 404, the user's sockets all open 429 |
+//! | `PUT /api/v1/events/watch` | user (View on every bot named, Manage on one named with its `place`) (Watch) | the bots whose live facts this session watches for the next 30 s, in place of those before; their facts as known now |
 //! | `GET /api/openapi.json` | public | the `OpenAPI` document, only in dev mode ([`openapi`](super::openapi)) |
 //!
 //! The health routes have no `/api/v1` prefix. Both answer `200` with an
@@ -92,7 +93,7 @@ use utoipa_axum::routes;
 
 use super::handlers::{
     accounts, agents, audit, auth, bots, chat, events, grants, health, invites, me, metrics, mfa,
-    modes, screen, server_settings, users,
+    modes, screen, server_settings, users, watch,
 };
 use super::middleware::RequestIds;
 use super::openapi::ApiDocs;
@@ -311,6 +312,7 @@ pub fn api_routes(routes: Routes) -> Routes {
         .authed_route(RateClass::Standard, routes!(server_settings::preview))
         .authed_route(RateClass::Standard, routes!(events::ticket))
         .authed_route(RateClass::Standard, routes!(events::connect))
+        .authed_route(RateClass::Watch, routes!(watch::watch))
 }
 
 /// Every route with `state`, behind the middleware stack with the timeout,

@@ -18,17 +18,26 @@
 //!   pattern (ADR-0036, D18; ADR-0037, C9);
 //! - [`menu`]: a screen and an inventory from anything a server sends, the
 //!   number helpers and the click guard (P16.14);
+//! - [`minecraft`]: a Minecraft server's packets, as azalea and a session
+//!   read them, and azalea's identifier (ADR-0064);
 //! - [`wire`]: the control plane's messages, both ways;
 //! - [`vault`]: the vault's envelopes;
+//! - [`bedrock`]: a Bedrock account's sign-in: what Xbox Live, `PlayFab` and
+//!   Minecraft's services answer, and the token at its end (P18.54);
+//! - [`gate`]: the gate to a Bedrock server: a server's answer and the
+//!   translator's offer (P18.55, ADR-0073);
 //! - [`metrics`]: the agent's metrics responder.
 //!
 //! [`TARGETS`] names them all; `fuzz/`'s targets are checked against it
 //! (`just scripts-test`). [`kept`] keeps the input a target fails on, which
 //! libFuzzer alone doesn't on Windows.
 
+pub mod bedrock;
+pub mod gate;
 pub mod kept;
 pub mod menu;
 pub mod metrics;
+pub mod minecraft;
 pub mod mode;
 pub mod script;
 pub mod seeds;
@@ -42,7 +51,7 @@ use std::borrow::Cow;
 pub type Target = (&'static str, fn(&[u8]));
 
 /// Every target.
-pub const TARGETS: [Target; 18] = [
+pub const TARGETS: [Target; 24] = [
     ("value_objects", text::value_objects),
     ("chat_sanitizer", text::chat_sanitizer),
     ("chat_formats", text::chat_formats),
@@ -57,9 +66,15 @@ pub const TARGETS: [Target; 18] = [
     ("menu_snapshot", menu::menu_snapshot),
     ("number_helpers", menu::number_helpers),
     ("click_guard", menu::click_guard),
+    ("minecraft_packet", minecraft::minecraft_packet),
+    ("minecraft_identifier", minecraft::minecraft_identifier),
     ("agent_message", wire::agent_message),
     ("server_message", wire::server_message),
     ("vault_envelope", vault::vault_envelope),
+    ("bedrock_answer", bedrock::bedrock_answer),
+    ("bedrock_token", bedrock::bedrock_token),
+    ("gate_answer", gate::gate_answer),
+    ("gate_offer", gate::gate_offer),
     ("agent_metrics", metrics::agent_metrics),
 ];
 

@@ -14,6 +14,9 @@
 //! which can carry a service's answer. It installs no logger, so azalea-auth's own `trace!`
 //! lines, which hold Microsoft's answers, go nowhere.
 //!
+//! It installs aws-lc-rs as the process's TLS provider before anything else, as every binary
+//! of afkfleet's does: azalea compiles ring in, and nothing here may run on it (ADR-0064).
+//!
 //! From the repository's root:
 //! `cargo run --locked --manifest-path spikes/toolchain-check/Cargo.toml --bin fetch-token`,
 //! with `-- <file>` after it to write another file.
@@ -176,12 +179,25 @@ fn profile_kind(error: &GetProfileError) -> &'static str {
     }
 }
 
-/// The device code flow, as the archived spike ran it: the account file's text.
-async fn sign_in() -> Result<String, Failure> {
-    let client = reqwest::Client::builder()
+/// Installs aws-lc-rs as the process's one TLS provider. Before any client is built: without
+/// a provider that panics.
+fn install_crypto_provider() -> Result<(), Failure> {
+    rustls::crypto::aws_lc_rs::default_provider()
+        .install_default()
+        .map_err(|_| Failure::Setup("the TLS setup: another provider is installed"))
+}
+
+/// The HTTP client every step's request goes out with.
+fn http_client() -> Result<reqwest::Client, Failure> {
+    reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .build()
-        .map_err(|_| Failure::Setup("the HTTP client"))?;
+        .map_err(|_| Failure::Setup("the HTTP client"))
+}
+
+/// The device code flow, as the archived spike ran it: the account file's text.
+async fn sign_in() -> Result<String, Failure> {
+    let client = http_client()?;
     let code = auth::get_ms_link_code(&client, None, None)
         .await
         .map_err(|error| Failure::SignIn(Step::Code, microsoft_kind(&error)))?;
@@ -207,6 +223,7 @@ async fn sign_in() -> Result<String, Failure> {
 
 /// Signs in and writes the account file to `path`.
 fn fetch(path: &Path) -> Result<(), Failure> {
+    install_crypto_provider()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -283,6 +300,40 @@ mod tests {
             target(&["elsewhere/account.txt".into()]),
             Some(PathBuf::from("elsewhere/account.txt"))
         );
+    }
+
+    /// The steps' client, without a request: reqwest takes the installed provider, and
+    /// panics without one, since azalea builds it with none of its own. X25519MLKEM768 is a
+    /// key exchange ring's provider doesn't have. The only test here that installs one.
+    #[test]
+    fn the_http_client_is_built_on_aws_lc_rs_once_it_is_installed() {
+        assert_eq!(install_crypto_provider(), Ok(()));
+
+        assert!(http_client().is_ok());
+        let installed = rustls::crypto::CryptoProvider::get_default().expect("a provider");
+        assert!(
+            installed
+                .kx_groups
+                .iter()
+                .any(|group| group.name() == rustls::NamedGroup::X25519MLKEM768),
+            "not aws-lc-rs: {:?}",
+            installed.key_provider
+        );
+        assert!(
+            install_crypto_provider().is_err(),
+            "a second install is refused"
+        );
+    }
+
+    /// `fetch` goes to Microsoft, so no test runs it. Its text is held instead: nothing
+    /// comes before the install, and so no connection.
+    #[test]
+    fn fetch_installs_the_provider_before_anything_else() {
+        let (_, body) = include_str!("fetch-token.rs")
+            .split_once("fn fetch(path: &Path) -> Result<(), Failure> {")
+            .expect("fetch");
+
+        assert!(body.trim_start().starts_with("install_crypto_provider()?;"));
     }
 
     #[test]

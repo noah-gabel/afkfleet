@@ -25,7 +25,7 @@ use fleet_core::id::BotId;
 use fleet_core::mc::{
     ConnectError, ConnectParams, Liveness, MinecraftConnector, SessionError, SessionHandle,
 };
-use fleet_core::mode::GameAction;
+use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_runtime::{FleetEvent, FleetEventKind};
 use fleet_testkit::mc::{FakeConnector, FakeEvents, FakeSession};
 use tokio::sync::broadcast::{self, error::TryRecvError};
@@ -38,6 +38,9 @@ pub(crate) enum PanicOn {
     Jump,
     /// In its teardown.
     Disconnect,
+    /// When it's asked for the bot's live facts, which the facts' reader
+    /// does.
+    Facts,
 }
 
 /// Where a panic the connector caused happened.
@@ -371,8 +374,13 @@ impl SessionHandle for PanickySession {
     fn send_chat(
         &self,
         message: ChatMessage,
+        meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        self.session.send_chat(message)
+        self.session.send_chat(message, meant)
+    }
+
+    fn game(&self) -> fleet_core::mc::Game {
+        self.session.game()
     }
 
     fn observe(
@@ -385,7 +393,18 @@ impl SessionHandle for PanickySession {
         &self,
         parts: fleet_core::live::LiveParts,
     ) -> impl Future<Output = Result<fleet_core::live::LiveFacts, SessionError>> + Send {
-        self.session.facts(parts)
+        let session = self.session.clone();
+        let panics = self.panics.contains(&PanicOn::Facts);
+        async move {
+            assert!(!panics, "a test panic in facts");
+            session.facts(parts).await
+        }
+    }
+
+    fn sidebar(
+        &self,
+    ) -> impl Future<Output = Result<fleet_core::hud::Sidebar, SessionError>> + Send {
+        self.session.sidebar()
     }
 
     fn set_guards(

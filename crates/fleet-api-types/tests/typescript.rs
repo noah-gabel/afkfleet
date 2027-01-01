@@ -37,7 +37,7 @@ fn exported() -> (TempDir, BTreeMap<String, String>) {
 }
 
 /// Every file the export writes, sorted: one per type.
-const EXPORTED_FILES: [&str; 187] = [
+const EXPORTED_FILES: [&str; 188] = [
     "AccountKind.ts",
     "AccountLabel.ts",
     "AccountPage.ts",
@@ -105,6 +105,7 @@ const EXPORTED_FILES: [&str; 187] = [
     "CustomCaView.ts",
     "DesiredState.ts",
     "DisconnectKind.ts",
+    "Edition.ts",
     "ErrorBody.ts",
     "ErrorCode.ts",
     "ErrorResponse.ts",

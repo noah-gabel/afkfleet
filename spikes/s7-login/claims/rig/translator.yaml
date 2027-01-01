@@ -1,0 +1,16 @@
+# Over ../../compose.yaml: the login tool's translator and plugin as they are, beside the listener.
+# rig/run.mjs starts it with a made-up account.
+services:
+  translator:
+    image: afkfleet-s7-claims-translator:test
+    dns: ["127.0.0.1"]
+    networks: !override [listener]
+    extra_hosts: !override
+      - "update.viaversion.com:127.0.0.1"
+      - "mc.example.com:${S7_CLAIMS_LISTENER}"
+    ports: !override
+      - "127.0.0.1:25583:25568"
+networks:
+  listener:
+    name: afkfleet-s7-claims-rig_alone
+    external: true

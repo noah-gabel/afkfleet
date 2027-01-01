@@ -21,7 +21,7 @@ use chrono::{DateTime, Utc};
 use fleet_core::audit::{AuditAction, AuditOutcome};
 use fleet_core::authz::Role;
 use fleet_core::bot::{
-    BotNotification, BotSnapshot, BotState, FailReason, LastReport, LastState, PauseReason,
+    BotNotification, BotSnapshot, BotState, FailReason, Hangs, LastReport, LastState, PauseReason,
     UnreadKicks,
 };
 use fleet_core::chat::{ChatMessage, IncomingChat, PlayerChatKind};
@@ -30,7 +30,8 @@ use fleet_core::id::RequestId;
 use fleet_core::id::{AccountId, AgentId, BotId, ChatRequestId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
-use fleet_core::value::AgentCapacity;
+use fleet_core::placement::Runs;
+use fleet_core::value::{AgentCapacity, McUsername};
 use fleet_core::value::{AgentName, Username};
 use fleet_proto::control::{AgentMessage, ChatFailedReason, ServerMessage, Welcome};
 use fleet_proto::generated as wire;
@@ -177,7 +178,7 @@ impl World {
         let account = McAccount {
             id: AccountId::new_v7(at(T0 + i64::from(n)), [n; 10]).unwrap(),
             owner: self.owner,
-            name: format!("AfkBot{n}").parse().unwrap(),
+            name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
             created_at: at(T0 + i64::from(n)),
             credential: AccountCredential::Offline,
         };
@@ -1409,12 +1410,17 @@ fn held_registry(
                 halt: Halt::default(),
                 connected_at: at(T0),
                 capacity: AgentCapacity::try_from(4_u32).unwrap(),
-                script_api: 1,
+                runs: Runs {
+                    script_api: 1,
+                    translator: false,
+                },
+                facts: 0,
                 running: vec![snapshot(
                     BotState::Online {
                         since: at(T0),
                         attempt: core::num::NonZeroU32::MIN,
                         unread_kicks: UnreadKicks::NONE,
+                        hangs: Hangs::NONE,
                     },
                     T0,
                 )],

@@ -22,6 +22,20 @@ Member  another Member  404       ok    ok       ok
 Member  an Admin        404       ok    ok       ok
 Member  the Owner       404       ok    ok       ok
 
+### ViewBotPlace
+actor   owner           no grant  view  control  manage
+Owner   self            ok        ok    ok       ok
+Owner   a Member        ok        ok    ok       ok
+Owner   an Admin        ok        ok    ok       ok
+Admin   self            ok        ok    ok       ok
+Admin   a Member        ok        ok    ok       ok
+Admin   another Admin   404       403   403      ok
+Admin   the Owner       404       403   403      ok
+Member  self            ok        ok    ok       ok
+Member  another Member  404       403   403      ok
+Member  an Admin        404       403   403      ok
+Member  the Owner       404       403   403      ok
+
 ### ControlBot
 actor   owner           no grant  view  control  manage
 Owner   self            ok        ok    ok       ok

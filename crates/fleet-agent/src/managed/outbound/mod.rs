@@ -10,22 +10,27 @@
 //!   bot, which refuses when full; each bot's latest status, its death, its
 //!   script's latest status and its removal; alerts and chat answers in
 //!   order; chat and a script's log, the oldest dropped past 64 per bot or
-//!   1024 in all. Past a never-drop class's cap, which an
+//!   1024 in all; the watched bots' live facts (`facts`; ADR-0063), one
+//!   update a bot that later ones merge into, so none is ever dropped. Past a never-drop class's cap, which an
 //!   honest run can't reach, the item is refused, counted with one `warn`,
 //!   and the stream ends, so the next hello resyncs.
 //! - **The order:** the hello first; nothing until `Welcome`; statuses and
 //!   heartbeats until the stream's full reconcile (the server would drop the
 //!   rest, and deny session requests); then requests, statuses each with
-//!   its bot's death, notices, removals and chat; a heartbeat only after one
-//!   Welcome interval of nothing sent.
+//!   its bot's death, notices, removals and chat; live facts only when none
+//!   of these wait, the bots in turn; a heartbeat only after one Welcome
+//!   interval of nothing sent.
 //! - **Across an outage:** the hello's snapshot is the truth, so statuses
 //!   are dropped before it (`prepare`); a removal of a bot the next hello
 //!   doesn't list is dropped, since that hello frees the bot; the rest waits,
 //!   bounded, for the next reconcile, which drops what's left of a bot it
 //!   doesn't give. The lane closes at a stream's end: its unsent requests
 //!   are dropped, and the credentials fall back to their kept grants (S63).
-//! - **Logs and `Debug`** show counts only, never chat.
+//!   Every watch of a bot's live facts ends with its stream too (ADR-0063,
+//!   F8): the next server asks again.
+//! - **Logs and `Debug`** show counts only, never chat and never a fact.
 
+mod facts;
 mod state;
 mod stream;
 
@@ -42,8 +47,10 @@ use fleet_core::chat::{ChatMessage, IncomingChat};
 use fleet_core::id::{BotId, ChatRequestId};
 use fleet_core::script::{ScriptLogLine, ScriptState};
 use fleet_proto::control::{ChatFailedReason, Hello, ScreenAnswer, SessionRequest};
+use fleet_runtime::FactsWatch;
 use tracing::{debug, warn};
 
+use self::facts::FactsLane;
 pub(crate) use self::state::Counts;
 use self::state::{Caps, Chat, LaneRefusal, Notice, Pushed, State};
 pub use self::stream::Outbound;
@@ -59,6 +66,10 @@ pub struct Outbox {
 #[derive(Debug)]
 struct Inner {
     state: State,
+    /// The watches of the current stream, whose updates go when the state
+    /// has nothing to send. A watch's own lock is taken under this one, never
+    /// the other way round.
+    facts: FactsLane,
     /// The request stream's waker while it waits.
     waker: Option<Waker>,
     /// Whether this stream's refusal was logged at `warn`.
@@ -120,6 +131,7 @@ impl Outbox {
         Self {
             shared: Arc::new(Mutex::new(Inner {
                 state: State::new(Caps::of(max_bots.get(), chat_queue.get())),
+                facts: FactsLane::default(),
                 waker: None,
                 refusal_warned: false,
                 chat_warned: false,
@@ -172,8 +184,13 @@ impl Outbox {
     /// The stream of `generation` ended.
     pub fn ended(&self, generation: LinkGeneration) {
         let mut inner = self.lock();
-        inner.state.ended(generation.get());
+        let ended = inner
+            .state
+            .ended(generation.get())
+            .then(|| inner.facts.clear());
         inner.wake();
+        drop(inner);
+        drop(ended);
     }
 
     /// Ends whichever stream is current, at the run's end: its request
@@ -184,7 +201,10 @@ impl Outbox {
     pub fn close(&self) -> Option<LinkGeneration> {
         let mut inner = self.lock();
         let closed = inner.state.close();
+        let ended = inner.facts.clear();
         inner.wake();
+        drop(inner);
+        drop(ended);
         closed.map(LinkGeneration::new)
     }
 
@@ -192,7 +212,13 @@ impl Outbox {
     /// one-shot of its applies only then.
     #[must_use]
     pub fn is_live(&self, generation: LinkGeneration) -> bool {
-        self.lock().state.live() == Some(generation.get())
+        self.live() == Some(generation)
+    }
+
+    /// The stream that is welcomed and hasn't ended, if one is.
+    #[must_use]
+    pub(crate) fn live(&self) -> Option<LinkGeneration> {
+        self.lock().state.live().map(LinkGeneration::new)
     }
 
     /// Whether a never-drop class overflowed during the current stream,
@@ -279,6 +305,31 @@ impl Outbox {
         inner.wake();
     }
 
+    /// Sends what `watch` tells of `bot`'s live facts on the stream of
+    /// `generation`, in place of the bot's watch before it (ADR-0063, F8).
+    /// The watch ends with that stream; when it isn't the reconciled one any
+    /// more, at once.
+    pub fn watch(&self, generation: LinkGeneration, bot: BotId, watch: FactsWatch) {
+        let mut inner = self.lock();
+        let ended = if inner.state.takes_all(generation.get()) {
+            let before = inner.facts.watch(bot, watch);
+            // Its reader hears of the new watch by itself; the stream has to
+            // ask it.
+            inner.wake();
+            before
+        } else {
+            Some(watch)
+        };
+        drop(inner);
+        drop(ended);
+    }
+
+    /// Ends `bot`'s watch, if it has one.
+    pub fn unwatch(&self, bot: BotId) {
+        let ended = self.lock().facts.unwatch(bot);
+        drop(ended);
+    }
+
     /// Queues chat a bot received.
     pub fn received(&self, bot: BotId, at: DateTime<Utc>, chat: IncomingChat) {
         self.chat(bot, at, Chat::Received(chat));
@@ -325,6 +376,7 @@ impl fmt::Debug for Outbox {
             .field("per_bot", &per_bot)
             .field("notices", &notices)
             .field("chat", &chat)
+            .field("watches", &inner.facts.len())
             .field("chat_dropped", &counts.chat_dropped)
             .field("refused", &counts.refused)
             .field("requests_dropped", &counts.requests_dropped)

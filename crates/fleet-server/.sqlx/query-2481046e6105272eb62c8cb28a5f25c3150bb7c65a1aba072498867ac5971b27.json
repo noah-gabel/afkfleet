@@ -101,6 +101,17 @@
             "name": "status_reason"
           }
         }
+      },
+      {
+        "name": "edition",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mc_accounts",
+            "name": "edition"
+          }
+        }
       }
     ],
     "parameters": {
@@ -115,7 +126,8 @@
       true,
       false,
       false,
-      true
+      true,
+      false
     ]
   },
   "hash": "2481046e6105272eb62c8cb28a5f25c3150bb7c65a1aba072498867ac5971b27"

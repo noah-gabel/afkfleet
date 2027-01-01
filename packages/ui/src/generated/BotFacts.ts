@@ -10,8 +10,8 @@ import type { FactsPart } from "./FactsPart";
  */
 export type BotFacts = { 
 /**
- * The parts that are no longer known. A client forgets them before it
- * applies the rest.
+ * The parts nothing is known of any more. A client forgets them before
+ * it applies the rest.
  */
 forgotten?: Array<FactsPart>, 
 /**

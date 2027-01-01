@@ -24,6 +24,8 @@ use tokio::sync::mpsc;
 use tracing::{Span, warn};
 
 use crate::events::{LivenessStamps, PacketLivenessPlugin, RespawnWatchPlugin, UnreadKickPlugin};
+use crate::hud::{self, HudPlugin};
+use crate::live::{self, LivePlugin};
 use crate::menu::{self, MenuPlugin};
 use crate::riding::RidingPlugin;
 use crate::script::ScriptPlugin;
@@ -91,20 +93,29 @@ fn build_app_on<E: SystemExecutor + 'static>(
         signing,
         respawns,
         // Which packets azalea couldn't read (ADR-0062).
-        UnreadPlugin {
-            placed: menu::placed,
-        },
+        UnreadPlugin { placed },
         kicks,
         unread_log,
         // What azalea lacks for a bot in a minecart (ADR-0026).
         RidingPlugin,
         script,
         menus,
+        // What a page shows of the bot while someone looks (ADR-0063).
+        LivePlugin,
+        // The server's sidebar, as a player sees it (Plan.md P18.11).
+        HudPlugin,
     ));
     give_events_to_the_bot(&mut app, events);
     extra(&mut app);
     single_threaded(&mut app, executor);
     app
+}
+
+/// Whether the place among the frame's packets matters of one with this name
+/// that azalea couldn't read: to the bot's screens, to its live facts, or to
+/// its sidebar.
+pub(crate) fn placed(name: Option<&str>) -> bool {
+    menu::placed(name) || live::placed(name) || hud::placed(name)
 }
 
 /// Makes `events` the bot's `LocalPlayerEvents` the moment azalea spawns the
@@ -388,6 +399,66 @@ mod tests {
         assert!(app.is_plugin_added::<UnreadLogPlugin>());
     }
 
+    /// The sidebar's own tests add its plugin themselves.
+    #[test]
+    fn the_sessions_app_keeps_the_sidebar_its_server_shows() {
+        use azalea::chat::FormattedText;
+        use azalea::core::objectives::ObjectiveCriteria;
+        use azalea::protocol::common::number_formatting::NumberFormat;
+        use azalea::protocol::packets::game::c_set_display_objective::DisplaySlot;
+        use azalea::protocol::packets::game::{
+            ClientboundGamePacket, ClientboundSetDisplayObjective, ClientboundSetObjective,
+            ClientboundSetScore, c_set_objective,
+        };
+        use fleet_core::hud::SidebarLine;
+
+        /// A bot's profile, whose type fleet-mc doesn't name.
+        fn any<T: Default>() -> T {
+            T::default()
+        }
+        let mut app = app();
+        let profile = azalea::player::GameProfileComponent(any());
+        let bot = (app
+            .world_mut()
+            .spawn((LocalEntity, profile, azalea::InGameState)))
+        .id();
+        let objective_name = "hud".to_owned();
+
+        for packet in [
+            ClientboundGamePacket::SetObjective(ClientboundSetObjective {
+                objective_name: objective_name.clone(),
+                method: c_set_objective::Method::Add {
+                    display_name: FormattedText::from("Lobby"),
+                    render_type: ObjectiveCriteria::Integer,
+                    number_format: Some(NumberFormat::Blank),
+                },
+            }),
+            ClientboundGamePacket::SetDisplayObjective(ClientboundSetDisplayObjective {
+                slot: DisplaySlot::Sidebar,
+                objective_name: objective_name.clone(),
+            }),
+            ClientboundGamePacket::SetScore(ClientboundSetScore {
+                owner: "Money 5M".to_owned(),
+                objective_name,
+                score: 1,
+                display: None,
+                number_format: None,
+            }),
+        ] {
+            crate::testing::receive(&mut app, bot, packet);
+        }
+        app.update();
+
+        let seen = hud::read(app.world(), bot).lines();
+        assert!(
+            matches!(
+                seen.as_deref(),
+                Some([SidebarLine::Shown { text, .. }]) if text.as_str() == "Money 5M"
+            ),
+            "{seen:?}"
+        );
+    }
+
     /// Bevy warns, at a schedule's first run, about every pair of systems
     /// that touch the same data in an order nobody declared. azalea's own
     /// schedules have none, so each system fleet-mc adds declares its place
@@ -529,7 +600,6 @@ mod tests {
     // --- A batch of shift-clicks before the tick's readers of the inventory
     // (Plan.md P17.25; ADR-0058, S4) ---
 
-    use azalea::FormattedText;
     use azalea::interact::handle_start_use_item_queued;
     use azalea::mining::handle_mining_queued;
     use azalea::packet::game::{ReceiveGamePacketEvent, process_packet};
@@ -537,6 +607,7 @@ mod tests {
         ClientboundContainerSetContent, ClientboundGamePacket, ClientboundOpenScreen,
     };
     use azalea::registry::builtin::MenuKind;
+    use azalea::{FormattedText, InGameState};
     use fleet_core::mc::MenuCommand;
     use fleet_core::script::menu::{MenuAction, PerTick, ShiftBatch};
     use fleet_testkit::stopwatch::ManualStopwatch;
@@ -648,6 +719,7 @@ mod tests {
                 LocalEntity,
                 Inventory::default(),
                 PlayerAbilities::default(),
+                InGameState,
             ))
             .id();
         let clock = ManualStopwatch::standing();
@@ -698,6 +770,232 @@ mod tests {
             // The group's one move, the batch's last, and the barrier.
             assert_eq!(here, [(true, 2)], "{at:?}");
         }
+    }
+
+    // --- The slot in the hand ahead of what the tick does with it (P18.28) ---
+
+    use azalea::JoinedClientBundle;
+    use azalea::core::game_type::GameMode;
+    use azalea::entity::InLoadedChunk;
+    use azalea::interact::StartUseItemQueued;
+    use azalea::protocol::packets::game::ClientboundSetHeldSlot;
+    use azalea::protocol::packets::game::s_interact::InteractionHand;
+    use azalea::protocol::packets::game::s_player_action;
+
+    /// What a server hears of the bot's hand in a game tick.
+    #[derive(Debug, Clone, PartialEq)]
+    enum OfTheHand {
+        /// The bot's client has loaded.
+        Loaded,
+        /// The bot has this hotbar slot selected.
+        Names(u16),
+        /// It starts to mine a block.
+        Mines,
+        /// It uses the item it holds.
+        Uses,
+        /// It lets go of the use button.
+        LetsGo,
+    }
+
+    /// A session's real App and its bot, on the ground in a loaded chunk, in
+    /// survival, with what its server hears of its hand.
+    struct HandScene {
+        app: App,
+        bot: Entity,
+        heard: Kept<OfTheHand>,
+        _world: Box<dyn core::any::Any>,
+    }
+
+    impl HandScene {
+        fn new() -> Self {
+            let heard = Kept::default();
+            let (events, _) = event_channel();
+            let mut app = build_app(stamps(), events, signing(), respawns(), |app| {
+                let heard = Arc::clone(&heard);
+                app.add_observer(move |packet: On<SendGamePacketEvent>| {
+                    let of_the_hand = match &packet.event().packet {
+                        ServerboundGamePacket::PlayerLoaded(_) => OfTheHand::Loaded,
+                        ServerboundGamePacket::SetCarriedItem(named) => {
+                            OfTheHand::Names(named.slot)
+                        }
+                        ServerboundGamePacket::PlayerAction(did)
+                            if did.action == s_player_action::Action::StartDestroyBlock =>
+                        {
+                            OfTheHand::Mines
+                        }
+                        ServerboundGamePacket::PlayerAction(did)
+                            if did.action == s_player_action::Action::ReleaseUseItem =>
+                        {
+                            OfTheHand::LetsGo
+                        }
+                        ServerboundGamePacket::UseItem(_) => OfTheHand::Uses,
+                        _ => return,
+                    };
+                    heard.lock().unwrap().push(of_the_hand);
+                });
+            });
+            let (bot, world) = a_bot_with_an_elytra_on(&mut app, Around::Stone);
+            app.world_mut().entity_mut(bot).insert((
+                JoinedClientBundle::default(),
+                GameMode::Survival,
+                InLoadedChunk,
+            ));
+            Self {
+                app,
+                bot,
+                heard,
+                _world: world,
+            }
+        }
+
+        fn receives(&mut self, packet: ClientboundGamePacket) {
+            process_packet(self.app.world_mut(), self.bot, &packet);
+            crate::testing::receive(&mut self.app, self.bot, packet);
+            self.app.update();
+        }
+
+        /// The server tells the bot's inventory: bread in the first hotbar
+        /// slot.
+        fn told_the_inventory(&mut self) {
+            let mut items = vec![ItemStack::Empty; 46];
+            items[36] = ItemStack::new(ItemKind::Bread, 5);
+            self.receives(ClientboundGamePacket::ContainerSetContent(
+                ClientboundContainerSetContent {
+                    container_id: 0,
+                    state_id: 1,
+                    items,
+                    carried_item: ItemStack::Empty,
+                },
+            ));
+        }
+
+        /// The bot is about to mine a block above its feet, as azalea has it
+        /// between two game ticks.
+        fn about_to_mine(&mut self) {
+            self.app
+                .world_mut()
+                .entity_mut(self.bot)
+                .insert(MiningQueued {
+                    position: BlockPos::new(0, 71, 1),
+                    direction: Face::Up,
+                    force: true,
+                });
+        }
+
+        fn about_to_use(&mut self) {
+            self.app
+                .world_mut()
+                .entity_mut(self.bot)
+                .insert(StartUseItemQueued {
+                    hand: InteractionHand::MainHand,
+                    force_block: None,
+                });
+        }
+
+        fn selects(&mut self, slot: u8) {
+            let mut inventory = self.app.world_mut().get_mut::<Inventory>(self.bot).unwrap();
+            inventory.selected_hotbar_slot = slot;
+        }
+
+        /// What the server hears of the bot's hand in so many game ticks.
+        fn hears(&mut self, ticks: usize) -> Vec<OfTheHand> {
+            self.heard.lock().unwrap().clear();
+            for _ in 0..ticks {
+                self.app.world_mut().run_schedule(GameTick);
+            }
+            self.heard.lock().unwrap().clone()
+        }
+    }
+
+    /// A server that made the bot's player anew doesn't say which hotbar slot
+    /// it selected. The bot names its own in the tick in which its client has
+    /// loaded: right behind that word, and ahead of everything the tick does
+    /// with what's in the hand.
+    #[test]
+    fn a_slot_nobody_knows_is_named_behind_the_load_and_ahead_of_the_ticks_mining_and_use() {
+        let mut scene = HandScene::new();
+        let world = scene.app.world_mut();
+        world.entity_mut(scene.bot).remove::<HasClientLoaded>();
+        scene.told_the_inventory();
+        scene.selects(4);
+        // The left button is down, or the guards of mining would stop it.
+        let left = GameAction::Press(Input::Mouse(MouseButton::Left));
+        assert_eq!(script::act(scene.app.world_mut(), scene.bot, left), Ok(()));
+        scene.about_to_mine();
+        scene.about_to_use();
+
+        let heard = scene.hears(1);
+
+        assert_eq!(
+            heard,
+            [
+                OfTheHand::Loaded,
+                OfTheHand::Names(4),
+                OfTheHand::Mines,
+                OfTheHand::Uses
+            ]
+        );
+    }
+
+    /// The server judges the start of mining by the tool it has in the bot's
+    /// hand, and places or uses what it has there. So a slot the bot selected
+    /// since the last game tick is named ahead of both, and once, whether
+    /// azalea or fleet-mc does it.
+    #[rstest::rstest]
+    #[case::a_selection_alone(false, false)]
+    #[case::the_start_of_mining(true, false)]
+    #[case::a_use(false, true)]
+    #[case::both(true, true)]
+    fn a_selected_slot_is_named_once_and_ahead_of_what_its_tick_does_with_it(
+        #[case] mines: bool,
+        #[case] uses: bool,
+    ) {
+        let mut scene = HandScene::new();
+        scene.receives(ClientboundGamePacket::SetHeldSlot(ClientboundSetHeldSlot {
+            slot: 0,
+        }));
+        scene.told_the_inventory();
+        let left = GameAction::Press(Input::Mouse(MouseButton::Left));
+        assert_eq!(script::act(scene.app.world_mut(), scene.bot, left), Ok(()));
+        let before = scene.hears(2);
+        scene.selects(4);
+        if mines {
+            scene.about_to_mine();
+        }
+        if uses {
+            scene.about_to_use();
+        }
+
+        let heard = scene.hears(3);
+
+        assert_eq!(before, []);
+        let mut expected = vec![OfTheHand::Names(4)];
+        expected.extend(mines.then_some(OfTheHand::Mines));
+        expected.extend(uses.then_some(OfTheHand::Uses));
+        assert_eq!(heard, expected);
+    }
+
+    /// The bot holds the use button until its bread is eaten, and selects
+    /// another slot: there's nothing to eat there, so the hold ends in the
+    /// next game tick. The slot goes ahead of the release, as a vanilla client
+    /// sends them: a server does the release with what the bot was using, and
+    /// a bow would shoot.
+    #[test]
+    fn a_hold_that_ends_in_the_tick_lets_go_behind_the_selected_slot() {
+        let mut scene = HandScene::new();
+        scene.receives(ClientboundGamePacket::SetHeldSlot(ClientboundSetHeldSlot {
+            slot: 0,
+        }));
+        scene.told_the_inventory();
+        let eats = GameAction::HoldUntilUsed;
+        assert_eq!(script::act(scene.app.world_mut(), scene.bot, eats), Ok(()));
+        let before = scene.hears(3);
+        scene.selects(4);
+
+        let heard = scene.hears(3);
+
+        assert_eq!(before, [OfTheHand::Uses]);
+        assert_eq!(heard, [OfTheHand::Names(4), OfTheHand::LetsGo]);
     }
 
     // --- What each direction key gives, the vanilla way round (P17.15) ---
@@ -1245,10 +1543,8 @@ mod tests {
     const PUNCH: [u8; 1] = [0x2e];
 
     /// The bytes of every game packet the session's real App sends for
-    /// `act`, through azalea's own observers, with a bot as azalea spawns it
-    /// and the World as azalea's runner holds it. azalea's swing observer
-    /// sends through `Commands`, which the World applies at its next flush:
-    /// in a session, the runner's next schedule run.
+    /// `act`, through azalea's own observers, with a bot that's in the game
+    /// and the World as azalea's runner holds it.
     fn sent_while(act: impl FnOnce(&Client)) -> Vec<Vec<u8>> {
         let sent = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&sent);
@@ -1259,13 +1555,12 @@ mod tests {
                 seen.lock().unwrap().push(bytes.into_vec());
             });
         });
-        let bot = app.world_mut().spawn(LocalEntity).id();
+        let bot = app.world_mut().spawn((LocalEntity, InGameState)).id();
         let (ecs, _start, _exit) = azalea::start_ecs_runner(app.main_mut());
 
         let client = Client::new(bot, ecs);
 
         act(&client);
-        client.ecs.write().flush();
 
         sent.lock().unwrap().clone()
     }

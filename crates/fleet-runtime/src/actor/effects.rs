@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{
-    BotEvent, BotNotification, BotSnapshot, BotState, Effect, Transition, transition,
+    BotEvent, BotNotification, BotSnapshot, BotState, Effect, HangNote, Transition, transition,
 };
 
 use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
@@ -21,12 +21,14 @@ use fleet_core::resilience::CircuitBreaker;
 use fleet_core::time;
 use rand::rngs::StdRng;
 use rand::{Rng as _, SeedableRng as _};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument as _, debug, error, info, warn};
 
 use super::BotActor;
 use super::respawn::respawn;
 use super::session::{Runner, Session};
+use super::watchdog::Watch;
 use crate::event::{FleetEvent, FleetEventKind};
 use crate::metrics;
 use crate::mode::ModeRunner;
@@ -82,8 +84,9 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         }
     }
 
-    /// Takes on `transition` at `now`: its state, published if `changed`,
-    /// then its effects, in order.
+    /// Takes on `transition` at `now`: its state, which is noted
+    /// ([`HangNotes`](crate::HangNotes)) and published if `changed`, then its
+    /// effects, in order.
     async fn enter(
         &mut self,
         transition: Transition,
@@ -91,8 +94,12 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         ended_on_its_own: bool,
         now: DateTime<Utc>,
     ) {
-        self.state = transition.state;
+        let old = core::mem::replace(&mut self.state, transition.state);
         if changed {
+            // First of all: what comes next may end the agent (P18.49).
+            if let Some(note) = HangNote::of(&old, &self.state, now) {
+                self.hangs.note(self.spec.id, note).await;
+            }
             self.changed(now, ended_on_its_own);
         }
         for effect in transition.effects {
@@ -130,7 +137,6 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             self.retry = None;
         }
         if matches!(self.state, BotState::Online { .. }) {
-            // The watchdog checks only while the bot is Online (P4.6).
             self.arm_watchdog();
         } else {
             self.respawn = None;
@@ -234,15 +240,28 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         match started {
             Ok(Ok((handle, events))) => {
                 self.generation = self.generation.saturating_add(1);
+                let token = self.run_token.child_token();
+                let now = Instant::now().into_std();
+                let watch = Watch::new(now, handle.liveness(), &self.config);
+                // Reads nothing while nobody watches the bot's facts, and ends
+                // with the session (ADR-0063).
+                self.readers.spawn(
+                    self.facts
+                        .reader()
+                        .run(handle.clone(), token.child_token())
+                        .instrument(self.span.clone()),
+                );
                 self.session = Some(Session {
                     handle,
                     generation: self.generation,
-                    token: self.run_token.child_token(),
+                    watch,
+                    token,
                     runner: None,
                     held: Arc::new(AtomicBool::new(false)),
                     name,
                 });
                 self.session_events = Some(events);
+                self.arm_watchdog();
             }
             Ok(Err(ConnectError::HostUnavailable)) => {
                 self.connect_failed(ConnectFailure::HostUnavailable);

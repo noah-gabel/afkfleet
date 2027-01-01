@@ -29,7 +29,7 @@ use fleet_core::auth::NewPassword;
 use fleet_core::chat::IncomingChat;
 use fleet_core::id::{AccountId, AgentId, BotId, UserId};
 use fleet_core::system::Clock as _;
-use fleet_core::value::{AgentName, Username};
+use fleet_core::value::{AgentName, McUsername, Username};
 use fleet_server::app::users::UserService;
 use fleet_server::cli::serve::{Exit, ServerPorts, ShutdownTimeouts, app_with, serve};
 use fleet_server::config::{
@@ -270,7 +270,7 @@ impl Server {
         let account = McAccount {
             id,
             owner,
-            name: format!("AfkBot{n}").parse().unwrap(),
+            name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
             created_at: now,
             credential: AccountCredential::Microsoft {
                 uuid: format!("00000000-0000-4000-8000-0000000000{n:02x}")

@@ -22,6 +22,7 @@ mod cli;
 mod control_plane;
 mod database_cli;
 mod events;
+mod facts;
 mod metrics;
 mod shutdown;
 mod support;

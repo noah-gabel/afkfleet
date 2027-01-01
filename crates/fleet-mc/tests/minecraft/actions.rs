@@ -13,7 +13,13 @@
 //! right number does (P17.11). The idle kick has a scenario of its own: a
 //! bot that only swings stays online past the server's idle timeout, which
 //! takes a minute of real time.
+//!
+//! A step whose check never passes says more than the last RCON answer: what
+//! the server and the session have of the bot, and what the bot's App sent and
+//! heard around the step (`witness`). A step that failed once in eleven runs
+//! couldn't be explained without it (Plan.md P18.37).
 
+use core::fmt::Write as _;
 use core::time::Duration;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -34,10 +40,12 @@ use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_core::net::TargetPolicy;
 use fleet_core::script::{Input, Key};
 use fleet_mc::{AzaleaConnector, McConfig, McEvents, McSession};
+use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-use crate::checks::{data_floats, score, ticks_pass};
-use crate::harness::{Mode, Server, bot, connect, is_chat, offline, wait_for, within};
+use crate::checks::{data_floats, looks, never_answered, score, ticks_pass};
+use crate::harness::{Mode, Server, WITHIN, bot, connect, is_chat, offline, wait_for, within};
+use crate::witness::{Witness, or_nothing};
 
 const NAME: &str = "AfkBot1";
 const WATCHER: &str = "AfkBot2";
@@ -47,18 +55,105 @@ const WATCHER: &str = "AfkBot2";
 struct Scene {
     server: Server,
     session: McSession,
-    events: McEvents,
+    /// Behind a lock only for a failure's message, which reads what the session
+    /// has sent and no step took yet.
+    events: Mutex<McEvents>,
     swings: Arc<AtomicUsize>,
     loads: Arc<AtomicUsize>,
+    witness: Witness,
 }
 
 impl Scene {
     async fn perform(&self, action: GameAction) {
-        assert_eq!(
-            within("an action", self.session.perform(action)).await,
-            Ok(()),
-            "{action:?}"
+        self.witness.note(format!("the test asks for {action:?}"));
+        let done = within("an action", self.session.perform(action)).await;
+        self.witness.note(format!("the session answers {done:?}"));
+        assert_eq!(done, Ok(()), "{action:?}");
+    }
+
+    /// `Server::eventually`, with what's known of the bot in a failure's
+    /// message.
+    async fn eventually(&self, what: &str, command: &str, check: impl Fn(&str) -> bool) -> String {
+        self.witness.note(format!("the test waits for {what}"));
+        match self.server.answers(command, check).await {
+            Ok(output) => {
+                self.witness.note(format!("the test saw {what}"));
+                output
+            }
+            Err(last) => self.fails(&never_answered(what, command, &last)).await,
+        }
+    }
+
+    /// `within`, with what's known of the bot in a failure's message.
+    async fn within<F: Future>(&self, what: &str, future: F) -> F::Output {
+        match tokio::time::timeout(WITHIN, future).await {
+            Ok(output) => output,
+            Err(_elapsed) => {
+                self.fails(&format!("{what} didn't happen within {WITHIN:?}"))
+                    .await
+            }
+        }
+    }
+
+    /// Fails the test with `message` and everything known of the bot. The
+    /// message goes out first by itself: nothing asked for after it can hide
+    /// it.
+    async fn fails(&self, message: &str) -> ! {
+        eprintln!("{message}");
+        let wire = self.witness.told();
+        let mut facts = String::new();
+        // What the server has of the bot's keys, of its pose and of where it is.
+        // It answers a test with nothing for "no" and for a player who's gone
+        // alike, so `list` comes first.
+        let asks = |predicate: &str| {
+            format!(
+                "execute as {NAME} if predicate {{type:\"minecraft:entity_properties\",entity:\"this\",predicate:{{{predicate}}}}}"
+            )
+        };
+        for command in [
+            "list".to_owned(),
+            asks("\"minecraft:type_specific/player\":{input:{sneak:true}}"),
+            asks("\"minecraft:type_specific/player\":{input:{jump:true}}"),
+            asks("flags:{is_sneaking:true}"),
+            asks("flags:{is_on_ground:true}"),
+            asks("flags:{is_swimming:true}"),
+            format!("data get entity {NAME}"),
+        ] {
+            let answer = or_nothing(self.server.rcon(&command)).await;
+            writeln!(facts, "`{command}`: {answer:?}").unwrap();
+        }
+        let alive = self.session.liveness();
+        let now = std::time::Instant::now();
+        let seen = or_nothing(async { format!("{:?}", self.session.observe().await.map(drop)) });
+        let seen = seen.await;
+        let unread = or_nothing(self.unread_events()).await;
+        let log = or_nothing(self.server.log()).await;
+        // RCON's own lines, two for every command, would push all else out.
+        let log: Vec<&str> = (log.lines())
+            .filter(|line| !line.contains("Thread RCON Client"))
+            .collect();
+        let tail = log.get(log.len().saturating_sub(40)..).unwrap_or_default();
+        panic!(
+            "{message}\n\nThe server says:\n{facts}\nThe session's last tick was {:?} ago, its last packet {:?} ago; to observe answers {seen}; its unread events: {unread}\n\nThe bot's App:\n{wire}\nThe end of the server's log:\n{}",
+            now.saturating_duration_since(alive.last_tick),
+            now.saturating_duration_since(alive.last_packet),
+            tail.join("\n"),
         );
+    }
+
+    /// What the session has sent and no step took: up to half a second
+    /// without one, or its end.
+    async fn unread_events(&self) -> String {
+        let mut events = self.events.lock().await;
+        let mut unread = Vec::new();
+        while let Ok(event) = tokio::time::timeout(Duration::from_millis(500), events.next()).await
+        {
+            let Some(event) = event else {
+                return format!("{unread:?}, then its end");
+            };
+            unread.push(event);
+        }
+        format!("{unread:?}")
     }
 
     async fn look(&self, yaw: f32, pitch: f32) {
@@ -70,15 +165,24 @@ impl Scene {
         self.perform(GameAction::SelectHotbarSlot { slot }).await;
     }
 
+    /// Waits until the server sees the bot looking at `yaw` and `pitch`.
+    async fn sees_rotation(&self, yaw: f32, pitch: f32) {
+        self.eventually(
+            &format!("{NAME} looking at ({yaw}, {pitch})"),
+            &format!("data get entity {NAME} Rotation"),
+            looks(yaw, pitch),
+        )
+        .await;
+    }
+
     /// Waits until the bot's score for `objective` is at least 1.
     async fn scored(&self, what: &str, objective: &str) {
-        self.server
-            .eventually(
-                what,
-                &format!("scoreboard players get {NAME} {objective}"),
-                |output| score(output) >= Some(1),
-            )
-            .await;
+        self.eventually(
+            what,
+            &format!("scoreboard players get {NAME} {objective}"),
+            |output| score(output) >= Some(1),
+        )
+        .await;
     }
 
     /// The health of the one entity `selector` names.
@@ -99,7 +203,7 @@ impl Scene {
         for _ in 0..12 {
             self.server.rcon(&format!("kill {NAME}")).await;
             let died = tokio::time::timeout(Duration::from_secs(5), async {
-                while let Some(event) = self.events.next().await {
+                while let Some(event) = self.events.get_mut().next().await {
                     if event == SessionEvent::Died {
                         return true;
                     }
@@ -121,7 +225,7 @@ impl Scene {
     /// `Died` from the old life (PR #65's review).
     async fn respawned(&mut self, what: &str) {
         assert_eq!(within("a respawn", self.session.respawn()).await, Ok(()));
-        wait_for(&mut self.events, what, |event| {
+        wait_for(self.events.get_mut(), what, |event| {
             *event == SessionEvent::Respawned
         })
         .await;
@@ -134,7 +238,7 @@ impl Scene {
     async fn ready_lifecycle_events(&mut self) -> Vec<SessionEvent> {
         let mut lifecycle = Vec::new();
         while let Ok(Some(event)) =
-            tokio::time::timeout(Duration::from_millis(500), self.events.next()).await
+            tokio::time::timeout(Duration::from_millis(500), self.events.get_mut().next()).await
         {
             if !matches!(event, SessionEvent::Chat(_)) {
                 lifecycle.push(event);
@@ -145,19 +249,22 @@ impl Scene {
 }
 
 /// An App hook that counts in `loads` each time `tested` tells the server
-/// it has loaded, and makes `watcher` count the main-hand swings it sees:
-/// 26.4 shows them with `ClientboundSwingAnimation`, where 26.1 sent a
-/// `ClientboundAnimate`.
+/// it has loaded, lets `witness` record its App, and makes `watcher` count
+/// the main-hand swings it sees: 26.4 shows them with
+/// `ClientboundSwingAnimation`, where 26.1 sent a `ClientboundAnimate`.
 fn watch_the_scene(
     tested: BotId,
     loads: &Arc<AtomicUsize>,
+    witness: &Witness,
     watcher: BotId,
     swings: &Arc<AtomicUsize>,
 ) -> impl Fn(BotId, &mut azalea::app::App) + Send + Sync + 'static {
     let loads = Arc::clone(loads);
     let swings = Arc::clone(swings);
+    let witness = witness.clone();
     move |bot_id, app| {
         if bot_id == tested {
+            witness.watch(app);
             // azalea adds `HasClientLoaded` when it sends `PlayerLoaded`, and
             // removes it on a respawn.
             let loads = Arc::clone(&loads);
@@ -187,14 +294,14 @@ fn watch_the_scene(
 /// Look, then turn: the yaw wraps past 180, and the pitch stops at 90.
 async fn look_and_turn(scene: &Scene) {
     scene.look(90.0, 30.0).await;
-    scene.server.sees_rotation(NAME, 90.0, 30.0).await;
+    scene.sees_rotation(90.0, 30.0).await;
     scene
         .perform(GameAction::Turn {
             yaw: 100.0,
             pitch: 80.0,
         })
         .await;
-    scene.server.sees_rotation(NAME, -170.0, 90.0).await;
+    scene.sees_rotation(-170.0, 90.0).await;
 }
 
 async fn jump(scene: &Scene) {
@@ -213,14 +320,12 @@ async fn sneak(scene: &Scene) {
     };
     scene.perform(GameAction::Sneak { on: true }).await;
     scene
-        .server
         .eventually("sneaking", &sneaking("if"), |output| {
             output == "Test passed"
         })
         .await;
     scene.perform(GameAction::Sneak { on: false }).await;
     scene
-        .server
         .eventually("no longer sneaking", &sneaking("unless"), |output| {
             output == "Test passed"
         })
@@ -232,12 +337,13 @@ async fn sneak(scene: &Scene) {
 async fn swing(scene: &Scene) {
     let before = scene.swings.load(Ordering::SeqCst);
     scene.perform(GameAction::SwingArm).await;
-    within("the watcher seeing the swing", async {
-        while scene.swings.load(Ordering::SeqCst) <= before {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await;
+    scene
+        .within("the watcher seeing the swing", async {
+            while scene.swings.load(Ordering::SeqCst) <= before {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
 }
 
 /// Select a slot, then use what it holds: a snowball, thrown at the sky
@@ -245,7 +351,6 @@ async fn swing(scene: &Scene) {
 async fn select_and_use(scene: &Scene) {
     scene.select(3).await;
     scene
-        .server
         .eventually(
             "slot 3 selected",
             &format!("data get entity {NAME} SelectedItemSlot"),
@@ -318,7 +423,6 @@ async fn hold_use(scene: &Scene) {
     assert_eq!(arrows_shot(scene).await, 0, "an arrow was shot while held");
     scene.perform(GameAction::HoldUse { on: false }).await;
     scene
-        .server
         .eventually(
             "the arrow shot on the release",
             &format!("scoreboard players get {NAME} bows"),
@@ -326,7 +430,6 @@ async fn hold_use(scene: &Scene) {
         )
         .await;
     scene
-        .server
         .eventually(
             "the shot arrow",
             "execute if entity @e[type=minecraft:arrow]",
@@ -342,7 +445,6 @@ async fn hold_use(scene: &Scene) {
     // after the use ends the hold.
     scene.select(0).await;
     scene
-        .server
         .eventually(
             "slot 0 selected",
             &format!("data get entity {NAME} SelectedItemSlot"),
@@ -361,7 +463,6 @@ async fn hold_use(scene: &Scene) {
     );
     scene.perform(GameAction::HoldUse { on: false }).await;
     scene
-        .server
         .eventually(
             "the arrow shot after a slot change and a hold in the same tick",
             &format!("scoreboard players get {NAME} bows"),
@@ -390,7 +491,6 @@ async fn attack(scene: &Scene) {
         scene.perform(GameAction::AttackFacingEntity).await;
     }
     scene
-        .server
         .eventually(
             "the near pig hurt",
             "data get entity @e[type=minecraft:pig,tag=near,limit=1] Health",
@@ -448,7 +548,6 @@ async fn drop_and_swap(scene: &Scene) {
 
     scene.perform(GameAction::Tap(Input::Key(Key::Drop))).await;
     scene
-        .server
         .eventually("one stick dropped", &count_in_hand, |output| {
             data_floats(output) == [4.0]
         })
@@ -461,7 +560,6 @@ async fn drop_and_swap(scene: &Scene) {
         .perform(GameAction::Tap(Input::Key(Key::SwapOffhand)))
         .await;
     scene
-        .server
         .eventually(
             "the apples in the main hand",
             &holds("mainhand", "apple"),
@@ -478,7 +576,6 @@ async fn drop_and_swap(scene: &Scene) {
         .perform(GameAction::Tap(Input::Key(Key::DropStack)))
         .await;
     scene
-        .server
         .eventually(
             "the main hand emptied",
             &format!("execute unless items entity {NAME} weapon.mainhand *"),
@@ -490,7 +587,6 @@ async fn drop_and_swap(scene: &Scene) {
         "the off hand kept its sticks"
     );
     scene
-        .server
         .eventually(
             "the three apples on the ground, in one stack",
             "execute if entity @e[type=minecraft:item,nbt={Item:{id:\"minecraft:apple\",count:3}}]",
@@ -502,9 +598,12 @@ async fn drop_and_swap(scene: &Scene) {
 
 /// A chat command, echoed as the bot's emote.
 async fn chat_command(scene: &mut Scene) {
-    let sent = scene.session.send_chat("/me waves".parse().unwrap()).await;
+    let sent = scene
+        .session
+        .send_chat("/me waves".parse().unwrap(), None)
+        .await;
     assert_eq!(sent, Ok(()));
-    wait_for(&mut scene.events, "the emote", |event| {
+    wait_for(scene.events.get_mut(), "the emote", |event| {
         is_chat(event, ChatKind::Emote, Some(NAME), "waves")
     })
     .await;
@@ -519,10 +618,13 @@ async fn chat_burst(scene: &mut Scene) {
         .map(|n| format!("burst message {n}"))
         .collect();
     for text in &texts {
-        assert_eq!(scene.session.send_chat(text.parse().unwrap()).await, Ok(()));
+        assert_eq!(
+            scene.session.send_chat(text.parse().unwrap(), None).await,
+            Ok(())
+        );
     }
     let mut waiting: Vec<&str> = texts.iter().map(String::as_str).collect();
-    let events = &mut scene.events;
+    let events = scene.events.get_mut();
     within("every burst message's echo", async {
         while !waiting.is_empty() {
             match events.next().await {
@@ -560,7 +662,6 @@ async fn respawn(scene: &mut Scene) {
     scene.kill("the first death").await;
     scene.respawned("the first respawn").await;
     scene
-        .server
         .eventually(
             "full health after the respawn",
             &format!("data get entity {NAME} Health"),
@@ -577,12 +678,13 @@ async fn respawn(scene: &mut Scene) {
             "execute in minecraft:the_nether run tp {NAME} 0.5 129 0.5"
         ))
         .await;
-    within("the bot loading in the nether", async {
-        while scene.loads.load(Ordering::SeqCst) <= loads {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await;
+    scene
+        .within("the bot loading in the nether", async {
+            while scene.loads.load(Ordering::SeqCst) <= loads {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
     // The watch tells the bridge in the same frame as the load, so a
     // `Respawned` for it would be queued by now. What comes is the world
     // change, once the bot is placed there.
@@ -602,11 +704,12 @@ async fn slow_actions_scenario() {
     let server = Server::start(Mode::Offline).await;
     let swings = Arc::new(AtomicUsize::new(0));
     let loads = Arc::new(AtomicUsize::new(0));
+    let witness = Witness::new();
     // The container is published on 127.0.0.1, which only the offline
     // scenario checks (ADR-0019, S69).
     let connector = AzaleaConnector::new(&McConfig::default())
         .with_targets(TargetPolicy::Unchecked)
-        .with_app_hook(watch_the_scene(bot(1), &loads, bot(2), &swings));
+        .with_app_hook(watch_the_scene(bot(1), &loads, &witness, bot(2), &swings));
     let (session, mut events) = connect(&connector, &server, bot(1), offline(NAME)).await;
     wait_for(&mut events, "the bot's join", |event| {
         *event == SessionEvent::Joined
@@ -633,9 +736,10 @@ async fn slow_actions_scenario() {
     let mut scene = Scene {
         server,
         session,
-        events,
+        events: Mutex::new(events),
         swings,
         loads,
+        witness,
     };
 
     look_and_turn(&scene).await;

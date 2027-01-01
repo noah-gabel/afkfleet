@@ -15,13 +15,13 @@
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
-use fleet_core::account::{AccountKind, AccountStatus, RefusalReason, awaits_review};
+use fleet_core::account::{AccountStatus, RefusalReason, awaits_review};
 use fleet_core::audit::{AuditAction, AuditOutcome};
 use fleet_core::authz::{Actor, GrantLevel, Permission, ResourceContext, Role, UserRef, authorize};
 use fleet_core::id::{AccountId, UserId};
-use fleet_core::value::{McUsername, Username};
+use fleet_core::value::{AccountName, Gamertag, McUsername, Username, Xuid};
 use fleet_server::infra::sqlite::{Database, DatabaseOptions};
-use fleet_server::ports::accounts::{AccountCredential, ListedAccount, McAccount};
+use fleet_server::ports::accounts::{AccountCredential, ListedAccount, McAccount, Player};
 use fleet_server::ports::audit::NewAuditEntry;
 use fleet_server::ports::grants::AccountGrant;
 use fleet_server::ports::page::{Page, PageLimit};
@@ -92,10 +92,29 @@ fn account(owner: UserId, n: u8, status: Option<AccountStatus>) -> McAccount {
     McAccount {
         id: AccountId::new_v7(at(T0 + i64::from(n)), [n; 10]).unwrap(),
         owner,
-        name: format!("AfkBot{n}").parse().unwrap(),
+        name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
         created_at: at(T0 + i64::from(n)),
         credential,
     }
+}
+
+/// Account `n` of `owner`, which plays Bedrock as `Afk Bot#<n>`.
+fn bedrock_account(owner: UserId, n: u8, status: AccountStatus) -> McAccount {
+    McAccount {
+        name: Gamertag::try_from(format!("Afk Bot#{n}").as_str())
+            .unwrap()
+            .into(),
+        credential: AccountCredential::Bedrock {
+            xuid: xuid(n),
+            sign_in_envelope: vec![n; ENVELOPE_LEN],
+            status,
+        },
+        ..account(owner, n, None)
+    }
+}
+
+fn xuid(n: u8) -> Xuid {
+    Xuid::try_from(2_535_285_000_000_000 + u64::from(n)).unwrap()
 }
 
 async fn insert(db: &Database, account: &McAccount) {
@@ -334,8 +353,7 @@ async fn a_listed_account_carries_its_owner_and_the_viewers_grant(
         },
         owner_name: Username::try_from("user1").unwrap(),
         name: refused.name.clone(),
-        uuid: Some(profile(1).parse().unwrap()),
-        kind: AccountKind::Microsoft,
+        player: Player::Java(profile(1).parse().unwrap()),
         status: AccountStatus::Refused(RefusalReason::XboxBanned),
         created_at: refused.created_at,
         grant: Some(GrantLevel::Control),
@@ -359,10 +377,50 @@ async fn a_listed_account_carries_its_owner_and_the_viewers_grant(
         })
     );
     let offline_read = offline_read.unwrap();
-    assert_eq!(offline_read.kind, AccountKind::Offline);
-    assert_eq!(offline_read.uuid, None);
+    assert_eq!(offline_read.player, Player::Offline);
     assert_eq!(offline_read.status, AccountStatus::Active);
     assert_eq!(offline_read.grant, None);
+}
+
+/// Every list reads one row of each kind with who it is: who may see an
+/// account never depends on the game it plays (ADR-0074).
+#[sqlx::test(migrations = false)]
+async fn every_list_carries_a_java_a_bedrock_and_an_offline_account(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let db = database(options).await;
+    let owner = add_user(&db, 1, Role::Owner).await;
+    let member = add_user(&db, 2, Role::Member).await;
+    let friend = add_user(&db, 3, Role::Member).await;
+    let java = account(member.id, 1, Some(AccountStatus::Pending));
+    let bedrock = bedrock_account(member.id, 2, AccountStatus::Pending);
+    let offline = account(member.id, 3, None);
+    for stored in [&java, &bedrock, &offline] {
+        insert(&db, stored).await;
+        grant(&db, stored.id, friend.id, GrantLevel::View, member.id).await;
+    }
+    let who = |listed: Vec<ListedAccount>| -> Vec<(Player, AccountName)> {
+        listed
+            .into_iter()
+            .map(|account| (account.player, account.name))
+            .collect()
+    };
+    let java = (Player::Java(profile(1).parse().unwrap()), java.name);
+    let bedrock = (Player::Bedrock(xuid(2)), bedrock.name);
+    let offline = (Player::Offline, offline.name);
+    let accounts = db.accounts();
+
+    let visible = accounts.list_visible(friend, page(None, 50)).await;
+    let shared = accounts
+        .shared_of(member.id, owner.id, page(None, 50))
+        .await;
+    let pending = accounts.awaiting_review(owner, page(None, 50)).await;
+
+    let all = [offline, bedrock.clone(), java.clone()];
+    assert_eq!(who(visible.unwrap()), all);
+    assert_eq!(who(shared.unwrap()), all);
+    assert_eq!(who(pending.unwrap()), [bedrock, java]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -565,7 +623,7 @@ async fn deleting_an_account_takes_its_grants_and_nothing_else(
 
 async fn relink(db: &Database, id: AccountId, from: &[u8], to: &[u8], name: &str) -> bool {
     let mut tx = db.write().await.unwrap();
-    let name: McUsername = name.parse().unwrap();
+    let name = name.parse::<McUsername>().unwrap().into();
     let done = tx.accounts().relink(id, from, to, &name).await.unwrap();
     tx.commit(setup_entry()).await.unwrap();
     done
@@ -630,4 +688,50 @@ async fn a_new_link_changes_nothing_over_another_envelope_or_on_a_pending_or_off
     for stored in [active, pending, offline] {
         assert_eq!(db.accounts().find(stored.id).await.unwrap(), Some(stored));
     }
+}
+
+/// A new link stores what the account's own flow brought: a Java link's name
+/// and envelope never land in a Bedrock row, where they'd be read as another
+/// secret.
+#[sqlx::test(migrations = false)]
+async fn a_new_link_reaches_only_an_account_of_its_own_edition(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let db = database(options).await;
+    let owner = add_user(&db, 1, Role::Member).await;
+    let java = account(owner.id, 1, Some(AccountStatus::ReauthRequired));
+    let bedrock = bedrock_account(owner.id, 2, AccountStatus::ReauthRequired);
+    insert(&db, &java).await;
+    insert(&db, &bedrock).await;
+    let new = [0xEE; ENVELOPE_LEN];
+    let gamertag: AccountName = Gamertag::try_from("Renamed 1").unwrap().into();
+
+    let java_on_bedrock = relink(&db, bedrock.id, &[2; ENVELOPE_LEN], &new, "Renamed_1").await;
+    let mut tx = db.write().await.unwrap();
+    let accounts = tx.accounts();
+    let bedrock_on_java = accounts
+        .relink(java.id, &[1; ENVELOPE_LEN], &new, &gamertag)
+        .await
+        .unwrap();
+    let bedrock_on_bedrock = accounts
+        .relink(bedrock.id, &[2; ENVELOPE_LEN], &new, &gamertag)
+        .await
+        .unwrap();
+    tx.commit(setup_entry()).await.unwrap();
+
+    assert!(!java_on_bedrock);
+    assert!(!bedrock_on_java);
+    assert!(bedrock_on_bedrock);
+    assert_eq!(db.accounts().find(java.id).await.unwrap(), Some(java));
+    let read = db.accounts().find(bedrock.id).await.unwrap().unwrap();
+    assert_eq!(read.name, gamertag);
+    assert_eq!(
+        read.credential,
+        AccountCredential::Bedrock {
+            xuid: xuid(2),
+            sign_in_envelope: new.to_vec(),
+            status: AccountStatus::Active,
+        }
+    );
 }

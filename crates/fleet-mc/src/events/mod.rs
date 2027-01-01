@@ -35,5 +35,7 @@ pub(crate) use bridge::{
 pub(crate) use kick::UnreadKickPlugin;
 pub(crate) use liveness::{LivenessStamps, PacketLivenessPlugin};
 pub(crate) use map::Terminal;
+#[cfg(any(test, feature = "fuzzing"))]
+pub(crate) use map::map_event;
 pub(crate) use render::render_within;
 pub(crate) use respawn::RespawnWatchPlugin;

@@ -5,6 +5,7 @@
 use fleet_core::account::{AccountStatus, RefusalReason};
 use fleet_core::authz::Role;
 use fleet_core::id::AccountId;
+use fleet_core::value::McUsername;
 use fleet_server::app::link_flows::LinkFlowStatus;
 use fleet_server::ports::msauth::{Failure, PollOutcome, SessionError, XboxRefusal};
 use fleet_testkit::log_capture;
@@ -129,7 +130,7 @@ fn a_flows_status_and_view_debug_without_the_minecraft_name() {
     let linked = LinkFlowStatus::Linked {
         account: AccountId::new_v7(at(T0), [1; 10]).unwrap(),
         status: AccountStatus::Pending,
-        name: "Secret_Name1".parse().unwrap(),
+        name: "Secret_Name1".parse::<McUsername>().unwrap().into(),
     };
 
     let shown = format!("{linked:?}");

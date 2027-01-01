@@ -17,6 +17,7 @@ mod console;
 #[path = "../../examples/dev-bots/console.rs"]
 mod dev_console;
 mod events;
+mod facts;
 mod link;
 mod me;
 mod mfa;

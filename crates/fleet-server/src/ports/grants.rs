@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use fleet_core::authz::{GrantLevel, Role, UserRef};
 use fleet_core::id::{AccountId, UserId};
-use fleet_core::value::{McUsername, Username, UsernamePrefix};
+use fleet_core::value::{AccountName, Username, UsernamePrefix};
 
 use super::page::Page;
 use super::store::StoreError;
@@ -53,8 +53,8 @@ pub struct ListedGrant {
 pub struct HeldGrant {
     /// The grant.
     pub grant: AccountGrant,
-    /// The account's Minecraft name.
-    pub account_name: McUsername,
+    /// The account's name, a Java name or a gamertag.
+    pub account_name: AccountName,
     /// Who owns the account, with their current role.
     pub owner: UserRef,
     /// The owner's username.

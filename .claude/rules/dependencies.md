@@ -25,10 +25,11 @@ Moved from `CLAUDE.md` word for word; it points here. CLAUDE.md keeps the rule: 
 
 | Area | Concern | Crate |
 |---|---|---|
-| Domain & runtime | Minecraft | `azalea` (fleet-mc only) |
+| Domain & runtime | Minecraft | `azalea` (fleet-mc only; by git at one commit, `b6c40c3734`, until its next release: ADR-0055, ADR-0064) |
 | | Translations | `azalea-language` (fleet-mc only, for its bounded renderer; chat components come from `azalea::chat`) |
 | | Time zones | `jiff` `=1.0.1` (fleet-script only, for `clock.local`: `std` and `tzdb-bundle-always`, so the IANA data is compiled in and never read from the system; chrono stays the time type, and `chrono-tz` is never added; ADR-0038, ADR-0052) |
 | | Script engine | `rhai` `=1.27.0` (fleet-script only, by a `deny.toml` wrapper entry; `sync`, `no_module`, `no_time`, `no_custom_syntax`, never `unchecked` or `internals`; ADR-0036, ADR-0040) |
+| | Textures from a client jar | `flate2` (`rust_backend` alone) and `png` (fleet-textures only; the zip container is read by the crate's own bounded reader, never a zip crate; ADR-0077) |
 | | MS auth | fleet-server's own adapter over `reqwest`; never `azalea-auth` directly (ADR-0018) |
 | | Async runtime | `tokio` |
 | | Cancellation | `tokio-util` (`CancellationToken`, `TaskTracker`) |
@@ -52,14 +53,15 @@ Moved from `CLAUDE.md` word for word; it points here. CLAUDE.md keeps the rule: 
 | | OpenAPI | `utoipa`, `utoipa-axum` |
 | | DB | `sqlx` (sqlite) |
 | | gRPC | `tonic`, `tonic-prost`, `prost`, `tonic-prost-build`, `protox` |
-| | TLS | `rustls` (**aws-lc-rs provider only**) |
+| | TLS | `rustls` (**aws-lc-rs provider only**, installed by every binary before anything connects; azalea compiles `ring` into the builds that contain fleet-mc, where nothing installs it, and `scripts/ring-check.mjs` in `just deny` keeps it out of every other member's build; ADR-0064) |
 | | PKI | `rcgen` (Ed25519 keys from getrandom bytes only, never `KeyPair::generate`; ADR-0019) |
 | | Certificate parsing | `x509-parser` (fleet-server; rcgen 0.14 no longer reads certificates; ADR-0019; fleet-agent, for its certificate's two dates; ADR-0027) |
-| | HTTP client | `reqwest` (rustls) |
+| | HTTP client | `reqwest` (rustls; in fleet-agent for the gate to a Bedrock server alone, in `gate/client.rs`; ADR-0073) |
 | | WS client | `tokio-tungstenite` |
 | | TS types | `ts-rs` |
 | Security | Password hashing | `argon2` |
 | | Encryption | `chacha20poly1305` |
+| | Elliptic curve keys | `aws-lc-rs` (fleet-server only: a Bedrock account's sign-in; keys from getrandom bytes only, never its `generate`; ADR-0072) |
 | | Hashing | `sha2` |
 | | Keyed hashing (HMAC) | `hmac` |
 | | Constant-time | `subtle` |
@@ -100,3 +102,10 @@ Moved from `CLAUDE.md` word for word; it points here. CLAUDE.md keeps the rule: 
 | Lint & format | `@biomejs/biome` |
 | Tauri bridge | `@tauri-apps/api` (`apps/desktop` only) |
 | Tauri CLI | `@tauri-apps/cli` (`apps/desktop` dev only) |
+
+## Crate registry: one crate per concern
+Moved from `CLAUDE.md` (2026-12-31).
+
+**Adding or swapping a dependency is yours to decide:** record it in this file's registry, with one line of why. It needs no ADR of its own. A new pin is at least 7 days old; a security fix may be newer, noted in the PR.
+- Before using any crate API, **check it on docs.rs for the pinned version**; for azalea, while it's pinned by commit (ADR-0055, Z2), in its own repository at that commit. These crates changed recently: sqlx 0.9, tonic 0.14 (+ `tonic-prost`), rand 0.10, argon2 0.6, chacha20poly1305 0.11, sha2 0.11, reqwest 0.13, keyring v4, azalea, rhai 1.27.
+- The registry's tables (every Rust crate and npm package allowed, by concern) and how to declare a dependency are in `.claude/rules/dependencies.md`.

@@ -435,6 +435,7 @@ async fn the_document_lists_exactly_the_api_routes(
             ("/api/v1/server-settings/{id}", "delete"),
             ("/api/v1/server-settings/chat-format-preview", "post"),
             ("/api/v1/events/ticket", "post"),
+            ("/api/v1/events/watch", "put"),
             ("/api/v1/events", "get"),
             ("/api/v1/auth/login", "post"),
             ("/api/v1/auth/login/mfa", "post"),
@@ -671,9 +672,13 @@ fn idle_events(db: &fleet_server::infra::sqlite::Database) -> fleet_server::http
         fleet_testkit::system::SeededRandom::new(77),
     ));
     fleet_server::http::ws::LiveEvents::new(
-        fleet_server::app::event_tickets::EventTickets::new(clock, Arc::new(tokens)),
+        fleet_server::app::event_tickets::EventTickets::new(clock.clone(), Arc::new(tokens)),
         fleet_server::app::events::EventBus::new(),
         fleet_server::http::ws::LiveSockets::new(tokio_util::sync::CancellationToken::new()),
         fleet_server::app::events::LiveRights::new(Arc::new(db.clone())),
+        fleet_server::app::live_facts::LiveFactsService::new(
+            clock.clone(),
+            Arc::new(fleet_server::grpc::registry::AgentRegistry::new(clock)),
+        ),
     )
 }

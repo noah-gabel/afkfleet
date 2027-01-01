@@ -24,7 +24,8 @@ pub struct RuntimeConfig {
     pub session_request_timeout: Duration,
     /// How long a session may take from `connect()` until the bot has
     /// joined (Appendix A, ADR-0011). The actor also bounds `connect()`
-    /// itself with it.
+    /// itself with it, and gives a session that hasn't ended itself by
+    /// `watchdog_timeout` later up as hung.
     pub connect_timeout: Duration,
     /// How many commands a bot actor's inbox holds. A command beyond that is
     /// refused instead of waiting.
@@ -51,15 +52,21 @@ pub struct RuntimeConfig {
     pub session_drain: NonZeroUsize,
     /// While the bot is Online, a session that hasn't ticked for this long
     /// has hung: `WatchdogTimeout` (Appendix A's
-    /// `watchdog_timeout_secs`; ADR-0008 §5).
+    /// `watchdog_timeout_secs`; ADR-0008 §5). One that ticked on for this long
+    /// with the bot in no world is given up too, as
+    /// `Disconnected(LivenessTimeout)`.
     pub watchdog_timeout: Duration,
-    /// While the bot is Online, a session that hasn't heard from the server
-    /// for this long has a frozen server or a dead link:
+    /// While the bot is Online, a session that ticked on for this long without
+    /// hearing from the server has a frozen server or a dead link:
     /// `Disconnected(LivenessTimeout)` (Appendix A's
-    /// `packet_liveness_timeout_secs`; ADR-0008 §5).
+    /// `packet_liveness_timeout_secs`; ADR-0008 §5). Shorter or longer than
+    /// `watchdog_timeout`, it never hides a session that hung.
     pub packet_liveness_timeout: Duration,
-    /// How often the watchdog checks while the bot is Online. A zero period
-    /// counts as 1 ms, so the actor's loop can't spin.
+    /// How often the watchdog checks while the bot has a session, so one is
+    /// given up at most one period after its timeout. A check that comes late,
+    /// because the machine stood still, adds 5 s at most to how long the
+    /// session has stalled. A zero period counts as 1 ms, so the actor's loop
+    /// can't spin.
     pub watchdog_period: Duration,
     /// How many bots the fleet holds at most, in any state, until each one's
     /// `Removed`. A new bot beyond that is refused with `AtCapacity`

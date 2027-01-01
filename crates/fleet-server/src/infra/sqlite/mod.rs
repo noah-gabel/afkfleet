@@ -89,6 +89,7 @@ mod invites;
 mod login_attempts;
 mod mfa;
 mod modes;
+mod player;
 mod retention;
 mod server_settings;
 mod sessions;

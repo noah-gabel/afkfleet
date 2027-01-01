@@ -36,6 +36,7 @@ pub(crate) mod watchdog;
 
 use core::fmt;
 use core::future::Future;
+use core::mem::discriminant;
 use core::ops::ControlFlow;
 use core::pin::Pin;
 use core::time::Duration;
@@ -55,8 +56,8 @@ use fleet_core::script::Stopwatch;
 use rand::rngs::StdRng;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::{JoinError, JoinSet};
-use tokio::time::Sleep;
 use tokio::time::error::Elapsed;
+use tokio::time::{Instant, Sleep};
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument as _, Span, error, info_span, warn};
 
@@ -69,6 +70,8 @@ use crate::chat::{ChatBucket, ChatQueue, ChatTickets};
 use crate::clock::RuntimeClock;
 use crate::config::RuntimeConfig;
 use crate::event::FleetEvent;
+use crate::facts::FactsSlot;
+use crate::hangs::HangNotes;
 use crate::look::{LOOK_TIMEOUT, LookError};
 use crate::metrics;
 use crate::script::{ScriptPrograms, ScriptSlot, ScriptTurns};
@@ -106,6 +109,10 @@ pub struct BotActorParts<C, P> {
     /// instance with its state, the bot's limiter and its chat watch
     /// (Plan.md P15.16). The actor ends the script's run at a Stop.
     pub script: ScriptSlot,
+    /// The watch of the bot's live facts and what it's told, which outlives
+    /// a session and an actor (ADR-0063, F8). Each session's reader tells it
+    /// what it sees.
+    pub facts: FactsSlot,
     /// The compiled scripts the fleet's bots share.
     pub programs: ScriptPrograms,
     /// The turnstile the fleet's hooks pass: how many run at once.
@@ -113,6 +120,9 @@ pub struct BotActorParts<C, P> {
     /// What a script's hook is timed by: the OS's monotonic clock in an
     /// agent, a manual one in tests (ADR-0040's amendment).
     pub stopwatch: Arc<dyn Stopwatch>,
+    /// What's noted of the fleet's hangs: the actor notes its bot's, before it
+    /// tells or does anything about them (P18.49).
+    pub hangs: HangNotes,
     /// Where the actor publishes the bot's snapshot. Its current value is
     /// the bot's last published snapshot, and each publish moves the bot in
     /// the `afkfleet_bots{state}` gauge (P4.9).
@@ -176,7 +186,7 @@ enum Input {
     Answer(SessionAnswer),
     RetryDue,
     Respawn(RespawnOutcome),
-    /// Time for the watchdog to check the session.
+    /// Time for the watchdog to check the session, or later than that.
     WatchdogCheck,
     Session(Option<SessionEvent>),
 }
@@ -207,9 +217,11 @@ pub struct BotActor<C: MinecraftConnector, P> {
     respawns: watch::Sender<u64>,
     queue: ChatQueue,
     script: ScriptSlot,
+    facts: FactsSlot,
     programs: ScriptPrograms,
     turns: ScriptTurns,
     stopwatch: Arc<dyn Stopwatch>,
+    hangs: HangNotes,
     /// Whether the event being applied is a Stop: the mode it ends is
     /// ended in an orderly way (Plan.md P15.17).
     orderly: bool,
@@ -230,8 +242,8 @@ pub struct BotActor<C: MinecraftConnector, P> {
     /// A death the actor is respawning, from `Effect::Respawn` until the
     /// server confirms it with `Respawned` (ADR-0020, S23).
     death_open: bool,
-    /// The watchdog's next check, while the bot is Online.
-    watchdog: Option<Pin<Box<Sleep>>>,
+    /// The watchdog's next check, while the bot has a session.
+    watchdog: Slot<()>,
     session: Option<Session<C::Session>>,
     session_events: Option<C::Events>,
     /// How many sessions have connected.
@@ -241,6 +253,9 @@ pub struct BotActor<C: MinecraftConnector, P> {
     teardowns: JoinSet<u64>,
     /// The look at what the bot sees, while one runs: at most one.
     looks: JoinSet<()>,
+    /// The reader of the session's bot for whoever watches its live facts
+    /// (ADR-0063), and the last session's until it has ended.
+    readers: JoinSet<()>,
 }
 
 impl<C: MinecraftConnector, P> fmt::Debug for BotActor<C, P> {
@@ -273,9 +288,11 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             bucket,
             tickets,
             script,
+            facts,
             programs,
             turns,
             stopwatch,
+            hangs,
             snapshot,
             breaker,
             start,
@@ -305,9 +322,11 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             respawns: watch::Sender::new(0),
             queue: ChatQueue::new(spec.id, config.chat_queue, bucket, tickets),
             script,
+            facts,
             programs,
             turns,
             stopwatch,
+            hangs,
             orderly: false,
             inbox,
             span: info_span!("bot", bot_id = %spec.id),
@@ -329,6 +348,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             deliveries: JoinSet::new(),
             teardowns: JoinSet::new(),
             looks: JoinSet::new(),
+            readers: JoinSet::new(),
             spec,
         };
         (actor, BotInbox::new(sender))
@@ -386,6 +406,14 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
                 // bot isn't in a world: nothing of the bot's own depends on it.
                 if done.as_ref().is_err_and(JoinError::is_panic) {
                     warn!("a look at the bot's screen panicked");
+                }
+                Input::Nothing
+            }
+            Some(done) = self.readers.join_next(), if !self.readers.is_empty() => {
+                // Nothing of the bot's own depends on it either: its facts are
+                // not known until its next session.
+                if done.as_ref().is_err_and(JoinError::is_panic) {
+                    warn!("the reader of the bot's live facts panicked");
                 }
                 Input::Nothing
             }
@@ -500,9 +528,13 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
                     Ok(Err(SessionError::NotInWorld | SessionError::Closed)) => {
                         Err(LookError::NotOnline)
                     }
-                    Ok(Err(SessionError::QueueFull | SessionError::ChatUnavailable)) => {
-                        Err(LookError::Busy)
-                    }
+                    // A look sends no chat, so its reasons never come.
+                    Ok(Err(
+                        SessionError::QueueFull
+                        | SessionError::ChatUnavailable
+                        | SessionError::SlotUnconfirmed
+                        | SessionError::AnotherSlot,
+                    )) => Err(LookError::Busy),
                     Ok(Err(SessionError::TimedOut)) | Err(_) => Err(LookError::TimedOut),
                 };
                 let _ = reply.send(seen);
@@ -611,26 +643,30 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         }
     }
 
-    /// The watchdog's check (P4.6): a tick stall ends the session with
-    /// `WatchdogTimeout`, a packet stall with `LivenessTimeout`, after the
-    /// ready session events; otherwise the next check is armed.
+    /// The watchdog's check (P4.6): a tick stall, or a session that didn't
+    /// join in its time, ends it with `WatchdogTimeout`, a stall of the
+    /// server's with `LivenessTimeout`, after the ready session events;
+    /// otherwise the next check is armed.
     async fn check_liveness(&mut self) {
-        let Some(session) = &self.session else {
+        let Some(session) = &mut self.session else {
             return;
         };
         let generation = session.generation;
-        let found = watchdog::stall(
-            session.handle.liveness(),
-            tokio::time::Instant::now().into_std(),
-            self.config.watchdog_timeout,
-            self.config.packet_liveness_timeout,
-        );
+        let looked_at = discriminant(&self.state);
+        let liveness = session.handle.liveness();
+        let now = Instant::now().into_std();
+        let found = if matches!(self.state, BotState::Online { .. }) {
+            session.watch.online(now, liveness)
+        } else {
+            session.watch.connecting(now, liveness)
+        };
         let Some(found) = found else {
             self.arm_watchdog();
             return;
         };
         self.drain().await;
-        if !self.is_current_online(generation) {
+        // The events may have ended the session, or said that it joined.
+        if !self.is_current(generation) || discriminant(&self.state) != looked_at {
             return;
         }
         // Counted only now: a trip that the drained events overtook ended
@@ -641,7 +677,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
                 self.ended(DisconnectReason::WatchdogTimeout, BotEvent::WatchdogTimeout)
                     .await;
             }
-            Stall::Packet => {
+            Stall::Packet | Stall::World => {
                 self.ended(
                     DisconnectReason::LivenessTimeout,
                     BotEvent::Disconnected(DisconnectReason::LivenessTimeout),
@@ -658,12 +694,16 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         self.watchdog = Some(Box::pin(tokio::time::sleep(period)));
     }
 
-    /// Whether the session with `generation` is still the bot's, online.
-    fn is_current_online(&self, generation: u64) -> bool {
+    /// Whether the session with `generation` is still the bot's.
+    fn is_current(&self, generation: u64) -> bool {
         self.session
             .as_ref()
             .is_some_and(|session| session.generation == generation)
-            && matches!(self.state, BotState::Online { .. })
+    }
+
+    /// Whether the session with `generation` is still the bot's, online.
+    fn is_current_online(&self, generation: u64) -> bool {
+        self.is_current(generation) && matches!(self.state, BotState::Online { .. })
     }
 
     /// Ends the actor: applies the ready session events, stops the bot
@@ -792,7 +832,7 @@ mod tests {
     use core::time::Duration;
 
     use chrono::DateTime;
-    use fleet_core::bot::{BotAccount, BotSnapshot, PauseReason, UnreadKicks};
+    use fleet_core::bot::{BotAccount, BotSnapshot, Hangs, PauseReason, UnreadKicks};
     use fleet_core::disconnect::{ConflictKind, ConflictTexts};
     use fleet_core::mc::SessionEvent;
     use fleet_core::mode::ModeDraft;
@@ -821,9 +861,22 @@ mod tests {
         ))
     }
 
-    /// An actor whose bot is online in the fake's first session, driven by
-    /// hand instead of by `run`, so a test can line inputs up exactly.
+    /// An actor whose bot is online in the fake's first session.
     async fn online() -> (
+        BotActor<FakeConnector, FakeCredentials>,
+        SnapshotOwner,
+        SessionController,
+    ) {
+        let (mut actor, snapshots, controller) = connecting().await;
+        assert_eq!(controller.emit(SessionEvent::Joined), EmitOutcome::Queued);
+        actor.drain().await;
+        assert!(matches!(actor.state, BotState::Online { .. }));
+        (actor, snapshots, controller)
+    }
+
+    /// An actor whose bot connects with the fake's first session, driven by
+    /// hand instead of by `run`, so a test can line inputs up exactly.
+    async fn connecting() -> (
         BotActor<FakeConnector, FakeCredentials>,
         SnapshotOwner,
         SessionController,
@@ -870,9 +923,11 @@ mod tests {
             bucket: ChatBucket::new(fleet_core::chat::ChatRate::default()),
             tickets: ChatTickets::new(),
             script: ScriptSlot::new(),
+            facts: FactsSlot::new(),
             programs: ScriptPrograms::new(),
             turns: ScriptTurns::new(),
             stopwatch: Arc::new(ManualStopwatch::standing()),
+            hangs: HangNotes::default(),
             snapshot: snapshots.publisher(),
             breaker: watch::Sender::new(CircuitBreaker::new(policy)),
             start: Transition {
@@ -885,9 +940,7 @@ mod tests {
         let answer = wait(&mut actor.session_request).await;
         let _ = actor.handle(Input::Answer(answer)).await;
         let controller = connector.session(0).await;
-        assert_eq!(controller.emit(SessionEvent::Joined), EmitOutcome::Queued);
-        actor.drain().await;
-        assert!(matches!(actor.state, BotState::Online { .. }));
+        assert!(matches!(actor.state, BotState::Connecting { .. }));
         (actor, snapshots, controller)
     }
 
@@ -1059,11 +1112,13 @@ mod tests {
             attempt,
             fresh: false,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         }));
         assert!(has_run(BotState::AwaitingSession {
             attempt,
             fresh: false,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         }));
         assert!(!has_run(BotState::Stopped));
         assert!(!has_run(BotState::Stopping { restart: true }));
@@ -1164,11 +1219,20 @@ mod tests {
         assert!(debug.ends_with(", .. }"), "{debug}");
     }
 
+    /// The watchdog's looks over `seconds`, one a second.
+    async fn looks(actor: &mut BotActor<FakeConnector, FakeCredentials>, seconds: u64) {
+        for _ in 0..seconds {
+            tokio::time::advance(Duration::from_secs(1)).await;
+            let _ = actor.handle(Input::WatchdogCheck).await;
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_queued_duplicate_login_goes_before_a_watchdog_trip() {
         let (mut actor, snapshots, controller) = online().await;
         controller.freeze_ticks();
-        tokio::time::advance(Duration::from_secs(30)).await;
+        looks(&mut actor, 29).await;
+        tokio::time::advance(Duration::from_secs(1)).await;
         assert_eq!(controller.emit(duplicate_login()), EmitOutcome::Queued);
 
         let _ = actor.handle(Input::WatchdogCheck).await;
@@ -1180,6 +1244,27 @@ mod tests {
         ));
     }
 
+    /// The bot joined at the last moment: its session didn't hang.
+    #[tokio::test(start_paused = true)]
+    async fn a_queued_join_goes_before_the_connect_deadline() {
+        let (mut actor, snapshots, controller) = connecting().await;
+        looks(&mut actor, 59).await;
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert_eq!(controller.emit(SessionEvent::Joined), EmitOutcome::Queued);
+
+        let _ = actor.handle(Input::WatchdogCheck).await;
+
+        assert!(matches!(
+            snapshots.borrow().state,
+            BotState::Online {
+                hangs: Hangs::NONE,
+                ..
+            }
+        ));
+        assert_eq!(snapshots.borrow().last_disconnect, None);
+        assert!(actor.watchdog.is_some());
+    }
+
     // The trip counter (P4.9): the drained events can only be lined up
     // with a check here, not through the `Fleet`.
 
@@ -1189,7 +1274,8 @@ mod tests {
         let _metrics = recorder.install();
         let (mut actor, snapshots, controller) = online().await;
         controller.freeze_ticks();
-        tokio::time::advance(Duration::from_secs(30)).await;
+        looks(&mut actor, 29).await;
+        tokio::time::advance(Duration::from_secs(1)).await;
         assert_eq!(controller.emit(duplicate_login()), EmitOutcome::Queued);
 
         let _ = actor.handle(Input::WatchdogCheck).await;
@@ -1204,7 +1290,8 @@ mod tests {
         let _metrics = recorder.install();
         let (mut actor, _snapshots, controller) = online().await;
         controller.freeze_ticks();
-        tokio::time::advance(Duration::from_secs(30)).await;
+        looks(&mut actor, 29).await;
+        tokio::time::advance(Duration::from_secs(1)).await;
 
         let _ = actor.handle(Input::WatchdogCheck).await;
 
@@ -1218,7 +1305,8 @@ mod tests {
     async fn without_a_queued_event_a_stalled_session_trips_the_watchdog() {
         let (mut actor, snapshots, controller) = online().await;
         controller.freeze_ticks();
-        tokio::time::advance(Duration::from_secs(30)).await;
+        looks(&mut actor, 29).await;
+        tokio::time::advance(Duration::from_secs(1)).await;
 
         let _ = actor.handle(Input::WatchdogCheck).await;
 
@@ -1246,7 +1334,7 @@ mod tests {
         let (mut actor, _snapshots, _controller) = online().await;
         actor.config.watchdog_period = Duration::ZERO;
         actor.arm_watchdog();
-        let started = tokio::time::Instant::now();
+        let started = Instant::now();
 
         wait(&mut actor.watchdog).await;
 

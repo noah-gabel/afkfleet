@@ -22,10 +22,14 @@
 //!   [`MAX_SERVER_MESSAGE_BYTES`] is `TooLarge` and the stream stays; a full
 //!   queue is `QueueFull` and ends the stream, so the agent resyncs.
 //! - **A scripted mode only where it runs** (ADR-0036, D13): a stream keeps
-//!   the script API level its hello reported, and a message that carries a
-//!   spec whose mode needs a higher one is `AgentTooOld`: never queued, on
-//!   every path, whatever the caller planned. The planner never asks for
-//!   one; this is the last check before the wire.
+//!   what its hello said it [`Runs`], and a message that carries a
+//!   spec whose mode needs a higher script API level is `AgentTooOld`: never
+//!   queued, on every path, whatever the caller planned. The planner never
+//!   asks for one; this is the last check before the wire.
+//! - **A Bedrock account only beside a translator** (ADR-0071): the same
+//!   check, for a spec of a Bedrock account's bot and for its session grant,
+//!   which are `NoTranslator` on a stream whose hello said it has none. An
+//!   older agent can't read either, and would end its stream at it.
 //! - **Holds** (S28, S37): only the reconciler fills them, from the server's
 //!   own assignments: a welcome's full reconcile with [`AgentRegistry::settle`],
 //!   then one bot at a time with [`AgentRegistry::hold_and_send`], each
@@ -45,6 +49,16 @@
 //!   answer goes only to the stream that asked, by its generation, through
 //!   [`LiveAgents::answer_session`]: a grant only while that stream still
 //!   holds the bot assigned, checked and queued in one critical section.
+//! - **Live facts** (P18.7; ADR-0063, F5, F8): a watch of a bot goes only
+//!   to the stream that holds it assigned, checked and queued in one critical
+//!   section, and only to one whose hello named a facts level: an older
+//!   agent would end its stream at it. What an agent says of a bot passes
+//!   with its [`FactsSource`] while the stream holds the bot assigned, and
+//!   goes nowhere otherwise. Each assignment is a placement with a number of
+//!   its own, so a watch from before an `Unassign` is told from one after
+//!   it. Whoever keeps the facts ([`AgentRegistry::keep_facts_in`]) is told
+//!   of every bot placed, let go or lost with its stream, once the lock is
+//!   released.
 //! - **Hints** (S37): a welcome, a `Settled` verdict and a live stream's end
 //!   tell the reconciler to look again, once the lock is released.
 //! - **Conflicts** (S26): a message on the live stream after a refused claim
@@ -66,7 +80,7 @@ use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{BotSnapshot, BotSpec, LastReport, LastState, Lifecycle, StickyState};
@@ -75,13 +89,14 @@ use fleet_core::id::ChatRequestId;
 use fleet_core::id::{AgentId, BotId};
 use fleet_core::live::LiveParts;
 use fleet_core::pki::CertFingerprint;
+use fleet_core::placement::{Missing, Needs, Runs};
 use fleet_core::script::ScriptApiLevel;
 use fleet_core::system::Clock;
 use fleet_core::value::{AgentCapacity, AgentName};
 use fleet_proto::control::{
-    AgentMessage, BotEventKind, LifecycleCommand, MAX_SERVER_MESSAGE_BYTES, ScreenOutcome,
-    ScreenRequest, ScreenRequestId, SendChat, ServerMessage, SessionDenied, SessionGrant,
-    SessionRequest, SessionRequestId, server_message_len,
+    AgentMessage, BotEventKind, BotFacts, FACTS_LEVEL, LifecycleCommand, MAX_SERVER_MESSAGE_BYTES,
+    ScreenOutcome, ScreenRequest, ScreenRequestId, SendChat, ServerMessage, SessionDenied,
+    SessionGrant, SessionRequest, SessionRequestId, WatchFacts, server_message_len,
 };
 use fleet_proto::generated as wire;
 use tokio::sync::{mpsc, oneshot};
@@ -97,9 +112,10 @@ use crate::ports::agent_connections::{
 use crate::ports::ingest::{NotTaken, StickyMarks, StickyWrite};
 pub use crate::ports::live_agents::LatestReport;
 use crate::ports::live_agents::{
-    AnswerRefused, CommandRefused, HeldBot, LiveAgents, LiveStream, PermissionEnd, ScreenRefused,
-    ScreenWait, SessionAnswer, SessionOutcome, WatchRefused,
+    AnswerRefused, CommandRefused, FactsSource, HeldBot, LiveAgents, LiveStream, PermissionEnd,
+    ScreenRefused, ScreenWait, SessionAnswer, SessionOutcome, WatchRefused,
 };
+use crate::ports::live_facts::FactsKeeper;
 use crate::ports::reconcile::{Change, NoReconcile, Reconcile};
 
 /// How often the sweep checks the live streams' certificates (S27).
@@ -132,7 +148,22 @@ struct Shared {
     screen_requests: AtomicU64,
     /// Hinted after the lock is released.
     reconcile: Arc<dyn Reconcile>,
+    /// Whoever keeps the bots' live facts, told after the lock is released
+    /// (Plan.md P18.7). Weak: the keeper holds this registry.
+    facts: OnceLock<Weak<dyn FactsKeeper>>,
     state: Mutex<State>,
+}
+
+impl Shared {
+    /// Tells whoever keeps the facts that `bots` may have another source of
+    /// them now. Never while the lock is held.
+    fn moved(&self, bots: &[BotId]) {
+        if !bots.is_empty()
+            && let Some(keeper) = self.facts.get().and_then(Weak::upgrade)
+        {
+            keeper.moved(bots);
+        }
+    }
 }
 
 /// What the mutex guards.
@@ -140,6 +171,8 @@ struct Shared {
 struct State {
     /// The last generation handed out; the first is 1.
     generations: u64,
+    /// The last placement's number; the first is 1 (Plan.md P18.7).
+    placements: u64,
     slots: HashMap<AgentId, Slot>,
     /// The reports dropped and the session requests denied since the last
     /// report, per agent.
@@ -176,8 +209,8 @@ struct RefusedClaim {
 enum Phase {
     /// The hello is being accepted; `ended` once its permission ended.
     Claimed { ended: Option<StreamEnd> },
-    /// Welcomed.
-    Live(Live),
+    /// Welcomed. Boxed: it's much larger than a claim.
+    Live(Box<Live>),
 }
 
 /// A welcomed stream.
@@ -191,14 +224,60 @@ struct Live {
     last_seen: DateTime<Utc>,
     /// The capacity its hello reported.
     capacity: AgentCapacity,
-    /// The script API level its hello reported (ADR-0036, D13).
-    script_api: u32,
+    /// What its hello said it runs (ADR-0036, D13; ADR-0071).
+    runs: Runs,
+    /// The facts level its hello named (ADR-0063, F5).
+    facts: u32,
     /// Whether its welcome was reconciled yet.
     welcome: Welcome,
     holds: HashMap<BotId, HoldEntry>,
+    /// The bots it holds assigned, each with the number of the placement:
+    /// another one once the bot was let go and given back, since a watch
+    /// doesn't outlive that (ADR-0063, F8).
+    placed: HashMap<BotId, u64>,
     /// The screen requests sent on it that wait for their answer, by
     /// number: at most [`MAX_SCREEN_READS`] (Plan.md P16.20).
     screens: HashMap<ScreenRequestId, PendingScreen>,
+}
+
+impl Live {
+    /// Holds `bot` as `entry`. An assigned bot keeps its placement unless
+    /// it's assigned `anew`, and takes the next of `placements` otherwise.
+    /// Whether its facts have another source now.
+    fn hold(&mut self, bot: BotId, entry: HoldEntry, anew: bool, placements: &mut u64) -> bool {
+        let assigned = entry.hold == Hold::Assigned;
+        self.holds.insert(bot, entry);
+        if !assigned {
+            return self.placed.remove(&bot).is_some();
+        }
+        if !anew && self.placed.contains_key(&bot) {
+            return false;
+        }
+        *placements = placements.saturating_add(1);
+        self.placed.insert(bot, *placements);
+        true
+    }
+
+    /// Where `bot`'s live facts come from, when this is the stream of
+    /// `agent` at `generation` that holds it assigned and isn't ended.
+    fn facts_source(&self, agent: AgentId, generation: u64, bot: BotId) -> Option<FactsSource> {
+        if self.halt.is_halted() {
+            return None;
+        }
+        self.placed.get(&bot).map(|placement| FactsSource {
+            agent,
+            generation,
+            placement: *placement,
+            level: self.facts,
+        })
+    }
+
+    /// The bots it holds assigned, in order.
+    fn placed(&self) -> Vec<BotId> {
+        let mut placed: Vec<BotId> = self.placed.keys().copied().collect();
+        placed.sort_unstable();
+        placed
+    }
 }
 
 /// A screen request that waits for its answer.
@@ -283,9 +362,8 @@ pub struct LiveView {
     pub halted: bool,
     /// The capacity its hello reported.
     pub capacity: AgentCapacity,
-    /// The script API level its hello reported: 0 for an agent from before
-    /// scripts.
-    pub script_api: u32,
+    /// What its hello said it runs.
+    pub runs: Runs,
     /// Where it is.
     pub phase: ViewPhase,
 }
@@ -321,8 +399,11 @@ pub struct Activation {
     pub connected_at: DateTime<Utc>,
     /// The capacity its hello reported.
     pub capacity: AgentCapacity,
-    /// The script API level its hello reported.
-    pub script_api: u32,
+    /// What its hello said it runs.
+    pub runs: Runs,
+    /// The facts level its hello named: 0 for an agent from before live
+    /// facts (ADR-0063, F5).
+    pub facts: u32,
     /// The bots its hello listed.
     pub running: Vec<BotSnapshot>,
     /// Its `Welcome`, queued first.
@@ -334,7 +415,8 @@ impl fmt::Debug for Activation {
         f.debug_struct("Activation")
             .field("connected_at", &self.connected_at)
             .field("capacity", &self.capacity)
-            .field("script_api", &self.script_api)
+            .field("runs", &self.runs)
+            .field("facts", &self.facts)
             .field("running", &self.running.len())
             .finish_non_exhaustive()
     }
@@ -425,6 +507,7 @@ impl Lease {
         held.sort_by_key(|(bot, _)| *bot);
         drop(guard);
         self.shared.reconcile.changed(Change::Ended(self.agent));
+        self.shared.moved(&live.placed());
         held
         // Dropping `self` then finds the slot gone: nothing more to free.
     }
@@ -438,14 +521,15 @@ impl Drop for Lease {
             .slots
             .get(&self.agent)
             .is_some_and(|slot| slot.generation == self.generation);
-        let live = ours
-            && state
-                .slots
-                .remove(&self.agent)
-                .is_some_and(|slot| matches!(slot.phase, Phase::Live(_)));
+        let slot = ours.then(|| state.slots.remove(&self.agent)).flatten();
         drop(state);
-        if live {
+        if let Some(Slot {
+            phase: Phase::Live(live),
+            ..
+        }) = slot
+        {
             self.shared.reconcile.changed(Change::Ended(self.agent));
+            self.shared.moved(&live.placed());
         }
     }
 }
@@ -474,6 +558,10 @@ pub enum SendError {
     /// stream's agent doesn't run (ADR-0036, D13): it's never queued.
     #[error("the agent doesn't run the script API level a spec needs")]
     AgentTooOld,
+    /// The message carries a Bedrock account's spec or session, and the
+    /// stream's agent has no translator (ADR-0071): it's never queued.
+    #[error("the agent has no translator for a Bedrock account")]
+    NoTranslator,
 }
 
 /// What happens to a message an agent sent.
@@ -503,6 +591,10 @@ pub enum Verdict {
     /// Any other session request: denied at once, retryable, and counted
     /// (S57).
     DenySession(SessionRequest),
+    /// A bot's live facts from the stream that holds it assigned, with what
+    /// names that placement: they go to whoever keeps them
+    /// ([`AgentRegistry::tell_facts`]), who drops what wasn't asked for.
+    Facts(FactsSource),
 }
 
 /// What one agent sent that was refused since the last report: reports
@@ -556,6 +648,7 @@ impl AgentRegistry {
                 limit,
                 screen_requests: AtomicU64::new(0),
                 reconcile,
+                facts: OnceLock::new(),
                 state: Mutex::new(State::default()),
             }),
             metrics: ServerMetrics::off(),
@@ -570,6 +663,23 @@ impl AgentRegistry {
     #[must_use]
     pub fn with_metrics(self, metrics: ServerMetrics) -> Self {
         Self { metrics, ..self }
+    }
+
+    /// Tells `keeper` from now on where the bots' live facts come from and
+    /// what they say (Plan.md P18.7; ADR-0063, F8). Held weakly: the keeper
+    /// holds this registry. Only the first one counts.
+    pub fn keep_facts_in(&self, keeper: &Arc<dyn FactsKeeper>) {
+        // Set once, where the app is wired; a second keeper would be a
+        // second set of watches for the same bots.
+        let _ = self.shared.facts.set(Arc::downgrade(keeper));
+    }
+
+    /// Hands `facts`, which [`admit`](Self::admit) judged to come from
+    /// `source`, to whoever keeps the facts.
+    pub fn tell_facts(&self, source: FactsSource, facts: BotFacts) {
+        if let Some(keeper) = self.shared.facts.get().and_then(Weak::upgrade) {
+            keeper.told(source, facts.bot_id, facts.update);
+        }
     }
 
     /// Claims `admitted`'s agent's slot.
@@ -667,18 +777,20 @@ impl AgentRegistry {
                     })
                     .collect();
                 let (ender, notice) = oneshot::channel();
-                slot.phase = Phase::Live(Live {
+                slot.phase = Phase::Live(Box::new(Live {
                     queue: activation.queue,
                     halt: activation.halt,
                     ender: Some(ender),
                     connected_at: activation.connected_at,
                     last_seen: activation.connected_at,
                     capacity: activation.capacity,
-                    script_api: activation.script_api,
+                    runs: activation.runs,
+                    facts: activation.facts,
                     welcome: Welcome::Listed(listed),
                     holds: HashMap::new(),
+                    placed: HashMap::new(),
                     screens: HashMap::new(),
-                });
+                }));
                 Ok(notice)
             }
         }
@@ -756,7 +868,10 @@ impl AgentRegistry {
         let Phase::Live(live) = &mut slot.phase else {
             return Err(SendError::NotConnected);
         };
-        live.holds = holds.into_iter().collect();
+        for (bot, entry) in holds {
+            live.hold(bot, entry, true, &mut state.placements);
+        }
+        let placed = live.placed();
         if let Welcome::Listed(listed) = core::mem::replace(&mut live.welcome, Welcome::Reconciled)
         {
             // Only a bot the server gives it: a stray's report says nothing
@@ -775,6 +890,8 @@ impl AgentRegistry {
                 state.latest.insert(bot, listed.report);
             }
         }
+        drop(guard);
+        self.shared.moved(&placed);
         Ok(())
     }
 
@@ -792,9 +909,13 @@ impl AgentRegistry {
         entry: HoldEntry,
         message: Option<ServerMessage>,
     ) -> Result<(), SendError> {
-        let needs = message.as_ref().and_then(needs);
+        let needs = message.as_ref().map_or_else(Needs::default, needs);
+        // An agent's watch of a bot ends with the bot's assignment, and a
+        // new one, even of a bot it holds already, starts without any.
+        let anew = matches!(message, Some(ServerMessage::Assign(_)));
         let message = message.map(|message| self.wire(message)).transpose()?;
-        let mut state = self.state();
+        let mut guard = self.state();
+        let state = &mut *guard;
         let Some(slot) = state
             .slots
             .get_mut(&agent)
@@ -816,7 +937,11 @@ impl AgentRegistry {
         let Phase::Live(live) = &mut slot.phase else {
             return Err(SendError::NotConnected);
         };
-        live.holds.insert(bot, entry);
+        let moved = live.hold(bot, entry, anew, &mut state.placements);
+        drop(guard);
+        if moved {
+            self.shared.moved(&[bot]);
+        }
         Ok(())
     }
 
@@ -887,7 +1012,7 @@ impl AgentRegistry {
                     generation: slot.generation,
                     halted: live.halt.is_halted(),
                     capacity: live.capacity,
-                    script_api: live.script_api,
+                    runs: live.runs,
                     phase,
                 })
             })
@@ -1189,9 +1314,10 @@ impl AgentRegistry {
         let unsendable = |error| match error {
             SendError::NotConnected => CommandRefused::NotConnected,
             SendError::QueueFull => CommandRefused::QueueFull,
-            SendError::TooLarge | SendError::Unwritable | SendError::AgentTooOld => {
-                CommandRefused::Unsendable
-            }
+            SendError::TooLarge
+            | SendError::Unwritable
+            | SendError::AgentTooOld
+            | SendError::NoTranslator => CommandRefused::Unsendable,
         };
         let message = self.wire(message).map_err(unsendable)?;
         let mut state = self.state();
@@ -1229,38 +1355,39 @@ fn lock(shared: &Shared) -> MutexGuard<'_, State> {
     shared.state.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The highest script API level a spec of `message` needs: `None` for a
-/// message without a scripted mode.
-fn needs(message: &ServerMessage) -> Option<ScriptApiLevel> {
-    let level = |spec: &BotSpec| spec.mode.script_api();
+/// What an agent must run to read `message`: what its specs' modes and
+/// accounts need together, and for a session grant what its account's
+/// edition does.
+fn needs(message: &ServerMessage) -> Needs {
+    let of = |spec: &BotSpec| Needs::of(spec.account.edition(), spec.mode.script_api());
     match message {
         ServerMessage::Reconcile(assignments) => assignments
             .iter()
-            .filter_map(|assignment| level(&assignment.spec))
-            .max(),
-        ServerMessage::Assign(assignment) => level(&assignment.spec),
-        ServerMessage::Update(spec) => level(spec),
+            .map(|assignment| of(&assignment.spec))
+            .fold(Needs::default(), Needs::and),
+        ServerMessage::Assign(assignment) => of(&assignment.spec),
+        ServerMessage::Update(spec) => of(spec),
+        ServerMessage::SessionGrant(grant) => Needs::of(grant.credentials.edition(), None),
         ServerMessage::Welcome(_)
         | ServerMessage::Unassign(_)
         | ServerMessage::SendChat(_)
-        | ServerMessage::SessionGrant(_)
         | ServerMessage::SessionDenied(_)
         | ServerMessage::Reject(_)
         | ServerMessage::Lifecycle(_)
         | ServerMessage::ReadScreen(_)
-        | ServerMessage::WatchFacts(_) => None,
+        | ServerMessage::WatchFacts(_) => Needs::default(),
     }
 }
 
-/// Whether `live`'s agent runs a mode that `needs` a script API level, by
-/// its hello: never a scripted mode to an agent below its level, whatever
-/// the caller decided (ADR-0036, D13).
-fn runs(live: &Live, needs: Option<ScriptApiLevel>) -> Result<(), SendError> {
-    if needs.is_none_or(|level| level.runs_on(live.script_api)) {
-        Ok(())
-    } else {
-        Err(SendError::AgentTooOld)
-    }
+/// Whether `live`'s agent has what a message `needs`, by its hello: never a
+/// scripted mode to an agent below its level, and never a Bedrock account to
+/// one without a translator, whatever the caller decided (ADR-0036, D13;
+/// ADR-0071).
+fn runs(live: &Live, needs: Needs) -> Result<(), SendError> {
+    needs.fits(live.runs).map_err(|missing| match missing {
+        Missing::Translator => SendError::NoTranslator,
+        Missing::ScriptApi => SendError::AgentTooOld,
+    })
 }
 
 /// Queues `message` on `slot`'s live stream; a full queue ends it.
@@ -1288,21 +1415,21 @@ impl LiveAgents for AgentRegistry {
             Phase::Live(live) => Some(LiveStream {
                 connected_at: live.connected_at,
                 last_seen: live.last_seen,
-                script_api: live.script_api,
+                runs: live.runs,
             }),
             Phase::Claimed { .. } => None,
         }
     }
 
-    fn newest_script_api(&self) -> Option<u32> {
+    fn live_runs(&self) -> Vec<Runs> {
         self.state()
             .slots
             .values()
             .filter_map(|slot| match &slot.phase {
-                Phase::Live(live) => Some(live.script_api),
+                Phase::Live(live) => Some(live.runs),
                 Phase::Claimed { .. } => None,
             })
-            .max()
+            .collect()
     }
 
     fn held(&self, agent: AgentId, bot: BotId) -> Option<HeldBot> {
@@ -1386,9 +1513,10 @@ impl LiveAgents for AgentRegistry {
         let unsendable = |error| match error {
             SendError::NotConnected => ScreenRefused::NotConnected,
             SendError::QueueFull => ScreenRefused::QueueFull,
-            SendError::TooLarge | SendError::Unwritable | SendError::AgentTooOld => {
-                ScreenRefused::Unsendable
-            }
+            SendError::TooLarge
+            | SendError::Unwritable
+            | SendError::AgentTooOld
+            | SendError::NoTranslator => ScreenRefused::Unsendable,
         };
         // A number of its own, never handed out before on any stream; a
         // server sends far fewer than 2^64.
@@ -1426,7 +1554,7 @@ impl LiveAgents for AgentRegistry {
         }
         // An agent before level 2 would read it as a message it doesn't
         // know and end its stream.
-        if !ScriptApiLevel::V2.runs_on(live.script_api) {
+        if !ScriptApiLevel::V2.runs_on(live.runs.script_api) {
             return Err(ScreenRefused::AgentTooOld);
         }
         // A request whose user stopped waiting frees its place.
@@ -1446,16 +1574,75 @@ impl LiveAgents for AgentRegistry {
         Ok(wait)
     }
 
-    /// No stream is sent a watch yet: an agent names a facts level from
-    /// P18.7's group B on, and the registry keeps it from group C on.
+    fn facts_sources(&self, bots: &[BotId]) -> HashMap<BotId, FactsSource> {
+        let state = self.state();
+        let mut sources = HashMap::new();
+        for (agent, slot) in &state.slots {
+            let Phase::Live(live) = &slot.phase else {
+                continue;
+            };
+            // At most one stream holds a bot assigned (S28).
+            sources.extend(bots.iter().filter_map(|bot| {
+                let source = live.facts_source(*agent, slot.generation, *bot)?;
+                Some((*bot, source))
+            }));
+        }
+        sources
+    }
+
     fn watch_facts(
         &self,
-        _agent: AgentId,
-        _generation: u64,
-        _bot: BotId,
-        _parts: LiveParts,
+        agent: AgentId,
+        generation: u64,
+        bot: BotId,
+        parts: LiveParts,
     ) -> Result<(), WatchRefused> {
-        Err(WatchRefused::AgentTooOld)
+        let unsendable = |error| match error {
+            SendError::NotConnected => WatchRefused::NotConnected,
+            SendError::QueueFull => WatchRefused::Busy,
+            SendError::TooLarge
+            | SendError::Unwritable
+            | SendError::AgentTooOld
+            | SendError::NoTranslator => WatchRefused::Unsendable,
+        };
+        let message = self
+            .wire(ServerMessage::WatchFacts(WatchFacts { bot_id: bot, parts }))
+            .map_err(unsendable)?;
+        // One critical section, as a screen request's: the stream found
+        // holding the bot, still live, not ended and holding it, gets it.
+        let mut state = self.state();
+        let Some(slot) = state
+            .slots
+            .get_mut(&agent)
+            .filter(|slot| slot.generation == generation)
+        else {
+            return Err(WatchRefused::NotConnected);
+        };
+        let Phase::Live(live) = &slot.phase else {
+            return Err(WatchRefused::NotConnected);
+        };
+        if live.halt.is_halted() {
+            return Err(WatchRefused::NotConnected);
+        }
+        if !live
+            .holds
+            .get(&bot)
+            .is_some_and(|entry| entry.hold == Hold::Assigned)
+        {
+            return Err(WatchRefused::NotHeld);
+        }
+        // An older agent would read it as a message it doesn't know and end
+        // its stream (ADR-0063, F5).
+        if live.facts < FACTS_LEVEL {
+            return Err(WatchRefused::AgentTooOld);
+        }
+        // Whoever may see a bot may watch it, and one watch names up to 256:
+        // half the queue is left for everything else, so no viewer can fill
+        // it, which would end the stream.
+        if live.queue.capacity() <= live.queue.max_capacity() / 2 {
+            return Err(WatchRefused::Busy);
+        }
+        queue(slot, message).map_err(unsendable)
     }
 
     fn answer_session(
@@ -1467,9 +1654,10 @@ impl LiveAgents for AgentRegistry {
         let unsendable = |error| match error {
             SendError::NotConnected => AnswerRefused::NotConnected,
             SendError::QueueFull => AnswerRefused::QueueFull,
-            SendError::TooLarge | SendError::Unwritable | SendError::AgentTooOld => {
-                AnswerRefused::Unsendable
-            }
+            SendError::TooLarge
+            | SendError::Unwritable
+            | SendError::AgentTooOld
+            | SendError::NoTranslator => AnswerRefused::Unsendable,
         };
         let id = SessionRequestId::new(answer.number);
         let bot = answer.bot;
@@ -1491,6 +1679,7 @@ impl LiveAgents for AgentRegistry {
                 false,
             ),
         };
+        let needs = needs(&message);
         // Written before the lock: a refused grant's wire copy of the token
         // is wiped when it's dropped (S7).
         let message = self.wire(message).map_err(unsendable)?;
@@ -1520,6 +1709,7 @@ impl LiveAgents for AgentRegistry {
         {
             return Err(AnswerRefused::NotHeld);
         }
+        runs(live, needs).map_err(unsendable)?;
         queue(slot, message).map_err(unsendable)
     }
 }
@@ -1630,9 +1820,14 @@ fn judge(
         now,
     } = stream;
     match message {
-        // No stream is asked for a bot's live facts yet (P18.7's group C):
-        // what one sends unasked goes nowhere.
-        AgentMessage::Hello(_) | AgentMessage::Heartbeat | AgentMessage::Facts(_) => Verdict::Pass,
+        AgentMessage::Hello(_) | AgentMessage::Heartbeat => Verdict::Pass,
+        // Only of a bot it holds assigned; whoever keeps the facts drops
+        // what it wasn't asked for. One can be on its way when a watch or
+        // an assignment ends, so it's never counted against the agent
+        // (ADR-0063, F8).
+        AgentMessage::Facts(facts) => live
+            .facts_source(agent, generation, facts.bot_id)
+            .map_or(Verdict::Pass, Verdict::Facts),
         // Its waiter gets it, if it's the answer to a request this stream
         // was sent about this bot; nothing else goes anywhere.
         AgentMessage::Screen(answer) => {
@@ -1736,12 +1931,14 @@ fn judge(
 
 #[cfg(test)]
 mod tests {
+    mod facts;
+
     use std::sync::Mutex as StdMutex;
 
     use async_trait::async_trait;
-    use fleet_core::bot::{BotState, DesiredRunState, FailReason, UnreadKicks};
+    use fleet_core::bot::{BotState, DesiredRunState, FailReason, Hangs, UnreadKicks};
     use fleet_core::id::RequestId;
-    use fleet_core::mc::SessionCredentials;
+    use fleet_core::mc::{GrantedSession, SessionCredentials};
     use fleet_core::value::{AgentCapacity, AgentVersion};
     use fleet_proto::control::{
         Assignment, BotEvent, BotEventKind, ScreenAnswer, ScreenUnseen, SessionRequestId, Welcome,
@@ -1790,6 +1987,14 @@ mod tests {
         .unwrap()
     }
 
+    /// An agent at the script API level `script_api`, without a translator.
+    const fn scripts(script_api: u32) -> Runs {
+        Runs {
+            script_api,
+            translator: false,
+        }
+    }
+
     fn activation(
         queue: mpsc::Sender<wire::ServerMessage>,
         running: Vec<BotSnapshot>,
@@ -1799,7 +2004,8 @@ mod tests {
             halt: Halt::default(),
             connected_at: at(T0),
             capacity: AgentCapacity::try_from(10_u32).unwrap(),
-            script_api: 1,
+            runs: scripts(1),
+            facts: 1,
             running,
             welcome: welcome(),
         }
@@ -1858,6 +2064,7 @@ mod tests {
                 since: at(T0),
                 attempt: core::num::NonZeroU32::MIN,
                 unread_kicks: UnreadKicks::NONE,
+                hangs: Hangs::NONE,
             },
         ))
     }
@@ -1949,7 +2156,7 @@ mod tests {
                 generation: lease.generation,
                 halted: false,
                 capacity: AgentCapacity::try_from(10_u32).unwrap(),
-                script_api: 1,
+                runs: scripts(1),
                 phase: ViewPhase::Listed(vec![LatestReport {
                     agent: agent(1),
                     generation: lease.generation,
@@ -2066,7 +2273,7 @@ mod tests {
             Some(LiveStream {
                 connected_at: at(T0),
                 last_seen: at("2027-01-15T08:00:05Z"),
-                script_api: 1,
+                runs: scripts(1),
             })
         );
         assert_eq!(
@@ -2576,7 +2783,7 @@ mod tests {
         SessionAnswer {
             number: NonZeroU64::new(number).unwrap(),
             bot,
-            outcome: SessionOutcome::Grant(online_session(token)),
+            outcome: SessionOutcome::Grant(online_session(token).into()),
         }
     }
 
@@ -2678,7 +2885,9 @@ mod tests {
         };
         assert_eq!(sent.id.get().get(), 7, "the agent's own number");
         assert_eq!(sent.bot_id, bot(1));
-        let SessionCredentials::Online { access_token, .. } = sent.credentials else {
+        let GrantedSession::Java(SessionCredentials::Online { access_token, .. }) =
+            sent.credentials
+        else {
             panic!("an online session");
         };
         assert_eq!(
@@ -2988,13 +3197,21 @@ mod tests {
         registry: &AgentRegistry,
         script_api: u32,
     ) -> (Lease, mpsc::Receiver<wire::ServerMessage>) {
+        live_running(registry, scripts(script_api))
+    }
+
+    /// The same for a stream whose hello says its agent `runs` that much.
+    fn live_running(
+        registry: &AgentRegistry,
+        runs: Runs,
+    ) -> (Lease, mpsc::Receiver<wire::ServerMessage>) {
         let lease = registry.claim(&admitted(1)).unwrap();
         let (queue, mut queued) = mpsc::channel(8);
         registry
             .activate(
                 &lease,
                 Activation {
-                    script_api,
+                    runs,
                     ..activation(queue, Vec::new())
                 },
             )
@@ -3004,11 +3221,11 @@ mod tests {
     }
 
     #[test]
-    fn the_newest_live_level_is_the_highest_a_live_stream_runs_and_none_without_one() {
+    fn what_the_live_agents_run_is_what_each_welcomed_streams_hello_said() {
         let (registry, _) = registry();
-        assert_eq!(LiveAgents::newest_script_api(&registry), None);
+        assert_eq!(LiveAgents::live_runs(&registry), []);
         let (old, _old_queue) = live_at(&registry, 0);
-        assert_eq!(LiveAgents::newest_script_api(&registry), Some(0));
+        assert_eq!(LiveAgents::live_runs(&registry), [scripts(0)]);
 
         let claimed = registry
             .claim(&Admitted {
@@ -3016,23 +3233,33 @@ mod tests {
                 ..admitted(2)
             })
             .unwrap();
-        assert_eq!(LiveAgents::newest_script_api(&registry), Some(0));
+        assert_eq!(
+            LiveAgents::live_runs(&registry),
+            [scripts(0)],
+            "a hello isn't a welcome yet"
+        );
+        let newer = Runs {
+            script_api: 1,
+            translator: true,
+        };
         let (queue, _newer_queue) = mpsc::channel(8);
         registry
             .activate(
                 &claimed,
                 Activation {
-                    script_api: 1,
+                    runs: newer,
                     ..activation(queue, Vec::new())
                 },
             )
             .unwrap();
-        assert_eq!(LiveAgents::newest_script_api(&registry), Some(1));
+        let mut both = LiveAgents::live_runs(&registry);
+        both.sort_by_key(|runs| runs.script_api);
+        assert_eq!(both, [scripts(0), newer]);
 
         drop(claimed);
-        assert_eq!(LiveAgents::newest_script_api(&registry), Some(0));
+        assert_eq!(LiveAgents::live_runs(&registry), [scripts(0)]);
         drop(old);
-        assert_eq!(LiveAgents::newest_script_api(&registry), None);
+        assert_eq!(LiveAgents::live_runs(&registry), []);
     }
 
     /// No scripted mode reaches an agent below its level on any path, from
@@ -3089,11 +3316,8 @@ mod tests {
         assert_eq!(scripted, Ok(()));
         assert!(queued.try_recv().is_ok());
         assert_eq!(
-            registry
-                .placement_view()
-                .first()
-                .map(|view| view.script_api),
-            Some(1)
+            registry.placement_view().first().map(|view| view.runs),
+            Some(scripts(1))
         );
         drop(lease);
         let (_lease, mut older) = live_at(&registry, 0);
@@ -3122,6 +3346,175 @@ mod tests {
         assert!(level_2.try_recv().is_err());
         assert_eq!(sent, Ok(()));
         assert!(level_3.try_recv().is_ok());
+    }
+
+    /// Bot `n` of a Bedrock account, on a step mode.
+    fn bedrock_spec(n: u8) -> BotSpec {
+        BotSpec {
+            account: fleet_core::bot::BotAccount::Bedrock(
+                fleet_core::id::AccountId::new_v7(at(T0), [n; 10]).unwrap(),
+            ),
+            mode: fleet_core::mode::ModeDefinition::afk(),
+            ..scripted_spec(n)
+        }
+    }
+
+    /// Bot `n` of a Java account, on a step mode.
+    fn java_spec(n: u8) -> BotSpec {
+        BotSpec {
+            mode: fleet_core::mode::ModeDefinition::afk(),
+            ..scripted_spec(n)
+        }
+    }
+
+    /// A Bedrock account's login, for the bot `bot`.
+    fn bedrock_grant(number: u64, bot: BotId) -> SessionAnswer {
+        let login = fleet_core::mc::BedrockLogin {
+            token: "token-of-bedrock".parse().unwrap(),
+            key: fleet_core::mc::LoginKey::try_from([0x5A; 48].as_slice()).unwrap(),
+            device_id: fleet_core::mc::DeviceId::try_from(uuid::Uuid::from_u128(
+                0x0123_4567_89ab_4def_8123_4567_89ab_cdef,
+            ))
+            .unwrap(),
+            gamertag: None,
+            expires_at: at("2027-01-16T08:00:00Z"),
+        };
+        SessionAnswer {
+            outcome: SessionOutcome::Grant(login.into()),
+            ..denial(number, bot, false)
+        }
+    }
+
+    /// One bot's spec, as each message carries it.
+    fn assigning(specs: Vec<BotSpec>) -> Vec<Assignment> {
+        specs
+            .into_iter()
+            .map(|spec| Assignment {
+                spec,
+                restore: None,
+            })
+            .collect()
+    }
+
+    /// The ways a bot's account reaches a stream, each sent for bot 1 of
+    /// `spec` beside a Java bot 2, with `grant` as its session: the welcome's
+    /// full reconcile, an assignment, a changed spec and the grant.
+    fn on_every_path(
+        registry: &AgentRegistry,
+        lease: &Lease,
+        spec: &BotSpec,
+        grant: SessionAnswer,
+    ) -> [Result<(), SendError>; 4] {
+        let generation = lease.generation;
+        let full = registry.settle(
+            agent(1),
+            generation,
+            Vec::new(),
+            ServerMessage::Reconcile(assigning(vec![java_spec(2), spec.clone()])),
+        );
+        if full.is_err() {
+            settle(registry, lease, &[]);
+        }
+        let assigned = registry.hold_and_send(
+            agent(1),
+            generation,
+            bot(1),
+            entry(Hold::Assigned, None),
+            assigning(vec![spec.clone()])
+                .pop()
+                .map(ServerMessage::Assign),
+        );
+        let changed = registry.send(agent(1), ServerMessage::Update(spec.clone()));
+        // Held without a message, so the grant is refused for its account
+        // alone.
+        registry
+            .hold_and_send(
+                agent(1),
+                generation,
+                bot(1),
+                entry(Hold::Assigned, None),
+                None,
+            )
+            .unwrap();
+        let granted = match registry.answer_session(agent(1), generation, grant) {
+            Ok(()) => Ok(()),
+            Err(AnswerRefused::Unsendable) => Err(SendError::NoTranslator),
+            Err(other) => panic!("{other:?}"),
+        };
+        [full, assigned, changed, granted]
+    }
+
+    /// What `queued` holds, by kind.
+    fn kinds(queued: &mut mpsc::Receiver<wire::ServerMessage>) -> Vec<&'static str> {
+        core::iter::from_fn(|| queued.try_recv().ok())
+            .map(|message| match ServerMessage::try_from(message).unwrap() {
+                ServerMessage::Reconcile(assignments) if assignments.is_empty() => "empty",
+                ServerMessage::Reconcile(_) => "reconcile",
+                ServerMessage::Assign(_) => "assign",
+                ServerMessage::Update(_) => "update",
+                ServerMessage::SessionGrant(_) => "grant",
+                _ => "another",
+            })
+            .collect()
+    }
+
+    /// The second fence of a Bedrock account (ADR-0071): the placement never
+    /// plans such a send, and an agent without a translator would end its
+    /// stream at it.
+    #[test]
+    fn a_bedrock_bot_never_goes_to_a_stream_without_a_translator() {
+        let (registry, _) = registry();
+        // Whatever script API level it runs.
+        let (lease, mut queued) = live_at(&registry, u32::MAX);
+
+        let sent = on_every_path(
+            &registry,
+            &lease,
+            &bedrock_spec(1),
+            bedrock_grant(1, bot(1)),
+        );
+
+        assert_eq!(sent, [Err(SendError::NoTranslator); 4]);
+        assert_eq!(kinds(&mut queued), ["empty"], "nothing but the test's own");
+    }
+
+    #[test]
+    fn a_java_bot_goes_to_a_stream_without_a_translator_on_every_path() {
+        let (registry, _) = registry();
+        let (lease, mut queued) = live_at(&registry, 0);
+
+        let sent = on_every_path(&registry, &lease, &java_spec(1), grant(1, bot(1), "java"));
+
+        assert_eq!(sent, [Ok(()); 4]);
+        assert_eq!(
+            kinds(&mut queued),
+            ["reconcile", "assign", "update", "grant"]
+        );
+    }
+
+    #[test]
+    fn a_stream_with_a_translator_gets_the_bedrock_bot_on_every_path() {
+        let (registry, _) = registry();
+        let (lease, mut queued) = live_running(
+            &registry,
+            Runs {
+                script_api: 0,
+                translator: true,
+            },
+        );
+
+        let sent = on_every_path(
+            &registry,
+            &lease,
+            &bedrock_spec(1),
+            bedrock_grant(1, bot(1)),
+        );
+
+        assert_eq!(sent, [Ok(()); 4]);
+        assert_eq!(
+            kinds(&mut queued),
+            ["reconcile", "assign", "update", "grant"]
+        );
     }
 
     #[test]
@@ -3961,7 +4354,7 @@ mod tests {
             .activate(
                 &lease,
                 Activation {
-                    script_api,
+                    runs: scripts(script_api),
                     ..activation(queue, Vec::new())
                 },
             )

@@ -4,13 +4,15 @@
 //! decides whether the bot retries, stops for good, or pauses because a human
 //! logged in (ADR-0008 §5, §6 and §9; ADR-0010). Kick reasons are classified by
 //! their translation key, never by their text: the text depends on the server's
-//! language and plugins. The session server's answers to a join come from the
+//! language and plugins. Which key of a text is the kick's is the adapter's to
+//! say, by one rule (ADR-0066): the one at its root, or the only one a proxy's
+//! sentence was put around. The session server's answers to a join come from the
 //! account's `join()` hook and are split by what they mean for the account
 //! (ADR-0011).
 //!
-//! Some proxies report a duplicate login as plain text. A bot's
-//! [`ConflictTexts`] list those texts, and [`ConflictTexts::classify`] applies
-//! them on top of [`DisconnectReason::classify`] (ADR-0013).
+//! A proxy or a plugin can report a duplicate login in words of its own. A
+//! bot's [`ConflictTexts`] list those texts, and [`ConflictTexts::classify`]
+//! applies them on top of [`DisconnectReason::classify`] (ADR-0013).
 
 use std::collections::BTreeSet;
 
@@ -55,7 +57,8 @@ impl Kick {
     pub const MAX_MESSAGE_LEN: usize = 1024;
 
     /// Returns the translation key, if the reason had a valid one. A plain text
-    /// reason (a custom kick message, or one from a plugin) has none.
+    /// reason (a custom kick message, one from a plugin, or a proxy's own
+    /// refusal) has none.
     #[must_use]
     pub const fn key(&self) -> Option<&TranslationKey> {
         self.key.as_ref()
@@ -152,7 +155,8 @@ pub enum DisconnectReason {
     /// No game tick for the watchdog timeout: the session hung.
     WatchdogTimeout,
     /// No packet from the server for the liveness timeout: the server froze or
-    /// the link died.
+    /// the link died. Also a server that kept the bot in no world for the
+    /// watchdog timeout, whatever else it sent.
     LivenessTimeout,
     /// The bot died and couldn't be respawned: the runtime's respawn calls
     /// kept failing, so the session ends and the bot respawns when it joins
@@ -177,6 +181,9 @@ pub enum DisconnectClass {
     },
     /// The Minecraft session isn't valid.
     AuthInvalid,
+    /// The session hung. Worth retrying after a backoff, but not for ever
+    /// ([`Hangs`](crate::bot::Hangs)).
+    Hung,
     /// A kick that couldn't be read: it may heal, or it may be someone who
     /// logged in to the account. Worth a few retries, each after a long wait
     /// ([`UnreadKicks`](crate::bot::UnreadKicks), ADR-0062).
@@ -224,8 +231,11 @@ impl DisconnectReason {
     /// (plain text, or a key this version doesn't know) is transient. A
     /// rejected session is [`DisconnectClass::AuthInvalid`], and an account
     /// the session server restricts is permanent. A kick that couldn't be
-    /// read is a class of its own. Every other reason is transient, including
-    /// a session server that couldn't confirm the join.
+    /// read is a class of its own, and so is a session that hung
+    /// ([`WatchdogTimeout`](Self::WatchdogTimeout)). Every other reason is
+    /// transient, including a session server that couldn't confirm the join,
+    /// and a server that went silent ([`LivenessTimeout`](Self::LivenessTimeout)):
+    /// that says nothing about the bot's own session.
     #[must_use]
     pub fn classify(&self) -> DisconnectClass {
         match self {
@@ -241,11 +251,11 @@ impl DisconnectReason {
                 },
             },
             Self::KickUnread => DisconnectClass::KickUnread,
+            Self::WatchdogTimeout => DisconnectClass::Hung,
             Self::ConnectionClosed
             | Self::ConnectFailed { .. }
             | Self::SessionServerFailed { .. }
             | Self::SessionCrashed
-            | Self::WatchdogTimeout
             | Self::LivenessTimeout
             | Self::RespawnFailed => DisconnectClass::Transient,
         }
@@ -297,9 +307,9 @@ pub enum ConflictTextsError {
 /// the bot's account (Plan.md P4.1; ADR-0010, ADR-0013).
 ///
 /// Vanilla servers send a duplicate login with its translation key, which
-/// [`DisconnectReason::classify`] knows. Some proxies kick with plain text
-/// instead (`BungeeCord` and Waterfall in online mode probably do), so a bot's
-/// spec can list those texts. [`ConflictTexts::classify`] then compares a
+/// [`DisconnectReason::classify`] knows, behind a proxy's sentence too
+/// (ADR-0066). A network can word one itself instead, so a bot's spec can list
+/// those texts. [`ConflictTexts::classify`] then compares a
 /// kick's sanitized message against them, exactly and case-sensitively, but
 /// only when [`DisconnectReason::classify`] calls the kick transient: a key
 /// that means something else always wins.
@@ -599,7 +609,7 @@ mod tests {
         DisconnectClass::Transient
     )]
     #[case::session_crashed(DisconnectReason::SessionCrashed, DisconnectClass::Transient)]
-    #[case::watchdog_timeout(DisconnectReason::WatchdogTimeout, DisconnectClass::Transient)]
+    #[case::watchdog_timeout(DisconnectReason::WatchdogTimeout, DisconnectClass::Hung)]
     #[case::liveness_timeout(DisconnectReason::LivenessTimeout, DisconnectClass::Transient)]
     #[case::respawn_failed(DisconnectReason::RespawnFailed, DisconnectClass::Transient)]
     #[case::kick_unread(DisconnectReason::KickUnread, DisconnectClass::KickUnread)]

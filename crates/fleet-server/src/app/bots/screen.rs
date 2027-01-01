@@ -104,7 +104,7 @@ impl BotService {
         let too_old = self
             .live
             .live(agent)
-            .is_none_or(|stream| !ScriptApiLevel::V2.runs_on(stream.script_api));
+            .is_none_or(|stream| !ScriptApiLevel::V2.runs_on(stream.runs.script_api));
         if too_old {
             return Ok(BotSight::AgentTooOld);
         }

@@ -20,6 +20,7 @@ use azalea::entity::inventory::Inventory;
 use azalea::entity::{LocalEntity, PlayerAbilities};
 use azalea::inventory::Menu;
 use azalea::inventory::operations::ClickType;
+use azalea::local_player::WorldHolder;
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent, process_packet};
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::ConnectionProtocol;
@@ -32,8 +33,8 @@ use azalea::protocol::packets::game::{
     ClientboundAwardStats, ClientboundContainerClose, ClientboundContainerSetContent,
     ClientboundContainerSetSlot, ClientboundGamePacket, ClientboundMerchantOffers,
     ClientboundOpenScreen, ClientboundOpenSignEditor, ClientboundSetCursorItem,
-    ClientboundSetPlayerInventory, ClientboundSetPlayerTeam, ServerboundContainerClick,
-    ServerboundGamePacket, c_set_player_team,
+    ClientboundSetPlayerInventory, ClientboundSetPlayerTeam, ClientboundStartConfiguration,
+    ServerboundContainerClick, ServerboundGamePacket, c_set_player_team,
 };
 use azalea::protocol::simdnbt::Mutf8String;
 use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
@@ -42,7 +43,7 @@ use azalea::registry::holder::Registries;
 use azalea::registry::item::{ItemStack, components};
 use azalea::world::{WorldName, Worlds};
 use azalea::{BlockPos, Event};
-use fleet_core::mc::{MenuCommand, MenuError, MenuView, SessionEvent};
+use fleet_core::mc::{MenuCommand, MenuError, MenuView, SessionError, SessionEvent};
 use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_core::script::menu::{
     ButtonPress, Click, ClickFate, ClickKind, ClickResult, MenuAction, MenuRefusal, PerTick,
@@ -52,8 +53,8 @@ use fleet_core::script::{Input, Key, MouseButton};
 use fleet_testkit::stopwatch::ManualStopwatch;
 use rstest::rstest;
 
-use super::MenuPlugin;
 use super::send::perform;
+use super::{MenuPlugin, Menus};
 use crate::events::{EventSink, LivenessStamps, McEvents, bridge};
 use crate::script::{Held, ScriptPlugin};
 use crate::testing::{Written, mark, sent, sent_with};
@@ -476,6 +477,39 @@ fn a_slot_of_the_bots_inventory_shows_in_window_0_and_in_the_open_screen(
             .map(|item| item.count().get()),
         Some(4)
     );
+}
+
+/// A Paper server tells the bot's armor and offhand in window 0 while a
+/// screen of its own is open, and says nothing of them after the close
+/// (`tests/minecraft/screens.rs`): what a script reads is what it said last.
+#[rstest]
+#[case::helmet(5)]
+#[case::chestplate(6)]
+#[case::leggings(7)]
+#[case::boots(8)]
+#[case::offhand(45)]
+fn what_the_bot_wears_reaches_a_script_when_it_changed_behind_a_screen(#[case] slot: u16) {
+    let mut scene = Scene::new();
+    let mut worn = window_0(&bots_slots());
+    worn[usize::from(slot)] = ItemStack::new(ItemKind::Elytra, 1);
+    scene.content(0, 1, worn, ItemStack::Empty);
+    let chest = scene.chest();
+    scene.events();
+
+    scene.slot(0, 2, slot, ItemStack::new(ItemKind::Torch, 3));
+    let open = scene.view();
+    let told = scene.events();
+    scene.closes();
+
+    let holds = |view: &MenuView| {
+        let item = view.inventory.slot(slot)?.item()?.clone();
+        Some((item.id().as_str().to_owned(), item.count().get()))
+    };
+    let torches = Some(("minecraft:torch".to_owned(), 3));
+    assert_eq!(holds(&open), torches, "while the chest is open");
+    assert_eq!(holds(&scene.view()), torches, "after its close");
+    assert_eq!(open.screen, Some(chest), "the chest shows neither");
+    assert_eq!(told, [], "and nothing of it is an update");
 }
 
 #[test]
@@ -1252,7 +1286,7 @@ fn sidebar_line() -> ClientboundGamePacket {
 
 /// `packet` with a text azalea can't read.
 fn unread(packet: &ClientboundGamePacket) -> Vec<u8> {
-    sent_with(packet, &Written::DarkShadow.nbt())
+    sent_with(packet, &Written::Sprite.nbt())
 }
 
 /// `packet` with the text it can.
@@ -1276,7 +1310,6 @@ const UNSURE: Result<(), MenuError> = Err(MenuError::Refused(MenuRefusal::Screen
 /// refused as ever, by what changed.
 #[rstest]
 #[case::read(Written::Plain, Err(MenuError::Refused(MenuRefusal::ContentChanged)))]
-#[case::a_dark_shadow(Written::DarkShadow, UNSURE)]
 #[case::an_icon(Written::Sprite, UNSURE)]
 #[case::a_players_head(Written::Head, UNSURE)]
 fn a_click_on_the_page_before_one_azalea_couldnt_read_is_refused(
@@ -1297,11 +1330,11 @@ fn a_click_on_the_page_before_one_azalea_couldnt_read_is_refused(
 /// The pin the guard above stands on: azalea still drops such a page, and
 /// the bot is still shown the one before.
 ///
-/// Red at the azalea commit `events::pins` names: the pin's bump to it then
+/// Red at an azalea commit that reads such a text: the pin's bump to it then
 /// takes the text out here and above, and keeps the guard.
 #[rstest]
 fn azalea_still_shows_the_page_before_when_it_cant_read_the_next(
-    #[values(Written::DarkShadow, Written::Sprite, Written::Head)] text: Written,
+    #[values(Written::Sprite, Written::Head)] text: Written,
 ) {
     let mut scene = Scene::new();
     scene.chest();
@@ -1314,9 +1347,34 @@ fn azalea_still_shows_the_page_before_when_it_cant_read_the_next(
     );
 }
 
+/// A page whose text has a dark shadow is read since the pinned commit
+/// (ADR-0064): the bot is shown it, and a click on it goes out.
+#[test]
+fn a_page_with_a_dark_shadow_is_shown_and_a_click_on_it_goes_out() {
+    let mut scene = Scene::new();
+    scene.chest();
+    scene.sent();
+
+    scene.frame([sent_with(
+        &next_page(ItemKind::Dirt),
+        &Written::DarkShadow.nbt(),
+    )]);
+    let shown = scene.screen();
+    let clicked = scene.click(&shown, ClickKind::Left, 0);
+
+    assert_eq!(item_id(&shown, 0).as_deref(), Some("minecraft:dirt"));
+    assert_eq!(clicked, Ok(()));
+    let sent = scene.sent();
+    let ServerboundGamePacket::ContainerClick(click) = click_and_barrier(&sent) else {
+        panic!("not a click: {sent:?}");
+    };
+    assert_eq!((click.container_id, click.state_id), (CHEST, 2));
+}
+
 /// The user's case, measured on a server with a sidebar: 896 teams azalea
-/// couldn't read in 180 seconds, with a screen open. Not one of them is
-/// about the screen, so a click goes out all the while.
+/// couldn't read in 180 seconds, with a screen open. Those were dark shadows,
+/// which it reads now (ADR-0064); an icon in a line is lost the same way.
+/// Not one of them is about the screen, so a click goes out all the while.
 #[test]
 fn a_sidebar_azalea_cant_read_never_keeps_a_click_from_going_out() {
     const TEAMS: u32 = 896;
@@ -2729,6 +2787,46 @@ fn a_screen_that_ends_mid_batch_ends_it_with_its_barrier(#[case] ends: fn(&mut S
     );
 }
 
+/// A batch that ends in the very frame in which the server starts to
+/// configure the bot anew: its barrier is a game packet, and the bot isn't in
+/// the game any more, so it stays here (Plan.md P18.33).
+#[test]
+fn a_batch_that_ends_as_a_configuration_starts_sends_no_barrier() {
+    let mut scene = Scene::new();
+    let bot = scene.bot;
+    // azalea's handler leaves the world the bot was in.
+    let overworld = WorldName::new("minecraft:overworld");
+    let world = scene.app.world().resource::<Worlds>().get(&overworld);
+    let world = WorldHolder::new(bot, world.unwrap());
+    scene.app.world_mut().entity_mut(bot).insert(world);
+    let screen = full_inventory(&mut scene);
+    batch(&mut scene, &screen, 54, Some(10)).unwrap();
+    scene.sent();
+
+    scene
+        .app
+        .world_mut()
+        .write_message(azalea::packet::game::DeathEvent {
+            entity: bot,
+            packet: None,
+        });
+    scene.frame([sent(&ClientboundGamePacket::StartConfiguration(
+        ClientboundStartConfiguration,
+    ))]);
+
+    let after = scene.app.world().entity(bot);
+    assert!(!after.contains::<InGameState>());
+    assert!(after.get::<Menus>().unwrap().batch.is_none(), "it ended");
+    let sent = scene.sent();
+    assert!(
+        matches!(
+            sent.as_slice(),
+            [ServerboundGamePacket::ConfigurationAcknowledged(_)]
+        ),
+        "azalea's own answer alone: {sent:?}"
+    );
+}
+
 /// S5: the bot's own close ends a batch spread over ticks: its barrier goes
 /// out first, then the close and the close's barrier, so the replies count
 /// in the order the gate counted them.
@@ -2935,6 +3033,53 @@ fn a_sign_editor_is_reported_and_answered_once_through_the_desk() {
     assert_eq!(update.slot, SignTextSlot::Back);
     assert_eq!(update.lines, ["1500", "", "", ""]);
     assert_eq!(scene.view().sign, None);
+}
+
+/// Outside the game state nothing of a screen goes out, whatever the bot
+/// still has open (Plan.md P18.33). azalea takes the bot's inventory away
+/// together with the state; this one keeps it, so that the state alone
+/// decides.
+#[rstest]
+#[case::a_click(MenuKind::Generic9x3, |scene: &mut Scene| {
+    let screen = scene.screen();
+    let click = Click::on(&screen, ClickKind::Left, 0).unwrap();
+    MenuCommand::Act(MenuAction::Click(click))
+})]
+#[case::an_items_name(MenuKind::Anvil, |scene: &mut Scene| {
+    let name = "Sword".parse::<fleet_core::chat::ChatMessage>().unwrap();
+    let name = Rename::on(&scene.screen(), (&name).try_into().unwrap()).unwrap();
+    MenuCommand::Act(MenuAction::Rename(name))
+})]
+#[case::a_close(MenuKind::Generic9x3, |scene: &mut Scene| MenuCommand::Close(scene.screen().id()))]
+#[case::a_signs_text(MenuKind::Generic9x3, |scene: &mut Scene| {
+    sign_editor(scene, true);
+    MenuCommand::AnswerSign {
+        editor: scene.view().sign.unwrap(),
+        answer: SignAnswer::Write(price()),
+    }
+})]
+#[case::the_own_inventory(MenuKind::Generic9x3, |scene: &mut Scene| {
+    scene.closes();
+    MenuCommand::OpenInventory
+})]
+fn outside_the_game_state_nothing_of_a_screen_goes_out(
+    #[case] kind: MenuKind,
+    #[case] command: fn(&mut Scene) -> MenuCommand,
+) {
+    let mut scene = Scene::new();
+    scene.opens(CHEST, kind, "Chest");
+    let command = command(&mut scene);
+    let before = scene.view();
+    scene.sent();
+    let bot = scene.bot;
+    let world = scene.app.world_mut();
+    world.entity_mut(bot).remove::<InGameState>();
+
+    let refused = scene.command(command);
+
+    assert_eq!(refused, Err(MenuError::Session(SessionError::NotInWorld)));
+    assert_eq!(scene.sent(), []);
+    assert_eq!(scene.view(), before, "and nothing of it is done here");
 }
 
 /// The bytes of the sign at (3, 64, -2), a packed position.

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO bots\n             (id, account_id, server_address, mode_id, desired_state, agent_id, last_state, last_state_at)\n         VALUES (?1, ?2, 'mc.example.com', ?3, 'running', ?4, 'online', ?5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "4647d83c98f93c3ef75d2ca2a097fe03006777a28db373dcca93f63e700e1181"
+}

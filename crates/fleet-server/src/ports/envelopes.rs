@@ -3,9 +3,11 @@
 //! and `vault rotate-key`.
 //!
 //! Two tables hold envelopes: `user_mfa` a TOTP secret per user, bound to
-//! the user's ID, and `mc_accounts` a Microsoft refresh token per Microsoft
-//! account, bound to the account's ID. A [`SealedRecord`] names one such row,
-//! and so the table, the purpose and the record the envelope's AAD binds.
+//! the user's ID, and `mc_accounts` one secret per Microsoft account, bound
+//! to the account's ID: a refresh token for one that plays Java, a sign-in
+//! for one that plays Bedrock (ADR-0074). A [`SealedRecord`] names one such
+//! row, and so the table, the purpose and the record the envelope's AAD
+//! binds.
 //!
 //! The writes are what a rotation needs, inside its one transaction: a swap
 //! that replaces an envelope only while the row still holds the one the
@@ -27,8 +29,10 @@ use super::vault::VaultPurpose;
 pub enum SealedRecord {
     /// A user's TOTP secret, in `user_mfa`.
     TotpSecret(UserId),
-    /// A Microsoft account's refresh token, in `mc_accounts`.
+    /// A Java account's Microsoft refresh token, in `mc_accounts`.
     RefreshToken(AccountId),
+    /// What signs a Bedrock account in again, in `mc_accounts`.
+    BedrockSignIn(AccountId),
 }
 
 impl SealedRecord {
@@ -38,6 +42,7 @@ impl SealedRecord {
         match self {
             Self::TotpSecret(_) => VaultPurpose::TotpSecret,
             Self::RefreshToken(_) => VaultPurpose::MsRefreshToken,
+            Self::BedrockSignIn(_) => VaultPurpose::MsBedrockSignIn,
         }
     }
 
@@ -47,7 +52,7 @@ impl SealedRecord {
     pub fn record(self) -> Uuid {
         match self {
             Self::TotpSecret(user) => user.into(),
-            Self::RefreshToken(account) => account.into(),
+            Self::RefreshToken(account) | Self::BedrockSignIn(account) => account.into(),
         }
     }
 
@@ -56,7 +61,7 @@ impl SealedRecord {
     pub const fn table(self) -> &'static str {
         match self {
             Self::TotpSecret(_) => "user_mfa",
-            Self::RefreshToken(_) => "mc_accounts",
+            Self::RefreshToken(_) | Self::BedrockSignIn(_) => "mc_accounts",
         }
     }
 
@@ -65,7 +70,9 @@ impl SealedRecord {
     pub const fn audit_target(self) -> AuditTarget {
         match self {
             Self::TotpSecret(user) => AuditTarget::User(user),
-            Self::RefreshToken(account) => AuditTarget::Account(account),
+            Self::RefreshToken(account) | Self::BedrockSignIn(account) => {
+                AuditTarget::Account(account)
+            }
         }
     }
 }
@@ -101,11 +108,12 @@ impl fmt::Debug for SealedEnvelope {
 #[async_trait]
 pub trait EnvelopeReads: Send + Sync + fmt::Debug {
     /// Every stored envelope: each user's TOTP secret and each Microsoft
-    /// account's refresh token. Offline accounts hold none.
+    /// account's refresh token or Bedrock sign-in. Offline accounts hold
+    /// none.
     ///
     /// # Errors
     /// [`StoreError`], including [`StoreError::Corrupt`] for a row whose ID
-    /// doesn't read back.
+    /// or edition doesn't read back.
     async fn all(&self) -> Result<Vec<SealedEnvelope>, StoreError>;
 }
 
@@ -113,7 +121,8 @@ pub trait EnvelopeReads: Send + Sync + fmt::Debug {
 #[async_trait]
 pub trait EnvelopeWrites: Send {
     /// Replaces `record`'s envelope `old` with `new`, but only while the row
-    /// still holds `old`. Whether it changed a row: `false` means the row
+    /// still holds `old`, and an account's only while it plays the edition
+    /// `record` is of. Whether it changed a row: `false` means the row
     /// changed or went away since `old` was read.
     ///
     /// # Errors
@@ -166,6 +175,12 @@ mod tests {
     #[case::refresh_token(
         SealedRecord::RefreshToken(account()),
         VaultPurpose::MsRefreshToken,
+        "mc_accounts",
+        AuditTarget::Account(account())
+    )]
+    #[case::bedrock_sign_in(
+        SealedRecord::BedrockSignIn(account()),
+        VaultPurpose::MsBedrockSignIn,
         "mc_accounts",
         AuditTarget::Account(account())
     )]

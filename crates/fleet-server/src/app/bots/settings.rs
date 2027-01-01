@@ -110,7 +110,7 @@ impl BotService {
         // it by the reconciler at its next hello (ADR-0036, D13).
         if let (Some(needs), Some(agent)) = (stored.definition.script_api(), bot.agent)
             && let Some(stream) = self.live.live(agent)
-            && !needs.runs_on(stream.script_api)
+            && !needs.runs_on(stream.runs.script_api)
         {
             debug!(user_id = %by.actor.id, bot_id = %id, agent_id = %agent, "a scripted mode was refused: the bot's agent runs an older script API");
             return Err(BotWriteError::AgentTooOld);

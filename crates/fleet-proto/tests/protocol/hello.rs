@@ -25,6 +25,7 @@ fn hello() -> wire::Hello {
         running: Vec::new(),
         script_api: 1,
         facts: 1,
+        translator: false,
     }
 }
 
@@ -45,6 +46,15 @@ fn a_hello_of_this_version_is_read() {
     assert_eq!(read.name.as_str(), "agent-1");
     assert_eq!(read.protocol_version, PROTOCOL_VERSION);
     assert_eq!(u32::from(read.capacity), 50);
+}
+
+#[rstest]
+#[case::with_one(true)]
+#[case::without_one(false)]
+fn a_hello_says_whether_the_agent_has_a_translator(#[case] translator: bool) {
+    let read = read_hello(with_hello(|hello| hello.translator = translator)).unwrap();
+
+    assert_eq!(read.translator, translator);
 }
 
 #[test]

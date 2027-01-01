@@ -12,10 +12,15 @@
 //!   mode's [`Guards`]; what it lets go of by itself is a [`LetGo`]. Its
 //!   [`MenuCommand`]s act in a screen or a sign editor, each decided on the
 //!   host thread at the moment of sending ([`MenuError`]), and an
-//!   observation's [`MenuView`] shows the inventory and the screen.
+//!   observation's [`MenuView`] shows the inventory and the screen. Two
+//!   looks are for a page that's open: the bot's live facts
+//!   ([`SessionHandle::facts`]) and the server's sidebar
+//!   ([`SessionHandle::sidebar`]).
 //! - [`SessionCredentials`] carry the Minecraft access token as a secret. A
 //!   [`SessionCredentialProvider`] hands them out for each connection
-//!   attempt.
+//!   attempt. A Bedrock account's login is a [`BedrockLogin`], which no
+//!   connector takes: what the server grants is one or the other, a
+//!   [`GrantedSession`] (ADR-0067).
 //!
 //! fleet-mc implements the ports with azalea, on one host thread per session
 //! (ADR-0008 §2), and fleet-testkit with a scriptable fake. Every future they
@@ -63,6 +68,7 @@
 //! }
 //! ```
 
+mod bedrock;
 mod connector;
 mod credentials;
 mod event;
@@ -71,12 +77,16 @@ mod menu;
 mod observe;
 mod session;
 
+pub use bedrock::{
+    BedrockLogin, DeviceId, LoginKey, LoginKeyError, MultiplayerToken, MultiplayerTokenError,
+    NilDeviceIdError,
+};
 pub use connector::{ConnectError, ConnectParams, MinecraftConnector};
 pub use credentials::{
-    CredentialError, SessionCredentialProvider, SessionCredentials, SessionRequest,
+    CredentialError, GrantedSession, SessionCredentialProvider, SessionCredentials, SessionRequest,
 };
 pub use event::{SessionEvent, SessionEvents};
 pub use liveness::Liveness;
 pub use menu::{MenuCommand, MenuError, MenuView};
-pub use observe::{Guards, LetGo, Observation};
+pub use observe::{Game, Guards, LetGo, Observation};
 pub use session::{SessionError, SessionHandle};

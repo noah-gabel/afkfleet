@@ -1,0 +1,29 @@
+[package]
+name = "fleet-textures"
+description = "What a Minecraft client jar on this PC gives the live view: checks the jar, reads its block models and textures within bounds, and writes what the renderer draws as bytes. Opens no file and no connection."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Only for a fuzz target: `JarIdentity::made_up`, the one way to have a jar read that isn't
+# Mojang's (ADR-0077, T1). No production crate may enable it.
+fuzzing = []
+
+[dependencies]
+flate2.workspace = true
+png.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+proptest = { workspace = true, features = ["std"] }
+rstest.workspace = true

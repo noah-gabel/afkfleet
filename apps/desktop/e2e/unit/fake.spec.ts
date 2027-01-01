@@ -3,14 +3,17 @@
 import { readFileSync } from "node:fs";
 
 import type { AuditPage } from "@afkfleet/ui/generated/AuditPage";
+import type { BotFacts } from "@afkfleet/ui/generated/BotFacts";
 import type { BotPage } from "@afkfleet/ui/generated/BotPage";
 import type { ChatPage } from "@afkfleet/ui/generated/ChatPage";
 import type { ModePage } from "@afkfleet/ui/generated/ModePage";
 import type { ModeResponse } from "@afkfleet/ui/generated/ModeResponse";
 import type { ServerSettingsResponse } from "@afkfleet/ui/generated/ServerSettingsResponse";
+import type { WatchResponse } from "@afkfleet/ui/generated/WatchResponse";
 import { expect, test } from "@playwright/test";
 
 import { ADMIN, COMMANDS, FakeBackend, MEMBER, NEW_USER, OWNER, PASSWORD } from "../fake/backend";
+import { CONTAINER_OPENS, IN_A_WORLD } from "../fake/facts";
 
 /** The built-in `farm` mode, as the server seeds it. */
 const FARM = "01a14202-2800-7000-8000-000000000002";
@@ -856,4 +859,85 @@ test("the suggestions leave out whoever can't be given a grant, as the server do
   expect(
     names(backend.handle("grant_candidates", { id: account, q: NEW_USER.toUpperCase() })),
   ).toEqual([NEW_USER]);
+});
+
+/** A fake with the Owner's AfkBot1, in a world, and `username` signed in. */
+function inAWorld(username: string, level: "view" | "control" = "view") {
+  const backend = new FakeBackend();
+  const account = backend.addAccount(OWNER);
+  backend.share(account, MEMBER, level);
+  backend.addAccount(OWNER);
+  backend.setBot("AfkBot1", { live: IN_A_WORLD });
+  backend.handle("login", { request: { username, password: PASSWORD } });
+  backend.handle("login_mfa", { code: backend.code(username) });
+  return {
+    backend,
+    id: backend.bot("AfkBot1").id,
+    watch: (...bots: [string, string[]][]) =>
+      backend.handle("watch_facts", {
+        request: { bots: bots.map(([bot_id, parts]) => ({ bot_id, parts })) },
+      }),
+  };
+}
+
+test("answers a watch of live facts with each bot's asked parts, whole", async () => {
+  const { id, backend, watch } = inAWorld(OWNER);
+  const other = backend.bot("AfkBot2").id;
+  const { vitals, held, slots } = IN_A_WORLD.facts;
+
+  const answer = await watch([id, ["inventory", "vitals"]], [other, ["vitals"]]);
+  const ended = await watch();
+
+  expect(answer).toEqual({
+    ok: true,
+    value: {
+      expires_in: 30,
+      bots: [
+        { bot_id: id, status: "watching", facts: { vitals, held, slots } },
+        { bot_id: other, status: "watching", facts: { forgotten: ["vitals"] } },
+      ],
+    },
+  });
+  expect(ended).toMatchObject({ ok: true, value: { bots: [] } });
+});
+
+test("refuses a watch as the server does: a bot nobody may see, and a place below Manage", async () => {
+  const { id, backend, watch } = inAWorld(MEMBER, "control");
+  const hidden = backend.bot("AfkBot2").id;
+
+  expect(await watch([id, ["vitals"]])).toMatchObject({ ok: true });
+  expect(await watch([id, ["vitals"]], [hidden, ["vitals"]])).toMatchObject({
+    ok: false,
+    error: { api: { status: 404 } },
+  });
+  expect(await watch([id, ["place"]])).toMatchObject({
+    ok: false,
+    error: { api: { status: 403 } },
+  });
+});
+
+test("answers what an event told from then on: what it forgets first, then its values", async () => {
+  const { id, backend, watch } = inAWorld(OWNER);
+  const facts = async () => {
+    const answer = (await watch([id, ["vitals", "place", "inventory"]])) as {
+      ok: true;
+      value: WatchResponse;
+    };
+    return answer.value.bots[0]?.facts;
+  };
+  const changed: BotFacts = { forgotten: ["place"], vitals: { food: 3 }, ...CONTAINER_OPENS };
+
+  const event = backend.tellFacts("AfkBot1", changed);
+  const after = await facts();
+  backend.tellFacts("AfkBot1", { forgotten: ["vitals", "place", "inventory"] });
+
+  expect(event).toEqual({
+    update: "event",
+    event: { type: "bot_facts", bot_id: id, facts: changed },
+  });
+  expect(after?.vitals).toEqual({ food: 3 });
+  expect(after?.place).toBeUndefined();
+  expect(after?.slots?.find((slot) => slot.slot === 5)).toEqual({ slot: 5, unknown: true });
+  expect(after?.slots?.find((slot) => slot.slot === 36)).toEqual(IN_A_WORLD.facts.slots?.[31]);
+  expect(await facts()).toEqual({ forgotten: ["vitals", "place", "inventory"] });
 });

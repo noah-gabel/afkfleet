@@ -5,13 +5,15 @@
 //! [`InsertGrantError::Exists`].
 
 use chrono::{DateTime, Utc};
+use fleet_core::account::Edition;
 use fleet_core::authz::{GrantLevel, Role, UserRef};
 use fleet_core::id::{AccountId, UserId};
-use fleet_core::value::{McUsername, Username, UsernamePrefix};
+use fleet_core::value::{Username, UsernamePrefix};
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::convert::{id_text, parse_id, parse_time, time_text};
 use super::error::{store_error, unique_violation};
+use super::player::read_name;
 use crate::ports::grants::{
     AccountGrant, GRANT_CANDIDATES_MAX, GrantCandidate, HeldGrant, InsertGrantError, ListedGrant,
 };
@@ -59,6 +61,7 @@ struct HeldRow {
     granted_by: String,
     granted_at: String,
     account_name: String,
+    account_edition: String,
     account_rowid: i64,
     owner_id: String,
     owner_role: String,
@@ -91,16 +94,18 @@ fn held_from_row(row: HeldRow) -> Result<HeldGrant, StoreError> {
             .parse::<Role>()
             .map_err(|_| owner_corrupt("role"))?,
     };
+    let account_corrupt = |column| StoreError::Corrupt {
+        table: "mc_accounts",
+        column,
+        rowid: row.account_rowid,
+    };
+    let edition: Edition = row
+        .account_edition
+        .parse()
+        .map_err(|_| account_corrupt("edition"))?;
     Ok(HeldGrant {
         grant,
-        account_name: row
-            .account_name
-            .parse::<McUsername>()
-            .map_err(|_| StoreError::Corrupt {
-                table: "mc_accounts",
-                column: "mc_name",
-                rowid: row.account_rowid,
-            })?,
+        account_name: read_name(edition, &row.account_name).map_err(account_corrupt)?,
         owner,
         owner_name: Username::try_from(row.owner_name.as_str())
             .map_err(|_| owner_corrupt("username"))?,
@@ -244,7 +249,8 @@ pub(super) async fn held_by(
                   account_grants.user_id AS "user_id!", account_grants.level AS "level!",
                   account_grants.granted_by AS "granted_by!",
                   account_grants.granted_at AS "granted_at!",
-                  account.mc_name AS "account_name!", account.rowid AS "account_rowid!: i64",
+                  account.mc_name AS "account_name!", account.edition AS "account_edition!",
+                  account.rowid AS "account_rowid!: i64",
                   owner.id AS "owner_id!", owner.role AS "owner_role!",
                   owner.username AS "owner_name!", owner.rowid AS "owner_rowid!: i64",
                   granter.username AS "granted_by_name!",

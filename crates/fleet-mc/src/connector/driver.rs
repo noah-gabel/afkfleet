@@ -23,11 +23,13 @@ use azalea::join::{ConnectOpts, StartJoinServerEvent};
 use azalea::protocol::account::Account;
 use azalea::protocol::address::{ResolvedAddr, ServerAddr};
 use azalea::protocol::resolve::ResolveError;
+use azalea::tick_broadcast::TickBroadcast;
 use fleet_core::disconnect::{ConnectFailure, DisconnectReason};
 use fleet_core::id::BotId;
 use fleet_core::net::{Range, TargetPolicy};
 use fleet_core::value::{Host, ServerAddress};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::time::{self, Instant};
 use tracing::{Instrument as _, debug, info_span, warn};
 
@@ -37,6 +39,7 @@ use super::app::{build_app, event_channel};
 use super::items::{ItemTable, LoadFailed};
 use crate::account::AuthReports;
 use crate::events::{EventSink, LivenessStamps, Phase, RespawnWatchPlugin, Terminal};
+use crate::menu::Games;
 use crate::signing::SigningPlugin;
 
 /// Where a session's `Client` lives while the bot is in a world. Only the
@@ -54,7 +57,8 @@ impl fmt::Debug for ClientSlot {
 }
 
 impl ClientSlot {
-    fn set(&self, client: Client) {
+    /// Puts the session's `Client` in: the bot is in a world.
+    pub(super) fn set(&self, client: Client) {
         *self.lock() = Some(client);
     }
 
@@ -126,6 +130,8 @@ pub(super) struct Driver {
     pub(super) stamps: Arc<LivenessStamps>,
     /// Publishes where the session's chat signing is.
     pub(super) signing: SigningPlugin,
+    /// Counts the session's games.
+    pub(super) games: Games,
     pub(super) slot: Arc<ClientSlot>,
     pub(super) worlds: Arc<Worlds>,
     /// Sent, or closed, when the session is to be torn down.
@@ -182,6 +188,7 @@ impl Driver {
             sink,
             stamps,
             signing,
+            games,
             slot,
             worlds,
             mut stop,
@@ -215,9 +222,18 @@ impl Driver {
         let (events_tx, mut events) = event_channel();
         let respawns = RespawnWatchPlugin(sink.control());
         #[cfg(feature = "fault-injection")]
-        let mut app = session_app(stamps, events_tx, signing, respawns, bot_id, hook.as_ref());
+        let mut app = session_app(
+            stamps,
+            events_tx,
+            signing,
+            respawns,
+            games,
+            bot_id,
+            hook.as_ref(),
+        );
         #[cfg(not(feature = "fault-injection"))]
-        let mut app = session_app(stamps, events_tx, signing, respawns, bot_id);
+        let mut app = session_app(stamps, events_tx, signing, respawns, games, bot_id);
+        let mut ticks = game_ticks(&app);
         // Variant C (ADR-0008 §1). The runner is a task of the host thread's
         // LocalSet, so closing the thread drops it and with it the World.
         let (ecs, start_running_systems, app_exit) = azalea::start_ecs_runner(app.main_mut());
@@ -251,6 +267,7 @@ impl Driver {
             let end = session_loop(
                 &sink,
                 &mut events,
+                &mut ticks,
                 &mut reports,
                 &mut app_exit,
                 &mut stop,
@@ -344,33 +361,39 @@ fn permitted(
     false
 }
 
-/// The session's App, with the test's hook if one is set.
+/// The session's App, which counts its `games`, with the test's hook if one is
+/// set.
 #[cfg(feature = "fault-injection")]
 fn session_app(
     stamps: Arc<LivenessStamps>,
     events: mpsc::UnboundedSender<Event>,
     signing: SigningPlugin,
     respawns: RespawnWatchPlugin,
+    games: Games,
     bot_id: BotId,
     hook: Option<&AppHook>,
 ) -> App {
     build_app(stamps, events, signing, respawns, |app| {
+        app.insert_resource(games);
         if let Some(hook) = hook {
             hook(bot_id, app);
         }
     })
 }
 
-/// The session's App.
+/// The session's App, which counts its `games`.
 #[cfg(not(feature = "fault-injection"))]
 fn session_app(
     stamps: Arc<LivenessStamps>,
     events: mpsc::UnboundedSender<Event>,
     signing: SigningPlugin,
     respawns: RespawnWatchPlugin,
+    games: Games,
     _bot_id: BotId,
 ) -> App {
-    build_app(stamps, events, signing, respawns, |_| {})
+    build_app(stamps, events, signing, respawns, |app| {
+        app.insert_resource(games);
+    })
 }
 
 /// The bot's entity from the join callback, or `None` after reporting why
@@ -494,12 +517,14 @@ pub(super) enum LoopEnd {
 /// The branches are checked in a fixed order: the stop signal, the account's
 /// auth reports (so a refused join wins over the kick that follows it), the
 /// connect deadline until the bot has joined (so a server that keeps sending
-/// events can't starve it), the ECS runner, then the events. Every branch is
-/// cancel-safe: a oneshot, `mpsc::recv` and a sleep lose nothing when another
-/// branch wins.
+/// events can't starve it), the ECS runner, the game ticks (20 a second, each
+/// ahead of its own `Event::Tick`), then the events. Every branch is
+/// cancel-safe: a oneshot, `broadcast::recv`, `mpsc::recv` and a sleep lose
+/// nothing when another branch wins.
 pub(super) async fn session_loop(
     sink: &EventSink,
     events: &mut impl EventSource,
+    ticks: &mut Option<GameTicks>,
     reports: &mut Option<AuthReports>,
     app_exit: &mut Option<oneshot::Receiver<AppExit>>,
     stop: &mut oneshot::Receiver<()>,
@@ -528,6 +553,7 @@ pub(super) async fn session_loop(
                 warn!(?exit, "azalea's runner ended without being asked to, so the session ended as crashed");
                 sink.terminate(Terminal::Disconnected(DisconnectReason::SessionCrashed));
             }
+            () = next_tick(ticks) => sink.ticked(),
             event = events.recv() => {
                 if let Some(event) = event {
                     sink.forward(&event);
@@ -549,6 +575,29 @@ async fn next_report(reports: &mut Option<AuthReports>) -> Option<DisconnectReas
         Some(reports) => reports.recv().await,
         None => pending().await,
     }
+}
+
+/// Hears of each game tick of a session's App, once it's over: azalea sends
+/// the word in the tick, on the thread the session's loop waits on.
+pub(super) type GameTicks = broadcast::Receiver<()>;
+
+/// azalea's own word of every game tick `app` runs, whether or not the bot is
+/// in a world, so nothing of ours has to stand in the tick to stamp it.
+pub(super) fn game_ticks(app: &App) -> Option<GameTicks> {
+    let ticks = app.world().get_resource::<TickBroadcast>()?;
+    Some(ticks.subscribe())
+}
+
+/// The next game tick; pending forever once the App is gone. Ticks that ran
+/// while the loop had no turn are ticks as well, though fewer are heard of.
+async fn next_tick(ticks: &mut Option<GameTicks>) {
+    if let Some(running) = ticks {
+        match running.recv().await {
+            Ok(()) | Err(RecvError::Lagged(_)) => return,
+            Err(RecvError::Closed) => *ticks = None,
+        }
+    }
+    pending::<()>().await;
 }
 
 /// How azalea's runner ended; pending forever once that's known. A oneshot
@@ -621,12 +670,20 @@ mod tests {
     }
 
     fn open() -> (EventSink, McEvents) {
-        bridge(
+        let (sink, events, _) = open_with_stamps();
+        (sink, events)
+    }
+
+    /// The same with the session's stamps.
+    fn open_with_stamps() -> (EventSink, McEvents, Arc<LivenessStamps>) {
+        let stamps = Arc::new(LivenessStamps::new(std::time::Instant::now()));
+        let (sink, events) = bridge(
             "018bcfe5-6800-7bab-abab-abababababab".parse().unwrap(),
             NonZeroUsize::new(8).unwrap(),
             Arc::new(EventCounters::default()),
-            Arc::new(LivenessStamps::new(std::time::Instant::now())),
-        )
+            Arc::clone(&stamps),
+        );
+        (sink, events, stamps)
     }
 
     /// Everything the bridge holds right now, without waiting.
@@ -729,6 +786,7 @@ mod tests {
 
     /// Runs the loop with `events` and the given inputs until it returns.
     struct Inputs {
+        ticks: Option<GameTicks>,
         reports: Option<AuthReports>,
         app_exit: Option<oneshot::Receiver<AppExit>>,
         stop: oneshot::Receiver<()>,
@@ -747,6 +805,7 @@ mod tests {
         let (stop_tx, stop_rx) = oneshot::channel();
         (
             Inputs {
+                ticks: None,
                 reports: Some(reports_rx),
                 app_exit: Some(exit_rx),
                 stop: stop_rx,
@@ -768,6 +827,7 @@ mod tests {
         session_loop(
             sink,
             events,
+            &mut inputs.ticks,
             &mut inputs.reports,
             &mut inputs.app_exit,
             &mut inputs.stop,
@@ -852,6 +912,49 @@ mod tests {
             drain(&mut events).await,
             [SessionEvent::Disconnected(DisconnectReason::AuthRejected)]
         );
+    }
+
+    /// The loop shares its thread with the App, so a tick may run while it
+    /// has no turn, and azalea keeps the word of the last one alone.
+    #[tokio::test(start_paused = true)]
+    async fn ticks_the_loop_had_no_turn_for_are_heard_of() {
+        let (tick, running) = broadcast::channel(1);
+        let (sink, _events, stamps) = open_with_stamps();
+        let (mut inputs, _senders) = inputs();
+        inputs.ticks = Some(running);
+        inputs.deadline = None;
+        let (_tx, mut rx) = mpsc::channel::<Event>(1);
+        let before = stamps.read();
+        for _ in 0..3 {
+            tick.send(()).unwrap();
+        }
+
+        let looped = run_loop(&sink, &mut rx, &mut inputs);
+        let outcome = time::timeout(SECOND, looped).await;
+
+        assert!(outcome.is_err(), "a missed tick ended the loop");
+        assert!(stamps.read().last_tick > before.last_tick);
+    }
+
+    /// The App is gone, and with it the word of its ticks: how the runner
+    /// ended is what ends the session, and no tick is made up.
+    #[tokio::test(start_paused = true)]
+    async fn an_app_that_is_gone_ticks_no_more() {
+        let (tick, running) = broadcast::channel(1);
+        let (sink, _events, stamps) = open_with_stamps();
+        let (mut inputs, _senders) = inputs();
+        inputs.ticks = Some(running);
+        inputs.deadline = None;
+        let (_tx, mut rx) = mpsc::channel::<Event>(1);
+        let before = stamps.read();
+        drop(tick);
+
+        let looped = run_loop(&sink, &mut rx, &mut inputs);
+        let outcome = time::timeout(SECOND, looped).await;
+
+        assert!(outcome.is_err(), "the loop ended without the runner");
+        assert_eq!(stamps.read(), before);
+        assert!(inputs.ticks.is_none());
     }
 
     #[tokio::test(start_paused = true)]
@@ -1126,6 +1229,30 @@ mod tests {
         assert_eq!(connect_deadline(started, Duration::MAX), None);
     }
 
+    /// The session's handle reads the count its App keeps. With one of its own,
+    /// a line from before a move would go to the next server (P18.37).
+    #[test]
+    fn a_sessions_app_counts_the_games_its_handle_reads() {
+        let (sink, _events) = open();
+        let (driver, _stop) = driver(sink, Arc::default(), loopback_resolve);
+        let read = driver.games.clone();
+        let app = session_app(
+            driver.stamps,
+            event_channel().0,
+            driver.signing,
+            RespawnWatchPlugin(driver.sink.control()),
+            driver.games,
+            driver.bot_id,
+            #[cfg(feature = "fault-injection")]
+            None,
+        );
+        let before = read.now();
+
+        app.world().resource::<Games>().next();
+
+        assert_ne!(read.now(), before);
+    }
+
     #[test]
     fn worlds_counts_only_live_ones() {
         let worlds = Worlds::default();
@@ -1192,6 +1319,7 @@ mod tests {
                 state: Arc::new(watch::channel(SigningState::new(false)).0),
                 commands: Arc::new(watch::channel(MessageCommands::default()).0),
             },
+            games: Games::default(),
             slot: Arc::new(ClientSlot::default()),
             worlds,
             stop,

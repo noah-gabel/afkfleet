@@ -432,7 +432,7 @@ mod tests {
     use fleet_core::id::{AccountId, BotId, UserId};
     use fleet_core::mode::ModePreset;
     use fleet_core::pki::CertFingerprint;
-    use fleet_core::value::Username;
+    use fleet_core::value::{McUsername, Username};
     use fleet_startup::config::{LogConfig, LogFormat};
     use fleet_startup::telemetry::{NoRules, layer_with};
     use fleet_testkit::log_buffer::LogBuffer;
@@ -993,7 +993,7 @@ mod tests {
             .insert(&McAccount {
                 id: account,
                 owner: user,
-                name: format!("AfkBot{n}").parse().unwrap(),
+                name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
                 created_at: at(NOW),
                 credential: AccountCredential::Offline,
             })

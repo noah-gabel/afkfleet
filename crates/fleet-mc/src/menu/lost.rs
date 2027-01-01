@@ -46,10 +46,21 @@ pub(super) fn lost(name: Option<&str>) -> Option<Lost> {
         .find_map(|(changes, lost)| (*changes == name).then_some(*lost))
 }
 
+/// The packets that say something of the bot's own slots, for its live facts,
+/// or of the slot in its hand, for a chat line ([`line`](super::line)), and
+/// nothing of a screen, which stays sure without one.
+const OF_THE_SLOTS: [&str; 3] = ["set_held_slot", "start_configuration", "award_stats"];
+
+/// Whether a packet with this name is about the bot's own slots alone, or the
+/// one in its hand.
+pub(super) fn of_the_slots(name: Option<&str>) -> bool {
+    name.is_some_and(|name| OF_THE_SLOTS.contains(&name))
+}
+
 /// Whether the place of an unread packet with this name matters among the
 /// packets that were read.
 pub(crate) fn placed(name: Option<&str>) -> bool {
-    lost(name).is_some()
+    lost(name).is_some() || of_the_slots(name)
 }
 
 #[cfg(test)]
@@ -80,6 +91,17 @@ mod tests {
         assert_eq!(lost(Some(name)), Some(what));
         assert!(placed(Some(name)));
         assert_eq!(CHANGES.len(), 12, "each has its case here");
+    }
+
+    /// Nobody has to close a screen because of one: the live facts and the
+    /// chat lines alone hear of it.
+    #[rstest]
+    fn a_packet_of_the_slots_alone_leaves_the_screen_sure(
+        #[values("set_held_slot", "start_configuration", "award_stats")] name: &str,
+    ) {
+        assert_eq!(lost(Some(name)), None);
+        assert!(placed(Some(name)));
+        assert_eq!(OF_THE_SLOTS.len(), 3, "each has its case here");
     }
 
     /// It could have been any packet, an opening too.
@@ -148,12 +170,23 @@ mod tests {
     }
 
     /// The packets `read_packets` reads that make no screen unsure, and why.
-    const LEFT_OUT: [(&str, &str); 1] = [(
-        "award_stats",
-        "the barrier's reply: without it the action's fate is unanswered, and \
-         the gate counts every later reply one behind for the session, so \
-         later actions end unanswered too: more careful, never less",
-    )];
+    const LEFT_OUT: [(&str, &str); 3] = [
+        (
+            "award_stats",
+            "the barrier's reply: without it the action's fate is unanswered, and \
+             the gate counts every later reply of the game one behind, so later \
+             actions end unanswered too: more careful, never less",
+        ),
+        (
+            "start_configuration",
+            "it changes no screen the bot could click: the next server's login ends \
+             the one that's open",
+        ),
+        (
+            "set_held_slot",
+            "it changes no screen: a screen shows the hotbar, not which slot is held",
+        ),
+    ];
 
     /// `OpenScreen` as azalea's reader names it, `open_screen`.
     fn snake(variant: &str) -> String {
@@ -184,7 +217,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(read.len(), 11, "{read:?}");
+        assert_eq!(read.len(), 14, "{read:?}");
         for name in read {
             assert!(
                 lost(Some(&name)).is_some() != LEFT_OUT.iter().any(|(left, _)| *left == name),

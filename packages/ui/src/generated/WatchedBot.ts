@@ -16,6 +16,6 @@ bot_id: string,
 status: WatchStatus, 
 /**
  * The watched parts as they're known now, whole: what it leaves out
- * isn't known. Its `forgotten` is empty.
+ * isn't known. `forgotten` may name such a part too.
  */
 facts: BotFacts, };

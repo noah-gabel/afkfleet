@@ -5,9 +5,10 @@
 //! the server (security rule 6).
 //!
 //! # Who gets a session
-//! Only an active Microsoft account whose owner isn't disabled. An unknown,
-//! offline, pending, `reauth_required` or `refused` account, or a disabled
-//! owner, is refused without asking Microsoft. The account and its owner are
+//! Only an active Microsoft account that plays Java, and whose owner isn't
+//! disabled. An unknown, offline, Bedrock, pending, `reauth_required` or
+//! `refused` account, or a disabled owner, is refused without asking
+//! Microsoft. The account and its owner are
 //! read on every request, so a cached token is never handed out for an
 //! account that stopped being usable.
 //!
@@ -70,7 +71,7 @@ use fleet_core::account::AccountStatus;
 use fleet_core::id::AccountId;
 use fleet_core::resilience::Doubling;
 use fleet_core::system::Clock;
-use fleet_core::value::{McUsername, McUuid};
+use fleet_core::value::{AccountName, McUuid};
 use tokio::time::{Instant, timeout_at};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -166,7 +167,7 @@ struct Usable {
     /// The profile's UUID the session must have.
     uuid: McUuid,
     /// The name as stored.
-    name: McUsername,
+    name: AccountName,
     /// Its refresh token's envelope.
     envelope: Vec<u8>,
 }
@@ -181,13 +182,15 @@ impl Inner {
             .find(id)
             .await?
             .ok_or(SessionTokenError::NotFound)?;
-        let AccountCredential::Microsoft {
-            uuid,
-            refresh_envelope,
-            status,
-        } = account.credential
-        else {
-            return Err(SessionTokenError::Offline);
+        let (uuid, refresh_envelope, status) = match account.credential {
+            AccountCredential::Microsoft {
+                uuid,
+                refresh_envelope,
+                status,
+            } => (uuid, refresh_envelope, status),
+            // What's sealed for it is no refresh token of this service's.
+            AccountCredential::Bedrock { .. } => return Err(SessionTokenError::Bedrock),
+            AccountCredential::Offline => return Err(SessionTokenError::Offline),
         };
         if status != AccountStatus::Active {
             return Err(SessionTokenError::NotActive { status });

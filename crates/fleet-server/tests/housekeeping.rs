@@ -21,6 +21,7 @@ use fleet_core::authz::Role;
 use fleet_core::bot::{BotSnapshot, BotState};
 use fleet_core::id::{AgentId, BotId, LoginStepId, RequestId, SessionId, UserId};
 use fleet_core::pki::CertFingerprint;
+use fleet_core::placement::Runs;
 use fleet_core::system::Clock as _;
 use fleet_core::value::AgentName;
 use fleet_core::value::Username;
@@ -100,6 +101,7 @@ async fn setup(options: SqliteConnectOptions) -> Setup {
             grants_by_name: one,
             grant_candidates: one,
             screen_reads: one,
+            facts_watches: one,
             enroll: one,
             connect: one,
             bot_actions: one,
@@ -209,6 +211,7 @@ async fn a_run_sums_up_the_refusals_since_the_last_one_in_one_line(
     .unwrap();
     for _ in 0..2 {
         let _ = setup.limits.check_grant_by_name(grantor);
+        let _ = setup.limits.check_facts_watch(grantor);
         let _ = setup.limits.check_enroll("192.0.2.30".parse().unwrap());
         let _ = setup
             .limits
@@ -223,6 +226,7 @@ async fn a_run_sums_up_the_refusals_since_the_last_one_in_one_line(
         let _ = setup.limits.check_chat_user(grantor);
         let _ = setup.limits.check_chat_bot(bot);
     }
+    setup.limits.facts_session_refused();
     for _ in 0..5 {
         setup.fail("alice").await;
     }
@@ -244,6 +248,8 @@ async fn a_run_sums_up_the_refusals_since_the_last_one_in_one_line(
     assert_eq!(line["per_user"], 0);
     assert_eq!(line["grants_by_name"], 1);
     assert_eq!(line["grant_candidates"], 0);
+    assert_eq!(line["facts_watches"], 1);
+    assert_eq!(line["facts_sessions"], 1);
     assert_eq!(line["enroll"], 1);
     assert_eq!(line["connect"], 1);
     assert_eq!(line["bot_actions"], 1);
@@ -286,7 +292,11 @@ async fn a_run_logs_one_line_per_agent_whose_reports_session_requests_or_chat_we
                 halt: Halt::default(),
                 connected_at: now,
                 capacity: fleet_core::value::AgentCapacity::try_from(10_u32).unwrap(),
-                script_api: 1,
+                runs: Runs {
+                    script_api: 1,
+                    translator: false,
+                },
+                facts: 0,
                 running: Vec::new(),
                 welcome: fleet_proto::generated::ServerMessage::default(),
             },

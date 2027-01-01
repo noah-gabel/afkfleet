@@ -190,60 +190,37 @@ pub(crate) fn healthy_since(probes: &[Probe], started_at: DateTime<Utc>) -> Opti
         .map(|probe| probe.end)
 }
 
-/// The message of a session that ended by itself, as the bot logs it.
-const SESSION_ENDED: &str = "the session ended; the bot connects again";
+/// The agent's line about the lines of azalea's that it holds back.
+const HELD_BACK: &str = "azalea wrote lines the log holds back";
 
-/// The ERRORs of `log` a server restart may cause: lines an entry of
-/// `restart_errors` matches, logged from `from` to `to`, and no more of them
-/// than bot sessions that ended there with `ConnectionClosed`. A server that
-/// closes a socket with unread client data sends a TCP reset, which can
-/// arrive before its kick, and each reset ends one live session. Any further
-/// ones are left out, so they stay unexpected.
-pub(crate) fn restart_errors<'a>(
-    log: &'a [LogLine],
-    restart_errors: &[ExpectedLine],
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
-) -> Vec<&'a LogLine> {
-    let in_window = |line: &&LogLine| from <= line.timestamp && line.timestamp <= to;
-    let closed = log
-        .iter()
-        .filter(in_window)
-        .filter(|line| {
-            line.message == SESSION_ENDED
-                && line.span_bot_id.is_some()
-                && line.text("reason") == Some("ConnectionClosed")
-        })
-        .count();
-    log.iter()
-        .filter(in_window)
-        .filter(|line| {
-            line.level == "ERROR"
-                && restart_errors.iter().any(|error| {
-                    line.target == error.target && line.message.starts_with(&error.message_prefix)
-                })
-        })
-        .take(closed)
-        .collect()
+/// Whether `target` is one of azalea's.
+fn is_azaleas(target: &str) -> bool {
+    target.starts_with("azalea")
 }
 
-/// The lines of `log` nobody expects: every ERROR that isn't in `allowed`,
-/// and every WARN that no entry of `expected` matches by target and message
-/// prefix.
-pub(crate) fn unexpected<'a>(
-    log: &'a [LogLine],
-    expected: &[ExpectedLine],
-    allowed: &[&LogLine],
-) -> Vec<&'a LogLine> {
+/// The lines of `log` nobody expects: every ERROR, every WARN that no entry of
+/// `expected` matches by target and message prefix, and every line of
+/// azalea's at any level, since the agent writes none that a filter directive
+/// doesn't name (Plan.md P18.33).
+pub(crate) fn unexpected<'a>(log: &'a [LogLine], expected: &[ExpectedLine]) -> Vec<&'a LogLine> {
     log.iter()
         .filter(|line| match line.level.as_str() {
-            "ERROR" => !allowed.iter().any(|allowed| core::ptr::eq(*allowed, *line)),
+            _ if is_azaleas(&line.target) => true,
+            "ERROR" => true,
             "WARN" => !expected.iter().any(|warning| {
                 line.target == warning.target && line.message.starts_with(&warning.message_prefix)
             }),
             _ => false,
         })
         .collect()
+}
+
+/// How many lines of azalea's the agent says it held back.
+pub(crate) fn held_back(log: &[LogLine]) -> u64 {
+    log.iter()
+        .filter(|line| line.message == HELD_BACK && line.text("place").is_some_and(is_azaleas))
+        .filter_map(|line| line.number("count"))
+        .sum()
 }
 
 #[cfg(test)]
@@ -523,10 +500,14 @@ mod tests {
 
     fn expected() -> Vec<ExpectedLine> {
         vec![ExpectedLine {
-            target: "azalea_client::plugins::join".to_owned(),
-            message_prefix: "failed to create connection".to_owned(),
+            target: "fleet_runtime::actor::effects".to_owned(),
+            message_prefix: "the session ended".to_owned(),
             why: "the server is down".to_owned(),
         }]
+    }
+
+    fn messages(lines: &[&LogLine]) -> Vec<String> {
+        lines.iter().map(|line| line.message.clone()).collect()
     }
 
     #[test]
@@ -535,160 +516,71 @@ mod tests {
             line("INFO", "fleet_agent::run", "the agent is running"),
             line(
                 "WARN",
-                "azalea_client::plugins::join",
-                "failed to create connection: Connection refused (os error 111)",
+                "fleet_runtime::actor::effects",
+                "the session ended; the bot connects again",
             ),
             line(
                 "WARN",
-                "azalea_client::plugins::join",
+                "fleet_runtime::actor::effects",
                 "something else entirely",
             ),
             line(
                 "WARN",
                 "fleet_mc::connector",
-                "failed to create connection: copied text, wrong target",
+                "the session ended: copied text, wrong target",
             ),
             line(
                 "ERROR",
-                "azalea_client::plugins::join",
-                "failed to create connection: an ERROR is never expected",
+                "fleet_runtime::actor::effects",
+                "the session ended: an ERROR is never expected",
             ),
         ]
         .join("\n");
         let log = parse_log(&text);
 
-        let unexpected: Vec<&str> = unexpected(&log, &expected(), &[])
-            .into_iter()
-            .map(|line| line.message.as_str())
-            .collect();
+        let unexpected = unexpected(&log, &expected());
 
         assert_eq!(
-            unexpected,
+            messages(&unexpected),
             [
                 "something else entirely",
-                "failed to create connection: copied text, wrong target",
-                "failed to create connection: an ERROR is never expected",
+                "the session ended: copied text, wrong target",
+                "the session ended: an ERROR is never expected",
             ]
         );
     }
 
-    fn reset(at: &str) -> String {
+    #[rstest]
+    #[case("ERROR")]
+    #[case("WARN")]
+    #[case("INFO")]
+    #[case("DEBUG")]
+    fn a_line_of_azaleas_is_unexpected_at_any_level(#[case] level: &str) {
+        let log = parse_log(&line(level, "azalea_client::plugins::join", "a line"));
+
+        assert_eq!(messages(&unexpected(&log, &expected())), ["a line"]);
+    }
+
+    /// One of the agent's lines about what it holds back.
+    fn held(place: &str, count: u64) -> String {
         format!(
-            r#"{{"timestamp":"{at}","level":"ERROR","message":"Error reading packet from Client: IoError {{ source: Os {{ code: 104, kind: ConnectionReset, message: \"Connection reset by peer\" }} }}","target":"azalea_client::plugins::connection"}}"#
+            r#"{{"timestamp":"2026-10-10T08:00:00Z","level":"INFO","message":"{HELD_BACK}","place":"{place}","place_level":"WARN","place_line":7,"count":{count},"target":"fleet_agent::telemetry::held"}}"#
         )
     }
 
-    fn closed(at: &str, bot_id: &str) -> String {
-        format!(
-            r#"{{"timestamp":"{at}","level":"WARN","message":"the session ended; the bot connects again","reason":"ConnectionClosed","state":"Backoff {{ attempt: 1, fresh: false }}","target":"fleet_runtime::actor::effects","span":{{"bot_id":"{bot_id}","name":"bot"}}}}"#
-        )
-    }
-
-    fn restart() -> Vec<ExpectedLine> {
-        vec![ExpectedLine {
-            target: "azalea_client::plugins::connection".to_owned(),
-            message_prefix: "Error reading packet from Client: IoError { source: Os { code: 104, kind: ConnectionReset".to_owned(),
-            why: "a reset during the server's shutdown".to_owned(),
-        }]
-    }
-
-    fn times(lines: &[&LogLine]) -> Vec<DateTime<Utc>> {
-        lines.iter().map(|line| line.timestamp).collect()
-    }
-
     #[test]
-    fn a_reset_while_the_server_restarts_is_allowed_once_per_closed_session() {
+    fn what_the_agent_held_back_of_azaleas_adds_up() {
         let text = [
-            closed("2026-10-10T08:00:01Z", "b-4"),
-            reset("2026-10-10T08:00:01.5Z"),
-            closed("2026-10-10T08:00:02Z", "b-5"),
-            reset("2026-10-10T08:00:02.5Z"),
-            reset("2026-10-10T08:00:03Z"),
+            held("azalea_client::plugins::join", 5),
+            line("INFO", "fleet_agent::run", "the agent is running"),
+            held("azalea_client::plugins::connection", 2),
+            held("other places", 9),
         ]
-        .join(
-            "
-",
-        );
+        .join("\n");
         let log = parse_log(&text);
 
-        let allowed = restart_errors(
-            &log,
-            &restart(),
-            at("2026-10-10T08:00:00Z"),
-            at("2026-10-10T08:00:10Z"),
-        );
-
-        assert_eq!(
-            times(&allowed),
-            [at("2026-10-10T08:00:01.5Z"), at("2026-10-10T08:00:02.5Z")]
-        );
-    }
-
-    #[test]
-    fn a_reset_outside_the_restart_isnt_allowed() {
-        let text = [
-            closed("2026-10-10T08:00:01Z", "b-4"),
-            reset("2026-10-10T08:00:20Z"),
-        ]
-        .join(
-            "
-",
-        );
-        let log = parse_log(&text);
-
-        let allowed = restart_errors(
-            &log,
-            &restart(),
-            at("2026-10-10T08:00:00Z"),
-            at("2026-10-10T08:00:10Z"),
-        );
-
-        assert_eq!(allowed, Vec::<&LogLine>::new());
-    }
-
-    #[test]
-    fn another_error_while_the_server_restarts_isnt_allowed() {
-        let text = [
-            closed("2026-10-10T08:00:01Z", "b-4"),
-            line(
-                "ERROR",
-                "azalea_client::plugins::connection",
-                "Error reading packet from Client: Parse",
-            ),
-        ]
-        .join(
-            "
-",
-        );
-        let log = parse_log(&text);
-
-        let allowed = restart_errors(
-            &log,
-            &restart(),
-            at("2026-10-10T07:59:00Z"),
-            at("2026-10-10T08:00:10Z"),
-        );
-
-        assert_eq!(allowed, Vec::<&LogLine>::new());
-    }
-
-    #[test]
-    fn an_allowed_error_isnt_unexpected() {
-        let text = [
-            reset("2026-10-10T08:00:01Z"),
-            line("ERROR", "fleet_runtime::actor", "something broke"),
-        ]
-        .join(
-            "
-",
-        );
-        let log = parse_log(&text);
-
-        let unexpected: Vec<&str> = unexpected(&log, &[], &[&log[0]])
-            .into_iter()
-            .map(|line| line.message.as_str())
-            .collect();
-
-        assert_eq!(unexpected, ["something broke"]);
+        assert_eq!(held_back(&log), 7);
+        assert_eq!(unexpected(&log, &[]), Vec::<&LogLine>::new());
+        assert_eq!(held_back(&log[1..2]), 0);
     }
 }

@@ -6,6 +6,10 @@
 
 > Superseded in part by [ADR-0028](0028-a-session-is-enough.md) (2026-11-11, the user's decision): approving and refusing a link, deleting an account and the grant writes need no step-up. Everything else here stands.
 
+> Added to by [ADR-0071](0071-the-wire-for-bedrock-accounts.md) (2026-12-30): the API answers an account's `edition`, `java` for every account so far. An answer without it is a Java account's.
+
+> Added to by [ADR-0072](0072-a-bedrock-accounts-sign-in.md) (2026-12-30): a Bedrock account's sign-in is an adapter of its own beside this one, over the same client, caps and bounds. So there's a client ID for each edition now, two signed requests with a device's key, and a second vault purpose for Microsoft's tokens, `ms_bedrock`, once they're stored. Everything about Java's sign-in stands.
+
 ## Context
 Phase 9 links Microsoft accounts. A user starts Microsoft's device-code flow, the server stores the account's refresh token, sealed by the vault, and only short-lived Minecraft session tokens ever leave the server (security rule 6). The phase also extends the vault: a second purpose, and `vault rotate-key`, which §7.5 promised since Phase 7.
 

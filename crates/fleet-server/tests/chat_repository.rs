@@ -20,7 +20,7 @@ use fleet_core::authz::Role;
 use fleet_core::chat::{ChatKind, ChatMessage, IncomingChat, PlayerChatKind};
 use fleet_core::id::{AccountId, AgentId, BotId, UserId};
 use fleet_core::mode::ModePreset;
-use fleet_core::value::{AgentName, Username};
+use fleet_core::value::{AgentName, McUsername, Username};
 use fleet_server::infra::sqlite::{Database, DatabaseOptions};
 use fleet_server::ports::accounts::{AccountCredential, McAccount};
 use fleet_server::ports::agents::NewAgent;
@@ -104,7 +104,7 @@ async fn add_bot(
     let account = McAccount {
         id: AccountId::new_v7(at(T0 + i64::from(n)), [n; 10]).unwrap(),
         owner,
-        name: format!("AfkBot{n}").parse().unwrap(),
+        name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
         created_at: at(T0 + i64::from(n)),
         credential: AccountCredential::Offline,
     };

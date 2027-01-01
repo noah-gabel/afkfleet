@@ -20,11 +20,21 @@ use std::time::Instant;
 
 use azalea::BlockPos;
 use azalea::app::{App, Update};
+use azalea::client_inventory::{SetSelectedHotbarSlotEvent, ensure_has_sent_carried_item};
+use azalea::core::tick::GameTick;
+use azalea::ecs::entity::Entity;
+use azalea::ecs::lifecycle::Add;
 use azalea::ecs::message::MessageReader;
 use azalea::ecs::observer::On;
+use azalea::ecs::query::With;
+use azalea::ecs::schedule::IntoScheduleConfigs as _;
+use azalea::ecs::system::{Commands, Query};
+use azalea::entity::{HasClientLoaded, LocalEntity};
+use azalea::mining::MiningQueued;
 use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
 use azalea::protocol::packets::game::{ClientboundGamePacket, ServerboundGamePacket};
+use azalea::registry::item::ItemStack;
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
 use fleet_core::mc::{
@@ -43,13 +53,13 @@ use fleet_mc::{AzaleaConnector, McConfig, McEvents, McSession};
 use crate::checks::ticks_pass;
 use crate::harness::{Mode, Server, WITHIN, bot, connect, offline, wait_for, within};
 
-const NAME: &str = "AfkBot1";
+pub(crate) const NAME: &str = "AfkBot1";
 /// Where the bot's feet are: on the flat world's grass.
-const FEET: i32 = -60;
+pub(crate) const FEET: i32 = -60;
 
 /// What the hook saw on the wire.
 #[derive(Debug, Default)]
-struct Wire {
+pub(crate) struct Wire {
     sent: Vec<ServerboundGamePacket>,
     /// The state the server last gave each window, from its content and
     /// slot packets.
@@ -62,9 +72,108 @@ struct Wire {
     bots_slots: Vec<(i32, u32)>,
     keep_alives: u64,
     stats_replies: u64,
+    /// What the server said of the bot's own slots, its health and its
+    /// attributes, in order, for the scenarios of its live facts.
+    pub(crate) heard: Vec<String>,
+    /// How many game ticks the bot's App has run.
+    pub(crate) ticks: u64,
+    /// What both sides said of the bot's hand and its slots, in order, each
+    /// with the bot's game tick.
+    pub(crate) talk: Vec<(u64, String)>,
+    /// What the bot says in its next game tick, behind everything the tick
+    /// itself sends: packets it wouldn't send by itself.
+    pub(crate) says: Vec<ServerboundGamePacket>,
+    /// The same for the frame in which the next `Respawn` packet comes: the
+    /// server hasn't heard yet that the bot's client has loaded.
+    pub(crate) says_at_a_respawn: Vec<ServerboundGamePacket>,
+    /// The hotbar slot the bot selects in the frame in which the server next
+    /// names one: before the game tick that would answer it.
+    pub(crate) goes_back_to: Option<u8>,
+    /// Whether the server never hears that the bot's client has loaded after
+    /// a respawn: azalea has it as loaded from the start, and so doesn't say
+    /// it. A server the bot is moved to by a proxy is left so.
+    pub(crate) keeps_the_load_to_itself: bool,
+    /// The hotbar slot the bot selects when it next queues the start of
+    /// mining a block: before the game tick that sends it.
+    pub(crate) selects_before_mining: Option<u8>,
 }
 
-fn lock(wire: &Mutex<Wire>) -> MutexGuard<'_, Wire> {
+/// A line for `Wire::talk`, for a packet of the bot's that belongs there.
+fn said(packet: &ServerboundGamePacket) -> Option<String> {
+    Some(match packet {
+        ServerboundGamePacket::SetCarriedItem(held) => format!("bot: holds slot {}", held.slot),
+        ServerboundGamePacket::PlayerAction(action) => format!("bot: {:?}", action.action),
+        ServerboundGamePacket::ClientCommand(command) => format!("bot: {:?}", command.action),
+        ServerboundGamePacket::PlayerLoaded(_) => "bot: loaded".to_owned(),
+        ServerboundGamePacket::ContainerClose(close) => {
+            format!("bot: closes window {}", close.container_id)
+        }
+        _ => return None,
+    })
+}
+
+/// How many of what a slot holds.
+fn stack(stack: &ItemStack) -> String {
+    match stack.as_present() {
+        Some(item) => format!("{} {}", item.count, item.kind),
+        None => "nothing".to_owned(),
+    }
+}
+
+/// A line for `Wire::heard`, for a packet that belongs there.
+fn heard(packet: &ClientboundGamePacket) -> Option<String> {
+    Some(match packet {
+        ClientboundGamePacket::Login(login) => format!("login as entity {}", login.entity_id),
+        ClientboundGamePacket::Respawn(respawn) => {
+            format!(
+                "respawn in {}, keeping {}",
+                respawn.common.dimension, respawn.data_to_keep
+            )
+        }
+        ClientboundGamePacket::ContainerSetContent(content) => format!(
+            "content of window {}: {} slots",
+            content.container_id,
+            content.items.len()
+        ),
+        ClientboundGamePacket::ContainerSetSlot(slot) => {
+            let what = stack(&slot.item_stack);
+            format!("window {} slot {}: {what}", slot.container_id, slot.slot)
+        }
+        ClientboundGamePacket::SetPlayerInventory(slot) => {
+            format!(
+                "player inventory slot {}: {}",
+                slot.slot,
+                stack(&slot.contents)
+            )
+        }
+        ClientboundGamePacket::SetEquipment(worn) => format!("equipment: {worn:?}"),
+        ClientboundGamePacket::SetHeldSlot(held) => format!("held slot {}", held.slot),
+        ClientboundGamePacket::SetHealth(health) => {
+            format!("health {}, food {}", health.health, health.food)
+        }
+        ClientboundGamePacket::UpdateAttributes(told) => format!(
+            "entity {}'s attributes: {}",
+            told.entity_id,
+            told.values
+                .iter()
+                .map(|value| format!(
+                    "{:?} {} with {} modifiers",
+                    value.attribute,
+                    value.base,
+                    value.modifiers.len()
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        ClientboundGamePacket::OpenScreen(open) => format!("window {} opens", open.container_id),
+        ClientboundGamePacket::ContainerClose(close) => {
+            format!("window {} closes", close.container_id)
+        }
+        _ => return None,
+    })
+}
+
+pub(crate) fn lock(wire: &Mutex<Wire>) -> MutexGuard<'_, Wire> {
     wire.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -80,14 +189,60 @@ fn record(
         }
         let sending = Arc::clone(&wire);
         app.add_observer(move |sent: On<SendGamePacketEvent>| {
-            lock(&sending).sent.push(sent.event().packet.clone());
+            let mut wire = lock(&sending);
+            let tick = wire.ticks;
+            let line = said(&sent.event().packet).map(|line| (tick, line));
+            wire.talk.extend(line);
+            wire.sent.push(sent.event().packet.clone());
         });
+        let ticking = Arc::clone(&wire);
+        app.add_systems(
+            GameTick,
+            (move |mut commands: Commands, bots: Query<Entity, With<LocalEntity>>| {
+                let mut wire = lock(&ticking);
+                wire.ticks += 1;
+                if let Ok(bot) = bots.single() {
+                    for packet in core::mem::take(&mut wire.says) {
+                        commands.trigger(SendGamePacketEvent::new(bot, packet));
+                    }
+                }
+            })
+            .after(ensure_has_sent_carried_item),
+        );
+        let mining = Arc::clone(&wire);
+        app.add_observer(
+            move |queued: On<Add<MiningQueued>>, mut commands: Commands| {
+                if let Some(slot) = lock(&mining).selects_before_mining.take() {
+                    let entity = queued.entity;
+                    commands.trigger(SetSelectedHotbarSlotEvent { entity, slot });
+                }
+            },
+        );
         let hearing = Arc::clone(&wire);
         app.add_systems(
             Update,
-            move |mut packets: MessageReader<ReceiveGamePacketEvent>| {
+            move |mut commands: Commands, mut packets: MessageReader<ReceiveGamePacketEvent>| {
                 let mut wire = lock(&hearing);
                 for received in packets.read() {
+                    if let Some(line) = heard(&received.packet) {
+                        let tick = wire.ticks;
+                        wire.talk.push((tick, format!("server: {line}")));
+                        wire.heard.push(line);
+                    }
+                    if let ClientboundGamePacket::SetHeldSlot(_) = &*received.packet
+                        && let Some(slot) = wire.goes_back_to.take()
+                    {
+                        let entity = received.entity;
+                        commands.trigger(SetSelectedHotbarSlotEvent { entity, slot });
+                    }
+                    if let ClientboundGamePacket::Respawn(_) = &*received.packet {
+                        for packet in core::mem::take(&mut wire.says_at_a_respawn) {
+                            commands.trigger(SendGamePacketEvent::new(received.entity, packet));
+                        }
+                        if wire.keeps_the_load_to_itself {
+                            commands.entity(received.entity).insert(HasClientLoaded);
+                        }
+                    }
                     match &*received.packet {
                         ClientboundGamePacket::ContainerSetContent(content) => {
                             wire.states.insert(content.container_id, content.state_id);
@@ -114,25 +269,32 @@ fn record(
 }
 
 /// The bot on a server, and its wire.
-struct Bench {
-    server: Server,
-    session: McSession,
+pub(crate) struct Bench {
+    pub(crate) server: Server,
+    pub(crate) session: McSession,
     events: McEvents,
-    wire: Arc<Mutex<Wire>>,
-    name: &'static str,
+    pub(crate) wire: Arc<Mutex<Wire>>,
+    pub(crate) name: &'static str,
+}
+
+/// A session of the bot's that has joined `server`, its wire recorded in
+/// `wire`.
+async fn join(server: &Server, wire: &Arc<Mutex<Wire>>) -> (McSession, McEvents) {
+    let connector = AzaleaConnector::new(&McConfig::default())
+        .with_targets(TargetPolicy::Unchecked)
+        .with_app_hook(record(bot(1), wire));
+    let (session, mut events) = connect(&connector, server, bot(1), offline(NAME)).await;
+    wait_for(&mut events, "the join", |event| {
+        *event == SessionEvent::Joined
+    })
+    .await;
+    (session, events)
 }
 
 impl Bench {
-    async fn new(server: Server, name: &'static str) -> Self {
+    pub(crate) async fn new(server: Server, name: &'static str) -> Self {
         let wire = Arc::new(Mutex::new(Wire::default()));
-        let connector = AzaleaConnector::new(&McConfig::default())
-            .with_targets(TargetPolicy::Unchecked)
-            .with_app_hook(record(bot(1), &wire));
-        let (session, mut events) = connect(&connector, &server, bot(1), offline(NAME)).await;
-        wait_for(&mut events, "the join", |event| {
-            *event == SessionEvent::Joined
-        })
-        .await;
+        let (session, events) = join(&server, &wire).await;
         let bench = Self {
             server,
             session,
@@ -145,12 +307,19 @@ impl Bench {
         bench
     }
 
-    async fn rcon(&self, command: &str) -> String {
+    /// The bot leaves and joins again: a session of its own, on the same
+    /// wire's record.
+    pub(crate) async fn rejoin(&mut self) {
+        within("disconnect", self.session.disconnect()).await;
+        (self.session, self.events) = join(&self.server, &self.wire).await;
+    }
+
+    pub(crate) async fn rcon(&self, command: &str) -> String {
         self.server.rcon(command).await
     }
 
     /// Teleports the bot and waits until a snapshot has it there.
-    async fn put(&self, x: f64, z: f64, yaw: f32) {
+    pub(crate) async fn put(&self, x: f64, z: f64, yaw: f32) {
         self.rcon(&format!("tp {NAME} {x} {FEET} {z} {yaw} 0"))
             .await;
         self.until("the bot in place", |seen| {
@@ -160,7 +329,7 @@ impl Bench {
         .await;
     }
 
-    async fn observe(&self) -> fleet_core::mc::Observation {
+    pub(crate) async fn observe(&self) -> fleet_core::mc::Observation {
         within("a snapshot", self.session.observe())
             .await
             .expect("the bot is placed")
@@ -194,7 +363,7 @@ impl Bench {
     }
 
     /// Waits for a screen titled `title` whose content has come.
-    async fn screen(&self, title: &str) -> Screen {
+    pub(crate) async fn screen(&self, title: &str) -> Screen {
         self.until_menu(&format!("the screen {title:?}"), |menu| {
             menu.screen
                 .as_ref()
@@ -209,7 +378,7 @@ impl Bench {
         within("a menu command", self.session.menu(command)).await
     }
 
-    async fn perform(&self, action: GameAction) {
+    pub(crate) async fn perform(&self, action: GameAction) {
         assert_eq!(
             within("an action", self.session.perform(action)).await,
             Ok(()),
@@ -220,7 +389,7 @@ impl Bench {
     async fn chat(&self, text: &str) {
         let message = ChatMessage::try_from(text).unwrap();
         assert_eq!(
-            within("chat", self.session.send_chat(message)).await,
+            within("chat", self.session.send_chat(message, None)).await,
             Ok(())
         );
     }
@@ -264,7 +433,7 @@ impl Bench {
 
     /// Right-clicks the block at `at`, or the entity standing there, as a
     /// player does with an empty hand.
-    async fn use_at(&self, x: f64, y: f64, z: f64) {
+    pub(crate) async fn use_at(&self, x: f64, y: f64, z: f64) {
         let at = Position::try_new(x, y, z).unwrap();
         self.perform(GameAction::LookAtPosition(at)).await;
         ticks_pass(&self.session, 3).await;
@@ -272,6 +441,30 @@ impl Bench {
             fleet_core::script::MouseButton::Right,
         )))
         .await;
+    }
+
+    /// The last `count` packets the bot sent, for a failure's message.
+    pub(crate) fn last_sent(&self, count: usize) -> Vec<String> {
+        let wire = lock(&self.wire);
+        let skipped = wire.sent.len().saturating_sub(count);
+        (wire.sent.iter().skip(skipped))
+            .map(|packet| format!("{packet:?}"))
+            .collect()
+    }
+
+    /// How many packets the bot has sent.
+    pub(crate) fn sent_so_far(&self) -> usize {
+        lock(&self.wire).sent.len()
+    }
+
+    /// Whether the bot used the block at `block` since it had sent `before`
+    /// packets.
+    pub(crate) fn used_since(&self, before: usize, block: (i32, i32, i32)) -> bool {
+        let (x, y, z) = block;
+        (lock(&self.wire).sent.iter().skip(before)).any(|packet| {
+            matches!(packet, ServerboundGamePacket::UseItemOn(on)
+                if on.block_hit.block_pos == BlockPos::new(x, y, z))
+        })
     }
 
     fn clicks_sent(&self) -> usize {
@@ -327,7 +520,7 @@ impl Bench {
 
     /// Freezes the server's container right after a keep-alive came, so
     /// the server's 15 s keep-alive check never sees the pause.
-    async fn freeze(&self) {
+    pub(crate) async fn freeze(&self) {
         let before = lock(&self.wire).keep_alives;
         within("a keep-alive", async {
             while lock(&self.wire).keep_alives == before {
@@ -338,12 +531,12 @@ impl Bench {
         self.server.frozen(true);
     }
 
-    fn thaw(&self) {
+    pub(crate) fn thaw(&self) {
         self.server.frozen(false);
     }
 
     /// Closes the open screen.
-    async fn close(&self) {
+    pub(crate) async fn close(&self) {
         let open = self.observe().await.menu.screen.expect("a screen is open");
         assert_eq!(self.menu(MenuCommand::Close(open.id())).await, Ok(()));
     }
@@ -381,6 +574,7 @@ async fn slow_screens_on_vanilla() {
     an_anvils_name(&mut bench).await;
     an_enchanting_tables_button(&mut bench).await;
     a_shift_click_onto_a_partial_stack(&mut bench).await;
+    what_the_bot_wears_changes_behind_a_chest(&mut bench).await;
 
     within("disconnect", bench.session.disconnect()).await;
 }
@@ -1027,6 +1221,56 @@ async fn a_lecterns_screen(bench: &mut Bench) {
     );
 }
 
+/// What the bot wears and has in its offhand, given to it while a chest is
+/// open: a script sees it once the chest is closed. A vanilla server tells
+/// both again after the close; a Paper server tells them while the chest is
+/// open and never again.
+async fn what_the_bot_wears_changes_behind_a_chest(bench: &mut Bench) {
+    let (x, y, z) = CHEST;
+    bench
+        .rcon(&format!("setblock {x} {y} {z} minecraft:chest"))
+        .await;
+    let give = |place: &'static str, item: &'static str| {
+        format!("item replace entity {NAME} {place} with minecraft:{item}")
+    };
+    bench.rcon(&give("armor.head", "iron_helmet")).await;
+    bench.rcon(&give("weapon.offhand", "torch 5")).await;
+    let worn = |menu: &MenuView, slot: u16| {
+        let item = menu.inventory.slot(slot)?.item()?.clone();
+        Some(item.id().as_str().to_owned())
+    };
+    let both = |menu: &MenuView, head: &str, offhand: &str| {
+        worn(menu, 5).as_deref() == Some(head) && worn(menu, 45).as_deref() == Some(offhand)
+    };
+    bench
+        .until_menu("the iron helmet and the torches", |menu| {
+            both(menu, "minecraft:iron_helmet", "minecraft:torch")
+        })
+        .await;
+
+    open_chest(bench).await;
+    bench.rcon(&give("armor.head", "diamond_helmet")).await;
+    bench.rcon(&give("weapon.offhand", "emerald 2")).await;
+    ticks_pass(&bench.session, 20).await;
+    let open = bench.observe().await.menu;
+    bench.close().await;
+    ticks_pass(&bench.session, 20).await;
+    let closed = bench.observe().await.menu;
+    eprintln!(
+        "MEASURE {}: worn behind a chest: a script sees {:?} and {:?} while it's open, {:?} and {:?} after the close",
+        bench.name,
+        worn(&open, 5),
+        worn(&open, 45),
+        worn(&closed, 5),
+        worn(&closed, 45),
+    );
+    assert!(
+        both(&closed, "minecraft:diamond_helmet", "minecraft:emerald"),
+        "{}: what the bot wears now",
+        bench.name
+    );
+}
+
 // --- The Paper harness: the four fates, a new screen, the user's server's
 // auction flow, a sign answered and a sign nobody answers (P16.9 to P16.11,
 // P17.16) ---
@@ -1038,9 +1282,11 @@ async fn slow_screens_on_paper() {
 
     the_four_fates_on_paper(&mut bench).await;
     a_new_screen_between_the_hook_and_its_click(&mut bench).await;
+    a_command_right_behind_a_click_and_a_close(&mut bench).await;
     the_users_auction_flow(&mut bench).await;
     a_price_on_a_sign(&mut bench).await;
     a_sign_nobody_answers(&mut bench).await;
+    what_the_bot_wears_changes_behind_a_chest(&mut bench).await;
 
     let log = bench.server.log().await;
     let kicks: Vec<_> = log
@@ -1129,6 +1375,43 @@ async fn a_new_screen_between_the_hook_and_its_click(bench: &mut Bench) {
     assert_eq!(refused, Err(MenuError::Refused(MenuRefusal::ScreenChanged)));
     assert_eq!(bench.clicks_sent(), before, "nothing went out");
     bench.close().await;
+}
+
+/// A command right behind a click, and one right behind the bot's own close,
+/// as a script sends them in one hook: the click keeps the fate the server
+/// gave it, and each command's screen is the bot's.
+///
+/// Paper runs a command ahead of the statistics request written before it,
+/// so without the wait for that request's reply (`actions::chat`) the click
+/// was `replaced`, and the screen closed again with the bot's close. It's a
+/// race in the server, so it's run several times: before the wait an idle
+/// server took 39 of 40 clicks and 26 of 40 closes so (P18.33). The pause
+/// between the rounds keeps the commands below the server's spam limit.
+///
+/// The wait ends after a second, so a server that stalls for longer can
+/// still fail this step with `Replaced` or a missing "Auction House": look
+/// at the server's lag first then.
+async fn a_command_right_behind_a_click_and_a_close(bench: &mut Bench) {
+    for _ in 0..4 {
+        bench.rcon(&format!("harness open {NAME} sell")).await;
+        let sell = bench.screen("Sell Items").await;
+        let click = Click::on(&sell, ClickKind::Left, 49).unwrap();
+        let clicked = bench.menu(MenuCommand::Act(MenuAction::Click(click))).await;
+        bench.chat("/ah").await;
+
+        assert_eq!(clicked, Ok(()));
+        assert_eq!(
+            bench.fate(sell.id(), Some(49)).await,
+            ClickFate::Rejected,
+            "a plugin's button, cancelled"
+        );
+        bench.screen("Auction House").await;
+        bench.close().await;
+        bench.chat("/ah").await;
+        bench.screen("Auction House").await;
+        bench.close().await;
+        ticks_pass(&bench.session, 20).await;
+    }
 }
 
 /// The user's server's flow (P16.11's note, ADR-0036 M17), with

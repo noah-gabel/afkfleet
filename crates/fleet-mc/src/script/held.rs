@@ -136,8 +136,36 @@ pub(crate) struct RightHold {
     pub(crate) until_used: bool,
     /// How many game ticks ago the last use went out.
     pub(crate) since_use: u32,
-    /// What the bot held when that use went out.
+    /// What the bot held when that use went out, without what it dropped of
+    /// it since ([`dropped_from`](Self::dropped_from)).
     pub(crate) used: ItemStack,
+    /// How many it dropped of it since, which a server that refuses a drop
+    /// puts back.
+    pub(crate) dropped: i32,
+}
+
+impl RightHold {
+    /// The bot dropped from the stack it's using, `before`, and holds `now`:
+    /// that's no use of it. Unless the drop took all there was, or `before`
+    /// was used already and this hold hasn't seen it yet.
+    pub(super) fn dropped_from(&mut self, before: &ItemStack, now: &ItemStack) {
+        if *before == self.used && now.is_present() {
+            let taken = before.count().saturating_sub(now.count());
+            self.dropped = self.dropped.saturating_add(taken);
+            self.used = now.clone();
+        }
+    }
+
+    /// Whether the item in the hand, `now`, changed since the last use, other
+    /// than by what the bot dropped, whether the server did that or not.
+    pub(super) fn has_changed(&mut self, now: &ItemStack) -> bool {
+        let more = now.count().saturating_sub(self.used.count());
+        if (1..=self.dropped).contains(&more) && now.is_compatible(&self.used) {
+            self.dropped -= more;
+            self.used = now.clone();
+        }
+        *now != self.used
+    }
 }
 
 /// On the bot: what a scripted mode holds down. A new session's bot holds
@@ -421,6 +449,7 @@ mod tests {
             until_used: false,
             since_use: 0,
             used: ItemStack::Empty,
+            dropped: 0,
         });
 
         held.release_keys();

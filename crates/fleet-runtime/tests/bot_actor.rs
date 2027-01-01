@@ -15,7 +15,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{
     BotAccount, BotNotification, BotSnapshot, BotSpec, BotState, DesiredRunState, Effect,
-    FailReason, PauseReason, Transition, UnreadKicks,
+    FailReason, Hangs, PauseReason, Transition, UnreadKicks,
 };
 use fleet_core::chat::{ChatMessage, IncomingChat};
 use fleet_core::disconnect::{
@@ -26,12 +26,12 @@ use fleet_core::mc::{
     ConnectError, ConnectParams, CredentialError, Liveness, MinecraftConnector, SessionError,
     SessionEvent, SessionHandle,
 };
-use fleet_core::mode::{Action, GameAction, ModeDefinition, ModeDraft, Schedule, Step};
+use fleet_core::mode::{Action, GameAction, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
 use fleet_core::resilience::{CircuitBreaker, CircuitPolicy, RetryPolicy};
 use fleet_core::time;
 use fleet_runtime::{
     ActorExit, BotActor, BotActorParts, BotCommand, BotInbox, ChatBucket, ChatError, ChatTickets,
-    CrashedTask, FleetEvent, FleetEventKind, InboxError, RuntimeClock, RuntimeConfig,
+    CrashedTask, FleetEvent, FleetEventKind, HangNotes, InboxError, RuntimeClock, RuntimeConfig,
     SnapshotOwner,
 };
 use fleet_testkit::mc::{
@@ -40,6 +40,7 @@ use fleet_testkit::mc::{
 };
 use rand::SeedableRng;
 use rand::rngs::StdRng;
+use rstest::rstest;
 use tokio::sync::{broadcast, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -146,6 +147,7 @@ const fn online(since: DateTime<Utc>, attempt: NonZeroU32) -> BotState {
         since,
         attempt,
         unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
     }
 }
 
@@ -154,6 +156,7 @@ const fn awaiting(attempt: NonZeroU32) -> BotState {
         attempt,
         fresh: false,
         unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
     }
 }
 
@@ -162,6 +165,7 @@ const fn connecting(attempt: NonZeroU32) -> BotState {
         attempt,
         auth_retried: false,
         unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
     }
 }
 
@@ -170,6 +174,7 @@ const fn backoff(attempt: NonZeroU32) -> BotState {
         attempt,
         fresh: false,
         unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
     }
 }
 
@@ -222,6 +227,7 @@ struct Setup {
     script: fleet_runtime::ScriptSlot,
     /// What a script's hooks are timed by.
     stopwatch: fleet_testkit::stopwatch::ManualStopwatch,
+    hangs: HangNotes,
 }
 
 impl Setup {
@@ -244,6 +250,7 @@ impl Setup {
             breaker: None,
             script: fleet_runtime::ScriptSlot::new(),
             stopwatch: fleet_testkit::stopwatch::ManualStopwatch::standing(),
+            hangs: HangNotes::default(),
         }
     }
 
@@ -274,9 +281,11 @@ impl Setup {
             bucket,
             tickets: ChatTickets::new(),
             script: self.script.clone(),
+            facts: fleet_runtime::FactsSlot::new(),
             programs: fleet_runtime::ScriptPrograms::new(),
             turns: fleet_runtime::ScriptTurns::new(),
             stopwatch: std::sync::Arc::new(self.stopwatch.clone()),
+            hangs: self.hangs.clone(),
             snapshot: snapshot.publisher(),
             breaker: breaker_tx,
             start: self.start,
@@ -629,6 +638,250 @@ async fn an_open_breaker_holds_a_bot_longer_than_an_unread_kick_does() {
     advance(ms(2)).await;
 
     assert_eq!(bot.connects(), 2);
+}
+
+// --- Sessions that hung (P18.49) ---
+
+/// The hangs of a state that counts them, the newest first.
+fn hangs(state: BotState) -> Vec<DateTime<Utc>> {
+    match state {
+        BotState::AwaitingSession { hangs, .. }
+        | BotState::Connecting { hangs, .. }
+        | BotState::Online { hangs, .. }
+        | BotState::Backoff { hangs, .. } => hangs.times().collect(),
+        other => panic!("{other:?} counts no hangs"),
+    }
+}
+
+/// `state` after hangs at `times`, the oldest first.
+fn after_hangs(mut state: BotState, times: &[DateTime<Utc>]) -> BotState {
+    if let BotState::AwaitingSession { hangs, .. }
+    | BotState::Connecting { hangs, .. }
+    | BotState::Online { hangs, .. }
+    | BotState::Backoff { hangs, .. } = &mut state
+    {
+        for &time in times {
+            *hangs = hangs.one_more(time).expect("a running bot's hangs");
+        }
+    }
+    state
+}
+
+/// Lets the backoff pass and the bot's session `index` join.
+async fn back_online(bot: &mut Bot, index: usize) -> SessionController {
+    advance(secs(60)).await;
+    let controller = bot.session(index).await;
+    emit(&controller, SessionEvent::Joined);
+    settle().await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    controller
+}
+
+const KEPT_HANGING: BotState = BotState::Failed {
+    reason: FailReason::ConnectionHung,
+};
+
+/// The user's rule: the third time within an hour that the watchdog gives
+/// the session up, the bot stops, connects no more, and a reset starts it
+/// with no hang behind it.
+#[rstest]
+#[case::the_game_stands_still(SessionController::freeze_ticks, 30)]
+#[case::everything_stands_still(SessionController::hang, 30)]
+#[case::behind_a_quiet_server(|controller: &SessionController| controller.hang_after(secs(2)), 32)]
+#[tokio::test(start_paused = true)]
+async fn the_third_hang_within_an_hour_stops_the_bot_until_its_reset(
+    #[case] hang: fn(&SessionController),
+    #[case] seconds: u64,
+) {
+    let (mut bot, mut controller) = Bot::online(Setup::new(running())).await;
+
+    for hung in 1..=2 {
+        hang(&controller);
+        tick_seconds(seconds).await;
+        assert!(matches!(bot.state(), BotState::Backoff { .. }));
+        assert_eq!(hangs(bot.state()).len(), hung);
+        controller = back_online(&mut bot, hung).await;
+    }
+    hang(&controller);
+    tick_seconds(seconds).await;
+    assert_eq!(bot.state(), KEPT_HANGING);
+    advance(secs(2 * 3_600)).await;
+
+    assert_eq!(bot.state(), KEPT_HANGING);
+    assert_eq!(bot.connects(), 3);
+    assert_eq!(
+        bot.last_disconnect(),
+        Some(DisconnectReason::WatchdogTimeout)
+    );
+    assert!(matches!(
+        &bot.kinds()[..],
+        [
+            ..,
+            FleetEventKind::StateChanged(snapshot),
+            FleetEventKind::Alert(BotNotification::Failed { reason: FailReason::ConnectionHung }),
+        ] if snapshot.state == KEPT_HANGING
+    ));
+
+    bot.send(BotCommand::Reset).await;
+
+    assert_eq!(bot.connects(), 4);
+    assert_eq!(hangs(bot.state()).len(), 0);
+}
+
+/// The user's rule: a server that froze or a dead link is no hang, however
+/// often it comes.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_goes_silent_again_and_again_stops_nothing() {
+    let (mut bot, mut controller) = Bot::online(Setup::new(running())).await;
+
+    for ended in 1..=6 {
+        controller.freeze_packets();
+        tick_seconds(30).await;
+        assert!(matches!(bot.state(), BotState::Backoff { .. }));
+        assert_eq!(
+            bot.last_disconnect(),
+            Some(DisconnectReason::LivenessTimeout)
+        );
+        assert_eq!(hangs(bot.state()).len(), 0);
+        advance(secs(300)).await;
+        controller = back_online(&mut bot, ended).await;
+    }
+}
+
+/// A server doesn't send all the time, so the last packet of a session that
+/// hangs is mostly older than its last tick. However the two timeouts lie, a
+/// session that stopped ticking is no silent server.
+#[rstest]
+#[tokio::test(start_paused = true)]
+async fn a_session_that_hangs_behind_a_quiet_server_is_a_hang(
+    #[values(1, 2, 7, 29)] quiet: u64,
+    #[values(30, 60)] packet_timeout: u64,
+) {
+    let mut setup = Setup::new(running());
+    setup.config.packet_liveness_timeout = secs(packet_timeout);
+    let (bot, controller) = Bot::online(setup).await;
+    controller.freeze_packets();
+    tick_seconds(quiet).await;
+
+    controller.hang();
+    tick_seconds(29).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    tick_seconds(1).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
+    assert_eq!(
+        bot.last_disconnect(),
+        Some(DisconnectReason::WatchdogTimeout)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_shorter_packet_timeout_hides_no_hang() {
+    let mut setup = Setup::new(running());
+    setup.config.packet_liveness_timeout = secs(10);
+    let (bot, controller) = Bot::online(setup).await;
+    controller.freeze_packets();
+    tick_seconds(9).await;
+
+    controller.hang();
+    tick_seconds(29).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    tick_seconds(1).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
+}
+
+/// A server doesn't send all the time, and each of its packets ends the
+/// silence before it.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_is_quiet_again_and_again_is_not_silent() {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+
+    for _ in 0..4 {
+        controller.freeze_packets();
+        tick_seconds(20).await;
+        controller.unfreeze();
+        tick_seconds(1).await;
+    }
+
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    assert_eq!(bot.connects(), 1);
+}
+
+/// A server that took the bot out of its world and gives it no other, though
+/// it goes on sending: the bot comes back by itself, and nothing hung.
+#[tokio::test(start_paused = true)]
+async fn a_bot_kept_in_no_world_is_brought_back_and_counts_no_hang() {
+    let (mut bot, controller) = Bot::online(Setup::new(running())).await;
+    controller.leave_world();
+
+    tick_seconds(29).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    tick_seconds(1).await;
+
+    assert!(matches!(bot.state(), BotState::Backoff { .. }));
+    assert_eq!(hangs(bot.state()).len(), 0);
+    assert_eq!(
+        bot.last_disconnect(),
+        Some(DisconnectReason::LivenessTimeout)
+    );
+    back_online(&mut bot, 1).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_bot_between_two_worlds_for_a_while_stays() {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+
+    for _ in 0..4 {
+        controller.leave_world();
+        tick_seconds(20).await;
+        controller.unfreeze();
+        tick_seconds(1).await;
+    }
+
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    assert_eq!(bot.connects(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_that_hangs_in_no_world_is_a_hang() {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+    controller.leave_world();
+    tick_seconds(2).await;
+
+    controller.hang();
+    tick_seconds(29).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    tick_seconds(1).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
+}
+
+/// The supervisor restarts a crashed actor with `restore()` of its last
+/// snapshot: two hangs are still counted, so the next one stops the bot.
+#[tokio::test(start_paused = true)]
+async fn a_restarted_actor_still_knows_the_hangs() {
+    let (first, _controller) = Bot::online(Setup::new(running())).await;
+    let mut last = first.snapshot.borrow().clone();
+    first.task.abort();
+    last.state = after_hangs(last.state, &[anchor(), anchor()]);
+    let mut setup = Setup::new(running());
+    setup.start = fleet_core::bot::restore(
+        &last.state,
+        anchor(),
+        &fleet_core::bot::BotRules {
+            retry: setup.retry,
+            conflict_texts: ConflictTexts::default(),
+        },
+    );
+    setup.previous = last;
+    let mut bot = setup.start().await;
+
+    let controller = back_online(&mut bot, 0).await;
+    controller.freeze_ticks();
+    tick_seconds(30).await;
+
+    assert_eq!(bot.state(), KEPT_HANGING);
 }
 
 #[tokio::test(start_paused = true)]
@@ -996,6 +1249,7 @@ async fn a_rejected_session_is_retried_once_with_a_fresh_token_then_fails() {
         attempt: n(1),
         fresh: true,
         unread_kicks: UnreadKicks::NONE,
+        hangs: Hangs::NONE,
     }));
 }
 
@@ -1047,6 +1301,7 @@ async fn a_refused_logins_requests_stay_fresh_through_its_backoffs_until_a_grant
             attempt,
             fresh: true,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         };
         assert!(states.contains(&backoff), "{backoff:?} in {states:?}");
     }
@@ -1868,8 +2123,13 @@ impl SessionHandle for PanickySession {
     fn send_chat(
         &self,
         message: ChatMessage,
+        meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        self.0.send_chat(message)
+        self.0.send_chat(message, meant)
+    }
+
+    fn game(&self) -> fleet_core::mc::Game {
+        self.0.game()
     }
 
     fn observe(
@@ -1883,6 +2143,12 @@ impl SessionHandle for PanickySession {
         parts: fleet_core::live::LiveParts,
     ) -> impl Future<Output = Result<fleet_core::live::LiveFacts, SessionError>> + Send {
         self.0.facts(parts)
+    }
+
+    fn sidebar(
+        &self,
+    ) -> impl Future<Output = Result<fleet_core::hud::Sidebar, SessionError>> + Send {
+        self.0.sidebar()
     }
 
     fn set_guards(
@@ -2142,13 +2408,14 @@ async fn a_tick_stall_trips_the_watchdog_after_30_s_and_reconnects() {
     assert!(matches!(bot.state(), BotState::Online { .. }));
     tick_seconds(1).await;
 
-    assert_eq!(bot.state(), backoff(n(1)));
+    let backoff = after_hangs(backoff(n(1)), &[bot.clock.now()]);
+    assert_eq!(bot.state(), backoff);
     assert_eq!(
         bot.last_disconnect(),
         Some(DisconnectReason::WatchdogTimeout)
     );
     assert!(controller.is_torn_down());
-    assert_eq!(bot.states(), [backoff(n(1))]);
+    assert_eq!(bot.states(), [backoff]);
     advance(policy().bounds(n(1)).1).await;
     assert_eq!(bot.connects(), 2);
 }
@@ -2171,7 +2438,7 @@ async fn a_packet_stall_ends_the_session_as_a_liveness_timeout() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn when_both_stamps_are_stale_the_tick_stall_wins() {
+async fn a_session_whose_stamps_all_stop_is_a_hang() {
     let (bot, controller) = Bot::online(Setup::new(running())).await;
     controller.freeze_ticks();
     controller.freeze_packets();
@@ -2189,7 +2456,6 @@ async fn a_shorter_packet_timeout_trips_first_when_only_packets_are_stale() {
     let mut setup = Setup::new(running());
     setup.config.packet_liveness_timeout = secs(10);
     let (bot, controller) = Bot::online(setup).await;
-    controller.freeze_ticks();
     controller.freeze_packets();
 
     tick_seconds(10).await;
@@ -2232,21 +2498,361 @@ async fn healthy_stamps_never_trip_the_watchdog() {
     assert_eq!(bot.connects(), 1);
 }
 
+/// The machine stands still for `duration`: no session does anything, and
+/// every timer that would have gone off meanwhile does so late, at its end.
+async fn stand_still(controller: &SessionController, duration: Duration) {
+    controller.freeze_ticks();
+    controller.freeze_packets();
+    advance(duration).await;
+}
+
+/// A machine that stood still says nothing about the bot's
+/// session, however often it comes (P18.49).
+#[rstest]
+#[case::as_long_as_the_timeout(secs(30))]
+#[case::longer(secs(45))]
+#[case::for_hours(secs(5 * 3_600))]
 #[tokio::test(start_paused = true)]
-async fn the_watchdog_checks_only_while_the_bot_is_online() {
+async fn a_machine_that_stood_still_ends_no_session(#[case] stall: Duration) {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+
+    for _ in 0..4 {
+        stand_still(&controller, stall).await;
+        controller.unfreeze();
+        tick_seconds(60).await;
+    }
+
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    assert_eq!(hangs(bot.state()).len(), 0);
+    assert_eq!(bot.last_disconnect(), None);
+    assert_eq!(bot.connects(), 1);
+}
+
+/// A machine that was away has much to do at first, and gives a session's
+/// thread its turn when it can.
+#[rstest]
+#[tokio::test(start_paused = true)]
+async fn a_session_may_take_a_while_to_tick_again_after_the_machine_stood_still(
+    #[values(45, 5 * 3_600)] standstill: u64,
+    #[values(2, 24)] seconds: u64,
+) {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+
+    for _ in 0..4 {
+        stand_still(&controller, secs(standstill)).await;
+        tick_seconds(seconds).await;
+        controller.unfreeze();
+        tick_seconds(60).await;
+    }
+
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    assert_eq!(hangs(bot.state()).len(), 0);
+    assert_eq!(bot.connects(), 1);
+}
+
+/// The session ticks again at once, and the server's next packet comes later.
+#[rstest]
+#[tokio::test(start_paused = true)]
+async fn a_server_may_take_a_while_to_send_again_after_the_machine_stood_still(
+    #[values(SessionController::freeze_packets, SessionController::leave_world)] stall: fn(
+        &SessionController,
+    ),
+    #[values(3, 24)] seconds: u64,
+) {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+    stall(&controller);
+
+    advance(secs(45)).await;
+    tick_seconds(seconds).await;
+    controller.unfreeze();
+    tick_seconds(60).await;
+
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    assert_eq!(bot.last_disconnect(), None);
+    assert_eq!(bot.connects(), 1);
+}
+
+/// However the two timeouts lie, one standstill leaves the session some of
+/// both: here it ticks again a second later, and its server sends two seconds
+/// after that.
+#[rstest]
+#[case::the_ticks_have_longer(30, 5)]
+#[case::the_packets_have_longer(5, 30)]
+#[case::both_are_short(5, 5)]
+#[tokio::test(start_paused = true)]
+async fn a_standstill_uses_up_neither_timeout(#[case] ticks: u64, #[case] packets: u64) {
+    let mut setup = Setup::new(running());
+    setup.config.watchdog_timeout = secs(ticks);
+    setup.config.packet_liveness_timeout = secs(packets);
+    let (bot, controller) = Bot::online(setup).await;
+
+    stand_still(&controller, secs(45)).await;
+    tick_seconds(1).await;
+    for _ in 0..2 {
+        controller.tick_once();
+        tick_seconds(1).await;
+    }
+    controller.unfreeze();
+    tick_seconds(60).await;
+
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    assert_eq!(bot.last_disconnect(), None);
+    assert_eq!(bot.connects(), 1);
+}
+
+/// Several standstills behind each other, and the session gets no turn in
+/// between.
+#[tokio::test(start_paused = true)]
+async fn a_machine_that_stands_still_again_and_again_ends_no_session() {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+    controller.freeze_ticks();
+    controller.freeze_packets();
+
+    for _ in 0..5 {
+        advance(secs(45)).await;
+    }
+    controller.unfreeze();
+    tick_seconds(60).await;
+
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    assert_eq!(hangs(bot.state()).len(), 0);
+    assert_eq!(bot.connects(), 1);
+}
+
+/// A thread that stood still ticks once more and then hangs for good. No
+/// packet was read in between, but the session wasn't ticking either, so its
+/// server wasn't silent.
+#[tokio::test(start_paused = true)]
+async fn a_session_that_stood_still_and_then_hangs_is_a_hang() {
+    let mut setup = Setup::new(running());
+    setup.config.packet_liveness_timeout = secs(10);
+    let (bot, controller) = Bot::online(setup).await;
+    controller.freeze_ticks();
+    controller.freeze_packets();
+    tick_seconds(20).await;
+
+    controller.tick_once();
+    controller.hang();
+    tick_seconds(29).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    tick_seconds(1).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
+}
+
+/// The standstill costs the stall 5 s of its 30, and the rest has to follow.
+#[rstest]
+#[case::hung(SessionController::hang, DisconnectReason::WatchdogTimeout, 1)]
+#[case::silent_server(
+    SessionController::freeze_packets,
+    DisconnectReason::LivenessTimeout,
+    0
+)]
+#[tokio::test(start_paused = true)]
+async fn a_session_that_stalls_while_the_machine_stands_still_is_given_up_25_s_later(
+    #[case] stall: fn(&SessionController),
+    #[case] reason: DisconnectReason,
+    #[case] counted: usize,
+) {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+    tick_seconds(5).await;
+    stall(&controller);
+
+    advance(secs(45)).await;
+    tick_seconds(24).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    tick_seconds(1).await;
+
+    assert!(matches!(bot.state(), BotState::Backoff { .. }));
+    assert_eq!(bot.last_disconnect(), Some(reason));
+    assert_eq!(hangs(bot.state()).len(), counted);
+}
+
+/// It had a second left before the machine stood still.
+#[tokio::test(start_paused = true)]
+async fn a_late_look_ends_a_session_whose_time_is_nearly_over() {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+    controller.hang();
+    tick_seconds(29).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+
+    advance(secs(45)).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
+}
+
+/// A look also comes late when the bot itself was busy, which mustn't keep a
+/// hung session.
+#[rstest]
+#[case::a_little(secs(6))]
+#[case::much(secs(45))]
+#[case::hours(secs(5 * 3_600))]
+#[tokio::test(start_paused = true)]
+async fn a_hung_session_is_given_up_at_the_sixth_look_if_they_all_come_late(
+    #[case] late: Duration,
+) {
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+    controller.hang();
+
+    for _ in 0..5 {
+        advance(late).await;
+        assert!(matches!(bot.state(), BotState::Online { .. }));
+    }
+    advance(late).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
+}
+
+/// The connector ends a session that takes too long to join, by the connect
+/// timeout. Until then nothing about its stamps ends it.
+#[tokio::test(start_paused = true)]
+async fn a_connecting_sessions_stamps_are_not_looked_at() {
     let bot = Setup::new(running()).start().await;
     let controller = bot.session(0).await;
     controller.freeze_ticks();
     controller.freeze_packets();
 
+    tick_seconds(59).await;
+
+    assert_eq!(bot.state(), connecting(n(1)));
+    assert_eq!(bot.last_disconnect(), None);
+}
+
+/// The connect timeout runs where the session runs, so one that hangs can't
+/// end itself by it: the bot gives it up the watchdog's timeout later.
+#[tokio::test(start_paused = true)]
+async fn a_session_that_hangs_before_it_joined_is_given_up_and_counted() {
+    let bot = Setup::new(running()).start().await;
+    let controller = bot.session(0).await;
+    controller.hang();
+
+    tick_seconds(59).await;
+    assert_eq!(bot.state(), connecting(n(1)));
+    tick_seconds(1).await;
+
+    assert_eq!(bot.state(), after_hangs(backoff(n(1)), &[bot.clock.now()]));
+    assert_eq!(
+        bot.last_disconnect(),
+        Some(DisconnectReason::WatchdogTimeout)
+    );
+    assert!(controller.is_torn_down());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_third_session_that_hangs_before_it_joined_stops_the_bot() {
+    let bot = Setup::new(running()).start().await;
+
+    for index in 0..3 {
+        bot.session(index).await.hang();
+        tick_seconds(60).await;
+        advance(secs(60)).await;
+    }
+
+    assert_eq!(bot.state(), KEPT_HANGING);
+    assert_eq!(bot.connects(), 3);
+}
+
+/// A server that answers slowly or not at all is the connector's to tell.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_never_lets_the_bot_join_counts_no_hang() {
+    let bot = Setup::new(running()).start().await;
+
+    for index in 0..4 {
+        let controller = bot.session(index).await;
+        controller.freeze_packets();
+        tick_seconds(30).await;
+        emit(
+            &controller,
+            SessionEvent::ConnectionFailed(ConnectFailure::TimedOut),
+        );
+        settle().await;
+        assert!(matches!(bot.state(), BotState::Backoff { .. }));
+        assert_eq!(hangs(bot.state()).len(), 0);
+        advance(secs(900)).await;
+    }
+
+    assert_eq!(bot.connects(), 5);
+}
+
+/// The connector's timeout is over then, or the session joins after all: it
+/// has its time to say so.
+#[rstest]
+#[case::the_connector_ends_it(SessionEvent::ConnectionFailed(ConnectFailure::TimedOut), false)]
+#[case::it_joins_after_all(SessionEvent::Joined, true)]
+#[tokio::test(start_paused = true)]
+async fn a_machine_that_stood_still_while_a_bot_connected_counts_no_hang(
+    #[case] event: SessionEvent,
+    #[case] online: bool,
+    #[values(0, 2, 24)] seconds: u64,
+) {
+    let bot = Setup::new(running()).start().await;
+    let controller = bot.session(0).await;
+    tick_seconds(5).await;
+
+    advance(secs(300)).await;
+    tick_seconds(seconds).await;
+    assert_eq!(bot.state(), connecting(n(1)));
+    emit(&controller, event);
+    tick_seconds(5).await;
+
+    assert_eq!(matches!(bot.state(), BotState::Online { .. }), online);
+    assert_eq!(hangs(bot.state()).len(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_that_hangs_while_the_bot_connects_and_the_machine_stands_still_is_given_up() {
+    let bot = Setup::new(running()).start().await;
+    let controller = bot.session(0).await;
+    controller.hang();
+
+    advance(secs(300)).await;
+    tick_seconds(54).await;
+    assert_eq!(bot.state(), connecting(n(1)));
+    tick_seconds(1).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
+}
+
+/// A session that logs in for longer than its server may be silent: it's in no
+/// world yet and hears nothing.
+async fn joined_after_40_s() -> (Bot, SessionController) {
+    let mut setup = Setup::new(running());
+    setup.config.connect_timeout = secs(60);
+    let bot = setup.start().await;
+    let controller = bot.session(0).await;
+    controller.leave_world();
+    controller.freeze_packets();
+    tick_seconds(40).await;
+    emit(&controller, SessionEvent::Joined);
+    settle().await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    (bot, controller)
+}
+
+/// Its first world and its first packet may take a while.
+#[tokio::test(start_paused = true)]
+async fn a_session_that_took_long_to_join_has_its_whole_time_online() {
+    let (bot, controller) = joined_after_40_s().await;
+
+    tick_seconds(20).await;
+    controller.unfreeze();
     tick_seconds(60).await;
 
-    assert_eq!(
-        bot.state(),
-        connecting(n(1)),
-        "the connect timeout covers it"
-    );
+    assert!(matches!(bot.state(), BotState::Online { .. }));
     assert_eq!(bot.last_disconnect(), None);
+    assert_eq!(bot.connects(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_that_hangs_as_it_joins_after_long_is_a_hang() {
+    let (bot, controller) = joined_after_40_s().await;
+
+    controller.hang();
+    tick_seconds(29).await;
+    assert!(matches!(bot.state(), BotState::Online { .. }));
+    tick_seconds(1).await;
+
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
 }
 
 #[tokio::test(start_paused = true)]

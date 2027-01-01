@@ -24,8 +24,12 @@ const ID: Uuid = Uuid::from_u128(0x0189_0000_0000_7000_8000_0000_0000_0001);
 /// The seeds of the target `name`; none for a name that isn't a target's.
 #[must_use]
 pub fn seeds(name: &str) -> Vec<Vec<u8>> {
-    if let Some(menus) = crate::menu::seeds(name) {
-        return menus;
+    if let Some(seeds) = crate::menu::seeds(name)
+        .or_else(|| crate::minecraft::seeds(name))
+        .or_else(|| crate::bedrock::seeds(name))
+        .or_else(|| crate::gate::seeds(name))
+    {
+        return seeds;
     }
     match name {
         "value_objects" => texts(&[
@@ -42,6 +46,9 @@ pub fn seeds(name: &str) -> Vec<Vec<u8>> {
             "shared",
             "bot.start",
             "/spawn\n/home",
+            "bedrock",
+            "AfkBot#1234",
+            "2535400000000001",
         ]),
         "chat_sanitizer" => texts(&[
             "\u{40}\0§aHello\r\nworld",
@@ -289,6 +296,7 @@ fn agent_messages() -> Vec<Vec<u8>> {
                 running: Vec::new(),
                 script_api: 1,
                 facts: 1,
+                translator: true,
             })
         });
     let scripts = script_reports();
@@ -339,12 +347,13 @@ fn script_reports() -> Vec<AgentMessage> {
 }
 
 /// A watched bot's live facts with every kind of value: each part forgotten
-/// and told anew, a slot with a worn item and an empty one (P18.7).
+/// and told anew, a slot with a worn item, an empty one and one that isn't
+/// known (P18.7).
 fn live_facts() -> Option<AgentMessage> {
     use core::num::NonZeroU32;
 
     use fleet_core::live::{
-        Food, Health, LiveItem, LiveSlot, LiveUpdate, MaxHealth, Place, Vitals,
+        Food, Health, LiveItem, LiveSlot, LiveUpdate, MaxHealth, Place, SlotValue, Vitals,
     };
     use fleet_core::mode::HotbarSlot;
     use fleet_core::script::Position;
@@ -372,9 +381,10 @@ fn live_facts() -> Option<AgentMessage> {
         .with_held(HotbarSlot::FIRST)
         .with_slot(
             LiveSlot::try_new(36).ok()?,
-            Some(LiveItem::new(pickaxe, Some(1561))),
+            SlotValue::Item(LiveItem::new(pickaxe, Some(1561))),
         )
-        .with_slot(LiveSlot::LAST, None);
+        .with_slot(LiveSlot::LAST, SlotValue::Empty)
+        .with_slot(LiveSlot::FIRST, SlotValue::NotKnown);
     Some(AgentMessage::Facts(BotFacts {
         bot_id: BotId::try_from(ID).ok()?,
         update,
@@ -407,8 +417,50 @@ fn scripted_assignment() -> Option<ServerMessage> {
     }))
 }
 
-/// A welcome, an unassignment, a scripted bot's assignment and a watch of a
-/// bot's live facts, as the server sends them.
+/// A Bedrock bot's assignment, and the login it's granted, as a server will
+/// send them (ADR-0067). The token, the key and the player are made up.
+fn bedrock_messages() -> Option<[ServerMessage; 2]> {
+    use core::num::NonZeroU64;
+
+    use fleet_core::bot::{BotAccount, BotSpec, DesiredRunState};
+    use fleet_core::chat::{ChatFormats, ChatRate};
+    use fleet_core::disconnect::ConflictTexts;
+    use fleet_core::mc::{BedrockLogin, LoginKey};
+    use fleet_core::mode::ModeDefinition;
+    use fleet_proto::control::{Assignment, SessionGrant, SessionRequestId};
+
+    let bot_id = BotId::try_from(ID).ok()?;
+    let assignment = ServerMessage::Assign(Assignment {
+        spec: BotSpec {
+            id: bot_id,
+            account: BotAccount::Bedrock(ID.try_into().ok()?),
+            server: "mc.example.com".try_into().ok()?,
+            mode: ModeDefinition::afk(),
+            desired: DesiredRunState::Running,
+            conflict_texts: ConflictTexts::default(),
+            chat_rate: ChatRate::default(),
+            chat_formats: ChatFormats::default(),
+        },
+        restore: None,
+    });
+    let login = BedrockLogin {
+        token: "header.claims.signature".parse().ok()?,
+        key: LoginKey::try_from([1; LoginKey::LEN].as_slice()).ok()?,
+        device_id: ID.try_into().ok()?,
+        gamertag: "AfkBot#1234".parse().ok(),
+        expires_at: chrono::DateTime::from_timestamp(1_790_000_000, 0)?,
+    };
+    let grant = ServerMessage::SessionGrant(SessionGrant {
+        id: SessionRequestId::new(NonZeroU64::MIN),
+        bot_id,
+        credentials: login.into(),
+    });
+    Some([assignment, grant])
+}
+
+/// A welcome, an unassignment, a scripted bot's assignment, a watch of a
+/// bot's live facts, and a Bedrock bot's assignment and login, as the server
+/// sends them.
 fn server_messages() -> Vec<Vec<u8>> {
     let welcome = AgentId::try_from(ID).ok().map(|agent_id| {
         ServerMessage::Welcome(Welcome {
@@ -428,6 +480,7 @@ fn server_messages() -> Vec<Vec<u8>> {
         .chain(unassign)
         .chain(scripted_assignment())
         .chain(watch)
+        .chain(bedrock_messages().into_iter().flatten())
         .filter_map(|message| wire::ServerMessage::try_from(message).ok())
         .map(|message| message.encode_to_vec())
         .collect()
@@ -435,6 +488,8 @@ fn server_messages() -> Vec<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use fleet_core::live::SlotValue;
+
     use super::*;
     use crate::TARGETS;
 
@@ -551,16 +606,34 @@ mod tests {
         assert_eq!(facts.update.forgotten(), LiveParts::ALL);
         assert!(facts.update.vitals().is_some() && facts.update.place().is_some());
         assert!(facts.update.held().is_some());
-        let filled: Vec<bool> = facts
-            .update
-            .slots()
-            .map(|(_, item)| item.is_some())
-            .collect();
-        assert_eq!(filled, [true, false]);
-        // A welcome, an unassignment, a scripted bot's assignment and a
-        // watch of every part.
+        let slots: Vec<&SlotValue> = facts.update.slots().map(|(_, value)| value).collect();
+        assert!(
+            matches!(
+                slots[..],
+                [SlotValue::NotKnown, SlotValue::Item(_), SlotValue::Empty]
+            ),
+            "{slots:?}"
+        );
+        // A welcome, an unassignment, a scripted bot's assignment, a watch
+        // of every part, and a Bedrock bot's assignment and login.
         let server = server_messages();
-        assert_eq!(server.len(), 4);
+        assert_eq!(server.len(), 6);
+        let bedrock = wire::ServerMessage::decode(server[4].as_slice()).unwrap();
+        let Ok(ServerMessage::Assign(bedrock)) = ServerMessage::try_from(bedrock) else {
+            panic!("a Bedrock bot's assignment");
+        };
+        assert_eq!(
+            bedrock.spec.account.edition(),
+            fleet_core::account::Edition::Bedrock
+        );
+        let login = wire::ServerMessage::decode(server[5].as_slice()).unwrap();
+        let Ok(ServerMessage::SessionGrant(login)) = ServerMessage::try_from(login) else {
+            panic!("a grant");
+        };
+        assert_eq!(
+            login.credentials.edition(),
+            fleet_core::account::Edition::Bedrock
+        );
         let watch = wire::ServerMessage::decode(server[3].as_slice()).unwrap();
         let Ok(ServerMessage::WatchFacts(watch)) = ServerMessage::try_from(watch) else {
             panic!("a watch");

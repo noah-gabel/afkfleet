@@ -34,6 +34,7 @@
 //!   /api/v1/me/sessions` and `DELETE /api/v1/me/sessions/{id}` (P7.6).
 //! - [`mfa`]: `POST /api/v1/me/mfa/enroll`, `/confirm` and `/reset` (P7.7).
 //! - [`users`]: `GET /api/v1/users` and `PATCH /api/v1/users/{id}` (P7.9).
+//! - [`watch`]: `PUT /api/v1/events/watch` (P18.7).
 //!
 //! The helpers here turn what the services hand back into response fields.
 
@@ -54,12 +55,14 @@ pub(super) mod modes;
 pub(super) mod screen;
 pub(super) mod server_settings;
 pub(super) mod users;
+pub(super) mod watch;
 
 use std::net::IpAddr;
 
 use chrono::{DateTime, Utc};
 use fleet_api_types::accounts::{
-    AccountKind, AccountResponse, AccountStatus, GrantLevel as ApiGrantLevel, RefusalReason,
+    AccountKind, AccountResponse, AccountStatus, Edition, GrantLevel as ApiGrantLevel,
+    RefusalReason,
 };
 use fleet_api_types::auth::USERNAME_MAX_CHARS;
 use fleet_api_types::chat::{ChatDirection, ChatFailure, ChatLine, ChatLineKind, ChatLineSender};
@@ -176,7 +179,8 @@ fn account_response(viewer: &Actor, account: &ListedAccount) -> Result<AccountRe
     Ok(AccountResponse {
         id: account.id,
         name: BoundedText::new(account.name.as_str()),
-        kind: AccountKind::from(account.kind).into(),
+        kind: AccountKind::from(account.player.kind()).into(),
+        edition: Edition::from(account.player.edition()).into(),
         status: AccountStatus::from(account.status).into(),
         reason: account
             .status
@@ -424,8 +428,9 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::ports::accounts::Player;
     use crate::ports::chat::{ChatMessageId, ChatRecord};
-    use fleet_core::account::{AccountKind as CoreAccountKind, AccountStatus as CoreAccountStatus};
+    use fleet_core::account::AccountStatus as CoreAccountStatus;
     use fleet_core::authz::UserRef;
     use fleet_core::id::AccountId;
     use fleet_core::value::McUsername;
@@ -472,9 +477,8 @@ mod tests {
             id: AccountId::new_v7(DateTime::UNIX_EPOCH, [3; 10]).unwrap(),
             owner,
             owner_name: Username::try_from("afkowner").unwrap(),
-            name: McUsername::try_from("AfkBot1").unwrap(),
-            uuid: None,
-            kind: CoreAccountKind::Offline,
+            name: McUsername::try_from("AfkBot1").unwrap().into(),
+            player: Player::Offline,
             status: CoreAccountStatus::Active,
             created_at: DateTime::UNIX_EPOCH,
             grant,

@@ -21,12 +21,12 @@ use fleet_core::account::AccountStatus;
 use fleet_core::audit::{AuditAction, AuditOutcome};
 use fleet_core::auth::SessionPolicy;
 use fleet_core::authz::Role;
-use fleet_core::bot::{BotSnapshot, BotState, DesiredRunState, UnreadKicks};
+use fleet_core::bot::{BotSnapshot, BotState, DesiredRunState, Hangs, UnreadKicks};
 use fleet_core::chat::{IncomingChat, PlayerChatKind};
 use fleet_core::id::{AccountId, AgentId, BotId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::system::Clock as _;
-use fleet_core::value::{ServerAddress, Username};
+use fleet_core::value::{McUsername, ServerAddress, Username};
 use fleet_proto::PROTOCOL_VERSION;
 use fleet_proto::control::{BotEvent, BotEventKind, ServerMessage};
 use fleet_proto::generated as wire;
@@ -292,6 +292,7 @@ async fn welcomed_agent(
         running: Vec::new(),
         script_api: 1,
         facts: 0,
+        translator: false,
     };
     agent
         .send(wire::AgentMessage {
@@ -886,6 +887,7 @@ async fn a_chat_lines_wait_follows_the_configured_request_timeout() {
                     since: SystemClock.now(),
                     attempt: core::num::NonZeroU32::MIN,
                     unread_kicks: UnreadKicks::NONE,
+                    hangs: Hangs::NONE,
                 },
                 since: SystemClock.now(),
                 last_disconnect: None,
@@ -1110,7 +1112,7 @@ async fn online_bot(config: &ServerConfig, database: &sqlite::Database) -> BotId
         .insert(&McAccount {
             id: account,
             owner: user,
-            name: ONLINE_NAME.parse().unwrap(),
+            name: ONLINE_NAME.parse::<McUsername>().unwrap().into(),
             created_at: now,
             credential: AccountCredential::Microsoft {
                 uuid: ONLINE_UUID.parse().unwrap(),
@@ -1209,6 +1211,7 @@ async fn connected_agent(
         running: Vec::new(),
         script_api: 1,
         facts: 0,
+        translator: false,
     };
     agent
         .send(wire::AgentMessage {

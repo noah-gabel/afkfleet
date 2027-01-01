@@ -81,11 +81,6 @@ export function readStackChecks(json) {
       messagePrefix: warning.message_prefix,
       why: warning.why,
     })),
-    expectedRestartErrors: checks.expected_restart_errors.map((error) => ({
-      target: error.target,
-      messagePrefix: error.message_prefix,
-      why: error.why,
-    })),
     retryWindows: checks.retry_windows.map((window) => ({
       attempt: window.attempt,
       minMs: window.min_ms,
@@ -239,32 +234,13 @@ function matches(line, expected) {
 }
 
 /**
- * The ERRORs a server restart may cause: lines an entry of `expected` matches,
- * logged from `from` to `to`, and no more of them than bot sessions that ended
- * there with `ConnectionClosed`. A server that closes a socket with unread
- * client data sends a TCP reset, which can arrive before its kick, and each
- * reset ends one live session. Any further ones are left out, so they stay
- * unexpected. The same rule as the compose e2e test's.
+ * Every ERROR, and every WARN no expected warning matches. None of either is
+ * azalea's: the agent writes none of its lines unless a filter directive names
+ * them (P18.33). The same rule as the compose e2e test's.
  */
-export function restartErrors(lines, expected, from, to) {
-  const window = lines.filter((line) => from <= line.at && line.at <= to);
-  const closed = window.filter(
-    (line) =>
-      line.message === "the session ended; the bot connects again" &&
-      line.botId !== null &&
-      line.fields.reason === "ConnectionClosed",
-  ).length;
-  return window
-    .filter((line) => line.level === "ERROR" && matches(line, expected))
-    .slice(0, closed);
-}
-
-/** Every ERROR not in `allowed`, and every WARN no expected warning matches. */
-export function unexpectedLines(lines, expected, allowed = []) {
+export function unexpectedLines(lines, expected) {
   return lines.filter(
-    (line) =>
-      (line.level === "ERROR" && !allowed.includes(line)) ||
-      (line.level === "WARN" && !matches(line, expected)),
+    (line) => line.level === "ERROR" || (line.level === "WARN" && !matches(line, expected)),
   );
 }
 
@@ -436,9 +412,8 @@ export function cpuModel(lscpu, cpuinfo) {
 }
 
 /**
- * Judges the run. Fails on an ERROR (but those `restartErrors` allowed, in
- * `allowedErrors`), a warning nobody expects (or a line that isn't the agent's
- * JSON), a bot not Online again by its deadline, an agent
+ * Judges the run. Fails on an ERROR, a warning nobody expects (or a line that
+ * isn't the agent's JSON), a bot not Online again by its deadline, an agent
  * that restarted, or a shutdown that isn't exit 0 with nothing aborted or
  * crashed. The stats are never judged.
  */
@@ -451,9 +426,7 @@ export function verdict(facts) {
   };
   fail(
     "an ERROR line",
-    facts.lines
-      .filter((line) => line.level === "ERROR" && !facts.allowedErrors.includes(line))
-      .map((line) => line.raw),
+    facts.lines.filter((line) => line.level === "ERROR").map((line) => line.raw),
   );
   fail("a warning nobody expects", [
     ...unexpectedLines(facts.lines, facts.expectedWarnings)
@@ -541,12 +514,6 @@ export function formatSummary(report) {
   const width = Math.max(0, ...report.counts.map((count) => count.target.length));
   for (const count of report.counts) {
     out.push(`  ${count.level.padEnd(5)}  ${count.target.padEnd(width)}  ${count.count}`);
-  }
-  if (report.allowedErrors > 0) {
-    const resets = `${report.allowedErrors} connection reset${report.allowedErrors === 1 ? "" : "s"}`;
-    out.push(
-      `  Of the errors, ${resets} while the server restarted, at most one per session closed there, as stack-checks.json allows.`,
-    );
   }
   out.push("");
   out.push(`State changes (times from "the agent is running"):`);
@@ -768,11 +735,7 @@ async function main(args) {
     await sleep(startHost + (minutes * 60000) / 2 - Date.now(), undefined, {
       signal: abort.signal,
     });
-    // The restart's window runs, by the Docker VM's clock, from the agent's
-    // last line before the restart to the server's healthy moment.
-    const before = parseLog(await logs("agent")).lines;
-    const beforeRestart = before.length;
-    const windowFrom = before.at(-1)?.at ?? 0;
+    const beforeRestart = parseLog(await logs("agent")).lines.length;
     const restartAt = Date.now() - startHost;
     await dockerLoud([...COMPOSE, "restart", "--no-deps", "minecraft"]);
     const healthyAt = await waitHealthy(server, serverBefore.startedAt, endHost, abort.signal);
@@ -804,12 +767,10 @@ async function main(args) {
     const running = lines.filter((line) => line.message === "the agent is running");
     const results = reconnects({ lines, names, from: beforeRestart, healthyAt, checks });
     const shutdown = shutdownReport(lines);
-    const allowedErrors = restartErrors(lines, checks.expectedRestartErrors, windowFrom, healthyAt);
     const judged = verdict({
       lines,
       invalid,
       expectedWarnings: checks.expectedWarnings,
-      allowedErrors,
       reconnects: results,
       agentRuns: running.length,
       agentBefore,
@@ -824,7 +785,6 @@ async function main(args) {
       stats: statsSummary(stats.samples),
       restartAt,
       counts: warnErrorCounts(lines),
-      allowedErrors: allowedErrors.length,
       changes: timeline(lines, names),
       reconnects: results,
       startAt: running[0]?.at ?? lines[0]?.at ?? 0,

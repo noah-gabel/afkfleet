@@ -41,7 +41,7 @@ use chrono::{DateTime, Utc};
 use fleet_core::bot::BotSpec;
 use fleet_core::mc::MinecraftConnector;
 use fleet_core::value::AgentName;
-use fleet_runtime::{Fleet, FleetParts, OfflineCredentials, ShutdownReport, Supervisor};
+use fleet_runtime::{Fleet, FleetParts, HangNotes, OfflineCredentials, ShutdownReport, Supervisor};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument as _, Span, error, info, info_span};
@@ -63,9 +63,14 @@ use crate::signals::ShutdownSignals;
 /// exit code is decided, so nothing stuck can keep the process alive.
 ///
 /// It's the last part of the agent's worst-case shutdown, after the shutdown
-/// timeout and the reply timeout, so Docker's `stop_grace_period` must be
-/// longer than all three (ADR-0014).
+/// timeout, the reply timeout and, in a managed agent, [`LAST_NOTES`], so
+/// Docker's `stop_grace_period` must be longer than all of them (ADR-0014).
 pub const RUNTIME_SHUTDOWN: Duration = Duration::from_secs(1);
+
+/// How long a managed agent's end waits, once no bot is left, until what's
+/// noted of its bots' hangs is written (P18.49): a disk that doesn't answer
+/// holds it up no longer.
+pub const LAST_NOTES: Duration = Duration::from_secs(2);
 
 /// Everything a run is built from.
 pub struct RunParts<C, D, S, H> {
@@ -335,6 +340,7 @@ fn build<C: MinecraftConnector>(
         anchor,
         seed,
         stopwatch: Arc::new(crate::stopwatch::OsStopwatch::start()),
+        hangs: HangNotes::default(),
     })
     .map_err(StartupError::Setup)?;
     diagnostics::register();

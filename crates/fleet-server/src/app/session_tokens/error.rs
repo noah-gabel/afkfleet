@@ -19,6 +19,10 @@ pub enum SessionTokenError {
     /// An offline account has no session token: its agent serves it alone.
     #[error("an offline account has no session token")]
     Offline,
+    /// A Bedrock account has no Java session: it plays with a login of its
+    /// own (ADR-0072).
+    #[error("a Bedrock account has no Java session")]
+    Bedrock,
     /// The account isn't active: it waits for approval, or must be linked
     /// again. Also the answer when this request just changed its status.
     #[error("the account is {status}, not active")]
@@ -91,6 +95,7 @@ impl SessionTokenError {
             | Self::Store(StoreError::Busy | StoreError::Backend(_)) => true,
             Self::NotFound
             | Self::Offline
+            | Self::Bedrock
             | Self::NotActive { .. }
             | Self::OwnerDisabled
             | Self::Envelope(_)
@@ -102,12 +107,16 @@ impl SessionTokenError {
 }
 
 impl SessionTokenError {
-    /// Whether it refuses the account itself: it's missing, offline, not
-    /// active or its owner is disabled.
+    /// Whether it refuses the account itself: it's missing, offline, plays
+    /// Bedrock, isn't active or its owner is disabled.
     pub(super) const fn refuses_the_account(&self) -> bool {
         matches!(
             self,
-            Self::NotFound | Self::Offline | Self::NotActive { .. } | Self::OwnerDisabled
+            Self::NotFound
+                | Self::Offline
+                | Self::Bedrock
+                | Self::NotActive { .. }
+                | Self::OwnerDisabled
         )
     }
 }
@@ -151,6 +160,7 @@ mod tests {
     #[rstest]
     #[case::not_found(SessionTokenError::NotFound)]
     #[case::offline(SessionTokenError::Offline)]
+    #[case::bedrock(SessionTokenError::Bedrock)]
     #[case::pending(SessionTokenError::NotActive { status: AccountStatus::Pending })]
     #[case::reauth(SessionTokenError::NotActive { status: AccountStatus::ReauthRequired })]
     #[case::owner_disabled(SessionTokenError::OwnerDisabled)]

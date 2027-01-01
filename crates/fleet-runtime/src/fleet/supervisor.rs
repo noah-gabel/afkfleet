@@ -13,6 +13,7 @@ use fleet_core::bot::{
 };
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
+use fleet_core::live::LiveParts;
 use fleet_core::mc::{MinecraftConnector, SessionCredentialProvider};
 use fleet_core::resilience::{CircuitBreaker, CircuitPolicy, FailureWindow, RetryPolicy};
 use fleet_core::script::Stopwatch;
@@ -30,6 +31,8 @@ use crate::chat::{ChatBucket, ChatError, ChatTickets};
 use crate::clock::RuntimeClock;
 use crate::config::RuntimeConfig;
 use crate::event::{FleetEvent, FleetEventKind};
+use crate::facts::{FactsSlot, FactsWatch};
+use crate::hangs::HangNotes;
 use crate::look::{Look, LookError};
 use crate::metrics;
 use crate::script::{ScriptPrograms, ScriptSlot, ScriptTurns};
@@ -50,6 +53,9 @@ struct Entry {
     /// bot's limiter, its chat watch. Kept so an actor's restart neither
     /// resets a limit nor starts a stopped script again (Plan.md P15.16).
     script: ScriptSlot,
+    /// The watch of the bot's live facts and what it's told: kept so a watch
+    /// outlives a session and an actor (ADR-0063, F8).
+    facts: FactsSlot,
     /// The actor's recent crashes.
     crashes: FailureWindow,
     /// The running actor; none after a second crash loop.
@@ -92,6 +98,8 @@ pub struct Supervisor<C, P> {
     turns: ScriptTurns,
     /// What every script's hook is timed by.
     stopwatch: Arc<dyn Stopwatch>,
+    /// What's noted of the bots' hangs, which outlives the fleet.
+    hangs: HangNotes,
     commands: mpsc::Receiver<Command>,
     /// The parent of every actor's token; a child of `run`'s token.
     run_token: CancellationToken,
@@ -126,6 +134,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             anchor,
             seed,
             stopwatch,
+            hangs,
         } = parts;
         Self {
             programs: ScriptPrograms::new(),
@@ -133,6 +142,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
                 .script_hooks_at_once
                 .map_or_else(ScriptTurns::new, ScriptTurns::of),
             stopwatch,
+            hangs,
             connector,
             credentials,
             retry,
@@ -202,6 +212,9 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             Command::Look { id, reply } => {
                 let _ = reply.send(self.look(id));
             }
+            Command::WatchFacts { id, parts, reply } => {
+                let _ = reply.send(self.watch_facts(id, parts));
+            }
             Command::Snapshot { id, reply } => {
                 let _ = reply.send(self.snapshot(id));
             }
@@ -223,7 +236,8 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
         }
     }
 
-    /// Adds a new bot and starts its actor: Stopped, or in `restore`.
+    /// Adds a new bot and starts its actor: in `restore`, or else where the
+    /// note of its hangs says, which is Stopped without one.
     fn add(&mut self, spec: BotSpec, restore: Option<StickyState>) -> Result<(), FleetError> {
         let mut held_by_removing = false;
         for other in self
@@ -244,6 +258,16 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             return Err(FleetError::AtCapacity);
         }
         let id = spec.id;
+        let start = if let Some(sticky) = restore {
+            Transition {
+                state: sticky.into(),
+                effects: Vec::new(),
+            }
+        } else {
+            // Its last run may have been in another process of this agent.
+            let now = self.clock.now();
+            self.hangs.of(id).starts_at(spec.desired, now)
+        };
         let entry = Entry {
             snapshot: SnapshotOwner::new(BotSnapshot {
                 bot_id: id,
@@ -254,6 +278,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             breaker: watch::Sender::new(CircuitBreaker::new(self.circuit)),
             bucket: ChatBucket::new(spec.chat_rate),
             script: ScriptSlot::new(),
+            facts: FactsSlot::new(),
             crashes: FailureWindow::new(self.config.restart_limit, self.config.restart_window),
             actor: None,
             crash_looped: false,
@@ -262,10 +287,6 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             spec,
         };
         self.bots.insert(id, entry);
-        let start = Transition {
-            state: restore.map_or(BotState::Stopped, BotState::from),
-            effects: Vec::new(),
-        };
         self.start_actor(id, start);
         Ok(())
     }
@@ -278,6 +299,8 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             return Ok(());
         }
         entry.removing = true;
+        // Not when the bot has stopped: nobody is told how its removal goes.
+        entry.facts.end();
         if let Some(live) = &entry.actor {
             live.token.cancel();
         } else {
@@ -286,8 +309,9 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
         Ok(())
     }
 
-    /// Forgets a removed bot and publishes `Removed`.
+    /// Forgets a removed bot, its noted hangs too, and publishes `Removed`.
     fn removed(&mut self, id: BotId) {
+        self.hangs.forget(id);
         if let Some(entry) = self.bots.remove(&id) {
             let _entered = entry.span.enter();
             info!("the bot was removed");
@@ -369,6 +393,15 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             .try_send(BotCommand::Look { reply })
             .map_err(|_| FleetError::Busy)?;
         Ok(Look::new(answer))
+    }
+
+    /// Watches `parts` of a bot's live facts, in place of its watch before.
+    fn watch_facts(&self, id: BotId, parts: LiveParts) -> Result<FactsWatch, FleetError> {
+        self.bots
+            .get(&id)
+            .filter(|entry| !entry.removing)
+            .map(|entry| entry.facts.watch(parts))
+            .ok_or(FleetError::UnknownBot)
     }
 
     fn snapshot(&self, id: BotId) -> Result<BotSnapshot, FleetError> {
@@ -525,9 +558,11 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             bucket: entry.bucket.clone(),
             tickets: self.tickets.clone(),
             script: entry.script.clone(),
+            facts: entry.facts.clone(),
             programs: self.programs.clone(),
             turns: self.turns.clone(),
             stopwatch: Arc::clone(&self.stopwatch),
+            hangs: self.hangs.clone(),
             snapshot: entry.snapshot.publisher(),
             breaker: entry.breaker.clone(),
             start,
@@ -584,6 +619,10 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
                 aborted = report.aborted,
                 "the shutdown timed out; the remaining actors were aborted"
             );
+        }
+        // Whoever holds a watch hears that nothing more comes.
+        for entry in self.bots.values() {
+            entry.facts.end();
         }
         info!(?report, "the fleet has shut down");
         if let Some(reply) = reply {
@@ -717,7 +756,7 @@ mod tests {
 
     use chrono::DateTime;
     use fleet_core::bot::{
-        BotAccount, BotNotification, BotState, DesiredRunState, FailReason, UnreadKicks,
+        BotAccount, BotNotification, BotState, DesiredRunState, FailReason, Hangs, UnreadKicks,
     };
     use fleet_core::disconnect::{ConflictTexts, DisconnectReason};
     use fleet_core::mc::{CredentialError, SessionEvent};
@@ -800,6 +839,7 @@ mod tests {
             anchor: DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
             seed: 1,
             stopwatch: std::sync::Arc::new(fleet_testkit::stopwatch::ManualStopwatch::standing()),
+            hangs: HangNotes::default(),
         })
         .unwrap();
         (supervisor, connector, fleet.subscribe())
@@ -950,6 +990,7 @@ mod tests {
             attempt: core::num::NonZeroU32::MIN,
             fresh: false,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         };
         assert_eq!(entry.snapshot.borrow().state, backoff, "from restore()");
         let kinds = kinds(&mut events);
@@ -979,6 +1020,7 @@ mod tests {
             attempt: core::num::NonZeroU32::MIN,
             fresh: true,
             unread_kicks: UnreadKicks::NONE,
+            hangs: Hangs::NONE,
         };
         assert_eq!(entry(&supervisor).snapshot.borrow().state, fresh_backoff);
         end_actor_behind_its_back(&mut supervisor).await;

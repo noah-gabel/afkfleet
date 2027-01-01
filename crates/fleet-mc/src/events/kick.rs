@@ -61,7 +61,8 @@ mod tests {
     use azalea::protocol::packets::game::ClientboundGamePacket;
     use azalea::protocol::packets::login::ClientboundLoginPacket;
     use azalea::protocol::packets::{ConnectionProtocol, ProtocolPacket as _, config, game};
-    use fleet_core::disconnect::DisconnectReason;
+    use azalea::protocol::simdnbt::owned::{NbtCompound, NbtList, NbtTag};
+    use fleet_core::disconnect::{ConflictKind, DisconnectClass, DisconnectReason, PermanentKind};
     use fleet_core::mc::SessionEvent;
     use rstest::rstest;
     use tokio::sync::mpsc;
@@ -164,11 +165,11 @@ mod tests {
 
     /// `disconnect` in the configuration and the game, and the login's own.
     #[rstest]
-    #[case::game(ConnectionProtocol::Game, game_kick(Written::DarkShadow))]
-    #[case::configuration(ConnectionProtocol::Configuration, config_kick(Written::DarkShadow))]
+    #[case::game(ConnectionProtocol::Game, game_kick(Written::Sprite))]
+    #[case::configuration(ConnectionProtocol::Configuration, config_kick(Written::Sprite))]
     #[case::login(
         ConnectionProtocol::Login,
-        login_kick(r#"{"text":"x","shadow_color":-16777216}"#)
+        login_kick(r#"{"sprite":"minecraft:block/stone"}"#)
     )]
     fn a_connection_that_closes_after_a_kick_azalea_cant_read_was_a_kick(
         #[case] phase: ConnectionProtocol,
@@ -183,6 +184,11 @@ mod tests {
     #[case::game(ConnectionProtocol::Game, game_kick(Written::Plain))]
     #[case::configuration(ConnectionProtocol::Configuration, config_kick(Written::Plain))]
     #[case::login(ConnectionProtocol::Login, login_kick(r#"{"text":"x"}"#))]
+    #[case::a_dark_shadow(ConnectionProtocol::Game, game_kick(Written::DarkShadow))]
+    #[case::a_dark_shadow_at_the_login(
+        ConnectionProtocol::Login,
+        login_kick(r#"{"text":"x","shadow_color":-16777216}"#)
+    )]
     fn a_kick_azalea_can_read_keeps_its_reason(
         #[case] phase: ConnectionProtocol,
         #[case] kick: Vec<u8>,
@@ -192,6 +198,108 @@ mod tests {
         assert_eq!(
             bot.ends_with(&[kick]),
             ended(DisconnectReason::kicked(None, "x"))
+        );
+    }
+
+    /// The network NBT of `words` in front of the server's own kick `key`,
+    /// as Velocity 4.4.1 sends it (ADR-0066).
+    fn in_a_proxys_words(words: &str, key: &str) -> Vec<u8> {
+        let part = NbtCompound::from_values(vec![("translate".into(), NbtTag::from(key))]);
+        with_parts(words, vec![part])
+    }
+
+    /// The network NBT of the text `words` with `parts` behind it.
+    fn with_parts(words: &str, parts: Vec<NbtCompound>) -> Vec<u8> {
+        let root = NbtCompound::from_values(vec![
+            ("text".into(), NbtTag::from(words)),
+            ("color".into(), NbtTag::from("red")),
+            ("extra".into(), NbtTag::List(NbtList::Compound(parts))),
+        ]);
+        let mut bytes = Vec::new();
+        NbtTag::Compound(root).write(&mut bytes);
+        bytes
+    }
+
+    /// A kick a proxy passed on, from its bytes through azalea's own reader
+    /// and the bridge, in each state of the connection: the configuration is
+    /// where Velocity sends the one for a login the server refused, the game
+    /// where it sends the one for a bot that was on.
+    #[rstest]
+    #[case::game(
+        ConnectionProtocol::Game,
+        {
+            let kick = game::ClientboundDisconnect { reason: mark() };
+            sent_with(
+                &ClientboundGamePacket::Disconnect(kick),
+                &in_a_proxys_words(
+                    "You were kicked from lobby: ",
+                    "multiplayer.disconnect.duplicate_login",
+                ),
+            )
+        },
+        DisconnectClass::Conflict { kind: ConflictKind::DuplicateLogin }
+    )]
+    #[case::configuration(
+        ConnectionProtocol::Configuration,
+        {
+            let kick = config::ClientboundDisconnect { reason: mark() };
+            sent_with(
+                &ClientboundConfigPacket::Disconnect(kick),
+                &in_a_proxys_words(
+                    "Unable to connect to lobby: ",
+                    "multiplayer.disconnect.not_whitelisted",
+                ),
+            )
+        },
+        DisconnectClass::Permanent { kind: PermanentKind::NotWhitelisted }
+    )]
+    #[case::login(
+        ConnectionProtocol::Login,
+        login_kick(r#"{"text":"lobby: ","extra":[{"translate":"multiplayer.disconnect.banned"}]}"#),
+        DisconnectClass::Permanent { kind: PermanentKind::Banned }
+    )]
+    fn a_kick_in_a_proxys_words_ends_the_session_as_the_servers_kick(
+        #[case] phase: ConnectionProtocol,
+        #[case] kick: Vec<u8>,
+        #[case] class: DisconnectClass,
+    ) {
+        let bot = Bot::in_phase(phase);
+
+        let ends = bot.ends_with(&[kick]);
+
+        let [SessionEvent::Disconnected(reason)] = &ends[..] else {
+            panic!("expected one end, got {ends:?}");
+        };
+        assert_eq!(reason.classify(), class, "{reason:?}");
+    }
+
+    /// A list of words and a translation is a list of compounds in NBT, the
+    /// words in one without a name each: how Velocity's texts before 2026
+    /// come over the wire.
+    #[test]
+    fn a_proxys_words_each_a_part_of_its_own_are_read_from_their_bytes() {
+        let word = |word: &str| NbtCompound::from_values(vec![("".into(), NbtTag::from(word))]);
+        let key = NbtTag::from("multiplayer.disconnect.banned");
+        let parts = vec![
+            word("You were kicked from "),
+            word("lobby"),
+            word(": "),
+            NbtCompound::from_values(vec![("translate".into(), key)]),
+        ];
+        let kick = game::ClientboundDisconnect { reason: mark() };
+        let kick = sent_with(
+            &ClientboundGamePacket::Disconnect(kick),
+            &with_parts("", parts),
+        );
+
+        let ends = Bot::in_phase(ConnectionProtocol::Game).ends_with(&[kick]);
+
+        assert_eq!(
+            ends,
+            ended(DisconnectReason::kicked(
+                Some("multiplayer.disconnect.banned"),
+                "You were kicked from lobby: You are banned from this server"
+            ))
         );
     }
 

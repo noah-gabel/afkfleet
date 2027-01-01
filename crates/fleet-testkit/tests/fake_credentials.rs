@@ -65,6 +65,19 @@ async fn without_a_script_an_online_account_is_refused_for_good() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn without_a_script_a_bedrock_account_is_refused_for_good() {
+    let fake = FakeCredentials::new();
+    let request = SessionRequest {
+        account: BotAccount::Bedrock("018bcfe5-6800-7cdc-8dcd-cdcdcdcdcdcd".parse().unwrap()),
+        ..online_request()
+    };
+
+    let result = fake.session(request).await;
+
+    assert_eq!(result.err(), Some(CredentialError { retryable: false }));
+}
+
+#[tokio::test(start_paused = true)]
 async fn scripted_answers_are_used_in_order_then_the_default_again() {
     let fake = FakeCredentials::new();
     fake.push_answer(Err(CredentialError { retryable: true }));

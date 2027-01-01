@@ -1,0 +1,62 @@
+# The translator, for bots on Bedrock Edition (ADR-0067, part A). Off by
+# default: it runs only where .env's COMPOSE_FILE names this file, behind the
+# files of the server's host or behind compose.agent.yaml. Without it nothing
+# here exists, and the agent's settings are what they were.
+#
+# The translator reads what a Minecraft server sends, with other people's code.
+# So it runs in a cage: a network with the agent alone on it, from which nothing
+# leads out and to which nothing leads in. The agent keeps its own network
+# beside this one, and everything between a bot and its server goes through it.
+services:
+  translator:
+    image: ${AFKFLEET_TRANSLATOR_IMAGE:?set AFKFLEET_TRANSLATOR_IMAGE in .env}
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Exactly 1: a crash then leaves no memory behind anywhere. At 0 a host that
+    # hands core dumps to a program would still hand it this one's.
+    ulimits:
+      core: 1
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+    tmpfs:
+      # ViaProxy's own folder, made anew at every start.
+      - /tmp:size=64m,noexec,nosuid,nodev
+    networks: [bedrock]
+    # Docker's resolver answers for the agent's name, and has nobody to ask for
+    # any other.
+    dns: ["127.0.0.1"]
+    mem_limit: ${AFKFLEET_TRANSLATOR_MEMORY:-1g}
+    memswap_limit: ${AFKFLEET_TRANSLATOR_MEMORY:-1g}
+    cpus: ${AFKFLEET_TRANSLATOR_CPUS:-1.0}
+    pids_limit: ${AFKFLEET_TRANSLATOR_PIDS:-256}
+
+  agent:
+    # Its own network named again, and the translator's beside it: a list here
+    # stands in place of the network compose gives a service that names none.
+    # The server's agent is on `fleet`. A remote agent's folder says
+    # AFKFLEET_AGENT_NETWORK=default in .env, and setup.sh refuses it without.
+    networks: ["${AFKFLEET_AGENT_NETWORK:-fleet}", bedrock]
+    depends_on:
+      # So the agent stops first. It doesn't wait until the translator is
+      # healthy: its other bots don't need it.
+      translator:
+        condition: service_started
+
+networks:
+  bedrock:
+    driver: bridge
+    # No way out, and no IPv4 address of the host's on it. The host does have the
+    # kernel's own IPv6 one there (fe80::…). What keeps the translator from it is
+    # that Docker switches IPv6 off on a container's interface here, and nothing
+    # in the container can switch it on.
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated

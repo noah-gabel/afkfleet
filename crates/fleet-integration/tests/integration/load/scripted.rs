@@ -48,8 +48,8 @@ use fleet_core::chat::{ChatFormats, ChatMessage, ChatRate, IncomingChat};
 use fleet_core::disconnect::ConflictTexts;
 use fleet_core::id::BotId;
 use fleet_core::mc::{
-    ConnectError, ConnectParams, Guards, Liveness, MinecraftConnector, Observation, SessionError,
-    SessionEvent, SessionHandle,
+    ConnectError, ConnectParams, Game, Guards, Liveness, MinecraftConnector, Observation,
+    SessionError, SessionEvent, SessionHandle,
 };
 use fleet_core::mode::{Action, GameAction, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
 use fleet_core::resilience::{CircuitPolicy, RetryPolicy};
@@ -58,7 +58,7 @@ use fleet_core::script::{
     LookingAt, Position, Script, ScriptDraft, Snapshot,
 };
 use fleet_runtime::{
-    Fleet, FleetEventKind, FleetParts, OfflineCredentials, RuntimeConfig, ScriptEvent,
+    Fleet, FleetEventKind, FleetParts, HangNotes, OfflineCredentials, RuntimeConfig, ScriptEvent,
 };
 use fleet_script::{EXAMPLES, Instance, Moment, Outcome, Presence, compile};
 use fleet_testkit::mc::{EmitOutcome, FakeConnector, FakeEvents, FakeSession, SessionController};
@@ -327,22 +327,52 @@ struct TimedSession {
     jumps: Jumps,
 }
 
-impl SessionHandle for TimedSession {
-    fn perform(&self, action: GameAction) -> impl Future<Output = Result<(), SessionError>> + Send {
+impl TimedSession {
+    /// Notes when the mode asked for a jump.
+    fn asked_for(&self, action: GameAction) {
         if action == GameAction::Jump {
             lock(&self.jumps)
                 .entry(self.bot)
                 .or_default()
                 .push(Instant::now());
         }
+    }
+}
+
+impl SessionHandle for TimedSession {
+    fn perform(&self, action: GameAction) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.asked_for(action);
         self.session.perform(action)
+    }
+
+    fn game(&self) -> Game {
+        self.session.game()
+    }
+
+    fn perform_in(
+        &self,
+        game: Game,
+        action: GameAction,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.asked_for(action);
+        self.session.perform_in(game, action)
+    }
+
+    fn send_chat_in(
+        &self,
+        game: Game,
+        message: ChatMessage,
+        meant: Option<HotbarSlot>,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        self.session.send_chat_in(game, message, meant)
     }
 
     fn send_chat(
         &self,
         message: ChatMessage,
+        meant: Option<HotbarSlot>,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        self.session.send_chat(message)
+        self.session.send_chat(message, meant)
     }
 
     fn observe(&self) -> impl Future<Output = Result<Observation, SessionError>> + Send {
@@ -354,6 +384,12 @@ impl SessionHandle for TimedSession {
         parts: fleet_core::live::LiveParts,
     ) -> impl Future<Output = Result<fleet_core::live::LiveFacts, SessionError>> + Send {
         self.session.facts(parts)
+    }
+
+    fn sidebar(
+        &self,
+    ) -> impl Future<Output = Result<fleet_core::hud::Sidebar, SessionError>> + Send {
+        self.session.sidebar()
     }
 
     fn set_guards(&self, guards: Guards) -> impl Future<Output = Result<(), SessionError>> + Send {
@@ -573,6 +609,7 @@ impl Run {
             anchor: anchor(),
             seed: 1,
             stopwatch: Arc::new(OsStopwatch::start()),
+            hangs: HangNotes::default(),
         })
         .expect("a fleet");
         tokio::spawn(supervisor.run(stop.child_token()));

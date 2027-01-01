@@ -14,20 +14,25 @@ expression: document
         "type": "string"
       },
       "AccountLabel": {
-        "description": "An account named by its ID and Minecraft name.",
+        "description": "An account named by its ID, its name and its edition.",
         "properties": {
+          "edition": {
+            "$ref": "#/components/schemas/Edition",
+            "description": "The edition it plays."
+          },
           "id": {
             "maxLength": 36,
             "type": "string"
           },
           "name": {
-            "maxLength": 16,
+            "maxLength": 32,
             "type": "string"
           }
         },
         "required": [
           "id",
-          "name"
+          "name",
+          "edition"
         ],
         "type": "object"
       },
@@ -54,6 +59,10 @@ expression: document
       "AccountResponse": {
         "description": "An account as `GET /accounts`, `GET /accounts/awaiting-approval` and\n`GET /accounts/{id}` show it to the caller, and as approving it answers.\nWho owns it is shown only to Admins, the Owner and whoever holds Manage\non it (ADR-0018, group E).",
         "properties": {
+          "edition": {
+            "$ref": "#/components/schemas/Edition",
+            "description": "The edition it plays."
+          },
           "id": {
             "maxLength": 36,
             "type": "string"
@@ -75,7 +84,7 @@ expression: document
             "type": "string"
           },
           "name": {
-            "maxLength": 16,
+            "maxLength": 32,
             "type": "string"
           },
           "owner": {
@@ -95,6 +104,7 @@ expression: document
           "id",
           "name",
           "kind",
+          "edition",
           "status",
           "level",
           "leavable"
@@ -443,7 +453,7 @@ expression: document
         "description": "A bot's live facts: in a watch's answer whole, in a `bot_facts` event\nwhat changed. The module's docs say how a client reads each.",
         "properties": {
           "forgotten": {
-            "description": "The parts that are no longer known. A client forgets them before it\napplies the rest.",
+            "description": "The parts nothing is known of any more. A client forgets them before\nit applies the rest.",
             "items": {
               "$ref": "#/components/schemas/FactsPart"
             },
@@ -473,11 +483,11 @@ expression: document
         "type": "object"
       },
       "BotFactsSlot": {
-        "description": "One of a bot's own slots, as it is now.",
+        "description": "One of a bot's own slots, as it is now: not known if `unknown` is true,\nelse its `item`, else empty.",
         "properties": {
           "item": {
             "$ref": "#/components/schemas/BotScreenItem",
-            "description": "What it holds; nothing when it's empty."
+            "description": "What it holds; left out when it's empty, and when it isn't known."
           },
           "max_durability": {
             "maximum": 4294967295,
@@ -488,6 +498,10 @@ expression: document
             "maximum": 45,
             "minimum": 5,
             "type": "integer"
+          },
+          "unknown": {
+            "description": "Whether what it holds isn't known now; left out unless true. It's\nnever the same as empty: a server says nothing of a bot's armor and\nits offhand while a container is open.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -865,7 +879,8 @@ expression: document
           "auth",
           "session_denied",
           "crash_loop",
-          "kick_unread"
+          "kick_unread",
+          "connection_hung"
         ],
         "type": "string"
       },
@@ -1306,6 +1321,10 @@ expression: document
       "CreatedOfflineAccountResponse": {
         "description": "The new offline account.",
         "properties": {
+          "edition": {
+            "$ref": "#/components/schemas/Edition",
+            "description": "`java`: only Java Edition has servers without a sign-in."
+          },
           "id": {
             "maxLength": 36,
             "type": "string"
@@ -1327,6 +1346,7 @@ expression: document
           "id",
           "name",
           "kind",
+          "edition",
           "status"
         ],
         "type": "object"
@@ -1353,6 +1373,14 @@ expression: document
           "liveness_timeout",
           "respawn_failed",
           "kick_unread"
+        ],
+        "type": "string"
+      },
+      "Edition": {
+        "description": "Which edition of Minecraft an account plays (ADR-0067).\nThis union lists the values this version knows; a newer server may send\nothers, so code that branches on it keeps a default branch.",
+        "enum": [
+          "java",
+          "bedrock"
         ],
         "type": "string"
       },
@@ -1853,12 +1881,16 @@ expression: document
             "$ref": "#/components/schemas/AccountStatus",
             "description": "`linked`: `pending` until approved, or `active` for the Owner's."
           },
+          "edition": {
+            "$ref": "#/components/schemas/Edition",
+            "description": "`linked`: the edition the account plays; an older server names none,\nand it's Java's."
+          },
           "expires_at": {
             "maxLength": 24,
             "type": "string"
           },
           "name": {
-            "maxLength": 16,
+            "maxLength": 32,
             "type": "string"
           },
           "reason": {
@@ -3369,7 +3401,8 @@ expression: document
           "refused",
           "offline_not_allowed",
           "awaiting_agent",
-          "agent_too_old"
+          "agent_too_old",
+          "no_translator"
         ],
         "type": "string"
       },
@@ -3628,7 +3661,7 @@ expression: document
           },
           "facts": {
             "$ref": "#/components/schemas/BotFacts",
-            "description": "The watched parts as they're known now, whole: what it leaves out\nisn't known. Its `forgotten` is empty."
+            "description": "The watched parts as they're known now, whole: what it leaves out\nisn't known. `forgotten` may name such a part too."
           },
           "status": {
             "$ref": "#/components/schemas/WatchStatus",
@@ -8064,6 +8097,122 @@ expression: document
           }
         ],
         "summary": "`POST /api/v1/events/ticket`: a ticket for one live events socket of this\nsession.",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/v1/events/watch": {
+      "put": {
+        "operationId": "watch_bots",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchResponse"
+                }
+              }
+            },
+            "description": "The session watches these bots for `expires_in` seconds, in place of what it watched before: send the same request again before they're over. Each bot in the request's order, with whether its facts come and what is known of the parts now, whole (`forgotten` names those nothing is known of); what changes from here on comes as `bot_facts` events on the session's sockets. An empty list ends the watch."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not JSON, or not this shape."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`place` of a bot the caller may see but doesn't manage. Nothing changed."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "One of the bots is unknown, or one the caller may not see; the answer doesn't say which. Nothing changed."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`bots` breaks a rule: more than 256, one named twice, a bot without a part or with one twice, or `place` or `inventory` for more than one."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: a watch spends the caller's `per_user_per_sec`, as every request does, and then their `facts_watches_per_user_per_min`; or 10 of the caller's sessions watch already. Nothing changed.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any other answer the server gives, in the error envelope."
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ],
+        "summary": "`PUT /api/v1/events/watch`: the bots whose live facts this session\nwatches from now on, in place of those it watched before.",
         "tags": [
           "events"
         ]

@@ -10,6 +10,7 @@ use axum::http::Method;
 use fleet_core::account::{AccountStatus, RefusalReason};
 use fleet_core::authz::Role;
 use fleet_core::id::{AccountId, LinkFlowId};
+use fleet_core::value::McUsername;
 use fleet_server::app::link_flows::LinkFlowStatus;
 use fleet_server::cli::serve::{Exit, ShutdownTimeouts, serve};
 use fleet_server::config::{AccountsConfig, LinkFlowLimits, Rate, RateLimitConfig};
@@ -92,7 +93,7 @@ async fn add_account(setup: &HttpSetup, owner: &Person, n: u8, profile: &str) {
         .insert(&McAccount {
             id: AccountId::new_v7(at(T0), [n; 10]).unwrap(),
             owner: owner.id,
-            name: format!("Owned{n}").parse().unwrap(),
+            name: format!("Owned{n}").parse::<McUsername>().unwrap().into(),
             created_at: at(T0),
             credential: AccountCredential::Microsoft {
                 uuid: profile.parse().unwrap(),

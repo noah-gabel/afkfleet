@@ -50,6 +50,8 @@ CONTAINER_PATH=compose.yaml:compose.edge.yaml
 HOST_PATH=compose.yaml:compose.loopback.yaml
 # A remote agent's folder, on another host than the server's.
 AGENT_PATH=compose.agent.yaml
+# The translator beside an agent, in either kind of folder (ADR-0067).
+TRANSLATOR_FILE=compose.bedrock.yaml
 
 # The files compose mounts into the containers, which the images' user reads:
 # on the server's host, and in a remote agent's folder.
@@ -370,9 +372,19 @@ check_env() {
 	[ -f .env ] || refuse "there's no .env here: copy env.example to .env and fill it in first"
 	path=$(env_value COMPOSE_FILE)
 	extra=""
-	# A host-only override of the operator's own comes last, remote agents' file before it.
+	TRANSLATOR_IMAGE=""
+	# A host-only override of the operator's own comes last, the translator's
+	# file before it, and remote agents' file before that.
 	case $path in
 	*:compose.override.yaml) path=${path%:compose.override.yaml}; extra=" and compose.override.yaml" ;;
+	esac
+	case $path in
+	*:"$TRANSLATOR_FILE")
+		path=${path%:"$TRANSLATOR_FILE"}
+		extra=" and the translator$extra"
+		image AFKFLEET_TRANSLATOR_IMAGE translator_image "${AFKFLEET_TRANSLATOR_IMAGE:-}"
+		TRANSLATOR_IMAGE=$IMAGE
+		;;
 	esac
 	# A remote agent's folder: the agent alone, which check and update take
 	# (the runbook's Agents on other hosts); everything else is the server's.
@@ -385,11 +397,25 @@ check_env() {
 		image AFKFLEET_AGENT_IMAGE agent_image "${AFKFLEET_AGENT_IMAGE:-}"
 		AGENT_IMAGE=$IMAGE
 		SERVER_IMAGE=""
+		# The translator's file names the agent's own network again, and here
+		# that's compose's default one, not the server's `fleet`.
+		case $extra in
+		*translator*)
+			[ "$(env_value AFKFLEET_AGENT_NETWORK)" = default ] ||
+				refuse "with compose.bedrock.yaml a remote agent's folder needs AFKFLEET_AGENT_NETWORK=default in .env: add that line"
+			;;
+		*)
+			[ -z "$(env_value AFKFLEET_AGENT_NETWORK)" ] ||
+				refuse "AFKFLEET_AGENT_NETWORK in .env is only for a remote agent's folder with compose.bedrock.yaml: remove that line"
+			;;
+		esac
 		ok ".env: a remote agent's folder$extra"
 		return 0
 	fi
 	MODE=server
 	MOUNTS=$MOUNTED
+	[ -z "$(env_value AFKFLEET_AGENT_NETWORK)" ] ||
+		refuse "AFKFLEET_AGENT_NETWORK in .env is only for a remote agent's folder with compose.bedrock.yaml: remove that line"
 	case $path in
 	*:compose.grpc.yaml) path=${path%:compose.grpc.yaml}; extra=" with remote agents$extra" ;;
 	esac
@@ -466,6 +492,7 @@ check_image() {
 check_images() {
 	[ -z "$SERVER_IMAGE" ] || check_image "$SERVER_IMAGE"
 	check_image "$AGENT_IMAGE"
+	[ -z "$TRANSLATOR_IMAGE" ] || check_image "$TRANSLATOR_IMAGE"
 	ok "the images are here"
 }
 
@@ -687,7 +714,11 @@ update_agent() {
 	id=$(docker compose ps -q agent) || refuse "docker compose can't list the agent's container: nothing was changed"
 	[ -z "$id" ] || check_running_version "$id" agent
 	docker compose pull || refuse "the new image couldn't be pulled; nothing changed"
-	docker compose up --detach --wait || refuse "the agent didn't come up healthy: docker compose logs agent says why"
+	if [ -z "$TRANSLATOR_IMAGE" ]; then
+		docker compose up --detach --wait || refuse "the agent didn't come up healthy: docker compose logs agent says why"
+	else
+		docker compose up --detach --wait || refuse "the agent or the translator didn't come up healthy: docker compose ps says which service"
+	fi
 	ok "the agent is updated"
 }
 

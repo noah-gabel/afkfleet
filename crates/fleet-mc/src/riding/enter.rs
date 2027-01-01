@@ -16,6 +16,10 @@
 //!   its reach yet, and a tick or two later it has (measured, ADR-0034).
 //!   When none came within reach in that time, the mark goes and nothing
 //!   happened.
+//! - **It ends with the game it was asked for in** ([`Games`]; Plan.md P18.37).
+//!   The script asked for a minecart of the server it saw, and a proxy may have
+//!   moved the bot to another one since. A respawn or a portal is no move: the
+//!   search goes on there.
 //! - **It takes the nearest free minecart within reach.** One someone sits
 //!   in is passed over, and taken once it's free. A minecart is within
 //!   reach when the line from the bot's eyes to the middle of the minecart's
@@ -45,7 +49,7 @@ use azalea::ecs::change_detection::Mut;
 use azalea::ecs::component::Component;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::query::{With, Without};
-use azalea::ecs::system::{Commands, Query};
+use azalea::ecs::system::{Commands, Query, Res};
 use azalea::ecs::world::World;
 use azalea::entity::dimensions::{EntityDimensions, calculate_dimensions};
 use azalea::entity::indexing::EntityIdIndex;
@@ -62,10 +66,11 @@ use azalea::registry::builtin::EntityKind;
 // The `Component` derive names its crate as `bevy_ecs`, which fleet-mc only
 // has through azalea.
 use azalea::ecs as bevy_ecs;
-use fleet_core::mc::SessionError;
+use fleet_core::mc::{Game, SessionError};
 use tracing::debug;
 
 use super::{Passengers, Riding};
+use crate::menu::Games;
 
 /// How many game ticks a bot keeps looking for a minecart within reach: ten
 /// seconds. On the test server the click came 26 to 96 ms after an action
@@ -78,6 +83,8 @@ pub(crate) const PATIENCE: u32 = 200;
 pub(crate) struct Entering {
     /// How many more game ticks it looks for one.
     ticks_left: u32,
+    /// The game it was asked for in.
+    game: Game,
 }
 
 /// Where eyes at `eye` click the box `aabb`, and how far that is, squared:
@@ -101,6 +108,9 @@ fn click_point(eye: Vec3, aabb: &Aabb, range: f64) -> Option<(Vec3, f64)> {
 /// # Errors
 /// [`SessionError::NotInWorld`] if the bot's entity is gone.
 pub(crate) fn mount(world: &mut World, bot: Entity) -> Result<(), SessionError> {
+    // The riding plugin's; an App without it has no search either. The host
+    // thread counts, so it's still the game the session's job compared.
+    let game = world.get_resource::<Games>().map_or_default(Games::now);
     let mut own = world
         .get_entity_mut(bot)
         .map_err(|_| SessionError::NotInWorld)?;
@@ -110,6 +120,7 @@ pub(crate) fn mount(world: &mut World, bot: Entity) -> Result<(), SessionError> 
     }
     own.insert(Entering {
         ticks_left: PATIENCE,
+        game,
     });
     Ok(())
 }
@@ -145,8 +156,10 @@ pub(super) fn enter_when_in_reach(
     mut bots: Query<Wanting, (With<LocalEntity>, With<HasClientLoaded>)>,
     riding: Query<(), With<Riding>>,
     others: Others,
+    games: Res<Games>,
 ) {
     let size = calculate_dimensions(EntityKind::Minecart, Pose::Standing);
+    let game = games.into_inner().now();
     for (
         bot,
         mut entering,
@@ -161,6 +174,11 @@ pub(super) fn enter_when_in_reach(
         passengers,
     ) in &mut bots
     {
+        if entering.game != game {
+            debug!("the bot was moved to another server; it looks for no minecart any more");
+            commands.entity(bot).remove::<Entering>();
+            continue;
+        }
         if riding.contains(bot) {
             debug!("the bot rides by now");
             commands.entity(bot).remove::<Entering>();
