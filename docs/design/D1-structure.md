@@ -2,7 +2,7 @@
 
 - **Status:** decided on 2026-12-23: option E, as the broad layout (see "What was decided"). The options, the reviews and the first recommendations stay below as the record of how it got there.
 - **Date:** 2026-12-23
-- **Prototype:** five clickable options with fake data, kept on the design track's local branch (`design/work`, folder `prototypes/`) and not in this repository: nothing of it ships. It builds into one HTML file that opens from the disk. Where this document names a file under `prototypes/`, it means that branch.
+- **Prototype:** five clickable options with fake data, kept on the design track's local branch (`design/work`, folder `prototypes/`) and not in this repository: nothing of it ships. It builds into one HTML file that opens from the disk. Where this document names a file under `prototypes/`, it means that branch. Since 2027-01-01 all topics are one app there, with what was chosen alone.
 
 ## The problem
 Today's app grew one screen at a time. Its sidebar has ten entries, grouped by what the server stores (modes, accounts, servers, agents) and not by what people come to do.
