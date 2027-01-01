@@ -23,6 +23,7 @@ import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { useAlive } from "../../../hooks/useStepGuard";
+import { EDITION, editionLabel } from "../../../lib/edition";
 import { formatTime } from "../../../lib/time";
 import { useAccountWrites } from "../hooks/useAccountWrites";
 import { useAwaitingApproval } from "../hooks/useAwaitingApproval";
@@ -81,6 +82,7 @@ export function AccountScreen({ id }: { id: string }) {
   const linked = linkedByName(data, user?.id);
   const facts: Fact[] = [
     { term: ACCOUNT_LABEL.type, value: kindLabel(data.kind) },
+    { term: EDITION, value: editionLabel(data.edition) },
     { term: ACCOUNT_LABEL.access, value: accessLabel(data.level) },
     ...(linked === undefined ? [] : [{ term: ACCOUNT_LABEL.linkedBy, value: linked }]),
     ...(data.linked_at === undefined

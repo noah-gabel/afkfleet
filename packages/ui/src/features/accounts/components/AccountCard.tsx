@@ -9,6 +9,7 @@ import { ABOVE_LINK, CARD_NAME, LINKED_CARD, STRETCHED_LINK } from "../../../com
 import { StatusLine } from "../../../components/StatusLine";
 import { Card } from "../../../components/ui/card";
 import type { AccountResponse } from "../../../generated/AccountResponse";
+import { EDITION, editionLabel } from "../../../lib/edition";
 import type { AccountWrites } from "../hooks/useAccountWrites";
 import { accountActions } from "../permissions";
 import { ACCOUNT_LABEL, accessLabel, accountLine, kindLabel } from "../texts";
@@ -28,6 +29,7 @@ function cardFacts(account: AccountResponse, viewer: string | undefined): Fact[]
   const linked = linkedByName(account, viewer);
   return [
     { term: ACCOUNT_LABEL.type, value: kindLabel(account.kind) },
+    { term: EDITION, value: editionLabel(account.edition) },
     { term: ACCOUNT_LABEL.access, value: accessLabel(account.level) },
     ...(linked === undefined ? [] : [{ term: ACCOUNT_LABEL.linkedBy, value: linked }]),
   ];

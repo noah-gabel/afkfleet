@@ -1,10 +1,11 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ApiClient } from "../../api/ApiClient";
 import { fakeApiError, fakeWatch } from "../../api/FakeApiClient";
 import { accountKey, BOTS_LIST_KEY } from "../../api/queries";
 import type { AccountResponse } from "../../generated/AccountResponse";
+import type { Edition } from "../../generated/Edition";
 import type { GrantResponse } from "../../generated/GrantResponse";
 import { formatTime } from "../../lib/time";
 import { account, accountId, BOB_ID, grant, seenBelowManage } from "../../test/accounts";
@@ -104,10 +105,20 @@ describe("an account's screen", () => {
     await accountScreen({ account: account(1, { owner: { id: BOB_ID, username: "bob" } }) });
 
     expect(fact("Type")).toBe("Microsoft");
+    expect(fact("Edition")).toBe("Java");
     expect(screen.getByText("Active").closest("[data-slot=status-line]")).not.toBeNull();
     expect(fact("Your access")).toBe("Manage");
     expect(fact("Linked by")).toBe("bob");
     expect(fact("Linked on")).toBe(formatTime("2026-10-15T10:00:00.000Z"));
+  });
+
+  it("names the edition of a Bedrock account, and one this version doesn't know as it came", async () => {
+    await accountScreen({ account: account(1, { name: "Afk Bot#1234", edition: "bedrock" }) });
+    expect(fact("Edition")).toBe("Bedrock");
+    cleanup();
+
+    await accountScreen({ account: account(1, { edition: "console" as Edition }) });
+    expect(fact("Edition")).toBe("console");
   });
 
   it("leaves out the owner for a viewer below Manage, and offers no writes", async () => {
