@@ -40,7 +40,8 @@ pub trait Scene {
     fn has_chunk(&self, at: ChunkPos) -> bool;
 
     /// Fills in the blocks of a section of a chunk that's there. What it can't say stays
-    /// [`Block::Missing`].
+    /// [`Block::Missing`]. In a world higher than a picture it's asked for the sections above it
+    /// too, up to the world's top: what's under open sky hangs on them.
     fn section(&self, at: SectionPos, blocks: &mut Blocks);
 
     /// One block, as [`section`](Self::section) would fill it in.
@@ -78,7 +79,7 @@ pub trait Scene {
     fn block_entities(&self, space: &OpenSpace<'_>) -> Listed<BlockEntity>;
 }
 
-/// What a player standing where the bot is could see, for a [`Scene`] to ask.
+/// What of the world is open, and so to be told, for a [`Scene`] to ask.
 pub struct OpenSpace<'a>(&'a Space);
 
 impl fmt::Debug for OpenSpace<'_> {
@@ -287,8 +288,9 @@ enum Beginning {
 /// too much costs bytes, and marking a block twice costs nothing.
 ///
 /// # What of the world is told
-/// What a player standing where the bot is could see, and no more: the space open to the bot, and
-/// the blocks beside it ([`Scene::is_open`], ADR-0076 F10). Every other block is
+/// What a player could see from where the bot is or under open sky, and no more: the cells a way
+/// leads to from the bot, those with nothing but open cells above them up to the world's top, and
+/// the blocks beside either ([`Scene::is_open`], ADR-0076 F10). Every other block is
 /// [`Code::HIDDEN`]. What an opening brings to light is told with the change that made it. Of
 /// what a closing hides nothing more is told from that moment on; the viewers keep what they had
 /// of it for [`HIDE_AFTER`](super::caps::HIDE_AFTER), and are then told that it's hidden.
@@ -316,7 +318,7 @@ pub struct Encoder {
     names: Names,
     /// Every chunk of the area.
     chunks: BTreeMap<ChunkPos, Chunk>,
-    /// What of them a player standing there could see.
+    /// What of them is open.
     space: Space,
     effort: Effort,
     /// Whether the viewers were told that they have every chunk, since the picture or the
@@ -428,7 +430,8 @@ impl Encoder {
         self.radius = radius;
     }
 
-    /// The block `at` changes.
+    /// The block `at` changes: in the picture or not, since one far above may open or close what's
+    /// under it to the sky.
     pub fn mark_block(&mut self, at: BlockPosition) {
         self.settled = false;
         self.space.mark_block(at);

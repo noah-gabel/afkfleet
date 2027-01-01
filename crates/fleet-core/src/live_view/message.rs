@@ -29,7 +29,8 @@
 //!   and one with a character other than `a-z 0-9 _ - . / : [ ] = ,` is read as an empty one:
 //!   its code is taken, and its blocks are missing
 //! - **code** (`var`): 0 missing, 1 air, 2 hidden, then the picture's names from 3 on, in the
-//!   order they were told. Hidden is a block that no open side shows from where the bot is
+//!   order they were told. Hidden is a block that no open side shows, neither to the
+//!   bot nor to the sky
 //! - **section:** a `var`: 1, then the one code of every block; or 2 to 256, as many codes, and a
 //!   byte a block saying which; or 0, and two bytes a block, little-endian, with its own code.
 //!   Blocks run along x first, then z, then y
@@ -143,8 +144,8 @@ pub struct Moves {
     /// that's open around the bot. An app that already shows an older picture may keep it until
     /// then.
     pub whole: bool,
-    /// How many entities are to be seen from where the bot is beyond the ones a picture holds.
-    /// One that's hidden isn't counted.
+    /// How many entities are to be seen beyond the ones a picture holds. One that's hidden isn't
+    /// counted.
     pub left_out: u32,
     /// The entities that aren't there any more.
     pub gone: Vec<i32>,

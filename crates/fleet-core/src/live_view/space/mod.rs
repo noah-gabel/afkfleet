@@ -1,4 +1,4 @@
-//! [`Space`]: what of a bot's surroundings a player standing there could see.
+//! [`Space`]: what of a bot's surroundings a player could see, from there or under open sky.
 //!
 //! Many servers write fake ores and fake holes into rock (Paper's anti-xray does), and every
 //! server sends caves and chests no player has found. So a picture tells only the **open space**
@@ -22,8 +22,8 @@
 //! How it's found: each section's see-through cells are joined into [`Parts`] once, and the way
 //! from the bot is a walk over parts. Then the light falls into each chunk, section by section.
 //! A section is read only when the walk or the light arrives at it, so what lies under the
-//! ground costs nothing. Whatever changes what one can see through is looked at
-//! and walked again before anything more is told; what that may cost is bounded by [`Effort`].
+//! ground costs nothing. Whatever changes what one can see through is looked at and walked again
+//! before anything more is told; what that may cost is bounded by [`Effort`].
 //! The space ends where the picture does: a straight look at something in the picture never
 //! leaves it, so nothing is lost by that but a cave whose only way in leads around outside.
 //!

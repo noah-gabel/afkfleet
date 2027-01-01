@@ -12,9 +12,9 @@
 //! - **Late, never wrong.** A message carries values, never steps; a name counts as told only
 //!   once its message went out; what isn't known is missing, which is never the same as air; and
 //!   at a bound the rest waits or is counted as left out.
-//! - **Only what a player standing there could see** (ADR-0076, F10). What no open side shows
-//!   from where the bot is travels as one mark, [`Code::HIDDEN`]: neither a cave nobody found
-//!   nor a fake ore of a server's anti-xray is ever told, and no mob or chest in there is
+//! - **Only what a player could see** (ADR-0076, F10): from where the bot stands, or under open
+//!   sky. What no open side shows travels as one mark, [`Code::HIDDEN`]: neither a cave nobody
+//!   found nor a fake ore of a server's anti-xray is ever told, and no mob or chest in there is
 //!   counted. What's open is the agent's to find: `space` does.
 //! - Everything a server can make large has a bound in [`caps`], and the bytes a second are held
 //!   by a [`ByteBudget`].

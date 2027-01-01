@@ -17,8 +17,8 @@ impl Code {
     pub const MISSING: Self = Self(0);
     /// Air of any kind: nothing to draw.
     pub const AIR: Self = Self(1);
-    /// A block that no open side shows from where the bot is. What's there isn't told, and that
-    /// it may be air isn't either.
+    /// A block that no open side shows, neither to the bot nor to the sky. What's there isn't
+    /// told, and that it may be air isn't either.
     pub const HIDDEN: Self = Self(2);
     /// The first name's code.
     const FIRST: u16 = 3;
