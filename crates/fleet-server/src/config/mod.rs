@@ -18,7 +18,8 @@
 //!   `[accounts]` and the link flows' rate limits (ADR-0018); Phase 10 adds
 //!   the optional `[grpc]`, and `[chat]`'s command allowlist with the bots'
 //!   endpoints (ADR-0019); Phase 11 adds `[chat]`'s retention and `[audit]`
-//!   (ADR-0020); Phase 12 adds `[database]`'s backup keys (ADR-0022).
+//!   (ADR-0020); Phase 12 adds `[database]`'s backup keys (ADR-0022); Phase
+//!   18 adds `[bedrock]` (ADR-0074).
 //! - **Secrets never go in this file.** A key for a secret names the file
 //!   that holds it and ends in `_file` or `_files`; a test checks every
 //!   key's name (security rule 4). fleet-startup's `secret_file` reads those
@@ -28,6 +29,7 @@ mod accounts;
 mod audit;
 mod auth;
 mod backups;
+mod bedrock;
 mod chat;
 mod error;
 mod heartbeats;
@@ -41,6 +43,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::TimeDelta;
+use fleet_core::placement::PlacePolicy;
 use fleet_core::retention::RetentionPolicy;
 
 use raw::RawConfig;
@@ -51,6 +54,7 @@ pub use accounts::AccountsConfig;
 pub use audit::AuditConfig;
 pub use auth::{Argon2Params, Argon2ParamsError, AuthConfig, Bounds};
 pub use backups::BackupConfig;
+pub use bedrock::BedrockConfig;
 pub use chat::ChatConfig;
 pub use error::{ConfigError, Problem, ProblemKind, Problems};
 pub use fleet_startup::config::{
@@ -83,6 +87,9 @@ pub struct ServerConfig {
     pub rate_limits: RateLimitConfig,
     /// The linked Minecraft accounts (`[accounts]`).
     pub accounts: AccountsConfig,
+    /// Whether Admins and the Owner may link Bedrock accounts, and where
+    /// those may play (`[bedrock]`).
+    pub bedrock: BedrockConfig,
     /// What users may make the bots say, and how long it's kept (`[chat]`).
     pub chat: ChatConfig,
     /// How long the audit log is kept (`[audit]`).
@@ -211,6 +218,16 @@ impl ServerConfig {
                 "dev mode is on: development-only features are enabled; never run a production \
                  server in dev mode"
             );
+        }
+    }
+
+    /// Which accounts' bots this host lets run, and where: `[accounts]
+    /// allow_offline` and `[bedrock]` in one (ADR-0074).
+    #[must_use]
+    pub fn place_policy(&self) -> PlacePolicy {
+        PlacePolicy {
+            allow_offline: self.accounts.allow_offline,
+            bedrock: self.bedrock.allowed(),
         }
     }
 

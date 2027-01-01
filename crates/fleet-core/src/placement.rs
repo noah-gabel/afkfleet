@@ -41,14 +41,17 @@
 //!   until it reads back, since no full reconcile could keep it running.
 
 mod fit;
+mod policy;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 pub use self::fit::{Missing, Needs, Runs};
-use crate::account::{AccountKind, AccountStatus};
+pub use self::policy::{BedrockServers, BedrockServersError, PlacePolicy};
+use crate::account::{AccountKind, AccountStatus, Edition};
+use crate::authz::Role;
 use crate::bot::DesiredRunState;
 use crate::id::{AgentId, BotId};
-use crate::value::{AgentCapacity, McUsername, McUuid, Xuid};
+use crate::value::{AgentCapacity, McUsername, McUuid, ServerAddress, Xuid};
 
 /// A Minecraft account as a player sees it: two bots with the same identity
 /// can't run side by side, whichever account rows they belong to.
@@ -101,11 +104,19 @@ pub enum Unplaced {
     Refused,
     /// It plays an offline account while `[accounts] allow_offline` is off.
     OfflineNotAllowed,
+    /// It plays a Bedrock account while `[bedrock] enabled` is off.
+    BedrockNotAllowed,
+    /// It plays a Bedrock account whose owner is a Member by now: only Admins
+    /// and the Owner have Bedrock bots (ADR-0074).
+    OwnerNotAdmin,
+    /// It plays a Bedrock account, and its server isn't one of `[bedrock]
+    /// servers`.
+    ServerNotListed,
 }
 
 impl Unplaced {
     /// Every reason, for the tests that check them all.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::NoServer,
         Self::Stopped,
         Self::OwnerDisabled,
@@ -113,6 +124,9 @@ impl Unplaced {
         Self::ReauthRequired,
         Self::Refused,
         Self::OfflineNotAllowed,
+        Self::BedrockNotAllowed,
+        Self::OwnerNotAdmin,
+        Self::ServerNotListed,
     ];
 
     /// The reason's stable name, for the audit log and the API.
@@ -126,46 +140,63 @@ impl Unplaced {
             Self::ReauthRequired => "reauth_required",
             Self::Refused => "refused",
             Self::OfflineNotAllowed => "offline_not_allowed",
+            Self::BedrockNotAllowed => "bedrock_not_allowed",
+            Self::OwnerNotAdmin => "owner_not_admin",
+            Self::ServerNotListed => "server_not_listed",
         }
     }
 }
 
-/// What [`placeable`] decides by.
+/// What [`placeable`] decides by, beside what the host allows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PlaceFacts {
-    /// Whether the bot has a server address.
-    pub has_server: bool,
+pub struct PlaceFacts<'a> {
+    /// The server the bot joins, if it has one.
+    pub server: Option<&'a ServerAddress>,
     /// Whether it should run.
     pub desired: DesiredRunState,
     /// Whether its account's owner is enabled.
     pub owner_enabled: bool,
+    /// The role its account's owner has now.
+    pub owner_role: Role,
     /// Its account's kind.
     pub kind: AccountKind,
+    /// The edition its account plays.
+    pub edition: Edition,
     /// Its account's status.
     pub status: AccountStatus,
-    /// Whether `[accounts] allow_offline` is on.
-    pub allow_offline: bool,
 }
 
-/// Whether a bot may run on an agent: a server address, desired Running, an
-/// enabled owner, and an active Microsoft account or an offline one while
-/// offline accounts are allowed. The checks run in that order.
+/// Whether a bot may run on an agent, as `policy` has it: a server address,
+/// desired Running, an enabled owner, and an active Microsoft account or an
+/// offline one while offline accounts are allowed. A Bedrock account's bot
+/// runs only while the host allows them, while its owner is an Admin or the
+/// Owner, and on a server the host lists. The checks run in that order, a
+/// Bedrock account's own before its status.
 ///
 /// # Errors
 /// The first [`Unplaced`] reason that applies.
-pub const fn placeable(facts: &PlaceFacts) -> Result<(), Unplaced> {
-    if !facts.has_server {
-        return Err(Unplaced::NoServer);
-    }
+pub fn placeable(facts: &PlaceFacts<'_>, policy: &PlacePolicy) -> Result<(), Unplaced> {
+    let server = facts.server.ok_or(Unplaced::NoServer)?;
     if matches!(facts.desired, DesiredRunState::Stopped) {
         return Err(Unplaced::Stopped);
     }
     if !facts.owner_enabled {
         return Err(Unplaced::OwnerDisabled);
     }
+    if matches!(facts.edition, Edition::Bedrock) {
+        if policy.bedrock.is_none() {
+            return Err(Unplaced::BedrockNotAllowed);
+        }
+        if facts.owner_role < Role::Admin {
+            return Err(Unplaced::OwnerNotAdmin);
+        }
+        if !policy.lists(server) {
+            return Err(Unplaced::ServerNotListed);
+        }
+    }
     match facts.kind {
         // An offline account is always active (P9.7).
-        AccountKind::Offline if facts.allow_offline => Ok(()),
+        AccountKind::Offline if policy.allow_offline => Ok(()),
         AccountKind::Offline => Err(Unplaced::OfflineNotAllowed),
         AccountKind::Microsoft => match facts.status {
             AccountStatus::Active => Ok(()),
@@ -943,6 +974,8 @@ mod tests {
     use rstest::rstest;
     use uuid::Uuid;
 
+    use std::sync::LazyLock;
+
     use super::*;
     use crate::account::RefusalReason;
     use crate::script::ScriptApiLevel;
@@ -1163,24 +1196,43 @@ mod tests {
 
     // --- Which bots qualify ---------------------------------------------------------------
 
-    fn facts() -> PlaceFacts {
+    /// A server no configuration here lists.
+    static JAVA: LazyLock<ServerAddress> = LazyLock::new(|| "mc.example.com".parse().unwrap());
+    /// The one server [`bedrock_on`] lists.
+    static LISTED: LazyLock<ServerAddress> = LazyLock::new(|| "play.example.com".parse().unwrap());
+
+    fn facts() -> PlaceFacts<'static> {
         PlaceFacts {
-            has_server: true,
+            server: Some(&JAVA),
             desired: DesiredRunState::Running,
             owner_enabled: true,
+            owner_role: Role::Member,
             kind: AccountKind::Microsoft,
+            edition: Edition::Java,
             status: AccountStatus::Active,
+        }
+    }
+
+    /// An Admin's Bedrock bot on the listed server.
+    fn an_admins_bedrock() -> PlaceFacts<'static> {
+        PlaceFacts {
+            server: Some(&LISTED),
+            owner_role: Role::Admin,
+            edition: Edition::Bedrock,
+            ..facts()
+        }
+    }
+
+    fn bedrock_on() -> PlacePolicy {
+        PlacePolicy {
             allow_offline: false,
+            bedrock: Some(BedrockServers::try_new(&["play.example.com"]).unwrap()),
         }
     }
 
     #[rstest]
     #[case::an_active_microsoft_account(facts(), Ok(()))]
-    #[case::an_allowed_offline_account(
-        PlaceFacts { kind: AccountKind::Offline, allow_offline: true, ..facts() },
-        Ok(())
-    )]
-    #[case::no_server(PlaceFacts { has_server: false, ..facts() }, Err(Unplaced::NoServer))]
+    #[case::no_server(PlaceFacts { server: None, ..facts() }, Err(Unplaced::NoServer))]
     #[case::stopped(
         PlaceFacts { desired: DesiredRunState::Stopped, ..facts() },
         Err(Unplaced::Stopped)
@@ -1204,7 +1256,7 @@ mod tests {
     )]
     #[case::the_server_first(
         PlaceFacts {
-            has_server: false,
+            server: None,
             desired: DesiredRunState::Stopped,
             owner_enabled: false,
             status: AccountStatus::Pending,
@@ -1226,10 +1278,91 @@ mod tests {
         Err(Unplaced::OwnerDisabled)
     )]
     fn placeable_checks_the_server_the_desired_state_the_owner_then_the_account(
-        #[case] facts: PlaceFacts,
+        #[case] facts: PlaceFacts<'static>,
         #[case] expected: Result<(), Unplaced>,
     ) {
-        assert_eq!(placeable(&facts), expected);
+        assert_eq!(placeable(&facts, &PlacePolicy::default()), expected);
+        // What a host allows of Bedrock is nothing to a Java bot, nor to an
+        // offline one.
+        assert_eq!(placeable(&facts, &bedrock_on()), expected);
+    }
+
+    #[test]
+    fn an_offline_account_runs_only_while_they_are_allowed() {
+        let offline = PlaceFacts {
+            kind: AccountKind::Offline,
+            ..facts()
+        };
+        let allowed = PlacePolicy {
+            allow_offline: true,
+            ..PlacePolicy::default()
+        };
+
+        assert_eq!(placeable(&offline, &allowed), Ok(()));
+        assert_eq!(
+            placeable(&offline, &PlacePolicy::default()),
+            Err(Unplaced::OfflineNotAllowed)
+        );
+    }
+
+    #[rstest]
+    #[case::an_admins_on_a_listed_server(an_admins_bedrock(), Ok(()))]
+    #[case::the_owners(PlaceFacts { owner_role: Role::Owner, ..an_admins_bedrock() }, Ok(()))]
+    #[case::a_members(
+        PlaceFacts { owner_role: Role::Member, ..an_admins_bedrock() },
+        Err(Unplaced::OwnerNotAdmin)
+    )]
+    #[case::on_another_server(
+        PlaceFacts { server: Some(&JAVA), ..an_admins_bedrock() },
+        Err(Unplaced::ServerNotListed)
+    )]
+    #[case::pending(
+        PlaceFacts { status: AccountStatus::Pending, ..an_admins_bedrock() },
+        Err(Unplaced::Pending)
+    )]
+    #[case::stopped(
+        PlaceFacts { desired: DesiredRunState::Stopped, server: Some(&JAVA), ..an_admins_bedrock() },
+        Err(Unplaced::Stopped)
+    )]
+    #[case::the_owner_before_the_server(
+        PlaceFacts { owner_role: Role::Member, server: Some(&JAVA), ..an_admins_bedrock() },
+        Err(Unplaced::OwnerNotAdmin)
+    )]
+    #[case::the_server_before_the_status(
+        PlaceFacts { server: Some(&JAVA), status: AccountStatus::Pending, ..an_admins_bedrock() },
+        Err(Unplaced::ServerNotListed)
+    )]
+    fn a_bedrock_bot_runs_for_an_admin_on_a_listed_server(
+        #[case] facts: PlaceFacts<'static>,
+        #[case] expected: Result<(), Unplaced>,
+    ) {
+        assert_eq!(placeable(&facts, &bedrock_on()), expected);
+    }
+
+    #[test]
+    fn no_bedrock_bot_runs_while_they_are_switched_off_or_no_server_is_listed() {
+        let allows_offline = PlacePolicy {
+            allow_offline: true,
+            bedrock: None,
+        };
+        let lists_none = PlacePolicy {
+            allow_offline: false,
+            bedrock: Some(BedrockServers::default()),
+        };
+        let a_members = PlaceFacts {
+            owner_role: Role::Member,
+            ..an_admins_bedrock()
+        };
+
+        for facts in [an_admins_bedrock(), a_members] {
+            for off in [&PlacePolicy::default(), &allows_offline] {
+                assert_eq!(placeable(&facts, off), Err(Unplaced::BedrockNotAllowed));
+            }
+        }
+        assert_eq!(
+            placeable(&an_admins_bedrock(), &lists_none),
+            Err(Unplaced::ServerNotListed)
+        );
     }
 
     #[test]
@@ -1244,7 +1377,10 @@ mod tests {
                 "pending",
                 "reauth_required",
                 "refused",
-                "offline_not_allowed"
+                "offline_not_allowed",
+                "bedrock_not_allowed",
+                "owner_not_admin",
+                "server_not_listed"
             ]
         );
         assert_eq!(

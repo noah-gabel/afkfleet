@@ -121,7 +121,10 @@ async fn rebuild_and_merge_costs_stay_within_loose_bounds(
         Arc::new(setup.db.clone()),
         Arc::new(setup.registry.clone()),
         setup.events.clone(),
-        true,
+        fleet_core::placement::PlacePolicy {
+            allow_offline: true,
+            ..fleet_core::placement::PlacePolicy::default()
+        },
     );
 
     let mut rebuilds = Vec::new();

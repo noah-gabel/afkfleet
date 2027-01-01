@@ -7,19 +7,23 @@
 //! see them together, from where an agent stands; each has tests of its own
 //! (fleet-core's `placement`, the registry's).
 
-use core::num::NonZeroU32;
+use core::num::{NonZeroU32, NonZeroU64};
+use core::time::Duration;
 
 use chrono::DateTime;
 use fleet_core::audit::AuditAction;
+use fleet_core::authz::Role;
 use fleet_core::bot::{
     BotAccount, BotSnapshot, BotState, Hangs, ShownState, UnplacedWhy, UnreadKicks,
 };
 use fleet_core::id::BotId;
+use fleet_core::placement::{BedrockServers, PlacePolicy};
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
 use fleet_proto::PROTOCOL_VERSION;
 use fleet_proto::control::{AgentMessage, Assignment, Hello, ServerMessage};
 use fleet_proto::generated as wire;
 use fleet_server::ports::live_agents::LiveAgents as _;
+use fleet_server::ports::session_grants::{GrantRequest, SessionGrants as _};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use wire::bot_account::Account;
 use wire::server_message::Msg;
@@ -165,6 +169,53 @@ async fn a_bedrock_bot_says_why_it_waits(_pool: SqlitePoolOptions, options: Sqli
     assert_eq!(given, [java]);
     assert_eq!(without_a_translator, Some(UnplacedWhy::AwaitingTranslator));
     assert_eq!(java_waits, None, "it's placed");
+    port.stop().await;
+}
+
+/// What the host's files and the owner's role say is asked again at every
+/// login (ADR-0074): an agent that still holds the bot gets none, for a
+/// reason that may pass.
+#[sqlx::test(migrations = false)]
+async fn a_bedrock_bot_the_host_no_longer_allows_gets_no_login(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let settings = Settings {
+        sweep: Duration::from_hours(1),
+        ..Settings::reconciling()
+    };
+    let port = start(options, settings).await;
+    let agent = port.enroll(1, "agent-1").await;
+    let bedrock = port.bedrock_bot(1).await;
+    let mut call = welcomed_translating(&port, &agent, Vec::new()).await;
+    assert_eq!(ids(&call.reconciled().await), [bedrock]);
+    let stream = port.grant_stream(&agent, bedrock);
+    let listing = |server: &str| PlacePolicy {
+        bedrock: Some(BedrockServers::try_new(&[server]).unwrap()),
+        ..PlacePolicy::default()
+    };
+    let request = GrantRequest {
+        number: NonZeroU64::MIN,
+        bot: bedrock,
+        fresh: false,
+    };
+
+    for (policy, role, why) in [
+        (PlacePolicy::default(), Role::Admin, "bedrock_not_allowed"),
+        (listing("mc.example.com"), Role::Admin, "server_not_listed"),
+        (listing("play.example.com"), Role::Member, "owner_not_admin"),
+    ] {
+        port.set_role(1, role).await;
+        port.grants_of(policy).grant(stream, request).await;
+        let answer = call.next().await;
+
+        assert!(
+            matches!(&answer, Ok(Some(ServerMessage::SessionDenied(denied))) if denied.retryable),
+            "{why}: {answer:?}"
+        );
+        let counted = format!("afkfleet_session_denials_total{{reason=\"{why}\"}}");
+        assert_eq!(port.metric(&counted).as_deref(), Some("1"), "{why}");
+    }
     port.stop().await;
 }
 

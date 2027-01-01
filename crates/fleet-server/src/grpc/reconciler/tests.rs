@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
 use fleet_core::account::{AccountKind, AccountStatus};
+use fleet_core::authz::Role;
 use fleet_core::bot::{
     BotAccount, BotSnapshot, BotState, DesiredRunState, Hangs, LastReport, LastState, PauseReason,
     StickyState, UnreadKicks,
@@ -15,7 +16,9 @@ use fleet_core::disconnect::{ConflictKind, ConflictTexts};
 use fleet_core::id::{AccountId, AgentId, BotId, RequestId, ServerSettingsId};
 use fleet_core::mode::ModeDefinition;
 use fleet_core::pki::CertFingerprint;
-use fleet_core::placement::{DetachReason, McIdentity, Runs, UnassignReason, Unplaced};
+use fleet_core::placement::{
+    BedrockServers, DetachReason, McIdentity, PlacePolicy, Runs, UnassignReason, Unplaced,
+};
 use fleet_core::value::{AgentCapacity, AgentName, ServerAddress, ServerKey, Xuid};
 use fleet_proto::control::{
     AgentMessage, BotEvent, BotEventKind, KEEPALIVE_INTERVAL, KEEPALIVE_TIMEOUT,
@@ -26,6 +29,7 @@ use fleet_startup::config::{LogConfig, LogFormat};
 use fleet_startup::telemetry::{NoRules, layer_with};
 use fleet_testkit::log_buffer::LogBuffer;
 use fleet_testkit::system::ManualClock;
+use rstest::rstest;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -81,6 +85,7 @@ fn record(n: u8) -> BotRecord {
         kind: AccountKind::Offline,
         status: AccountStatus::Active,
         owner_enabled: true,
+        owner_role: Role::Member,
         mode: ModeDefinition::afk(),
     }
 }
@@ -445,6 +450,15 @@ impl Running {
     }
 }
 
+/// A host that allows Bedrock accounts on every record's server, and offline
+/// ones when `allow_offline`.
+fn allowing(allow_offline: bool) -> PlacePolicy {
+    PlacePolicy {
+        allow_offline,
+        bedrock: Some(BedrockServers::try_new(&["play.example.com"]).unwrap()),
+    }
+}
+
 /// Starts the reconciler of `registry` over `store`, with hints of `depth`,
 /// offline accounts allowed.
 fn start(registry: &AgentRegistry, store: &Arc<Store>, depth: usize) -> Running {
@@ -458,15 +472,21 @@ fn start_with(
     depth: usize,
     allow_offline: bool,
 ) -> Running {
-    start_at(registry, store, depth, allow_offline, ChatRate::default())
+    start_at(
+        registry,
+        store,
+        depth,
+        allowing(allow_offline),
+        ChatRate::default(),
+    )
 }
 
-/// [`start_with`], every bot chatting at `chat_rate`.
+/// [`start`] on a host with `policy`, every bot chatting at `chat_rate`.
 fn start_at(
     registry: &AgentRegistry,
     store: &Arc<Store>,
     depth: usize,
-    allow_offline: bool,
+    policy: PlacePolicy,
     chat_rate: ChatRate,
 ) -> Running {
     let (hints, inbox) = hints(depth);
@@ -476,7 +496,7 @@ fn start_at(
         Arc::new(ManualClock::new(at(T0))),
         inbox,
         ReconcileTimings::default(),
-        allow_offline,
+        policy,
         chat_rate,
     );
     spawned(reconciler, hints)
@@ -540,7 +560,7 @@ fn start_telling(
         Arc::new(clock.clone()),
         inbox,
         ReconcileTimings::default(),
-        true,
+        allowing(true),
         ChatRate::default(),
     )
     .with_live_hints(Arc::clone(&told) as Arc<dyn LiveHints>);
@@ -658,7 +678,7 @@ async fn every_spec_carries_the_configured_chat_rate() {
     let store = Store::with(vec![on(1, 1)], &[1]);
     let mut stream = connect(&registry, 1, 5, Vec::new(), 8);
     let rate = ChatRate::try_new(5, 2).unwrap();
-    let running = start_at(&registry, &store, 8, true, rate);
+    let running = start_at(&registry, &store, 8, allowing(true), rate);
     let Some(ServerMessage::Reconcile(welcomed)) = stream.next().await else {
         panic!("a reconcile");
     };
@@ -1698,13 +1718,14 @@ async fn a_mode_that_becomes_a_script_while_its_bot_runs_on_an_older_agent_unass
 
 // --- A Bedrock account and the agents' translators (ADR-0071) ---------------------------
 
-/// Bot `n` of a Bedrock account: placeable, unassigned.
+/// Bot `n` of an Admin's Bedrock account: placeable, unassigned.
 fn bedrock_record(n: u8) -> BotRecord {
     let mut record = record(n);
     record.account = BotAccount::Bedrock(record.bot.account);
     record.identity =
         McIdentity::Bedrock(Xuid::try_from(2_535_400_000_000_000 + u64::from(n)).unwrap());
     record.kind = AccountKind::Microsoft;
+    record.owner_role = Role::Admin;
     record
 }
 
@@ -1742,6 +1763,64 @@ async fn a_bedrock_bot_is_placed_only_on_an_agent_with_a_translator() {
         "{to_the_one_without:?}"
     );
     assert_eq!(specs_in(&to_the_one_with), [bot(1)], "{to_the_one_with:?}");
+    running.stop().await;
+}
+
+/// What the host's files and its owner's role say of a Bedrock account is
+/// asked at every look (ADR-0074): its bot is stopped on the agent that runs
+/// it and then taken from it, and the Java bot beside it, on the same server,
+/// stays.
+#[rstest]
+#[case::off(None, Role::Admin, Unplaced::BedrockNotAllowed)]
+#[case::not_listed(Some("mc.example.com"), Role::Admin, Unplaced::ServerNotListed)]
+#[case::demoted(Some("play.example.com"), Role::Member, Unplaced::OwnerNotAdmin)]
+#[tokio::test(start_paused = true)]
+async fn a_bedrock_bot_that_may_not_run_is_taken_from_its_agent(
+    #[case] listed: Option<&str>,
+    #[case] owner: Role,
+    #[case] why: Unplaced,
+) {
+    let registry = registry();
+    let mut stored = bedrock_record(1);
+    stored.bot.agent = Some(agent(1));
+    stored.owner_role = owner;
+    let store = Store::with(vec![stored, on(2, 1)], &[1]);
+    let running = vec![online(1), online(2)];
+    let mut stream = connect_running(&registry, 1, TRANSLATING, 5, running, 8);
+    let policy = PlacePolicy {
+        allow_offline: true,
+        bedrock: listed.map(|server| BedrockServers::try_new(&[server]).unwrap()),
+    };
+
+    let running = start_at(&registry, &store, 8, policy, ChatRate::default());
+    let told = reconciled(stream.next().await);
+    let _ = registry.admit(
+        &stream.lease,
+        &AgentMessage::Status(snapshot(1, BotState::Stopped)),
+    );
+    running.hints.changed(Change::Settled(agent(1)));
+    let after = drained(&mut stream).await;
+
+    assert_eq!(
+        told,
+        [
+            (bot(1), DesiredRunState::Stopped, None),
+            (bot(2), DesiredRunState::Running, None)
+        ]
+    );
+    assert!(
+        matches!(after.as_slice(), [ServerMessage::Unassign(id)] if *id == bot(1)),
+        "{after:?}"
+    );
+    assert_eq!(
+        store.calls(),
+        [Call::Unassign(
+            bot(1),
+            agent(1),
+            UnassignReason::Unqualified(why),
+            registry.latest(bot(1)).map(|report| report.last())
+        )]
+    );
     running.stop().await;
 }
 

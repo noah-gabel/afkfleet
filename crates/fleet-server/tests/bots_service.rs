@@ -41,7 +41,7 @@ use fleet_core::disconnect::ConflictKind;
 use fleet_core::id::{AccountId, AgentId, BotId, ChatRequestId, ModeId, SessionId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
-use fleet_core::placement::{Runs, Unplaced};
+use fleet_core::placement::{PlacePolicy, Runs, Unplaced};
 use fleet_core::system::RandomError;
 use fleet_core::value::{AgentName, McUsername, ServerAddress, Username};
 use fleet_proto::control::{ChatFailedReason, ScreenOutcome, ScreenUnseen, Seen};
@@ -678,13 +678,21 @@ impl Setup {
     }
 
     fn service(&self, allow_offline: bool) -> BotService {
+        self.service_of(PlacePolicy {
+            allow_offline,
+            ..PlacePolicy::default()
+        })
+    }
+
+    /// The service on a host with this `policy`.
+    fn service_of(&self, policy: PlacePolicy) -> BotService {
         BotService::new(
             Arc::new(self.clock.clone()),
             Arc::new(self.random.clone()),
             Arc::new(self.db.clone()),
             Arc::clone(&self.live) as Arc<dyn LiveAgents>,
             self.events.clone(),
-            allow_offline,
+            policy,
         )
     }
 
@@ -1291,7 +1299,10 @@ impl Setup {
             store,
             Arc::clone(&self.live) as Arc<dyn LiveAgents>,
             self.events.clone(),
-            true,
+            fleet_core::placement::PlacePolicy {
+                allow_offline: true,
+                ..fleet_core::placement::PlacePolicy::default()
+            },
         )
     }
 }

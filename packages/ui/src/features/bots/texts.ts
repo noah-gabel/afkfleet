@@ -189,6 +189,12 @@ export function unplacedText(why: UnplacedReason): string {
       return "Waiting for an updated agent";
     case "no_translator":
       return "No agent with a Bedrock translator";
+    case "bedrock_not_allowed":
+      return "Bedrock accounts not allowed";
+    case "owner_not_admin":
+      return "Its owner isn't an Admin any more";
+    case "server_not_listed":
+      return "Server not on the host's Bedrock list";
     case "stopped":
       return "Stopped";
     default:

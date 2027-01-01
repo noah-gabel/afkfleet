@@ -8,12 +8,13 @@ use core::time::Duration;
 use std::sync::Arc;
 
 use fleet_core::account::AccountStatus;
+use fleet_core::authz::Role;
 use fleet_core::bot::DesiredRunState;
 use fleet_core::id::{AccountId, AgentId, BotId, RequestId};
 use fleet_core::mc::{GrantedSession, SessionCredentials};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
-use fleet_core::placement::Runs;
+use fleet_core::placement::{BedrockServers, PlacePolicy, Runs};
 use fleet_core::value::{AgentCapacity, AgentName, ServerAddress};
 use fleet_proto::control::ServerMessage;
 use fleet_proto::generated as wire;
@@ -185,7 +186,11 @@ async fn rig(setup: &Setup, account: AccountId) -> Rig {
             setup.store.clone(),
             Arc::new(registry),
             Arc::new(setup.service.clone()),
-            false,
+            // A Bedrock bot may run where the rig's plays, for an Admin.
+            PlacePolicy {
+                allow_offline: false,
+                bedrock: Some(BedrockServers::try_new(&["play.example.com"]).unwrap()),
+            },
         ),
         stream: GrantStream {
             agent,
@@ -362,6 +367,7 @@ async fn a_bedrock_bot_is_never_granted_a_java_session(
     let account = setup
         .link_bedrock(1, "Afk Bot#1234", AccountStatus::Active)
         .await;
+    setup.set_owner_role(Role::Admin).await;
     let mut rig = rig(&setup, account).await;
     let (logs, _guard) = json_logs();
 

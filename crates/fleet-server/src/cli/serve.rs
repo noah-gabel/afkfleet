@@ -992,7 +992,7 @@ fn bot_service(
         Arc::clone(store),
         Arc::new(registry.clone()),
         events.clone(),
-        config.accounts.allow_offline,
+        config.place_policy(),
     )
     .with_reconcile(reconcile)
     .with_live_hints(Arc::new(events.clone()))
@@ -1079,8 +1079,7 @@ struct EnrollmentPorts {
 
 /// The session-token service over `ports`' Microsoft and vault, stopping
 /// with a child of serve's shutdown token (ADR-0019, S64), and the session
-/// grants over it, an offline account's bot granted only while `[accounts]
-/// allow_offline` is on (S59).
+/// grants over it, for the bots `config` lets run (S59).
 fn session_grants(
     config: &ServerConfig,
     ports: &EnrollmentPorts,
@@ -1100,7 +1099,7 @@ fn session_grants(
         Arc::clone(&ports.store),
         Arc::new(ports.registry.clone()),
         Arc::new(tokens.clone()),
-        config.accounts.allow_offline,
+        config.place_policy(),
     )
     .with_metrics(ports.metrics.clone());
     (tokens, Arc::new(grants))
@@ -1110,8 +1109,7 @@ fn session_grants(
 /// and there is a `ca`: for the gRPC port, the enrollment, signing with the
 /// CA for `[grpc] agent_cert_lifetime_days` within [`SERVER_DEADLINE`],
 /// `Connect` with `[grpc]`'s heartbeats, and the reconciler, hinted
-/// through `inbox`, placing offline accounts' bots only while `[accounts]
-/// allow_offline` is on.
+/// through `inbox`, placing the bots `config` lets run.
 fn control_plane_services(
     config: &ServerConfig,
     ca: Option<CertificateAuthority>,
@@ -1128,7 +1126,7 @@ fn control_plane_services(
         Arc::clone(&ports.clock),
         inbox,
         ports.reconcile,
-        config.accounts.allow_offline,
+        config.place_policy(),
         config.rate_limits.chat_per_bot,
     )
     .with_live_hints(Arc::new(ports.bus.clone()));
@@ -1266,6 +1264,7 @@ pub async fn run<S: ShutdownSignals>(
             Err(error) => return cant_start(&StartError::Passwords(error)),
         };
     warn_about_kept_offline_accounts(config, &database).await;
+    warn_about_bedrock(config, &database).await;
     if let Err(error) = check_backups(config).await {
         return cant_start(&StartError::Backups(error));
     }
@@ -1420,6 +1419,33 @@ async fn warn_about_kept_offline_accounts(config: &ServerConfig, database: &Data
         Err(error) => warn!(
             error = %chain(&error),
             "the offline accounts couldn't be counted at startup"
+        ),
+    }
+}
+
+/// What a start logs while `[bedrock]` is on without a server.
+const BEDROCK_NOWHERE: &str = "[bedrock] is on, but servers is empty: a Bedrock bot has nowhere to play until the host's owner lists a server there";
+
+/// What a start logs while Bedrock accounts are kept with `[bedrock]` off.
+const KEPT_BEDROCK: &str = "Bedrock accounts are kept while [bedrock] enabled is off; no bot may use them until it's on again";
+
+/// Logs one `warn` when `[bedrock]` is on and lists no server, or when it's
+/// off and Bedrock accounts exist (P18.56, ADR-0074): they stay untouched,
+/// and no bot may run on them. A failed count is a `warn` too, and the start
+/// goes on. Never a listed server's address.
+async fn warn_about_bedrock(config: &ServerConfig, database: &Database) {
+    if let Some(servers) = config.bedrock.allowed() {
+        if servers.is_empty() {
+            warn!("{BEDROCK_NOWHERE}");
+        }
+        return;
+    }
+    match database.accounts().count_bedrock().await {
+        Ok(0) => {}
+        Ok(bedrock_accounts) => warn!(bedrock_accounts, "{KEPT_BEDROCK}"),
+        Err(error) => warn!(
+            error = %chain(&error),
+            "the Bedrock accounts couldn't be counted at startup"
         ),
     }
 }
@@ -1978,8 +2004,8 @@ mod tests {
         use fleet_testkit::system::ManualClock;
 
         use crate::config::{
-            AccountsConfig, AuditConfig, AuthConfig, ChatConfig, DatabaseConfig, RateLimitConfig,
-            VaultConfig,
+            AccountsConfig, AuditConfig, AuthConfig, BedrockConfig, ChatConfig, DatabaseConfig,
+            RateLimitConfig, VaultConfig,
         };
         use crate::http::rate_limit::TrustedProxies;
         use crate::infra::sqlite::{Database, DatabaseOptions};
@@ -2030,6 +2056,7 @@ mod tests {
                 bound: ChatBound::try_new(500).unwrap(),
                 ..ChatConfig::default()
             },
+            bedrock: BedrockConfig::default(),
             audit: AuditConfig {
                 retention: AuditRetention::try_new(120).unwrap(),
             },
@@ -2069,8 +2096,8 @@ mod tests {
         use fleet_startup::config::LogConfig;
 
         use crate::config::{
-            AccountsConfig, AuditConfig, AuthConfig, ChatConfig, DatabaseConfig, RateLimitConfig,
-            VaultConfig,
+            AccountsConfig, AuditConfig, AuthConfig, BedrockConfig, ChatConfig, DatabaseConfig,
+            RateLimitConfig, VaultConfig,
         };
         use crate::infra::sqlite::{Database, DatabaseOptions};
         use crate::ports::reconcile::NoReconcile;
@@ -2108,6 +2135,7 @@ mod tests {
                 command_allowlist: CommandAllowlist::try_new(&["/spawn"]).unwrap(),
                 ..ChatConfig::default()
             },
+            bedrock: BedrockConfig::default(),
             audit: AuditConfig::default(),
             grpc: None,
             metrics: None,

@@ -3402,7 +3402,10 @@ expression: document
           "offline_not_allowed",
           "awaiting_agent",
           "agent_too_old",
-          "no_translator"
+          "no_translator",
+          "bedrock_not_allowed",
+          "owner_not_admin",
+          "server_not_listed"
         ],
         "type": "string"
       },

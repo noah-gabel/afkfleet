@@ -171,6 +171,10 @@ impl AccountReads for Reads {
         accounts::count_offline(&self.pool).await
     }
 
+    async fn count_bedrock(&self) -> Result<u64, StoreError> {
+        accounts::count_bedrock(&self.pool).await
+    }
+
     async fn listed(
         &self,
         id: AccountId,
