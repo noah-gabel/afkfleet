@@ -58,6 +58,17 @@ pub(crate) enum Mode {
     Online,
 }
 
+/// The Paper harness's anti-xray, in a generated world (`harness/paper/server/start.sh`).
+#[cfg(feature = "fault-injection")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AntiXray {
+    Off,
+    /// Engine mode 1: an ore in the rock looks like rock.
+    Hides,
+    /// Engine mode 2: rock looks like ores and holes.
+    Fakes,
+}
+
 /// A running test server. Dropping it removes the container.
 pub(crate) struct Server {
     container: ContainerAsync<GenericImage>,
@@ -133,6 +144,12 @@ impl Server {
     /// first (`just paper-image`), and nothing pulls one of that name.
     #[cfg(feature = "fault-injection")]
     pub(crate) async fn start_paper() -> Self {
+        Self::start_paper_with(None).await
+    }
+
+    /// [`start_paper`](Self::start_paper), in a generated world with this anti-xray.
+    #[cfg(feature = "fault-injection")]
+    pub(crate) async fn start_paper_with(anti_xray: Option<AntiXray>) -> Self {
         let built = std::process::Command::new("docker")
             .args(["image", "inspect", "--format", "{{.Id}}"])
             .arg(format!("{PAPER_IMAGE}:{PAPER_TAG}"))
@@ -142,8 +159,15 @@ impl Server {
             built.status.success(),
             "the Paper harness's image isn't built: run `just paper-image` (`just test-slow` does)"
         );
+        let anti_xray = match anti_xray {
+            None => "",
+            Some(AntiXray::Off) => "off",
+            Some(AntiXray::Hides) => "1",
+            Some(AntiXray::Fakes) => "2",
+        };
         let container = GenericImage::new(PAPER_IMAGE, PAPER_TAG)
             .with_wait_for(WaitFor::message_on_stdout("Done ("))
+            .with_env_var("HARNESS_ANTI_XRAY", anti_xray)
             .with_mapped_port(0, GAME_PORT.tcp())
             .with_host_config_modifier(|config| {
                 config.publish_all_ports = Some(false);
@@ -196,6 +220,17 @@ impl Server {
             "docker {verb} failed: {}",
             String::from_utf8_lossy(&done.stderr)
         );
+    }
+
+    /// What's in a text file in the server's container.
+    #[cfg(feature = "fault-injection")]
+    pub(crate) async fn file(&self, path: &str) -> String {
+        let read = self.container.exec(ExecCommand::new(["cat", path]));
+        let mut result = within("a file's text", read)
+            .await
+            .expect("cat couldn't run");
+        let stdout = result.stdout_to_vec().await.expect("no text");
+        String::from_utf8_lossy(&stdout).into_owned()
     }
 
     /// The server's address, as a session connects to it.
@@ -251,9 +286,19 @@ pub(crate) async fn connect(
     bot_id: BotId,
     credentials: SessionCredentials,
 ) -> (McSession, McEvents) {
+    connect_to(connector, server.address(), bot_id, credentials).await
+}
+
+/// [`connect`], to wherever the server is reached.
+pub(crate) async fn connect_to(
+    connector: &AzaleaConnector,
+    server: ServerAddress,
+    bot_id: BotId,
+    credentials: SessionCredentials,
+) -> (McSession, McEvents) {
     let params = ConnectParams {
         bot_id,
-        server: server.address(),
+        server,
         credentials,
         connect_timeout: CONNECT_TIMEOUT,
     };

@@ -13,6 +13,8 @@ use fleet_core::hud::{
     Board, BoardUpdate, Label, NumberFormat, Sidebar, SidebarSlot, Value, ValueKind, ValueRead,
 };
 use fleet_core::live::{Food, Health, LiveFacts, LivePart, LiveParts, Vitals};
+use fleet_core::live_view::caps::MAX_IN_FLIGHT;
+use fleet_core::live_view::{Block, Fate, Radius, Seen, StateId, Ticket, ViewAsk, Viewer};
 use fleet_core::mc::{
     ConnectParams, Guards, LetGo, MenuCommand, MenuError, MenuView, MinecraftConnector,
     Observation, SessionCredentials, SessionError, SessionEvent, SessionEvents, SessionHandle,
@@ -24,7 +26,8 @@ use fleet_core::script::{
     Position, Snapshot, ToolGuard,
 };
 use fleet_testkit::mc::{
-    EmitOutcome, FakeConnector, FakeEvents, FakeSession, Performed, SessionController,
+    EmitOutcome, FakeConnector, FakeEvents, FakeSession, FakeWorld, Performed, SessionController,
+    fake_state_name,
 };
 use tokio::time::Instant;
 
@@ -1434,4 +1437,120 @@ async fn a_session_out_of_the_world_knows_no_sidebar_and_one_that_ended_answers_
     assert_eq!(session.sidebar().await, Err(SessionError::TimedOut));
     session.disconnect().await;
     assert_eq!(session.sidebar().await, Err(SessionError::Closed));
+}
+
+// --- A bot's live view (Plan.md P18.9) ---
+
+/// A block under the bot's feet, and one of another kind to put there.
+const UNDER: BlockPosition = BlockPosition { x: 0, y: 63, z: 0 };
+const ORE: StateId = StateId(7);
+
+const fn ask(watch: u64, fates: Vec<(Ticket, Fate)>) -> ViewAsk {
+    ViewAsk {
+        watch,
+        radius: Radius::One,
+        anew: false,
+        fates,
+    }
+}
+
+/// Hands `viewer` every message of the watch there is, as somebody who asks twenty times a second
+/// for three seconds. How many there were.
+async fn told(session: &FakeSession, watch: u64, viewer: &mut Viewer) -> usize {
+    let (mut told, mut fates) = (0, Vec::new());
+    for _ in 0..60 {
+        while let Some(draft) = session.view(ask(watch, fates.split_off(0))).await.unwrap() {
+            viewer.take(draft.bytes()).unwrap();
+            fates.push((draft.ticket(), Fate::Sent));
+            told += 1;
+        }
+        tokio::time::advance(Duration::from_millis(50)).await;
+    }
+    told
+}
+
+fn under_the_bot(viewer: &Viewer) -> Option<&str> {
+    match viewer.block(UNDER) {
+        Seen::Block(name) => Some(name.as_str()),
+        Seen::Missing | Seen::Air | Seen::Hidden => None,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_watch_is_told_the_world_the_test_shows_and_what_changes_of_it() {
+    let (session, _events, controller) = start_joined().await;
+    let mut viewer = Viewer::new();
+
+    assert_eq!(told(&session, 1, &mut viewer).await, 0, "no world yet");
+    controller.show_world(FakeWorld::default());
+    assert!(told(&session, 1, &mut viewer).await > 0);
+    let rock = fake_state_name(StateId(1));
+    assert_eq!(under_the_bot(&viewer), Some(rock.as_str()));
+
+    controller.show_world(FakeWorld::default().with(UNDER, Block::State(ORE)));
+    told(&session, 1, &mut viewer).await;
+    let ore = fake_state_name(ORE);
+    assert_eq!(under_the_bot(&viewer), Some(ore.as_str()));
+    assert_eq!(controller.log(), [], "a look changes nothing");
+}
+
+/// As the port says: what fails may have made a message that's lost, and another watch begins
+/// with a picture of its own.
+#[tokio::test(start_paused = true)]
+async fn a_view_that_fails_loses_its_message_and_another_watch_begins_anew() {
+    let (session, _events, controller) = start_joined().await;
+    controller.show_world(FakeWorld::default());
+
+    controller.fail_view(SessionError::TimedOut);
+    let failed = session.view(ask(1, Vec::new())).await;
+    controller.succeed_view();
+    let second = session.view(ask(1, Vec::new())).await.unwrap().unwrap();
+    let anew = session.view(ask(2, Vec::new())).await.unwrap().unwrap();
+
+    assert_eq!(failed.unwrap_err(), SessionError::TimedOut);
+    assert_ne!(second.place(), 0, "the first of its picture was lost");
+    assert_eq!(anew.place(), 0);
+    assert_ne!(anew.picture(), second.picture());
+    let watches: Vec<u64> = controller.asks().iter().map(|ask| ask.watch).collect();
+    assert_eq!(watches, [1, 1, 2]);
+}
+
+/// As in fleet-mc: nothing is told, and what's said of the last messages is heard.
+#[tokio::test(start_paused = true)]
+async fn a_bot_in_no_world_hears_what_became_of_the_messages() {
+    let (session, _events, controller) = start_joined().await;
+    controller.show_world(FakeWorld::default());
+    let mut viewer = Viewer::new();
+    let mut fates = Vec::new();
+    while let Some(draft) = session.view(ask(1, Vec::new())).await.unwrap() {
+        viewer.take(draft.bytes()).unwrap();
+        fates.push((draft.ticket(), Fate::Sent));
+    }
+    assert_eq!(fates.len(), MAX_IN_FLIGHT);
+
+    controller.leave_world();
+    assert!(session.view(ask(1, fates)).await.unwrap().is_none());
+    controller.unfreeze();
+    controller.show_world(FakeWorld::default().with(UNDER, Block::State(ORE)));
+    told(&session, 1, &mut viewer).await;
+
+    assert!(viewer.is_whole());
+    let ore = fake_state_name(ORE);
+    assert_eq!(under_the_bot(&viewer), Some(ore.as_str()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_view_before_the_join_is_answered_and_one_after_the_end_is_not() {
+    let (session, _events, controller) = start().await;
+    controller.show_world(FakeWorld::default());
+    controller.delay_view(Duration::from_secs(1));
+
+    let asked = Instant::now();
+    let before = session.view(ask(1, Vec::new())).await;
+    assert_eq!(asked.elapsed(), Duration::from_secs(1));
+    session.disconnect().await;
+    let after = session.view(ask(1, Vec::new())).await;
+
+    assert!(before.unwrap().is_none());
+    assert_eq!(after.unwrap_err(), SessionError::Closed);
 }

@@ -107,7 +107,8 @@ clap = "4.6.7"
 # exist; fleet-startup enables `toml` and `env`, and fleet-testkit `test` (`Jail`) for
 # every config test (ADR-0014, ADR-0015).
 figment = "0.10.19"
-# flate2: fleet-textures alone, to inflate a client jar's entries. Without default features:
+# flate2: fleet-textures, to inflate a client jar's entries, and fleet-mc's slow tests, to see
+# how large the live view's messages get. Without default features:
 # `rust_backend` is the decoder in Rust, the one tauri's crates build already, and nothing in C.
 # Already in Cargo.lock (P18.9, ADR-0077).
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
@@ -159,6 +160,9 @@ metrics = "0.24.6"
 # lockfile, and nothing uses them for secrets. One `metrics` 0.24.x in the tree keeps
 # the runtime and the exporter on the same recorder (ADR-0014).
 metrics-exporter-prometheus = { version = "0.18.3", default-features = false }
+# parking_lot: azalea's version and nothing of it but the name of a lock in a trait of azalea's
+# that fleet-mc implements (ADR-0080).
+parking_lot = { version = "0.13.0", default-features = false }
 # png: fleet-textures alone, to decode the textures in a client jar. It has no default features.
 # Already in Cargo.lock through tauri-codegen, at this version (P18.9, ADR-0077).
 png = "0.18.1"

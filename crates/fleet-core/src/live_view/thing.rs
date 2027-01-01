@@ -355,7 +355,12 @@ impl BlockEntity {
 
     /// The square of the distance to `position`, in blocks.
     pub(super) fn square_to(&self, position: Position) -> f64 {
-        let BlockPosition { x, y, z } = self.at;
+        Self::square(self.at, position)
+    }
+
+    /// The same for one that would be at the block `at`.
+    pub(super) fn square(at: BlockPosition, position: Position) -> f64 {
+        let BlockPosition { x, y, z } = at;
         square(f64::from(x), f64::from(y), f64::from(z), position)
     }
 }
