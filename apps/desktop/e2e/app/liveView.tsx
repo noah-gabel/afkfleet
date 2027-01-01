@@ -5,7 +5,12 @@
 import { Suspense, useCallback, useState } from "react";
 
 import { applyTheme, windowsTheme } from "../../../../packages/ui/src/app/theme";
-import { LiveView, type LiveViewState } from "../../../../packages/ui/src/features/live-view";
+import {
+  type Clock,
+  LiveView,
+  type LiveViewState,
+  MapSigns,
+} from "../../../../packages/ui/src/features/live-view";
 import { AIR, MARKS } from "../../../../packages/ui/src/features/live-view/form/caps";
 import type { Bot, Message } from "../../../../packages/ui/src/features/live-view/form/message";
 import { farm } from "../../../../packages/ui/src/features/live-view/testing/farm";
@@ -44,11 +49,39 @@ export interface LiveViewHook {
   lose(): void;
   /** Tells another release's message. */
   otherVersion(): void;
+  /** Lets so many ms pass on the view's clock, as far as it asks whether anyone still watches. */
+  skip(ms: number): void;
+}
+
+/** The PC's clock, which a spec can put forward. */
+class SkippingClock implements Clock {
+  private ahead = 0;
+  private readonly waiting = new Set<{ readonly at: number; readonly run: () => void }>();
+
+  now(): number {
+    return Date.now() + this.ahead;
+  }
+
+  after(ms: number, run: () => void): () => void {
+    const one = { at: this.now() + ms, run };
+    this.waiting.add(one);
+    return () => this.waiting.delete(one);
+  }
+
+  skip(ms: number): void {
+    this.ahead += ms;
+    for (const one of [...this.waiting]) {
+      if (one.at <= this.now() && this.waiting.delete(one)) {
+        one.run();
+      }
+    }
+  }
 }
 
 /** The page's agent: what it told, and to whom. */
 class Agent implements LiveViewHook {
   readonly states: LiveViewState[] = [];
+  readonly clock = new SkippingClock();
   asked: (() => ViewInfo) | undefined;
   take: ((bytes: Uint8Array) => void) | undefined;
   private picture = 0;
@@ -62,6 +95,10 @@ class Agent implements LiveViewHook {
 
   private tell(message: Message): void {
     this.take?.(this.telling.tell(message));
+  }
+
+  skip(ms: number): void {
+    this.clock.skip(ms);
   }
 
   prepare(world: WorldName, without: readonly (readonly [number, number])[] = []): number {
@@ -122,6 +159,11 @@ const windows = window.matchMedia("(prefers-color-scheme: dark)");
 applyTheme(windowsTheme());
 windows.addEventListener("change", () => applyTheme(windowsTheme()));
 
+/** Where the made-up bot's job is done: at the hut's wall. */
+const SPOT = { world: "minecraft:overworld", x: 0, z: 1 };
+/** Fixed, so that a busy runner draws what every other one does; `own` lets the view find it out. */
+const PACES: Readonly<Record<string, boolean | undefined>> = { slow: true, own: undefined };
+
 const agent = new Agent();
 Object.defineProperty(window, LIVE_VIEW_HOOK, { value: agent });
 
@@ -130,6 +172,7 @@ export default function LiveViewPage() {
   const first = WORLDS.find((name) => name === asked.get("world"));
   const [golden, setGolden] = useState(first === "golden");
   const [open, setOpen] = useState(asked.get("open") !== "no");
+  const pace = asked.get("pace") ?? "";
   const [jar, setJar] = useState(asked.get("jar") === "no" ? 0 : 1);
   const messages = useCallback(
     (take: (bytes: Uint8Array) => void) => {
@@ -181,6 +224,10 @@ export default function LiveViewPage() {
       {open && (
         <Suspense fallback={<p>Opening.</p>}>
           <LiveView
+            bot="AfkBot1"
+            spot={SPOT}
+            clock={agent.clock}
+            slow={pace in PACES ? PACES[pace] : false}
             messages={messages}
             packFor={async (states) => (jar === 1 ? packFor(states) : null)}
             jar={jar}
@@ -190,6 +237,10 @@ export default function LiveViewPage() {
             }}
             marks={golden ? GOLDEN_MARKS : undefined}
           />
+          <details>
+            <summary className="text-sm">What the map's signs mean</summary>
+            <MapSigns bot="AfkBot1" />
+          </details>
         </Suspense>
       )}
     </main>

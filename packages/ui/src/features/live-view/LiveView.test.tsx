@@ -149,7 +149,9 @@ describe("LiveView", () => {
       </Suspense>,
     );
     await screen.findByText("A mob that hurts");
-    expect(screen.getByText(/only what's open to the sky or to AfkBot1\. Nothing inside rock/));
+    expect(
+      screen.getByText(/only what's open to the sky or to AfkBot1\. Nothing inside rock/),
+    ).toBeTruthy();
   });
 
   it("asks for the pack by the picture's names, and again when the jar is another", async () => {

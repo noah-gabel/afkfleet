@@ -360,7 +360,7 @@ export function LiveView({
           {big === "map" ? over : button}
         </div>
         {(rest.kind === "asks" || rest.kind === "ended") && (
-          <div className="pointer-events-none absolute inset-0 grid place-items-center">
+          <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
             <div
               role="alert"
               className="pointer-events-auto flex max-w-sm flex-col items-center gap-3 rounded-lg border bg-popover p-4 text-center text-popover-foreground text-sm"

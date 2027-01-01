@@ -212,7 +212,8 @@ describe("MapCanvas", () => {
         .strokes.filter(({ call }) => call === "strokeRect")
         .map(({ args }) => args);
     // The block at 8, 8 begins in the middle, and is 20 pixels wide.
-    expect(frames({ world: "minecraft:overworld", x: 8.3, z: 8 })).toEqual([[160, 160, 20, 20]]);
+    const frame = [160, 160, 20, 20];
+    expect(frames({ world: "minecraft:overworld", x: 8.3, z: 8 })).toEqual([frame, frame]);
     expect(frames({ world: "minecraft:the_nether", x: 8, z: 8 })).toEqual([]);
     expect(frames()).toEqual([]);
   });

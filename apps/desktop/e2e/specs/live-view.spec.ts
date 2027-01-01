@@ -26,8 +26,12 @@ const eyesOf = (page: Page) => page.locator('[data-slot="live-view-eyes"]');
 const mapOf = (page: Page) => page.locator('[data-slot="live-view-map"]');
 
 /** Opens the page, with `world` told as soon as the view listens. */
-async function opened(page: Page, world?: "farm" | "hills" | "terrain"): Promise<void> {
-  await page.goto(`/?page=live-view${world === undefined ? "" : `&world=${world}`}`);
+async function opened(
+  page: Page,
+  world?: "farm" | "hills" | "terrain",
+  more: string = "",
+): Promise<void> {
+  await page.goto(`/?page=live-view${world === undefined ? "" : `&world=${world}`}${more}`);
   await expect(page.getByRole("region", { name: "Live view" })).toBeVisible();
   await expect(eyesOf(page).locator("canvas")).toBeVisible();
   if (world !== undefined) {
@@ -117,29 +121,118 @@ test("nothing of it is loaded before it's opened", async ({ page }) => {
   await expect.poll(() => page.workers().length).toBe(1);
 });
 
-test("the bot's eyes are the big picture, and one press makes the map the big one", async ({
+/** How much of the page something takes. */
+const area = async (of: Locator) => {
+  const box = await of.boundingBox();
+  return (box?.width ?? 0) * (box?.height ?? 0);
+};
+
+test("what the bot sees is large beside the map, one press swaps them, and the PC keeps it", async ({
   page,
 }) => {
   await opened(page, "farm");
-  const area = async (of: Locator) => {
-    const box = await of.boundingBox();
-    return (box?.width ?? 0) * (box?.height ?? 0);
-  };
-  expect(await area(eyesOf(page))).toBeGreaterThan(3 * (await area(mapOf(page))));
-  await page.getByRole("button", { name: "Show the map big" }).click();
-  expect(await area(mapOf(page))).toBeGreaterThan(3 * (await area(eyesOf(page))));
+  expect(await area(eyesOf(page))).toBeGreaterThan(2 * (await area(mapOf(page))));
+  await page.getByRole("button", { name: "Make the map large" }).click();
+  expect(await area(mapOf(page))).toBeGreaterThan(2 * (await area(eyesOf(page))));
+  await expect(page.getByRole("application", { name: "Map, north up" })).toBeFocused();
+  // Another view begins with it, as another bot's would.
+  await opened(page, "farm");
+  expect(await area(mapOf(page))).toBeGreaterThan(2 * (await area(eyesOf(page))));
   // The same key turns back, from wherever in the view the focus is.
+  await page.getByRole("button", { name: "Closer" }).focus();
   await page.keyboard.press("m");
-  await expect(page.getByRole("application", { name: "The bot's eyes" })).toBeVisible();
-  expect(await area(eyesOf(page))).toBeGreaterThan(3 * (await area(mapOf(page))));
+  await expect(page.getByRole("application", { name: "What AfkBot1 sees" })).toBeFocused();
+  expect(await area(eyesOf(page))).toBeGreaterThan(2 * (await area(mapOf(page))));
+});
+
+test("the large map is moved by hand and by keys, looked at closer, and goes back to the bot", async ({
+  page,
+}) => {
+  await opened(page, "farm");
+  await page.getByRole("button", { name: "Make the map large" }).click();
+  await still(page);
+  const map = page.getByRole("application", { name: "Map, north up" });
+  const back = page.getByRole("button", { name: "Back to AfkBot1" });
+  const before = await colours(page, map, GRID);
+  const moves: readonly (() => Promise<unknown>)[] = [
+    () => page.keyboard.press("ArrowLeft"),
+    () => page.keyboard.press("+"),
+    () => page.getByRole("button", { name: "Farther away" }).click(),
+    async () => {
+      const box = await map.boundingBox();
+      await page.mouse.move((box?.x ?? 0) + 200, (box?.y ?? 0) + 200);
+      await page.mouse.wheel(0, -400);
+    },
+    async () => {
+      await page.mouse.down();
+      await page.mouse.move(600, 400, { steps: 4 });
+      await page.mouse.up();
+    },
+  ];
+  for (const move of moves) {
+    await expect(back).toHaveCount(0);
+    await map.focus();
+    await move();
+    await expect(back).toBeVisible();
+    await still(page);
+    expect(await colours(page, map, GRID)).not.toEqual(before);
+    await back.click();
+    await still(page);
+    expect(await colours(page, map, GRID)).toEqual(before);
+  }
+});
+
+test("nothing that comes or goes moves what's in the view", async ({ page }) => {
+  await opened(page);
+  const places = async () => [
+    await page.getByRole("region", { name: "Live view" }).boundingBox(),
+    await eyesOf(page).boundingBox(),
+    await page.locator('[data-slot="live-view-near"]').boundingBox(),
+    await page.locator('[data-slot="live-view-drawn"]').boundingBox(),
+  ];
+  const before = await places();
+  await agent(page, (view) => view.play("farm"));
+  await stands(page, "current");
+  const near = page.locator('[data-slot="live-view-near"]');
+  await expect(near).toContainText("AfkBot2 (player), ");
+  expect(await places()).toEqual(before);
+  await page.getByRole("button", { name: "Lose a message" }).click();
+  await expect(page.getByRole("status")).toContainText("This picture is old");
+  expect(await places()).toEqual(before);
+});
+
+test("after an hour without a touch it asks, ends, and draws nothing until it's wanted", async ({
+  page,
+}) => {
+  await opened(page, "farm");
+  await agent(page, (view) => view.skip(60 * 60_000));
+  await expect(page.getByRole("alert")).toContainText("Are you still watching?");
+  await agent(page, (view) => view.skip(30_000));
+  await expect(page.getByRole("alert")).toContainText("The view ended");
+  const before = await drawn(page);
+  await agent(page, (view) => view.move({ x: 1.5 }));
+  await page.waitForTimeout(300);
+  expect(await drawn(page)).toBe(before);
+  await page.getByRole("button", { name: "Watch again" }).click();
+  await stands(page, "behind");
+  await agent(page, (view) => view.play("farm"));
+  await stands(page, "current");
+});
+
+test("a PC that draws slowly shows less far, and says so", async ({ page }) => {
+  await opened(page, "farm", "&pace=slow");
+  await expect(page.getByText(/^This PC draws slowly/)).toBeVisible();
+  const slow = await agent(page, (view) => view.info()?.eyes?.sections ?? 0);
+  await opened(page, "farm");
+  expect(await agent(page, (view) => view.info()?.eyes?.sections ?? 0)).toBeGreaterThan(slow);
 });
 
 test("the person looks around by dragging and by keys, and back, and the bot doesn't turn", async ({
   page,
 }) => {
   await opened(page, "farm");
-  const eyes = page.getByRole("application", { name: "The bot's eyes" });
-  const back = page.getByRole("button", { name: "Look where the bot looks" });
+  const eyes = page.getByRole("application", { name: "What AfkBot1 sees" });
+  const back = page.getByRole("button", { name: "Look where AfkBot1 looks" });
   const before = await colours(page, eyes, GRID);
   const arrow = await colours(page, mapOf(page), [[0.5, 0.5]]);
   await expect(back).toHaveCount(0);
@@ -231,7 +324,7 @@ test("what nobody can see is drawn as that, and the eyes see nothing from within
 }) => {
   await opened(page, "farm");
   const unseen = await token(page, "--view-unseen");
-  const eyes = page.getByRole("application", { name: "The bot's eyes" });
+  const eyes = page.getByRole("application", { name: "What AfkBot1 sees" });
   await eyes.focus();
   for (let n = 0; n < 9; n += 1) {
     await page.keyboard.press("ArrowDown");
@@ -246,9 +339,7 @@ test("what nobody can see is drawn as that, and the eyes see nothing from within
     .toBe(true);
 
   await agent(page, (view) => view.move({ y: 50 }, true));
-  await expect(
-    page.getByText("The bot's head is in a block, so its eyes see nothing."),
-  ).toBeVisible();
+  await expect(page.getByText("AfkBot1's head is in a block, so it sees nothing.")).toBeVisible();
   await still(page);
   const all = await colours(page, eyes, GRID);
   expect(all.filter((one) => !near(one, unseen))).toEqual([]);
@@ -305,9 +396,9 @@ test("a PC that can't draw the eyes has the map, and says so", async ({ page }) 
     });
   });
   await page.goto("/?page=live-view&world=farm");
-  await expect(page.getByRole("status")).toContainText("This PC can't draw the bot's eyes");
+  await expect(page.getByText(/^This PC can't draw what AfkBot1 sees/)).toBeVisible();
   await stands(page, "current");
-  const map = page.getByRole("img", { name: "Map, north up" });
+  const map = page.getByRole("application", { name: "Map, north up" });
   await expect(map).toBeVisible();
   // Grass in the north, and no swap.
   await expect
@@ -316,7 +407,9 @@ test("a PC that can't draw the eyes has the map, and says so", async ({ page }) 
       return green > red && green > blue;
     })
     .toBe(true);
-  await expect(page.getByRole("button", { name: /big$/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /large$/ })).toHaveCount(0);
+  const room = await area(page.getByRole("region", { name: "Live view" }));
+  expect(await area(map)).toBeGreaterThan(0.6 * room);
 });
 
 test("ten times opened and closed, it leaves no thread and no graphics context", async ({
@@ -342,18 +435,18 @@ test("ten times opened and closed, it leaves no thread and no graphics context",
   expect(info?.sections).toBeGreaterThan(20);
 });
 
-test("its words and its focus hold in both themes, with either picture big", async ({ page }) => {
+test("its words and its focus hold in both themes, with either picture large", async ({ page }) => {
   await opened(page, "farm");
   await page.getByRole("button", { name: "Lose a message" }).click();
-  await page.getByRole("application", { name: "The bot's eyes" }).focus();
+  await page.getByRole("application", { name: "What AfkBot1 sees" }).focus();
   await page.keyboard.press("ArrowLeft");
   for (const big of ["eyes", "map"] as const) {
     for (const scheme of ["dark", "light"] as const) {
       await inScheme(page, scheme);
-      await measured(page, `the live view with the ${big} big`, scheme);
+      await measured(page, `the live view with the ${big} large`, scheme);
     }
     if (big === "eyes") {
-      await page.getByRole("button", { name: "Show the map big" }).click();
+      await page.getByRole("button", { name: "Make the map large" }).click();
     }
   }
 });

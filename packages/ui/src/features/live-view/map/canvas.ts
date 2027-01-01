@@ -252,12 +252,18 @@ export class MapCanvas {
     const placed = (x: number, z: number) =>
       [left + (x - map.x) * scale, top + (z - map.z) * scale] as const;
     const [botX, botY] = placed(bot.x, bot.z);
-    context.lineWidth = 2;
     if (this.spot?.world === world) {
       const [x, y] = placed(Math.floor(this.spot.x) + 0.5, Math.floor(this.spot.z) + 0.5);
       const wide = Math.max(FRAME, scale);
-      context.strokeStyle = palette.spot;
-      context.strokeRect(x - wide / 2, y - wide / 2, wide, wide);
+      // On a ground of its own, so that it's seen on water as well.
+      for (const [width, tone] of [
+        [5, palette.label],
+        [2, palette.spot],
+      ] as const) {
+        context.lineWidth = width;
+        context.strokeStyle = tone;
+        context.strokeRect(x - wide / 2, y - wide / 2, wide, wide);
+      }
     }
     const marks = marksOf(entities);
     context.lineWidth = 1.5;
