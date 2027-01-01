@@ -129,7 +129,7 @@ pub(super) async fn fly(
     if name != account.name {
         rename(&inner, id, &account.name, &name).await;
     }
-    slot.cache(&session, mint);
+    slot.cache(&session, mint, inner.ports.clock.now());
     inner.record_success(&slot);
     Ok(session)
 }
@@ -146,7 +146,7 @@ pub(super) fn begun<P>(
             slot.clear_cache();
         }
         if matches!(refusal, SessionTokenError::NotFound) {
-            flight.unsaved = None;
+            *flight = Flight::default();
         }
     })
 }

@@ -58,6 +58,10 @@
 //!   `profile_mismatch` (`security.account_profile_mismatch`).
 //! - Each change is made only while the account is still active and holds
 //!   the envelope that was used.
+//! - One of a Bedrock account that couldn't be stored waits in the slot like
+//!   a rotated token, and the next request stores it before anybody is asked.
+//!   `PlayFab` says of two of them never to ask again. A Java account's are
+//!   asked for again instead: each says the same then.
 //!
 //! # Backoff
 //! Every other failure backs the account off ([`ACCOUNT_BACKOFF`]), and a
@@ -65,6 +69,10 @@
 //! needs Microsoft gets [`SessionTokenError::BackingOff`] at once; a cached
 //! session is still handed out. A session minted for an account ends its
 //! backoff, and starts the pause's run over.
+//!
+//! Every wait, and how long a session still counts, is counted down from when
+//! it was last looked at. So a clock that's set back makes none of them
+//! longer.
 
 mod bedrock;
 mod error;
@@ -148,7 +156,7 @@ pub trait MinecraftSessions: Send + Sync + fmt::Debug {
     ) -> Result<MinecraftSession, SessionTokenError>;
 
     /// A login for one connection of `account`, which plays Bedrock; with
-    /// `fresh`, from no session started before this request.
+    /// `fresh`, from no session that an earlier login left with.
     ///
     /// # Errors
     /// A [`SessionTokenError`].
@@ -330,7 +338,7 @@ impl Inner {
         if matches!(refusal, SessionTokenError::NotFound) {
             // A flight that holds the lock finds the row gone itself.
             if let Ok(mut flight) = slot.flight.try_lock() {
-                flight.unsaved = None;
+                *flight = Flight::default();
             }
         }
     }
@@ -439,7 +447,7 @@ impl SessionTokenService {
 
     /// A login for one connection of `account`, which plays Bedrock. With
     /// `fresh`, after a rejected one, a session started before this request
-    /// isn't used.
+    /// isn't used once a login left with it.
     ///
     /// # Errors
     /// A [`SessionTokenError`]; [`SessionTokenError::retryable`] tells
@@ -464,7 +472,7 @@ impl SessionTokenService {
         let flight = self.flight(&slot, deadline).await?;
         // A kept session doesn't help here: a login always asks Minecraft's
         // service.
-        if flight.unsaved.is_none() {
+        if !flight.owes_a_write() {
             self.inner.not_backing_off(&slot)?;
         }
         let task = bedrock::fly(Arc::clone(&self.inner), account, slot, flight, arrived);

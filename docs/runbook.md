@@ -984,7 +984,12 @@ docker compose exec server /usr/local/bin/afkfleet-server agent disable --config
 docker compose exec server /usr/local/bin/afkfleet-server agent release --config /etc/afkfleet/server.toml --id <its id>
 ```
 
-After an agent was compromised, every account whose bot it held counts as exposed until about 24 hours after its last `bot.unassign`, `bot.detach` or `agent.disable`: the server's "a session was granted" lines narrow it where they're kept. Link those accounts again (their Microsoft tokens rotate).
+After an agent was compromised, every account whose bot it held counts as exposed for as long as the last thing it was given works. That's counted from the bot's last `bot.unassign`, `bot.detach` or `agent.disable`; the server's "a session was granted" lines narrow it where they're kept.
+
+- **A Java account's session** works for about 24 hours.
+- **A Bedrock account's login** works until its token ends, **30 days at most**: its line (`kind` is `bedrock`) has the service's word for it in `expires_at`. Count 30 days where the lines are gone, or to be sure.
+
+Link those accounts again (their Microsoft tokens rotate). Nothing ends what the agent already has, a new link neither: it works until its time is up.
 
 **All public dialling off** at once (U10): set it to `false` in `.env`, then recreate the agent. Its bots then dial no public Minecraft server until you set it back. Success: compose says the agent is `Recreated`, then `Started`; a bot pointed at a public server then ends with `connect_failed` and `blocked`.
 

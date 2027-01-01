@@ -11,6 +11,7 @@ use core::time::Duration;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use chrono::{DateTime, Utc};
+use fleet_core::account::RefusalReason;
 use fleet_core::mc::DeviceId;
 use fleet_core::resilience::Doubling;
 use fleet_core::time;
@@ -44,18 +45,45 @@ struct SlotState {
     logins: Allowance,
 }
 
-/// A session minted for the account, until when it counts, and the number of
+/// A time that runs out. It's counted down from what was left when it was
+/// last looked at, and not up to a moment of the clock's: a clock that's set
+/// back would be hours away from that moment again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Countdown {
+    /// When it was last looked at.
+    from: DateTime<Utc>,
+    /// What was left then.
+    left: Duration,
+}
+
+impl Countdown {
+    /// What's left at `now`.
+    fn left(&mut self, now: DateTime<Utc>) -> Duration {
+        let left = self.left.saturating_sub(time::elapsed(self.from, now));
+        *self = Self { from: now, left };
+        left
+    }
+}
+
+/// A session minted for the account, how long it counts, and the number of
 /// its minting.
 struct Cached<T> {
     session: T,
-    ends: DateTime<Utc>,
+    left: Countdown,
     mint: u64,
+    /// Whether anything left the server with it. Until then no Minecraft
+    /// server can have refused it.
+    handed_out: bool,
 }
 
 impl<T: Clone> Cached<T> {
-    /// The session, if it may be used at `now`: see [`reusable`].
-    fn reusable(&self, now: DateTime<Utc>, fresh: bool, seen: u64) -> Option<T> {
-        reusable(self.ends, self.mint, now, fresh, seen).then(|| self.session.clone())
+    /// The session, if it may be used at `now`: more than [`REUSE_MARGIN`]
+    /// is left of it, and, for a fresh request that saw the minting `seen`
+    /// when it arrived, it can't be the one that request was refused with. It
+    /// isn't if nothing left with it, or if it was minted later.
+    fn reusable(&mut self, now: DateTime<Utc>, fresh: bool, seen: u64) -> Option<T> {
+        let may_be_refused = fresh && self.handed_out && self.mint <= seen;
+        (!may_be_refused && self.left.left(now) > REUSE_MARGIN).then(|| self.session.clone())
     }
 }
 
@@ -75,6 +103,38 @@ pub(super) struct Flight {
     /// A rotated refresh token whose store failed: the next flight stores
     /// it first.
     pub(super) unsaved: Option<Unsaved>,
+    /// A Bedrock account's refusal whose store failed: the next flight stores
+    /// it before it asks anybody.
+    pub(super) refusal: Option<KeptRefusal>,
+}
+
+impl Flight {
+    /// Whether the next flight has something to store first. Only the
+    /// database is asked for that, so no backoff holds it up.
+    pub(super) const fn owes_a_write(&self) -> bool {
+        self.unsaved.is_some() || self.refusal.is_some()
+    }
+}
+
+/// What a Bedrock account is refused for.
+#[derive(Clone, Copy)]
+pub(super) enum Refusal {
+    /// It can't play, for a reason its owner sees.
+    Reason {
+        reason: RefusalReason,
+        /// Xbox Live's code, if that refused it.
+        xerr: Option<u32>,
+    },
+    /// Its sign-in leads to another Xbox account.
+    OtherAccount,
+}
+
+/// A refusal that isn't stored yet.
+pub(super) struct KeptRefusal {
+    pub(super) refusal: Refusal,
+    /// The envelope of the sign-in it was said of. It says nothing of another
+    /// one.
+    pub(super) of: Vec<u8>,
 }
 
 /// A rotated refresh token that isn't stored yet.
@@ -116,14 +176,14 @@ impl Slot {
     }
 
     /// The cached session, if it may be handed out at `now`: see
-    /// [`reusable`].
+    /// [`Cached::reusable`].
     pub(super) fn reusable(
         &self,
         now: DateTime<Utc>,
         fresh: bool,
         seen: u64,
     ) -> Option<MinecraftSession> {
-        self.state().cached.as_ref()?.reusable(now, fresh, seen)
+        self.state().cached.as_mut()?.reusable(now, fresh, seen)
     }
 
     /// The same for a Bedrock account's.
@@ -133,28 +193,43 @@ impl Slot {
         fresh: bool,
         seen: u64,
     ) -> Option<KeptSession> {
-        self.state().bedrock.as_ref()?.reusable(now, fresh, seen)
+        self.state().bedrock.as_mut()?.reusable(now, fresh, seen)
     }
 
-    /// Caches `session`, minted by the minting `mint`.
-    pub(super) fn cache(&self, session: &MinecraftSession, mint: u64) {
+    /// Caches `session`, minted by the minting `mint`, which is handed out at
+    /// `now`.
+    pub(super) fn cache(&self, session: &MinecraftSession, mint: u64, now: DateTime<Utc>) {
         self.state().cached = Some(Cached {
-            ends: session.expires_at,
+            left: Countdown {
+                from: now,
+                left: time::elapsed(now, session.expires_at),
+            },
             session: session.clone(),
             mint,
+            handed_out: true,
         });
     }
 
-    /// Caches `kept`, started at `now` by the minting `mint`.
+    /// Caches `kept`, started at `now` by the minting `mint`. No login was
+    /// made with it yet.
     pub(super) fn cache_bedrock(&self, kept: &KeptSession, mint: u64, now: DateTime<Utc>) {
         self.state().bedrock = Some(Cached {
-            ends: kept
-                .session
-                .expires_at
-                .min(time::add(now, BEDROCK_SESSION_KEPT)),
+            left: Countdown {
+                from: now,
+                left: time::elapsed(now, kept.session.expires_at).min(BEDROCK_SESSION_KEPT),
+            },
             session: kept.clone(),
             mint,
+            handed_out: false,
         });
+    }
+
+    /// Records that a login made with the cached Bedrock session is handed
+    /// out.
+    pub(super) fn handed_out(&self) {
+        if let Some(cached) = &mut self.state().bedrock {
+            cached.handed_out = true;
+        }
     }
 
     /// Drops the cached session.
@@ -186,26 +261,11 @@ impl Slot {
     }
 }
 
-/// Whether a session expiring at `expires_at`, minted by the minting `mint`,
-/// may be handed out at `now`: more than [`REUSE_MARGIN`] left, and, for a
-/// fresh request that saw the minting `seen` when it arrived, minted by a
-/// later minting.
-pub(super) fn reusable(
-    expires_at: DateTime<Utc>,
-    mint: u64,
-    now: DateTime<Utc>,
-    fresh: bool,
-    seen: u64,
-) -> bool {
-    let minted_after = !fresh || mint > seen;
-    minted_after && time::elapsed(now, expires_at) > REUSE_MARGIN
-}
-
 /// A run of failures and the wait after the last one.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Backoff {
     failures: u32,
-    until: Option<DateTime<Utc>>,
+    wait: Option<Countdown>,
 }
 
 impl Backoff {
@@ -213,9 +273,9 @@ impl Backoff {
     /// length. Returns when it ends.
     pub(super) fn fail(&mut self, policy: Doubling, now: DateTime<Utc>) -> DateTime<Utc> {
         self.failures = self.failures.saturating_add(1);
-        let until = policy.until(now, run_length(self.failures));
-        self.until = Some(until);
-        until
+        let left = policy.delay(run_length(self.failures));
+        self.wait = Some(Countdown { from: now, left });
+        time::add(now, left)
     }
 
     /// Ends the run and its wait.
@@ -231,8 +291,9 @@ impl Backoff {
 
     /// Until when the wait runs at `now`, if it does: it ends from its exact
     /// millisecond on.
-    pub(super) fn active_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-        self.until.filter(|until| *until > now)
+    pub(super) fn active_until(&mut self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        let left = self.wait.as_mut()?.left(now);
+        (!left.is_zero()).then(|| time::add(now, left))
     }
 }
 
@@ -246,8 +307,9 @@ impl Backoff {
 /// reason.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Allowance {
-    /// From when on all of them are there again; `None` if they always were.
-    whole_at: Option<DateTime<Utc>>,
+    /// How long until all of them are there again; `None` if they always
+    /// were.
+    whole: Option<Countdown>,
 }
 
 impl Allowance {
@@ -258,14 +320,17 @@ impl Allowance {
 
     /// Takes one at `now`, or says from when on there is one again.
     pub(super) fn take(&mut self, now: DateTime<Utc>) -> Result<(), DateTime<Utc>> {
-        let whole_at = self.whole_at.map_or(now, |at| at.max(now));
+        let whole = self.whole.get_or_insert(Countdown {
+            from: now,
+            left: Duration::ZERO,
+        });
         // One is left as long as the others take less than all but one.
         let others = Self::EVERY.saturating_mul(Self::AT_ONCE.saturating_sub(1));
-        let wait = time::elapsed(now, whole_at).saturating_sub(others);
+        let wait = whole.left(now).saturating_sub(others);
         if !wait.is_zero() {
             return Err(time::add(now, wait));
         }
-        self.whole_at = Some(time::add(whole_at, Self::EVERY));
+        whole.left = whole.left.saturating_add(Self::EVERY);
         Ok(())
     }
 }
@@ -298,6 +363,22 @@ mod tests {
         DateTime::from_timestamp_millis(millis).unwrap()
     }
 
+    /// Whether a session that was cached at `T0`, ends an hour later, was
+    /// minted by the minting `mint` and was handed out if `handed_out` is
+    /// reused.
+    fn reused((mint, handed_out): (u64, bool), now: DateTime<Utc>, fresh: bool, seen: u64) -> bool {
+        let mut cached = Cached {
+            session: (),
+            left: Countdown {
+                from: at(T0),
+                left: Duration::from_hours(1),
+            },
+            mint,
+            handed_out,
+        };
+        cached.reusable(now, fresh, seen).is_some()
+    }
+
     /// `millis` after the margin starts, for a session expiring at `T0 + 1 h`.
     fn margin_offset(millis: i64) -> DateTime<Utc> {
         let margin = i64::try_from(REUSE_MARGIN.as_millis()).unwrap();
@@ -313,9 +394,9 @@ mod tests {
     #[case::long_expired(at(T0 + 7_200_000), false)]
     fn a_session_is_reused_while_more_than_the_margin_is_left(
         #[case] now: DateTime<Utc>,
-        #[case] reused: bool,
+        #[case] expected: bool,
     ) {
-        assert_eq!(reusable(at(T0 + 3_600_000), 1, now, false, 5), reused);
+        assert_eq!(reused((1, true), now, false, 5), expected);
     }
 
     #[rstest]
@@ -326,17 +407,19 @@ mod tests {
     fn a_fresh_request_reuses_only_a_later_minting(
         #[case] mint: u64,
         #[case] seen: u64,
-        #[case] reused: bool,
+        #[case] expected: bool,
     ) {
-        assert_eq!(
-            reusable(at(T0 + 3_600_000), mint, at(T0), true, seen),
-            reused
+        assert_eq!(reused((mint, true), at(T0), true, seen), expected);
+        assert!(
+            reused((mint, false), at(T0), true, seen),
+            "none left with it"
         );
     }
 
     #[test]
     fn a_fresh_request_still_needs_the_margin() {
-        assert!(!reusable(margin_offset(0), 4, margin_offset(0), true, 3));
+        assert!(!reused((4, true), margin_offset(0), true, 3));
+        assert!(!reused((3, false), margin_offset(0), true, 3));
     }
 
     #[test]
@@ -364,6 +447,22 @@ mod tests {
         assert_eq!(backoff.active_until(at(T0)), Some(until));
         assert_eq!(backoff.active_until(at(T0 + 4_999)), Some(until));
         assert_eq!(backoff.active_until(at(T0 + 5_000)), None);
+    }
+
+    /// What's left of a wait stays left when the clock goes back, and no more.
+    #[test]
+    fn a_wait_is_no_longer_after_the_clock_was_set_back() {
+        let hour = 3_600_000;
+        let mut backoff = Backoff::default();
+        backoff.fail(POLICY, at(T0));
+        let looked = backoff.active_until(at(T0 + 2_000));
+
+        let set_back = backoff.active_until(at(T0 - hour));
+        let over = backoff.active_until(at(T0 - hour + 3_000));
+
+        assert_eq!(looked, Some(at(T0 + 5_000)));
+        assert_eq!(set_back, Some(at(T0 - hour + 3_000)));
+        assert_eq!(over, None);
     }
 
     #[test]
@@ -420,6 +519,25 @@ mod tests {
         assert_eq!(a_minute_on, [Ok(()), Err(at(T0 + 2 * minute))]);
         assert!(much_later[..10].iter().all(Result::is_ok), "{much_later:?}");
         assert_eq!(much_later[10], Err(at(T0 + 61 * minute)), "never more");
+    }
+
+    /// Also an account that asks again and again meanwhile: each refusal
+    /// leaves the logins coming back.
+    #[test]
+    fn logins_come_back_as_fast_after_the_clock_was_set_back() {
+        let (minute, hour) = (60_000, 3_600_000);
+        let mut logins = Allowance::default();
+        for _ in 0..10 {
+            logins.take(at(T0)).unwrap();
+        }
+
+        let set_back = logins.take(at(T0 - hour));
+        let meanwhile = logins.take(at(T0 - hour + minute / 2));
+        let a_minute_on = [(); 2].map(|()| logins.take(at(T0 - hour + minute)));
+
+        assert_eq!(set_back, Err(at(T0 - hour + minute)));
+        assert_eq!(meanwhile, Err(at(T0 - hour + minute)));
+        assert_eq!(a_minute_on, [Ok(()), Err(at(T0 - hour + 2 * minute))]);
     }
 
     #[test]

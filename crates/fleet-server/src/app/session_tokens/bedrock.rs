@@ -11,7 +11,8 @@
 //!
 //! # A login's way
 //! 1. Read the account and its owner, and store a kept token first, as
-//!    Java's flight does. Take one of the logins the account may ask for
+//!    Java's flight does. If a refusal is kept, store that, and it's the
+//!    answer. Take one of the logins the account may ask for
 //!    ([`Allowance`](super::slot::Allowance)).
 //! 2. With a session from before that's still good, ask for a token. If the
 //!    service no longer takes the session, drop it and go on.
@@ -29,6 +30,10 @@
 //! | another account's token | `refused`, `profile_mismatch` | refused here |
 //! | a kept session isn't taken | stays active | this one starts a new one |
 //! | everything else | stays active | after the backoff |
+//!
+//! A refusal that can't be stored is kept in the flight, and the account
+//! stays active until the next request stores it. Nobody is asked before:
+//! of a ban `PlayFab` says never to ask again.
 
 use std::sync::Arc;
 
@@ -42,7 +47,7 @@ use tracing::{error, info};
 
 use super::flight::{begun, mismatch, refresh, refuse, rename, store_kept};
 use super::sign_in::{SignIn, open_bedrock};
-use super::slot::{Flight, KeptSession, Slot};
+use super::slot::{Flight, KeptRefusal, KeptSession, Refusal, Slot};
 use super::{Arrived, Inner, LAST_STEP_BOUND, SessionTokenError, Usable, WAIT_BOUND};
 use crate::ports::bedrock_auth::{
     BedrockDevice, BedrockSession, BedrockSessionError, MultiplayerError, SessionStart,
@@ -54,6 +59,8 @@ use crate::ports::msauth::MsAccessToken;
 const NEW_PLAYER: &str = "PlayFab made a new player for an account, although it was asked for none; the account was refused";
 /// What a session the service ended early logs.
 const SESSION_OVER: &str = "Minecraft's services no longer take an account's Bedrock session";
+/// What a refusal that couldn't be stored logs.
+const KEPT: &str = "an account's refusal couldn't be stored; nobody is asked for the account again before a later request stores it";
 
 /// Runs a Bedrock flight for `id`, whose request `arrived` then, with its
 /// slot's guard `flight`; see the module docs.
@@ -66,16 +73,24 @@ pub(super) async fn fly(
 ) -> Result<BedrockLogin, SessionTokenError> {
     let mut account = begun(&slot, &mut flight, inner.usable_bedrock(id).await)?;
     account.envelope = store_kept(&inner, id, &slot, &mut flight, account.envelope).await?;
-    inner.not_backing_off(&slot)?;
-    slot.take_login(inner.ports.clock.now())
-        .map_err(|until| SessionTokenError::BackingOff { until })?;
+    let refused = flight.refusal.take();
     let mut login = Login {
         inner: &inner,
         id,
         slot: &slot,
+        flight: &mut flight,
         account,
         arrived,
     };
+    // One from before a new link is dropped: it was said of the old sign-in.
+    if let Some(kept) = refused
+        && kept.of == login.account.envelope
+    {
+        return Err(login.refused(kept.refusal).await);
+    }
+    inner.not_backing_off(&slot)?;
+    slot.take_login(inner.ports.clock.now())
+        .map_err(|until| SessionTokenError::BackingOff { until })?;
     let kept = slot
         .reusable_bedrock(inner.ports.clock.now(), arrived.fresh, arrived.seen)
         // One from before a new link says nothing about the new sign-in, and
@@ -90,7 +105,7 @@ pub(super) async fn fly(
             answer => return answer,
         }
     }
-    let kept = login.session(&mut flight).await?;
+    let kept = login.session().await?;
     let answer = login.with(&kept).await;
     if matches!(
         answer,
@@ -110,6 +125,8 @@ struct Login<'a> {
     inner: &'a Inner,
     id: AccountId,
     slot: &'a Slot,
+    /// What a store that fails leaves for the next flight.
+    flight: &'a mut Flight,
     /// The account, with the envelope its row holds.
     account: Usable<Xuid>,
     arrived: Arrived,
@@ -118,7 +135,7 @@ struct Login<'a> {
 impl Login<'_> {
     /// Starts a session and keeps it: a refresh, whose token is stored
     /// first, then the session.
-    async fn session(&mut self, flight: &mut Flight) -> Result<KeptSession, SessionTokenError> {
+    async fn session(&mut self) -> Result<KeptSession, SessionTokenError> {
         let Self {
             inner, id, slot, ..
         } = *self;
@@ -129,7 +146,7 @@ impl Login<'_> {
         }
         let sign_in = SignIn::Bedrock(stored);
         let used = core::mem::take(&mut self.account.envelope);
-        let (access, envelope) = refresh(inner, id, slot, flight, &sign_in, used).await?;
+        let (access, envelope) = refresh(inner, id, slot, self.flight, &sign_in, used).await?;
         self.account.envelope = envelope;
         let mint = slot.begin_mint();
         let session = self.started(&access, &device).await?;
@@ -145,7 +162,7 @@ impl Login<'_> {
     /// Starts a session with `access` from `device`, or what its refusal
     /// makes of the account.
     async fn started(
-        &self,
+        &mut self,
         access: &MsAccessToken,
         device: &BedrockDevice,
     ) -> Result<BedrockSession, SessionTokenError> {
@@ -163,9 +180,15 @@ impl Login<'_> {
                 // player does: its owner decides, never the next request,
                 // which would find the player and play as it.
                 error!(account_id = %self.id, "{NEW_PLAYER}");
-                Err(self.refused(RefusalReason::NoBedrockPlayer, None).await?)
+                let refusal = Refusal::Reason {
+                    reason: RefusalReason::NoBedrockPlayer,
+                    xerr: None,
+                };
+                Err(self.refused(refusal).await)
             }
-            SessionStart::Refused { reason, xerr } => Err(self.refused(reason, xerr).await?),
+            SessionStart::Refused { reason, xerr } => {
+                Err(self.refused(Refusal::Reason { reason, xerr }).await)
+            }
             SessionStart::Failed(failure) => {
                 if let BedrockSessionError::Failed(why) = &failure.error {
                     self.inner.record_failure(self.slot, why);
@@ -179,7 +202,7 @@ impl Login<'_> {
 
     /// Makes a login with `kept`, for a key pair of its own, and hands it out
     /// only if its token is the account's.
-    async fn with(&self, kept: &KeptSession) -> Result<BedrockLogin, SessionTokenError> {
+    async fn with(&mut self, kept: &KeptSession) -> Result<BedrockLogin, SessionTokenError> {
         let Self {
             inner, id, slot, ..
         } = *self;
@@ -222,7 +245,7 @@ impl Login<'_> {
                 SessionTokenError::BedrockLogin(rule)
             })?;
         if made.xuid != self.account.player {
-            return Err(mismatch(inner, slot, id, self.used()).await?);
+            return Err(self.refused(Refusal::OtherAccount).await);
         }
         // A name nobody could read is no new name.
         if let Some(gamertag) = &made.login.gamertag {
@@ -232,21 +255,28 @@ impl Login<'_> {
             }
         }
         inner.record_success(slot);
+        slot.handed_out();
         Ok(made.login)
     }
 
-    /// What a status change compares the row with.
-    fn used(&self) -> (Edition, &[u8]) {
-        (Edition::Bedrock, &self.account.envelope)
-    }
-
-    /// Refuses the account for `reason`: the request's answer, or why the
-    /// refusal couldn't be stored.
-    async fn refused(
-        &self,
-        reason: RefusalReason,
-        xerr: Option<u32>,
-    ) -> Result<SessionTokenError, SessionTokenError> {
-        refuse(self.inner, self.slot, self.id, self.used(), reason, xerr).await
+    /// Refuses the account: the request's answer. That's why it couldn't be
+    /// stored, if it couldn't, and the next flight has it to store then.
+    async fn refused(&mut self, refusal: Refusal) -> SessionTokenError {
+        let Self {
+            inner, id, slot, ..
+        } = *self;
+        let used = (Edition::Bedrock, self.account.envelope.as_slice());
+        let stored = match refusal {
+            Refusal::Reason { reason, xerr } => refuse(inner, slot, id, used, reason, xerr).await,
+            Refusal::OtherAccount => mismatch(inner, slot, id, used).await,
+        };
+        stored.unwrap_or_else(|failed| {
+            error!(account_id = %id, error = %failed, "{KEPT}");
+            self.flight.refusal = Some(KeptRefusal {
+                refusal,
+                of: self.account.envelope.clone(),
+            });
+            failed
+        })
     }
 }

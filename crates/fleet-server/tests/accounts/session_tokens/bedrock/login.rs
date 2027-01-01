@@ -8,7 +8,9 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use fleet_core::audit::{AuditAction, RecordedValue};
 use fleet_core::system::Clock as _;
 use fleet_core::time::add;
+use fleet_server::app::session_tokens::SessionTokenError;
 use fleet_server::ports::bedrock_auth::MultiplayerError;
+use fleet_server::ports::msauth::Failure;
 use secrecy::ExposeSecret as _;
 use serde_json::{Value, json};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -208,6 +210,49 @@ async fn a_fresh_login_uses_no_session_from_before_it(
         asked(&setup)[3..],
         ["refresh-1", "access-2", "session-2"],
         "the session from before was used again"
+    );
+}
+
+/// A fresh login whose last step fails has made a session that no server saw
+/// a login of, so the next one, fresh as well, takes that step alone. Once a
+/// login left, the session is used up for a fresh one.
+#[sqlx::test(migrations = false)]
+async fn a_session_no_login_left_from_serves_a_fresh_one_and_then_no_other(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = Setup::new(options).await;
+    let id = link(&setup, 1).await;
+    script_session(&setup, 1);
+    script_token(&setup, 1);
+    login(&setup, id).await.unwrap();
+    script_session(&setup, 2);
+    setup
+        .bedrock
+        .script_token(Script::Answer(Err(MultiplayerError::Failed(
+            Failure::TimedOut,
+        ))));
+
+    let failed = bounded(setup.service.bedrock_login(id, true)).await;
+    setup.clock.advance(Duration::from_secs(5));
+    script_token(&setup, 1);
+    let retry = bounded(setup.service.bedrock_login(id, true)).await;
+    let asked_by_retry = asked(&setup)[6..].to_vec();
+    script_session(&setup, 3);
+    script_token(&setup, 1);
+    let refused_again = bounded(setup.service.bedrock_login(id, true)).await;
+
+    assert!(
+        matches!(failed, Err(SessionTokenError::BedrockToken(_))),
+        "{failed:?}"
+    );
+    assert!(retry.is_ok(), "{retry:?}");
+    assert_eq!(asked_by_retry, ["session-2"]);
+    assert!(refused_again.is_ok(), "{refused_again:?}");
+    assert_eq!(
+        asked(&setup)[7..],
+        ["refresh-2", "access-3", "session-3"],
+        "a session that a login left from was used again"
     );
 }
 
