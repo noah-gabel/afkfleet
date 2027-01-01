@@ -42,6 +42,7 @@ Further reading:
 - Cargo tools:
   ```sh
   cargo +stable install --locked cargo-nextest@0.9.146 cargo-llvm-cov@0.9.1 cargo-deny@0.20.2 cargo-insta@1.49.0
+  cargo +stable install --locked cargo-about@0.9.2  # only for `just app-installer`
   cargo install sqlx-cli --version 0.9.0 --locked --no-default-features --features sqlite
   ```
   sqlx-cli is pinned and SQLite-only, exactly as CI installs it; `just check` needs it for `db-check`.
