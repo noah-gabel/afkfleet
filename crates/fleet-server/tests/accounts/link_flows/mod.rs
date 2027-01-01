@@ -12,12 +12,14 @@
 //! - [`shutdown`]: stopping every flow at once.
 //! - [`redaction`]: no code, token, name or UUID in any log or `Debug`.
 //! - [`relink`]: linking an account again (P9.6).
+//! - [`bedrock`]: a Bedrock account's link, and linking one again (P18.56).
 //! - [`http`]: the routes, through the real router and serve's wiring.
 //!
 //! Time isn't paused: sqlx's worker threads would make paused timeouts fire
 //! early (CLAUDE.md). The pacing fake moves the manual clock by each wait,
 //! and every call is bounded.
 
+mod bedrock;
 mod caps;
 mod commit;
 mod finish;

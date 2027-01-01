@@ -106,7 +106,7 @@ fn refused(error: LinkStartError) -> ApiError {
         },
         LinkStartError::DailyCap { retry_after } => ApiError::RateLimited { retry_after },
         LinkStartError::OverQuota | LinkStartError::NotRelinkable => ApiError::Conflict,
-        LinkStartError::AccountGone => ApiError::NotFound,
+        LinkStartError::AccountGone | LinkStartError::BedrockOff => ApiError::NotFound,
         LinkStartError::Denied(error) => ApiError::from(error),
         LinkStartError::SessionGone => ApiError::Unauthorized,
         LinkStartError::Store(error) => ApiError::from(error),

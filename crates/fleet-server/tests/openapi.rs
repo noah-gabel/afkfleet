@@ -560,6 +560,7 @@ fn idle_link_flows(
     LinkFlowService::new(
         LinkFlowPorts {
             live_hints: std::sync::Arc::new(fleet_server::ports::live_hints::NoLiveHints),
+            bedrock: None,
             microsoft: Arc::new(
                 fleet_server::infra::msauth::ReqwestMicrosoftAuth::new(Arc::clone(&clock)).unwrap(),
             ),
