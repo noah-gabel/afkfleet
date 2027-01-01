@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-bot-running"
+description = "Enables the set_bot_running command without any pre-configured scope."
+commands.allow = ["set_bot_running"]
+
+[[permission]]
+identifier = "deny-set-bot-running"
+description = "Denies the set_bot_running command without any pre-configured scope."
+commands.deny = ["set_bot_running"]

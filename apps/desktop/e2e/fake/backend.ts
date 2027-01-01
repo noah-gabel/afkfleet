@@ -186,11 +186,8 @@ export const COMMANDS = [
   "delete_mode",
   "patch_bot",
   "set_bot_mode",
-  "start_bot",
-  "stop_bot",
-  "restart_bot",
-  "reset_bot",
-  "resume_bot",
+  "set_bot_running",
+  "send_bot_lifecycle",
   "bot_chat",
   "bot_screen",
   "send_chat",
@@ -220,6 +217,26 @@ export const COMMANDS = [
 
 /** One command. */
 export type Command = (typeof COMMANDS)[number];
+
+/** The commands on a bot that are one of several acts, with each one's words. */
+const ACTS = {
+  set_bot_running: ["start", "stop"],
+  send_bot_lifecycle: ["restart", "reset", "resume"],
+} as const;
+type Acts = typeof ACTS;
+
+/**
+ * How a spec names a call: its command, and for one of several acts the act too, as in
+ * `set_bot_running start`. So a stop is never counted, held or refused as a start.
+ */
+export type CallName =
+  | Exclude<Command, keyof Acts>
+  | { [C in keyof Acts]: `${C} ${Acts[C][number]}` }[keyof Acts];
+
+/** The name of the call of `command` with `args`. */
+export function callName(command: string, args: Record<string, unknown>): string {
+  return Object.hasOwn(ACTS, command) ? `${command} ${String(args.act)}` : command;
+}
 
 /** Whether `command` is about the textures on this PC (ADR-0079). */
 function isAboutTextures(command: string): boolean {
@@ -1010,13 +1027,14 @@ export class FakeBackend {
    * live events watch, which answers when it ends.
    */
   handle(command: string, args: Record<string, unknown>): Outcome | Promise<Outcome> {
-    this.#called.set(command, (this.#called.get(command) ?? 0) + 1);
-    const refusal = this.#refuseNext.get(command);
+    const name = callName(command, args);
+    this.#called.set(name, (this.#called.get(name) ?? 0) + 1);
+    const refusal = this.#refuseNext.get(name);
     if (refusal !== undefined) {
-      this.#refuseNext.delete(command);
+      this.#refuseNext.delete(name);
       return refusal;
     }
-    const lasting = this.#refusingCommand.get(command);
+    const lasting = this.#refusingCommand.get(name);
     if (lasting !== undefined) {
       return lasting;
     }
@@ -1042,7 +1060,7 @@ export class FakeBackend {
       }
       return refused(this.#refusing);
     }
-    if (this.#held.has(command)) {
+    if (this.#held.has(name)) {
       return new Promise<void>((resolve) => this.#waiting.push(resolve)).then(() =>
         this.#answer(command, args),
       );
@@ -1051,7 +1069,7 @@ export class FakeBackend {
   }
 
   /** The next `command` answers `status` and `code`, with `retryAfter` seconds to wait if given. */
-  refuseNext(command: string, status: number, code: ErrorCode, retryAfter?: number): void {
+  refuseNext(command: CallName, status: number, code: ErrorCode, retryAfter?: number): void {
     const outcome = api(status, code) as Extract<Outcome, { ok: false }>;
     this.#refuseNext.set(
       command,
@@ -1072,7 +1090,7 @@ export class FakeBackend {
    * state, which a read on mount would otherwise retry past (L4).
    */
   refuse(
-    command: string,
+    command: CallName,
     refusal: { readonly status: number; readonly code: ErrorCode } | null,
   ): void {
     if (refusal === null) {
@@ -1083,7 +1101,7 @@ export class FakeBackend {
   }
 
   /** How many times `command` reached the fake. Names only: arguments may hold a secret. */
-  timesCalled(command: string): number {
+  timesCalled(command: CallName): number {
     return this.#called.get(command) ?? 0;
   }
 
@@ -1103,16 +1121,16 @@ export class FakeBackend {
   }
 
   /** `command` waits unanswered, for a screen's loading state, until `release` (S96). */
-  hold(command: string): void {
+  hold(command: CallName): void {
     this.#held.add(command);
   }
 
   /**
-   * Whether a call of `command` is unanswered on purpose right now: held back (`hold`), or the
-   * live events watch, which stays open while its session lasts.
+   * Whether the call `name` (`callName`) is unanswered on purpose right now: held back (`hold`),
+   * or the live events watch, which stays open while its session lasts.
    */
-  keepsOpen(command: string): boolean {
-    return command === "watch_events" || this.#held.has(command);
+  keepsOpen(name: string): boolean {
+    return name === "watch_events" || this.#held.has(name);
   }
 
   /** Answers every call `hold` kept waiting, and holds nothing more. */
@@ -2257,12 +2275,12 @@ export class FakeBackend {
    * A restart, a reset or a resume (S50, S73): sent to a reported bot in the state it needs,
    * cleared for a resting bot that runs nowhere, otherwise the server's 409.
    */
-  #command(user: User, account: Account, command: string): Outcome {
+  #command(user: User, account: Account, act: Acts["send_bot_lifecycle"][number]): Outcome {
     const { status } = account.bot;
-    const needs = command === "reset_bot" ? "failed" : "paused";
+    const needs = act === "reset" ? "failed" : "paused";
     const answer = (effect: BotCommandResponse["effect"]) =>
       value({ bot: this.#botResponse(user, account), effect } satisfies BotCommandResponse);
-    if (command === "restart_bot") {
+    if (act === "restart") {
       const running = ["online", "connecting", "awaiting_session", "backoff"];
       return status.kind === "reported" && running.includes(String(status.state))
         ? answer("sent")
@@ -2824,22 +2842,27 @@ export class FakeBackend {
             return value(this.#botResponse(session.user, account));
           }),
         );
-      case "start_bot":
-      case "stop_bot":
-        return this.#signedIn((session) =>
-          this.#botWrite(session, args.id, "control", (account) => {
-            this.#want(account.bot, command === "start_bot");
-            return value(this.#botResponse(session.user, account));
-          }),
-        );
-      case "restart_bot":
-      case "reset_bot":
-      case "resume_bot":
-        return this.#signedIn((session) =>
-          this.#botWrite(session, args.id, "control", (account) =>
-            this.#command(session.user, account, command),
-          ),
-        );
+      case "set_bot_running": {
+        const act = ACTS.set_bot_running.find((word) => word === args.act);
+        return act === undefined
+          ? refused("ipc")
+          : this.#signedIn((session) =>
+              this.#botWrite(session, args.id, "control", (account) => {
+                this.#want(account.bot, act === "start");
+                return value(this.#botResponse(session.user, account));
+              }),
+            );
+      }
+      case "send_bot_lifecycle": {
+        const act = ACTS.send_bot_lifecycle.find((word) => word === args.act);
+        return act === undefined
+          ? refused("ipc")
+          : this.#signedIn((session) =>
+              this.#botWrite(session, args.id, "control", (account) =>
+                this.#command(session.user, account, act),
+              ),
+            );
+      }
       case "bot_chat":
         return this.#signedIn((session) => {
           const account = this.#accounts.find((one) => one.bot.id === String(args.id));
