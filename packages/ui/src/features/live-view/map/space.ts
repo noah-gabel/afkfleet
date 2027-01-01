@@ -120,8 +120,7 @@ export class Space {
   isFor({ x, z, head, feet }: Standing): boolean {
     const { blocks } = this;
     return (
-      this.whole &&
-      [head, feet].every((y) => this.has(x - blocks.x, y - blocks.y, z - blocks.z))
+      this.whole && [head, feet].every((y) => this.has(x - blocks.x, y - blocks.y, z - blocks.z))
     );
   }
 

@@ -6,6 +6,20 @@ import { lazy } from "react";
 export const LiveView = lazy(() =>
   import("./LiveView").then((module) => ({ default: module.LiveView })),
 );
+/** The map's signs in words, for the box behind the room's "?". */
+export const MapSigns = lazy(() =>
+  import("./MapSigns").then((module) => ({ default: module.MapSigns })),
+);
 
 export type { LiveViewProps } from "./LiveView";
-export { type Big, type LiveViewState, needsPicture, type PictureState } from "./state";
+export type { MapSignsProps } from "./MapSigns";
+export type { Spot } from "./map/canvas";
+export type { Clock, Rest } from "./rest";
+export {
+  type Big,
+  isLive,
+  isWatched,
+  type LiveViewState,
+  needsPicture,
+  type PictureState,
+} from "./state";

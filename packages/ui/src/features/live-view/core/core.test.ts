@@ -458,7 +458,9 @@ describe("Core", () => {
     page.take(...tellWorld(farm(MARKS), new Telling(), MARKS));
     page.work();
     const chunks = () =>
-      Math.max(...[...page.sections.values()].map(({ x, z }) => Math.max(Math.abs(x), Math.abs(z))));
+      Math.max(
+        ...[...page.sections.values()].map(({ x, z }) => Math.max(Math.abs(x), Math.abs(z))),
+      );
     expect(chunks()).toBe(2);
     page.core.handle({ kind: "reach", chunks: 1 });
     page.work();

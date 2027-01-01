@@ -36,7 +36,8 @@ describe("Labels", () => {
     labels.clear();
     vi.restoreAllMocks();
   });
-  const painted = () => strokes.filter(({ call }) => call === "fillText").map(({ args }) => args[0]);
+  const painted = () =>
+    strokes.filter(({ call }) => call === "fillText").map(({ args }) => args[0]);
   /** Where each name lies on the screen, in pixels. */
   const boxes = () =>
     labels.group.children.map((child) => {

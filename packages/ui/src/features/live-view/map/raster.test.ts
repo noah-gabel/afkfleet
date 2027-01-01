@@ -7,12 +7,12 @@ import { Looks } from "../mesh/looks";
 import {
   type Onto,
   raster,
+  type Sections,
   SPOT_EMPTY,
   SPOT_GROUND,
   SPOT_HIDDEN,
   SPOT_MISSING,
   SPOT_WALL,
-  type Sections,
   spotAt,
 } from "./raster";
 

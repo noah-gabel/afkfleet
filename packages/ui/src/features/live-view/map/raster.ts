@@ -70,14 +70,7 @@ const STEP = 0.1;
 /** Higher than any block: nothing is known of the sky there. */
 const NO_SKY = 2 ** 15 - 1;
 
-export function raster({
-  sections,
-  looks,
-  area,
-  toTheSky,
-  bot,
-  most = MOST_PLACES,
-}: Ground): Onto {
+export function raster({ sections, looks, area, toTheSky, bot, most = MOST_PLACES }: Ground): Onto {
   const blocks = new Blocks(sections, area);
   const { size, high } = blocks;
   const spots = new Uint8Array(size * size);
@@ -133,7 +126,9 @@ export function raster({
       }
       // Rock right beside the space shows one of its sides to the bot: it's the space's wall.
       for (const [dx, dz] of BESIDE) {
-        const beside = blocks.has(x + dx, 0, z + dz) ? (space.from[pixel + dz * size + dx] ?? -1) : -1;
+        const beside = blocks.has(x + dx, 0, z + dz)
+          ? (space.from[pixel + dz * size + dx] ?? -1)
+          : -1;
         const seen = beside < 0 ? undefined : looks.of(blocks.code(x, beside, z));
         if (seen?.kind === "block" && beside <= (roofs[pixel] ?? -1)) {
           note(pixel, beside, seen, SPOT_WALL);

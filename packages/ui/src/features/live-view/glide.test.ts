@@ -14,6 +14,7 @@ const COW: SceneEntity = {
   width: 1,
   height: 1.4,
   yaw: 0,
+  open: "sky",
 };
 const scene = (moves: number, x: number, more: Partial<Scene> = {}, yaw = 0): Scene => ({
   moves,

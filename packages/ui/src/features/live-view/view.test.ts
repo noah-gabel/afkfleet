@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FromCore, Scene, ToCore } from "./core/protocol";
 import type { Eyes, EyesInfo } from "./eyes/eyes";
 import type { Moment } from "./glide";
-import type { LiveViewState } from "./state";
+import { SLOW_EVERY } from "./pace";
+import { ANSWER_WITHIN, OUT_OF_SIGHT, UNTOUCHED } from "./rest";
+import { type Big, type LiveViewState, needsPicture } from "./state";
 import { stubCanvas } from "./testing/canvas";
 import { SILENT_AFTER, View } from "./view";
 
@@ -36,11 +38,13 @@ function opened({
   graphics = true,
   loads = true,
   pack = async () => null as Uint8Array | null,
+  big = "eyes" as Big,
+  slow = undefined as boolean | undefined,
 } = {}) {
   const sent: ToCore[] = [];
   const states: LiveViewState[] = [];
   const scenes: (Scene | undefined)[] = [];
-  const looks: boolean[] = [];
+  const away: boolean[] = [];
   const eyes = {
     took: [] as FromCore[],
     drawn: [] as (Moment | undefined)[],
@@ -84,8 +88,9 @@ function opened({
       },
       onState: (state) => states.push(state),
       onScene: (scene) => scenes.push(scene),
-      onLook: (away) => looks.push(away),
+      onAway: (now) => away.push(now),
     },
+    { big, slow },
     {
       openHost: (answer, broke) => {
         core = answer;
@@ -120,7 +125,7 @@ function opened({
     sent,
     states,
     scenes,
-    looks,
+    away,
     eyes,
     asked,
     places,
@@ -190,7 +195,7 @@ describe("View", () => {
     expect(places.eyes.childElementCount).toBe(0);
     expect(places.map.childElementCount).toBe(1);
     expect(sent[0]).toMatchObject({ pictures });
-    // There's no other picture to make the big one.
+    // There's no other picture to make the large one.
     view.show("eyes");
     expect(state()?.big).toBe("map");
     says({ kind: "scene", scene: SCENE });
@@ -266,7 +271,7 @@ describe("View", () => {
       expect(state()).toMatchObject({ picture: { kind: "behind" }, leftOut: { sections: 3 } });
     });
 
-    it("is silent once three signs of life didn't come, until the next message", async () => {
+    it("is silent once the next sign of life is late, until the next message", async () => {
       const { view, says, state } = opened();
       view.take(Uint8Array.of(1));
       says(standing("current"));
@@ -360,15 +365,134 @@ describe("View", () => {
   });
 
   it("says once that the person looks elsewhere, and once that they look back", async () => {
-    const { view, looks, says } = opened();
+    const { view, away, says } = opened();
     view.look(5, 0);
-    expect(looks).toEqual([]);
+    expect(away).toEqual([]);
     says({ kind: "scene", scene: SCENE });
     view.look(5, 0);
     view.look(5, 0);
-    view.lookBack();
-    view.lookBack();
-    expect(looks).toEqual([true, false]);
+    view.home();
+    view.home();
+    expect(away).toEqual([true, false]);
+  });
+
+  it("begins with the picture the person chose, and keeps the map for a PC without eyes", () => {
+    expect(opened({ big: "map" }).states[0]).toMatchObject({ big: "map", eyes: "starting" });
+    expect(opened({ big: "eyes" }).states[0]).toMatchObject({ big: "eyes", eyes: "starting" });
+  });
+
+  it("brings the picture that gets small back to the bot", async () => {
+    const { view, away, says, eyes } = opened();
+    const map = { x: -40, z: -40, size: 80, spots: new Uint8Array(6400) };
+    const blank = { pixels: new Uint8ClampedArray(25_600), heights: new Int16Array(6400) };
+    says({ kind: "scene", scene: SCENE }, { kind: "map", map: { ...map, ...blank } });
+    await frame();
+    view.look(90, 0);
+    view.show("map");
+    await frame();
+    expect(eyes.drawn.at(-1)?.look).toEqual({ yaw: 0, pitch: 0 });
+    expect(away).toEqual([true, false]);
+    view.pan(30, 0);
+    view.zoom(2);
+    expect(away).toEqual([true, false, true]);
+    view.show("eyes");
+    expect(away).toEqual([true, false, true, false]);
+  });
+
+  describe("while nobody watches", () => {
+    const hide = (hidden: boolean) => {
+      vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    const watched = async () => {
+      const all = opened();
+      all.view.take(Uint8Array.of(1));
+      all.says(standing("current"), { kind: "scene", scene: SCENE });
+      await frame();
+      return all;
+    };
+    const lastKinds = (sent: ToCore[], count: number) => sent.slice(-count).map(({ kind }) => kind);
+
+    it("pauses with its window out of sight, draws and takes nothing, and comes back", async () => {
+      const { view, says, sent, state } = await watched();
+      hide(true);
+      await vi.advanceTimersByTimeAsync(OUT_OF_SIGHT);
+      expect(state()?.rest).toEqual({ kind: "paused" });
+      expect(sent.at(-1)).toEqual({ kind: "left" });
+      says(standing("behind"));
+      const [frames, handed] = [view.info().frames, sent.length];
+      view.take(Uint8Array.of(1));
+      says({ kind: "scene", scene: { ...SCENE, moves: 2, bot: { ...SCENE.bot, x: 1 } } });
+      await vi.advanceTimersByTimeAsync(2 * SILENT_AFTER);
+      expect([view.info().frames, sent.length]).toEqual([frames, handed]);
+      expect(needsPicture(state() as LiveViewState)).toBe(false);
+      hide(false);
+      expect(state()).toMatchObject({ rest: { kind: "none" }, picture: { kind: "behind" } });
+      expect(needsPicture(state() as LiveViewState)).toBe(true);
+      await frame();
+      expect(view.info().frames).toBe(frames + 1);
+      view.take(Uint8Array.of(1));
+      expect(lastKinds(sent, 1)).toEqual(["message"]);
+    });
+
+    it("goes on without the focus, such as on a second monitor", async () => {
+      const { state } = await watched();
+      dispatchEvent(new Event("blur"));
+      await vi.advanceTimersByTimeAsync(2 * OUT_OF_SIGHT);
+      expect(state()?.rest).toEqual({ kind: "none" });
+    });
+
+    it("asks after an hour without a touch, and ends; the person can watch again", async () => {
+      const { view, sent, state } = await watched();
+      await vi.advanceTimersByTimeAsync(UNTOUCHED - 1_000);
+      dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+      await vi.advanceTimersByTimeAsync(UNTOUCHED - 1_000);
+      expect(state()?.rest.kind).toBe("none");
+      // A page that changes under a pointer that lies still tells of a move by nothing.
+      const still = new MouseEvent("pointermove", { movementX: 0, movementY: 0 });
+      dispatchEvent(still);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(state()?.rest.kind).toBe("asks");
+      expect(lastKinds(sent, 1)).toEqual(["message"]);
+      await vi.advanceTimersByTimeAsync(ANSWER_WITHIN);
+      expect(state()?.rest.kind).toBe("ended");
+      expect(lastKinds(sent, 1)).toEqual(["left"]);
+      view.goOn();
+      expect(state()?.rest.kind).toBe("none");
+    });
+  });
+
+  describe("on a PC that draws slowly", () => {
+    it("draws ten pictures a second and less far, and says so", async () => {
+      const { view, says, sent, state } = opened({ slow: true });
+      expect(state()?.slow).toBe(true);
+      expect(sent.at(-1)).toEqual({ kind: "reach", chunks: 1 });
+      await frame();
+      const before = view.info().frames;
+      for (let moves = 2; moves < 12; moves += 1) {
+        says({ kind: "scene", scene: { ...SCENE, moves, bot: { ...SCENE.bot, x: moves / 2 } } });
+        await vi.advanceTimersByTimeAsync(200);
+      }
+      const drawn = view.info().frames - before;
+      expect(drawn).toBeGreaterThan(12);
+      expect(drawn).toBeLessThanOrEqual(2_000 / SLOW_EVERY + 1);
+    });
+
+    it("finds out by how long the page takes after its pictures, and not for a fast one", async () => {
+      const slow = async (ms: number) => {
+        const late = vi.spyOn(globalThis, "requestAnimationFrame");
+        late.mockImplementation((run) => setTimeout(run, ms) as unknown as number);
+        const { view, state } = opened();
+        for (let n = 0; n < 40; n += 1) {
+          view.home();
+          await vi.advanceTimersByTimeAsync(2 * ms);
+        }
+        late.mockRestore();
+        return state()?.slow;
+      };
+      expect(await slow(16)).toBe(false);
+      expect(await slow(90)).toBe(true);
+    });
   });
 
   it("reads the colours again when the theme changes", async () => {

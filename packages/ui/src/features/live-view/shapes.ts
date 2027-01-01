@@ -6,6 +6,26 @@ import type { Tone } from "./palette";
 /** What an entity is to whoever looks at the map: each has a dot of its own look there. */
 export type Sign = "player" | "hurts" | "creature" | "stand";
 
+/**
+ * Each dot's outline, for who can't tell the colours apart: a circle's radius, or a path's corners.
+ * Both are in dot sizes from its middle.
+ */
+export const OUTLINES: Readonly<Record<Sign, number | readonly (readonly [number, number])[]>> = {
+  player: 1.25,
+  creature: 0.8,
+  hurts: [
+    [0, -1.4],
+    [1.3, 1],
+    [-1.3, 1],
+  ],
+  stand: [
+    [-0.9, -0.9],
+    [0.9, -0.9],
+    [0.9, 0.9],
+    [-0.9, 0.9],
+  ],
+};
+
 /** What's drawn of an entity. */
 export interface EntityShape {
   /** The only one so far. */
@@ -37,7 +57,10 @@ const THINGS =
 const HURTING =
   /^minecraft:(?:zombie|.*_zombie|husk|drowned|zombie_villager|zombified_piglin|zoglin|skeleton|.*_skeleton|stray|bogged|parched|creeper|spider|cave_spider|enderman|endermite|silverfish|witch|slime|magma_cube|blaze|ghast|piglin|piglin_brute|hoglin|guardian|elder_guardian|shulker|phantom|pillager|vindicator|evoker|illusioner|ravager|vex|warden|breeze|creaking|wither|ender_dragon|giant)$/;
 
-/** How a kind is drawn. One that nobody can name is something, and no more is said of it. */
+/**
+ * How a kind is drawn. One that nobody can name is on the map as well: "nobody is near" would be a
+ * guess otherwise.
+ */
 export function shapeOf(kind: string): EntityShape {
   if (kind === "minecraft:player") {
     return PLAYER;
@@ -46,7 +69,7 @@ export function shapeOf(kind: string): EntityShape {
   if (kind === "minecraft:armor_stand" || kind === "minecraft:mannequin") {
     return STAND;
   }
-  if (kind === "" || THINGS.test(kind)) {
+  if (THINGS.test(kind)) {
     return THING;
   }
   return HURTING.test(kind) ? HURTS : CREATURE;

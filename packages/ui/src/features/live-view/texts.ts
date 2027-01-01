@@ -2,30 +2,54 @@
 // holder's: it gets them typed (`state.ts`). A name here may be a Minecraft server's text, cleaned
 // when it was read and shown as plain text.
 import type { Scene, SceneEntity } from "./core/protocol";
+import { turned } from "./glide";
+import { firstOf } from "./names";
+import { shapeOf } from "./shapes";
 import type { Big, LiveViewState } from "./state";
 
 /** The view itself, and its two parts. */
 export const LIVE_VIEW = "Live view";
-export const EYES_LABEL = "The bot's eyes";
+export const eyesLabel = (bot: string) => `What ${bot} sees`;
 export const MAP_LABEL = "Map, north up";
 /** What the small picture is called in its corner. */
 export const EYES_SHORT = "Eyes";
 export const MAP_SHORT = "Map";
-export const EYES_HELP =
-  "Drag or press the arrow keys to look around. The bot doesn't turn. Press Home to look where it looks, M to swap the two pictures.";
-export const LOOK_BACK = "Look where the bot looks";
+export const eyesHelp = (bot: string) =>
+  `Drag or press the arrow keys to look around. ${bot} doesn't turn. Press Home to look where it looks, M to make the map large.`;
+export const MAP_HELP =
+  "Drag or press the arrow keys to move the map, plus and minus to look closer or from farther away. Press Home to go with the bot again, M to make the other picture large.";
+export const lookBack = (bot: string) => `Look where ${bot} looks`;
+export const goBack = (bot: string) => `Back to ${bot}`;
+export const CLOSER = "Closer";
+export const FARTHER = "Farther away";
 
-/** The button that makes the other picture the big one. */
-export function swapTo(big: Big): string {
-  return big === "eyes" ? "Show the bot's eyes big" : "Show the map big";
+/** The button that makes the other picture the large one. */
+export function swapTo(big: Big, bot: string): string {
+  return big === "eyes" ? `Make what ${bot} sees large` : "Make the map large";
 }
 
 /** Where north is on the map. */
 export const NORTH_MARK = "N";
 
-/** What the two looks that aren't blocks mean. */
-export const KEY_UNSEEN = "Not shown: nobody can see in there";
-export const KEY_UNKNOWN = "Not known yet";
+/** What the map's signs mean, and what it leaves out (D7-2). */
+export const SIGNS = {
+  bot: "The bot, and where it looks",
+  player: "A player",
+  hurts: "A mob that hurts",
+  creature: "An animal, or something else alive",
+  stand: "An armour stand",
+  spot: "The job's spot",
+  unseen: "Not shown: nobody can see in there",
+  unknown: "Not known yet",
+} as const;
+export const mapShows = (bot: string) =>
+  `The map shows only what's open to the sky or to ${bot}. Nothing inside rock is drawn: servers send made-up blocks there.`;
+
+/** What a view that rests says, and its button. */
+export const STILL_WATCHING = "Are you still watching? The view ends in half a minute.";
+export const KEEP_WATCHING = "Keep watching";
+export const ENDED = "The view ended, since nobody touched the app for an hour.";
+export const WATCH_AGAIN = "Watch again";
 
 /** What to know about what's shown; nothing while all is well. */
 export function noticeOf(state: LiveViewState): string | undefined {
@@ -35,7 +59,7 @@ export function noticeOf(state: LiveViewState): string | undefined {
     case "building":
       return "The picture is still coming in.";
     case "behind":
-      return "This picture is old: a part of what came next is missing.";
+      return "This picture is old: the next one hasn't come yet.";
     case "renewing":
       return "This picture is old: the next one is on its way.";
     case "silent":
@@ -49,19 +73,33 @@ export function noticeOf(state: LiveViewState): string | undefined {
   }
 }
 
-/** Why there's only the map; nothing while the eyes are there. */
-export function eyesNotice(state: LiveViewState): string | undefined {
+/** Why the eyes show nothing just now; nothing while they do. */
+export function eyesNotice(state: LiveViewState, bot: string): string | undefined {
   switch (state.eyes) {
-    case "unavailable":
-      return "This PC can't draw the bot's eyes, so there's only the map.";
     case "lost":
       return "The graphics card stopped drawing. The map goes on.";
     case "covered":
-      return "The bot's head is in a block, so its eyes see nothing.";
+      return `${bot}'s head is in a block, so it sees nothing.`;
+    case "unavailable":
     case "starting":
     case "shown":
       return undefined;
   }
+}
+
+/** How the view is drawn on this PC, under the pictures; nothing where it's all there. */
+export function howDrawn(state: LiveViewState, bot: string): string {
+  return [
+    state.eyes === "unavailable"
+      ? `This PC can't draw what ${bot} sees, so the map has the whole room.`
+      : undefined,
+    state.slow
+      ? "This PC draws slowly, so the view shows less: 16 blocks around, a few pictures a second."
+      : undefined,
+    leftOutLine(state),
+  ]
+    .filter((line) => line !== undefined)
+    .join(" ");
 }
 
 /** A name's last part in words: `minecraft:iron_golem` is "Iron golem". */
@@ -108,35 +146,80 @@ function pitchOf(pitch: number): string {
 }
 
 /** Where the bot stands and how it looks, for who can't see it. */
-export function standsAt({ bot, world }: Scene): string {
+export function standsAt({ bot, world }: Scene, called: string): string {
   const [x, y, z] = [bot.x, bot.y, bot.z].map(Math.floor);
-  return `The bot stands at ${x}, ${y}, ${z} in ${inWords(world).toLowerCase()} and looks ${wayOf(bot.yaw)}${pitchOf(bot.pitch)}.`;
+  return `${called} stands at ${x}, ${y}, ${z} in ${inWords(world).toLowerCase()} and looks ${wayOf(bot.yaw)}${pitchOf(bot.pitch)}.`;
 }
 
-/** How many of who is near are named. */
-const NAMED = 8;
+/** How many of who is near are named, and how far that is, in blocks. */
+const NAMED = 4;
+const NEAR = 32;
 
-/** Who is near the bot, the nearest first. */
-export function whoIsNear({ bot, entities }: Scene): string {
-  const far = (one: SceneEntity) => Math.hypot(one.x - bot.x, one.y - bot.y, one.z - bot.z);
-  const near = [...entities].sort((one, next) => far(one) - far(next));
-  if (near.length === 0) {
-    return "Nobody is near.";
+/** Someone near the bot. */
+export interface NearOne {
+  readonly id: number;
+  /** What it's called; a server's or a player's own text where `named`. */
+  readonly called: string;
+  readonly named: boolean;
+  /** What it is, where its name doesn't say that. */
+  readonly what: string | undefined;
+  /** How far and on which side of where the bot looks. */
+  readonly where: string;
+}
+
+const blocksOf = (many: number) => `${many} ${many === 1 ? "block" : "blocks"}`;
+
+/** Where something stands for a bot, by where the bot looks. */
+function whereFrom(bot: Scene["bot"], one: SceneEntity): string {
+  const [x, y, z] = [one.x - bot.x, one.y - bot.y, one.z - bot.z];
+  const far = blocksOf(Math.round(Math.hypot(x, y, z)));
+  if (Math.hypot(x, y, z) < 0.5) {
+    return "right where it stands";
   }
-  const named = near.slice(0, NAMED).map((one) => {
-    const blocks = Math.round(far(one));
-    const kind = one.name !== "" && one.kind !== "" ? ` (${inWords(one.kind).toLowerCase()})` : "";
-    const way = wayOf((Math.atan2(bot.x - one.x, one.z - bot.z) * 180) / Math.PI);
-    const where =
-      blocks === 0 ? "right here" : `${blocks} ${blocks === 1 ? "block" : "blocks"} ${way}`;
-    return `${calledOf(one)}${kind}, ${where}`;
-  });
-  const more = near.length - named.length;
-  return `Near it: ${named.join("; ")}${more > 0 ? `; and ${more} more` : ""}.`;
+  if (Math.abs(y) > Math.hypot(x, z)) {
+    return `${far} ${y > 0 ? "over" : "under"} it`;
+  }
+  // A yaw grows to the right.
+  const side = turned((Math.atan2(-x, z) * 180) / Math.PI - bot.yaw);
+  if (Math.abs(side) <= 45) {
+    return `${far} ahead of it`;
+  }
+  return Math.abs(side) >= 135
+    ? `${far} behind it`
+    : `${far} to its ${side > 0 ? "right" : "left"}`;
 }
+
+/** Who is near the bot, players first, then whoever is nearer, and how many more. */
+export function whoIsNear({ bot, entities }: Scene): {
+  readonly near: readonly NearOne[];
+  readonly more: number;
+} {
+  const somebody = entities.filter((one) => {
+    const { sign } = shapeOf(one.kind);
+    const far = Math.hypot(one.x - bot.x, one.y - bot.y, one.z - bot.z);
+    return sign !== undefined && sign !== "stand" && far <= NEAR;
+  });
+  const near = firstOf(somebody, bot)
+    .slice(0, NAMED)
+    .map((one) => {
+      const named = one.name !== "";
+      const what = named && one.kind !== "" ? inWords(one.kind).toLowerCase() : undefined;
+      return {
+        id: one.id,
+        called: shortened(calledOf(one)),
+        named,
+        what,
+        where: whereFrom(bot, one),
+      };
+    });
+  return { near, more: somebody.length - near.length };
+}
+
+/** When there's nobody. */
+export const nobodyNear = (bot: string) => `${bot} sees nobody within ${NEAR} blocks.`;
 
 /** What's there and isn't shown, because there's more than the picture holds. */
-export function leftOutLine({ leftOut }: LiveViewState): string | undefined {
+function leftOutLine({ leftOut }: LiveViewState): string | undefined {
   const parts = [
     leftOut.entities > 0 ? `${leftOut.entities} farther creatures and things` : undefined,
     leftOut.sections > 0 ? "some of the farther blocks" : undefined,

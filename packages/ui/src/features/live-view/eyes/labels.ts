@@ -72,7 +72,8 @@ export class Labels {
     for (const one of entities) {
       const at = this.at.set(one.x, one.y + one.height + OVER, one.z);
       // Behind the eyes everything is upside down: that's nowhere on the screen.
-      const ahead = isCalled(one) && this.eye.copy(at).applyMatrix4(camera.matrixWorldInverse).z < 0;
+      const ahead =
+        isCalled(one) && this.eye.copy(at).applyMatrix4(camera.matrixWorldInverse).z < 0;
       if (ahead && Math.abs(at.project(camera).x) <= 1 && Math.abs(at.y) <= 1) {
         seen.set(one.id, { x: ((at.x + 1) / 2) * size.width, y: ((1 - at.y) / 2) * size.height });
       }

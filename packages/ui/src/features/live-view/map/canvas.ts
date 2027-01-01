@@ -6,7 +6,7 @@ import type { SceneEntity } from "../core/protocol";
 import type { Moment } from "../glide";
 import { type Box, firstOf, isCalled, MOST_NAMES, roomFor } from "../names";
 import type { Palette } from "../palette";
-import { type Sign, shapeOf } from "../shapes";
+import { OUTLINES, type Sign, shapeOf } from "../shapes";
 import { calledOf, NORTH_MARK, shortened } from "../texts";
 import { type Raster, SPOT_EMPTY, SPOT_HIDDEN } from "./raster";
 
@@ -112,8 +112,7 @@ export class MapCanvas {
     if (map !== undefined) {
       const { scale } = this.place(map);
       const from = this.middleOf(map);
-      const within = (at: number, first: number) =>
-        Math.min(first + map.size, Math.max(first, at));
+      const within = (at: number, first: number) => Math.min(first + map.size, Math.max(first, at));
       this.middle = {
         x: within(from.x - right / scale, map.x),
         z: within(from.z - down / scale, map.z),
@@ -187,9 +186,7 @@ export class MapCanvas {
     const { width, height } = this.size;
     const fits = Math.min(width, height) / map.size;
     const fills = Math.max(width, height) / map.size;
-    const scale = this.large
-      ? Math.max(fits, Math.min(fills, height / HIGH)) * this.closer
-      : fits;
+    const scale = this.large ? Math.max(fits, Math.min(fills, height / HIGH)) * this.closer : fits;
     const { x, z } = this.middleOf(map);
     return { scale, left: width / 2 - (x - map.x) * scale, top: height / 2 - (z - map.z) * scale };
   }
@@ -266,7 +263,7 @@ export class MapCanvas {
     context.lineWidth = 1.5;
     for (const { entity, sign, above } of marks) {
       const [x, y] = placed(entity.x, entity.z);
-      drawSign(context, sign, x, y);
+      outline(context, sign, x, y);
       const tone = palette[sign];
       context.fillStyle = above ? palette.label : tone;
       context.fill();
@@ -335,29 +332,18 @@ function* besides(x: number, y: number, width: number): Generator<Box> {
   }
 }
 
-/** The outline of a dot: each kind has a shape too, for who can't tell the colours apart. */
-export function drawSign(
-  context: Pick<CanvasRenderingContext2D, "beginPath" | "closePath" | "arc" | "moveTo" | "lineTo">,
-  sign: Sign,
-  x: number,
-  y: number,
-): void {
-  const through = (...corners: readonly (readonly [number, number])[]) => {
-    corners.forEach(([right, down], n) => {
-      context[n === 0 ? "moveTo" : "lineTo"](x + right * MARK, y + down * MARK);
-    });
-    context.closePath();
-  };
+/** The outline of a dot, ready to be filled. */
+function outline(context: CanvasRenderingContext2D, sign: Sign, x: number, y: number): void {
+  const form = OUTLINES[sign];
   context.beginPath();
-  if (sign === "player") {
-    context.arc(x, y, MARK * 1.25, 0, 2 * Math.PI);
-  } else if (sign === "creature") {
-    context.arc(x, y, MARK * 0.8, 0, 2 * Math.PI);
-  } else if (sign === "hurts") {
-    through([0, -1.4], [1.3, 1], [-1.3, 1]);
-  } else {
-    through([-0.9, -0.9], [0.9, -0.9], [0.9, 0.9], [-0.9, 0.9]);
+  if (typeof form === "number") {
+    context.arc(x, y, MARK * form, 0, 2 * Math.PI);
+    return;
   }
+  for (const [right, down] of form) {
+    context.lineTo(x + right * MARK, y + down * MARK);
+  }
+  context.closePath();
 }
 
 /** The bot: an arrow that points where it looks. */

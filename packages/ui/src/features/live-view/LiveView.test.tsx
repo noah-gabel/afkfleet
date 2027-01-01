@@ -3,7 +3,10 @@ import { Suspense } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MARKS } from "./form/caps";
-import { LiveView } from "./index";
+import { LiveView, MapSigns } from "./index";
+import { BIG_KEY } from "./kept";
+import type { Clock } from "./rest";
+import { ANSWER_WITHIN, UNTOUCHED } from "./rest";
 import type { LiveViewState } from "./state";
 import { stubCanvas } from "./testing/canvas";
 import { farm } from "./testing/farm";
@@ -13,7 +16,7 @@ import { Telling } from "./testing/writer";
 // Here there's neither a graphics card nor a worker: what both do is live-view.spec.ts's, in Edge.
 
 /** A holder that has a bot's agent. */
-function held(packFor = vi.fn(async () => null)) {
+function held(packFor = vi.fn(async () => null), clock?: Clock) {
   const states: LiveViewState[] = [];
   let take: ((bytes: Uint8Array) => void) | undefined;
   const ended = vi.fn(() => {
@@ -26,6 +29,8 @@ function held(packFor = vi.fn(async () => null)) {
   const element = (jar = 1) => (
     <Suspense fallback="opening">
       <LiveView
+        bot="AfkBot1"
+        clock={clock}
         messages={messages}
         packFor={packFor}
         jar={jar}
@@ -33,9 +38,8 @@ function held(packFor = vi.fn(async () => null)) {
       />
     </Suspense>
   );
-  const tell = (name = "Bessie") => {
+  const tell = (name = "Bessie", entities = named(name)) => {
     const world = farm(MARKS);
-    const entities = world.entities.map((one) => (one.id === 3 ? { ...one, name } : one));
     for (const bytes of tellWorld({ ...world, entities }, new Telling(), MARKS)) {
       take?.(bytes);
     }
@@ -43,12 +47,16 @@ function held(packFor = vi.fn(async () => null)) {
   return { element, states, messages, ended, tell, packFor, taking: () => take !== undefined };
 }
 
+/** The farm's people, with the cow called so. */
+const named = (name: string) =>
+  farm(MARKS).entities.map((one) => (one.id === 3 ? { ...one, name } : one));
+
 /** The farm's faces are made here in the page, in slices: on a busy PC that takes its time. */
 const DRAWN = { timeout: 4_000 };
 
 // Transforming its chunk can take longer than a test waits for a role, on a PC with much to do.
 beforeAll(async () => {
-  await import("./LiveView");
+  await Promise.all([import("./LiveView"), import("./MapSigns")]);
 }, 30_000);
 
 beforeEach(() => {
@@ -68,12 +76,14 @@ describe("LiveView", () => {
   it("shows the map alone on a PC without a graphics card, says so, and offers no other", async () => {
     const holder = held();
     render(holder.element());
-    await screen.findByRole("img", { name: "Map, north up" });
-    expect(screen.getByRole("status").textContent).toContain("This PC can't draw the bot's eyes");
-    expect(screen.queryByRole("button")).toBeNull();
+    await screen.findByRole("application", { name: "Map, north up" });
+    expect(screen.getByText(/^This PC can't draw what AfkBot1 sees/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /large$/ })).toBeNull();
     expect(holder.states.at(-1)).toMatchObject({ eyes: "unavailable", big: "map" });
     fireEvent.keyDown(screen.getByRole("region"), { key: "m" });
     expect(holder.states.at(-1)?.big).toBe("map");
+    // What the person chose elsewhere holds for a day with a graphics card.
+    expect(localStorage.getItem(BIG_KEY)).toBeNull();
   });
 
   it("says in words where the bot stands and who is near, a server's text as text", async () => {
@@ -82,10 +92,64 @@ describe("LiveView", () => {
     await screen.findByRole("region");
     act(() => holder.tell("<b>Bessie</b>"));
     await waitFor(() => expect(holder.states.at(-1)?.picture).toEqual({ kind: "current" }), DRAWN);
-    const words = await screen.findByText(/The bot stands at 0, 64, 1 in overworld/, {}, DRAWN);
-    expect(words.textContent).toContain("<b>Bessie</b> (cow), 14 blocks south");
-    expect(words.querySelector("b")).toBeNull();
+    await screen.findByText(/AfkBot1 stands at 0, 64, 1 in overworld/, {}, DRAWN);
+    const name = await screen.findByText("<b>Bessie</b>", {}, DRAWN);
+    expect(name.tagName).toBe("BDI");
+    const line = name.closest("p");
+    expect(line?.textContent).toContain("<b>Bessie</b> (cow), 14 blocks ");
+    expect(line?.querySelector("b")).toBeNull();
     expect(screen.getByRole("status").textContent).not.toContain("picture");
+  });
+
+  it("says that nobody is near only once the picture is there", async () => {
+    const holder = held();
+    render(holder.element());
+    await screen.findByRole("region");
+    expect(screen.queryByText(/sees nobody/)).toBeNull();
+    act(() => holder.tell("", []));
+    await screen.findByText("AfkBot1 sees nobody within 32 blocks.", {}, DRAWN);
+  });
+
+  it("asks whether anyone is there, goes on at a press, and keeps its words' places", async () => {
+    let now = 0;
+    const waits = new Set<() => void>();
+    const clock: Clock = {
+      now: () => now,
+      after: (_, run) => {
+        waits.add(run);
+        return () => waits.delete(run);
+      },
+    };
+    const pass = (ms: number) =>
+      act(() => {
+        now += ms;
+        for (const run of [...waits]) {
+          waits.delete(run);
+          run();
+        }
+      });
+    const holder = held(undefined, clock);
+    render(holder.element());
+    await screen.findByRole("region");
+    pass(UNTOUCHED);
+    expect(screen.getByRole("alert").textContent).toContain("Are you still watching?");
+    fireEvent.click(screen.getByRole("button", { name: "Keep watching" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    pass(UNTOUCHED);
+    pass(ANSWER_WITHIN);
+    expect(holder.states.at(-1)?.rest).toEqual({ kind: "ended" });
+    fireEvent.click(screen.getByRole("button", { name: "Watch again" }));
+    expect(holder.states.at(-1)?.rest).toEqual({ kind: "none" });
+  });
+
+  it("has the map's signs in words, for the box behind the question mark", async () => {
+    render(
+      <Suspense>
+        <MapSigns bot="AfkBot1" />
+      </Suspense>,
+    );
+    await screen.findByText("A mob that hurts");
+    expect(screen.getByText(/only what's open to the sky or to AfkBot1\. Nothing inside rock/));
   });
 
   it("asks for the pack by the picture's names, and again when the jar is another", async () => {

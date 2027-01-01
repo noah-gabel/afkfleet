@@ -8,12 +8,14 @@ import { closeGraphics, openGraphics } from "./eyes/context";
 import type { Eyes, EyesInfo } from "./eyes/eyes";
 import { HEARTBEAT } from "./form/caps";
 import { Motion } from "./glide";
-import { MapCanvas } from "./map/canvas";
+import { MapCanvas, type Spot } from "./map/canvas";
+import { Pace, SLOW_EVERY } from "./pace";
 import { type Palette, readPalette } from "./palette";
-import { AT_FIRST, type Big, type LiveViewState } from "./state";
+import { CLOCK, type Clock, type Rest, Watching } from "./rest";
+import { AT_FIRST, type Big, isWatched, type LiveViewState } from "./state";
 
-/** After three of the agent's signs of life didn't come, the picture may be old. */
-export const SILENT_AFTER = 3 * HEARTBEAT;
+/** So long after the last message the picture may be old: the agent's next sign of life is late. */
+export const SILENT_AFTER = 1.5 * HEARTBEAT;
 /** A screen finer than this costs the eyes more than anyone sees. */
 const FINEST = 2;
 /** How finely the eyes are drawn and the map, in device pixels to a CSS pixel. */
@@ -38,8 +40,8 @@ export interface Around {
   onState(state: LiveViewState): void;
   /** Where the bot is, and who's near it. */
   onScene(scene: Scene | undefined): void;
-  /** The person turned the eyes away from where the bot looks, or back. */
-  onLook(away: boolean): void;
+  /** The person turned or moved the large picture away from the bot, or back. */
+  onAway(away: boolean): void;
 }
 
 /** The parts a test replaces. */
@@ -50,6 +52,18 @@ export interface Means {
   readonly loadEyes: () => Promise<{
     readonly Eyes: new (graphics: Graphics, told: (lost: boolean) => void) => Eyes;
   }>;
+}
+
+/** How a view begins. */
+export interface Beginning {
+  /** The large picture, where this PC can draw both. */
+  readonly big: Big;
+  /** What tells how long nobody touched the app. */
+  readonly clock?: Clock | undefined;
+  /** Whether this PC is slow, where that isn't to be found out. */
+  readonly slow?: boolean | undefined;
+  /** How many codes are marks, for the golden files. */
+  readonly marks?: number | undefined;
 }
 
 const MEANS: Means = { openHost, openGraphics, loadEyes: () => import("./eyes/eyes") };
@@ -73,14 +87,23 @@ export class View {
   private eyes: Eyes | undefined;
   /** What the core made before the eyes were loaded, in its order. */
   private waiting: ForEyes[] | undefined;
-  private state: LiveViewState = AT_FIRST;
+  private state: LiveViewState;
   /** How the picture stands by the core's word. */
   private told: LiveViewState["picture"] = AT_FIRST.picture;
   private open = true;
   private frame: number | undefined;
+  /** What a slow PC waits for before its next picture. */
+  private wait: ReturnType<typeof setTimeout> | undefined;
+  /** There's something new to draw. */
+  private due = false;
+  /** When the last picture was done, until the page is ready for another one. */
+  private drawnAt: number | undefined;
+  private readonly pace: Pace | undefined;
+  private readonly watching: Watching;
   private silence: ReturnType<typeof setTimeout> | undefined;
   private lost = false;
   private covered = false;
+  private away = false;
   private stale = true;
   private frames = 0;
   private took = 0;
@@ -89,12 +112,17 @@ export class View {
   constructor(
     places: Places,
     around: Around,
-    { marks, ...given }: Partial<Means> & { readonly marks?: number | undefined } = {},
+    { big, clock = CLOCK, slow, marks }: Beginning,
+    given: Partial<Means> = {},
   ) {
     const means = { ...MEANS, ...given };
     this.places = places;
     this.around = around;
+    this.state = { ...AT_FIRST, big };
+    this.pace = slow === undefined ? new Pace() : undefined;
     this.map = new MapCanvas(places.map);
+    this.map.large = big === "map";
+    this.watching = new Watching(clock, (rest) => this.restNow(rest));
     const graphics = means.openGraphics(places.eyes);
     this.host = means.openHost(
       (message) => this.hear(message),
@@ -102,6 +130,10 @@ export class View {
     );
     this.host.send({ kind: "open", pictures: graphics?.pictures ?? 0, marks });
     this.watchThePage();
+    around.onState(this.state);
+    if (slow === true) {
+      this.slowDown();
+    }
     if (graphics === undefined) {
       this.become({ eyes: "unavailable", big: "map" });
     } else {
@@ -149,7 +181,7 @@ export class View {
 
   /** Takes a message from the agent, inflated. */
   take(bytes: Uint8Array): void {
-    if (!this.open || this.told.kind === "stopped") {
+    if (!this.open || !isWatched(this.state) || this.told.kind === "stopped") {
       return;
     }
     // A copy, since it's handed to the other thread: the caller's stays as it is.
@@ -162,31 +194,60 @@ export class View {
     this.host.send({ kind: "ask_again" });
   }
 
-  /** Makes the other picture the big one. Without the bot's eyes it's the map always. */
+  /** Marks where the bot's job is done, or nothing. */
+  mark(spot: Spot | undefined): void {
+    this.map.spot = spot;
+    this.drawSoon();
+  }
+
+  /**
+   * Makes the other picture the large one. Without the bot's eyes it's the map always. The one that
+   * gets small goes back to the bot, since nobody can move it there.
+   */
   show(big: Big): void {
     if (this.state.eyes !== "unavailable") {
       this.become({ big });
-      this.drawSoon();
+      this.home();
     }
   }
 
   /** Turns the eyes, in degrees: to the right and down. The bot doesn't turn. */
   look(right: number, down: number): void {
-    const away = this.motion.looksAway;
     this.motion.look(right, down, performance.now());
-    if (this.motion.looksAway !== away) {
-      this.around.onLook(!away);
+    this.moved();
+  }
+
+  /** Moves the map under the hand, in CSS pixels. */
+  pan(right: number, down: number): void {
+    this.map.move(right, down);
+    this.moved();
+  }
+
+  /** Looks closer at the map, or from farther away. */
+  zoom(times: number): void {
+    this.map.zoom(times);
+    this.moved();
+  }
+
+  /** Looks where the bot does again, and goes with it. */
+  home(): void {
+    this.motion.lookBack();
+    this.map.home();
+    this.moved();
+  }
+
+  private moved(): void {
+    const away = this.state.big === "eyes" ? this.motion.looksAway : this.map.moved;
+    if (away !== this.away) {
+      this.away = away;
+      this.around.onAway(away);
     }
     this.drawSoon();
   }
 
-  /** Looks where the bot does again. */
-  lookBack(): void {
-    if (this.motion.looksAway) {
-      this.motion.lookBack();
-      this.around.onLook(false);
-      this.drawSoon();
-    }
+  /** The person watches on, after the view asked or ended. */
+  goOn(): void {
+    this.watching.goOn();
   }
 
   info(): ViewInfo {
@@ -199,9 +260,8 @@ export class View {
     for (const end of this.endings) {
       end();
     }
-    if (this.frame !== undefined) {
-      cancelAnimationFrame(this.frame);
-    }
+    this.watching.close();
+    this.dontDraw();
     clearTimeout(this.silence);
     this.host.close();
     this.eyes?.close();
@@ -308,12 +368,33 @@ export class View {
       )
     ) {
       this.state = state;
+      this.map.large = state.big === "map";
       this.around.onState(state);
     }
   }
 
   /** What changes a picture without a message: its size, the theme, and the person's wishes. */
   private watchThePage(): void {
+    const heard = <K extends keyof WindowEventMap>(
+      on: Window | Document,
+      kind: K | "visibilitychange",
+      hear: (event: Event) => void,
+    ) => {
+      on.addEventListener(kind, hear, { capture: true, passive: true });
+      this.endings.push(() => on.removeEventListener(kind, hear, { capture: true }));
+    };
+    const seen = () => this.watching.hidden(document.hidden);
+    heard(document, "visibilitychange", seen);
+    seen();
+    for (const kind of ["pointerdown", "pointermove", "keydown", "wheel"] as const) {
+      heard(window, kind, (event) => {
+        // A page that changes under a pointer that lies still tells of it as well.
+        const still = event instanceof MouseEvent && event.movementX === 0 && event.movementY === 0;
+        if (kind !== "pointermove" || !still) {
+          this.watching.touch();
+        }
+      });
+    }
     const again = () => this.drawSoon();
     if (typeof ResizeObserver !== "undefined") {
       const sizes = new ResizeObserver(again);
@@ -342,12 +423,83 @@ export class View {
     }
   }
 
+  /** Nobody watches any more, or somebody does again. */
+  private restNow(rest: Rest): void {
+    const watched = isWatched(this.state);
+    this.become({ rest });
+    if (isWatched(this.state) === watched) {
+      return;
+    }
+    if (watched) {
+      // What's held is old from now on, so that whoever comes back asks for another picture.
+      clearTimeout(this.silence);
+      this.dontDraw();
+      this.host.send({ kind: "left" });
+    } else {
+      this.drawSoon();
+    }
+  }
+
+  /** Fewer pictures a second, and less far. That's for as long as the view is open. */
+  private slowDown(): void {
+    this.become({ slow: true });
+    this.host.send({ kind: "reach", chunks: 1 });
+  }
+
   private drawSoon(): void {
-    if (this.open && this.frame === undefined) {
-      this.frame = requestAnimationFrame(() => {
-        this.frame = undefined;
+    this.due = true;
+    this.nextFrame();
+  }
+
+  private nextFrame(): void {
+    if (
+      !this.open ||
+      !isWatched(this.state) ||
+      this.frame !== undefined ||
+      this.wait !== undefined
+    ) {
+      return;
+    }
+    const wait = this.state.slow && this.drawnAt !== undefined ? this.drawnAt + SLOW_EVERY : 0;
+    const now = performance.now();
+    if (now < wait) {
+      this.wait = setTimeout(() => {
+        this.wait = undefined;
+        this.nextFrame();
+      }, wait - now);
+      return;
+    }
+    this.frame = requestAnimationFrame(() => {
+      this.frame = undefined;
+      this.timed();
+      if (this.due) {
+        this.due = false;
         this.draw();
-      });
+      }
+    });
+  }
+
+  private dontDraw(): void {
+    if (this.frame !== undefined) {
+      cancelAnimationFrame(this.frame);
+      this.frame = undefined;
+    }
+    clearTimeout(this.wait);
+    this.wait = undefined;
+    this.drawnAt = undefined;
+  }
+
+  /** How long the page took from the last picture until it could draw again. */
+  private timed(): void {
+    if (this.pace !== undefined && !this.state.slow && this.drawnAt !== undefined) {
+      // A window out of sight gets no frames, which says nothing of the PC.
+      if (!document.hidden) {
+        this.pace.add(performance.now() - this.drawnAt);
+      }
+      this.drawnAt = undefined;
+      if (this.pace.slow) {
+        this.slowDown();
+      }
     }
   }
 
@@ -364,9 +516,13 @@ export class View {
     this.eyes?.draw(moment, eyes.clientWidth, eyes.clientHeight, ratio);
     this.map.draw(moment, map.clientWidth, map.clientHeight, ratio);
     this.frames += 1;
-    this.took = performance.now() - begun;
+    this.drawnAt = performance.now();
+    this.took = this.drawnAt - begun;
     if (moment?.moving === true) {
       this.drawSoon();
+    } else if (this.pace !== undefined && !this.state.slow) {
+      // Nothing is drawn then: it only says when the page is ready again.
+      this.nextFrame();
     }
   }
 
