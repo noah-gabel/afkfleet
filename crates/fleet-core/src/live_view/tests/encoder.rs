@@ -950,3 +950,34 @@ fn the_seen_blocks_are_the_worlds_own() {
     assert_true(&rig.viewer, &rig.world, cells);
     assert_eq!(seen(&rig.viewer, block(16, 0, 0)), state(3));
 }
+
+/// What whoever watches asks for reaches the encoder: what became of the last messages, how much
+/// to show, and that somebody needs a picture.
+#[test]
+fn an_ask_says_what_became_of_the_messages_how_much_to_show_and_whether_to_begin() {
+    let ask = |radius, anew, fates| ViewAsk {
+        watch: 1,
+        radius,
+        anew,
+        fates,
+    };
+    let mut rig = Rig::new(World::of_air(2), Radius::One);
+    while rig.make().is_some() {}
+    let on_their_way: Vec<_> = rig.made.drain(..).collect();
+    let [first, second, ..] = on_their_way.as_slice() else {
+        panic!("a picture is more than one message");
+    };
+    let (sent, lost) = ((first.ticket(), Fate::Sent), (second.ticket(), Fate::Lost));
+    rig.viewer.take(first.bytes()).unwrap();
+
+    rig.encoder.hear(&ask(Radius::Two, false, vec![sent, lost]));
+
+    assert_eq!(rig.encoder.in_flight(), 0);
+    let told = rig.tell_all();
+    assert!(!told.iter().any(begins), "the picture goes on");
+    assert_eq!(rig.viewer.area().unwrap().radius(), Radius::Two);
+
+    rig.encoder.hear(&ask(Radius::Two, true, Vec::new()));
+
+    assert!(rig.tell_all().iter().any(begins));
+}

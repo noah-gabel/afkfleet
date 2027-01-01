@@ -82,6 +82,15 @@ pub(crate) struct Told {
     moved_unread: bool,
 }
 
+/// Whether the packet `name`, `None` for one nobody could name, may have moved the bot: then
+/// nobody knows where it is until it comes into another world.
+pub(crate) fn may_have_moved(name: Option<&str>) -> bool {
+    matches!(
+        name,
+        None | Some("login" | "start_configuration" | "respawn" | "player_position")
+    )
+}
+
 impl Default for Told {
     fn default() -> Self {
         Self {
@@ -123,33 +132,26 @@ impl Told {
                 self.base = None;
                 self.most = None;
             }
-            Some("login" | "start_configuration") => {
-                *self = Self {
-                    moved_unread: true,
-                    ..Self::default()
-                };
-            }
+            Some("login" | "start_configuration") => *self = Self::default(),
             // Whether it kept the maximum's modifiers, nobody knows. A
             // maximum without any is the same either way.
             Some("respawn") => {
                 self.respawned(KEEPS_ATTRIBUTES);
                 self.attributes = false;
-                self.moved_unread = true;
                 self.most = (self.most.zip(self.base))
                     .and_then(|(most, base)| most.total_cmp(&base).is_eq().then_some(most));
             }
-            Some("player_position") => self.moved_unread = true,
             // Any of them.
             None => {
                 *self = Self {
                     base: None,
                     most: None,
-                    moved_unread: true,
                     ..Self::default()
                 };
             }
             Some(_) => {}
         }
+        self.moved_unread |= may_have_moved(name);
     }
 
     fn told_health(&mut self, told: &ClientboundSetHealth) {
@@ -316,15 +318,26 @@ pub(crate) fn read(world: &World, bot: Entity, parts: LiveParts) -> LiveFacts {
 
 /// Where the bot is and where it looks, once the server has placed it.
 fn place(world: &World, bot: Entity) -> Option<Place> {
+    let (position, look) = standing(world, bot)?;
+    let dimension = identifier(&world.get::<WorldName>(bot)?.to_string());
+    Place::try_new(position, look.y_rot(), look.x_rot(), dimension).ok()
+}
+
+/// The bot's feet and its look, while they're known: once the server has placed it in a world,
+/// and as long as nobody missed a word about that.
+pub(crate) fn standing(
+    world: &World,
+    bot: Entity,
+) -> Option<(fleet_core::script::Position, LookDirection)> {
+    // While the server configures the bot anew it's in no world.
+    world.get::<InGameState>(bot)?;
     if world.get::<Placement>(bot)?.arriving != Arriving::Placed
         || world.get::<Told>(bot)?.moved_unread
     {
         return None;
     }
     let position = feet(world.get::<Position>(bot)?)?;
-    let look = world.get::<LookDirection>(bot)?;
-    let dimension = identifier(&world.get::<WorldName>(bot)?.to_string());
-    Place::try_new(position, look.y_rot(), look.x_rot(), dimension).ok()
+    Some((position, *world.get::<LookDirection>(bot)?))
 }
 
 #[cfg(test)]

@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc cbda3eed68a0403f434d465254d8ab86d0e4c80b74eccc5e4d7e7199e5b16335 # shrinks to events = [Make(3), Stand((-17, 0, -17))]
+cc c92aa49417760dae90cf410a4b3a4fd8637026540d724326371ffcf38223035a # shrinks to events = [Make(3), Stand((-17, 15, -17)), Unload(ChunkPos { x: -2, z: -1 })]
+cc 212866e090f5425833b0d9be5504ab4b758dbd999b7bd52347cd10ac62c34160 # shrinks to events = [Entity(1, (-17, 0, -17), 0.25), Stand((0, 0, -16)), Make(2), Send(1), Load(ChunkPos { x: 1, z: -1 }, State(StateId(50001)), (-17, 0, -17), Air), Make(6), Lose]

@@ -59,8 +59,11 @@ mod signing;
 #[cfg(test)]
 mod testing;
 mod unread;
+mod view;
 
 pub use config::McConfig;
 pub use connector::{AzaleaConnector, McSession};
 pub use events::McEvents;
 pub use host::{HostThread, JobError, McHostPool, ShutdownOutcome, SpawnError};
+#[cfg(feature = "fault-injection")]
+pub use view::NothingHides;

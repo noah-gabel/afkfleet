@@ -11,11 +11,14 @@
 !tsconfig.base.json
 !packages/ui/package.json
 !packages/ui/tsconfig.json
+!packages/ui/tsconfig.next.json
 !packages/ui/src/
 !apps/desktop/package.json
 !apps/desktop/tsconfig.json
 !apps/desktop/tsconfig.e2e.json
+!apps/desktop/tsconfig.next.json
 !apps/desktop/vite.e2e.config.ts
+!apps/desktop/vite.e2e.next.config.ts
 !apps/desktop/playwright.shots.config.ts
 !apps/desktop/src/
 !apps/desktop/e2e/
@@ -28,6 +31,7 @@ apps/desktop/e2e/baselines
 **/node_modules
 **/dist
 **/dist-e2e
+**/dist-e2e-next
 **/test-results
 
 # .gitignore's secret patterns again, at any depth: the last matching rule wins.

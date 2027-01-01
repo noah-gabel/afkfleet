@@ -1,9 +1,9 @@
 # D10: making a job
 
-- **Status:** two options are built into the joined prototype, and the user plays them next. Nothing here is decided but what the user said when they gave the topic (below). The recommendation is option A, "List".
+- **Status:** decided on 2027-01-01 (D10-1 to D10-5 in [decisions.md](decisions.md)): option A, "List", as recommended. Option B is out of the prototype and described here only so that nobody tries it again.
 - **Date:** 2027-01-01
 - **Builds on:** [D3](D3-modes.md) (D3-4: a job declares its settings, its background tasks and its quick actions, and the app draws them from a fixed set), [D8](D8-bedrock.md) (D8-9 and D8-10: what a job needs is read from its script) and [D1](D1-structure.md) (the Workshop is a place of its own, for Admins and the Owner).
-- **Prototype:** the joined app. Sit down as the Owner, open "Workshop". The bar's switch "Making a job" changes between the two options.
+- **Prototype:** the joined app. Sit down as the Owner, open "Workshop". Everything is as in option A.
 
 ## The problem
 D3-4 says that a job declares its settings, its background tasks and its quick actions. Nobody had designed where an admin does that. Today's app has an editor for a mode's steps and one for its script, and neither knows a setting or a button.
@@ -90,13 +90,13 @@ The user asked for "a live preview beside it: exactly what a friend sees". Only 
 - **What the limits protect has to stay out of the script.** A script says "pay"; who gets it and how much is filled in by the engine from the settings (D3, guard 4 of ADR-0037).
 - **Without a try nobody dares to save.** That's why "Try it" is a room and not a button, and the save says when it was skipped.
 
-## Questions for the user
-All have a recommendation, and the prototype is built that way.
+## The questions, and the user's answers
+"D10: option A, and your recommendation on questions 2 to 4. Delete B." So every recommendation below is decided.
 
 1. **A or B?** A.
 2. **A saved change reaches the bots that have the job at once.** The window says which ones and what changes for them. The other way would be that each bot's owner agrees first; then one job runs in several versions. Recommended: at once, with "Go back to the last version".
 3. **A new job is for "Only you" until its maker shares it with everybody.** Recommended, so that nobody finds a half-made job in their list.
-4. **Members make nothing any more.** The user said "Only Admins and the Owner make jobs, as today." Today that's so for scripts alone: a Member can make a private list of steps for their own bots. Recommended: as the user said. What Members made stays with their bots, and an Admin can open it and make a job of it.
+4. **Members make nothing any more.** The user said "Only Admins and the Owner make jobs, as today." Today that's so for scripts alone: a Member can make a private list of steps for their own bots. Recommended: as the user said. What Members made stays with their bots, and an Admin can open it and make a job of it. In the prototype: "Look around", which kim made. It can be read, tried and copied, and deleted once no bot has it.
 
 ## Acceptance criteria
 - An admin gets from "New job" to a bot that runs it without leaving the Workshop but for the last step ("Change job" on the bot's page).
