@@ -87,10 +87,7 @@ const COMMANDS: &[&str] = &[
     "check_script",
     "convert_to_script",
     "textures",
-    "answer_textures",
-    "download_textures",
-    "cancel_textures_download",
-    "choose_textures_file",
+    "change_textures",
     "texture_pack",
 ];
 

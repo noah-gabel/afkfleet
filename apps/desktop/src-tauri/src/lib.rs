@@ -167,10 +167,7 @@ pub fn configure<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::script::check_script,
             commands::script::convert_to_script,
             commands::textures::textures,
-            commands::textures::answer_textures,
-            commands::textures::download_textures,
-            commands::textures::cancel_textures_download,
-            commands::textures::choose_textures_file,
+            commands::textures::change_textures,
             commands::textures::texture_pack,
         ])
 }

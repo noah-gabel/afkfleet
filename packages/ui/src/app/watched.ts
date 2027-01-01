@@ -173,10 +173,7 @@ export function watched(client: ApiClient, stores: AppStores, events: WatchEvent
     // Not watched: the textures on this PC, which the app's Rust side answers without the fleet's
     // server; the download asks Mojang's (ADR-0079).
     textures: () => client.textures(),
-    answerTextures: (wanted) => client.answerTextures(wanted),
-    downloadTextures: () => client.downloadTextures(),
-    cancelTexturesDownload: () => client.cancelTexturesDownload(),
-    chooseTexturesFile: () => client.chooseTexturesFile(),
+    changeTextures: (change) => client.changeTextures(change),
     texturePack: (request) => client.texturePack(request),
   };
 }

@@ -200,10 +200,7 @@ export const COMMANDS = [
   "check_script",
   "convert_to_script",
   "textures",
-  "answer_textures",
-  "download_textures",
-  "cancel_textures_download",
-  "choose_textures_file",
+  "change_textures",
   "texture_pack",
 ] as const;
 
@@ -2587,10 +2584,7 @@ export class FakeBackend {
         return value(convertedSteps(request.steps));
       // A PC whose person doesn't want them, until a screen's own specs need more.
       case "textures":
-      case "answer_textures":
-      case "download_textures":
-      case "cancel_textures_download":
-      case "choose_textures_file":
+      case "change_textures":
         return value({
           minecraft: "26.4.1",
           download_bytes: 42629497,

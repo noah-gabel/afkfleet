@@ -6,7 +6,7 @@
 //! - tauri-plugin-updater is registered, but none of its commands is granted: only the
 //!   app's own `check_update` and `install_update` reach it, from Rust (ADR-0022, S27);
 //!   `app_version` answers the app's own version, with no network call (U37)
-//! - the live view's textures have six commands of the app's own, and the dialog one of
+//! - the live view's textures have three commands of the app's own, and the dialog one of
 //!   them opens is no plugin: the webview has no command for files (ADR-0079)
 //! - every command the app registers and grants answers exactly as
 //!   `tests/ipc-contract.json` says, with the arguments `TauriApiClient` sends
@@ -217,19 +217,29 @@ fn the_updater_plugins_commands_are_refused(#[case] command: &str) {
 
 /// What a page could try with a file's path: none of the commands takes one.
 #[rstest]
-#[case::choose("choose_textures_file", serde_json::json!({ "path": "C:\\path\\to\\client.jar" }))]
-#[case::download("download_textures", serde_json::json!({ "address": "https://example.com/" }))]
-fn a_path_or_an_address_from_the_page_changes_nothing(#[case] command: &str, #[case] args: Value) {
+#[case::choose(serde_json::json!({ "change": "choose_file", "path": "C:\\path\\to\\client.jar" }))]
+#[case::download(serde_json::json!({ "change": "download", "address": "https://example.com/" }))]
+fn a_path_or_an_address_from_the_page_changes_nothing(#[case] args: Value) {
     let dir = TempDir::new().unwrap();
     let window = app_window(&dir);
 
-    let answer = invoke(&window, command, args).unwrap();
+    let answer = invoke(&window, "change_textures", args).unwrap();
 
     let status: TexturesStatus = serde_json::from_value(answer).unwrap();
     assert_eq!(status.now, TexturesState::NotAsked);
-    let with_a_path = serde_json::json!({ "request": { "states": [], "path": "x" } });
-    let error = invoke(&window, "texture_pack", with_a_path).expect_err("a path was taken");
-    assert_eq!(rejection_kind(&error), "Tauri couldn't read its arguments");
+    for (command, with_a_path) in [
+        (
+            "change_textures",
+            serde_json::json!({ "change": { "choose_file": "x" } }),
+        ),
+        (
+            "texture_pack",
+            serde_json::json!({ "request": { "states": [], "path": "x" } }),
+        ),
+    ] {
+        let error = invoke(&window, command, with_a_path).expect_err("a path was taken");
+        assert_eq!(rejection_kind(&error), "Tauri couldn't read its arguments");
+    }
 }
 
 #[test]
@@ -261,7 +271,7 @@ fn every_contract_command_passes_the_acl_and_answers_as_the_contract_says() {
             (_, _, answer) => panic!("{command}: unexpected answer {answer:?}"),
         }
     }
-    assert_eq!(entries.len(), 81);
+    assert_eq!(entries.len(), 78);
 }
 
 /// The version the contract's answers name. The TypeScript tests' fakes answer it; the
@@ -316,11 +326,7 @@ fn assert_ok(command: &str, expected: &Value, value: &Value) {
             serde_json::from_value::<ScriptConversion>(expected.clone()).unwrap(),
             "{command}"
         ),
-        "textures"
-        | "answer_textures"
-        | "download_textures"
-        | "cancel_textures_download"
-        | "choose_textures_file" => assert_eq!(
+        "textures" | "change_textures" => assert_eq!(
             serde_json::from_value::<TexturesStatus>(value.clone()).unwrap(),
             serde_json::from_value::<TexturesStatus>(expected.clone()).unwrap(),
             "{command}"

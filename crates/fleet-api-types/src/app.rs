@@ -428,8 +428,8 @@ pub struct ScriptConversion {
 }
 
 /// The textures of the person's own Minecraft, as the app has them on this PC
-/// (P18.9; ADR-0079): what each of the commands about them answers. Nothing in
-/// it says where a file is or was.
+/// (P18.9; ADR-0079): what `textures` and `change_textures` answer. Nothing in it
+/// says where a file is or was.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct TexturesStatus {
     /// The one Minecraft version whose client jar the app reads. The page's
@@ -440,6 +440,26 @@ pub struct TexturesStatus {
     pub download_bytes: u32,
     /// How things stand.
     pub now: TexturesState,
+}
+
+/// What the person wants done about the textures: the `change_textures`
+/// command's input, a word and nothing else. Each but `accept` and `decline`
+/// needs a yes that gave no textures, and does nothing otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TexturesChange {
+    /// Yes to the app's question: look for the jar at the launchers' known
+    /// places. Behind a failure it looks again.
+    Accept,
+    /// No: end a download, and remove what's kept.
+    Decline,
+    /// Download the jar from Mojang. Only ever on the person's click.
+    Download,
+    /// End the download. Everything is as it was before it.
+    CancelDownload,
+    /// Open Windows' dialog for the jar. Which file it was, the page never
+    /// learns.
+    ChooseFile,
 }
 
 /// How things stand with the textures. The live view draws with them only in
@@ -820,6 +840,23 @@ mod tests {
         assert!(long.unwrap_err().to_string().contains("states[1]"));
         let with_a_path = json!({ "states": [], "path": "x" });
         assert!(serde_json::from_value::<TexturePackRequest>(with_a_path).is_err());
+    }
+
+    #[test]
+    fn a_change_of_the_textures_is_one_of_five_words() {
+        for (word, change) in [
+            ("accept", TexturesChange::Accept),
+            ("decline", TexturesChange::Decline),
+            ("download", TexturesChange::Download),
+            ("cancel_download", TexturesChange::CancelDownload),
+            ("choose_file", TexturesChange::ChooseFile),
+        ] {
+            let read = serde_json::from_value::<TexturesChange>(json!(word)).unwrap();
+            assert_eq!(read, change);
+        }
+        for other in [json!("Accept"), json!(true), json!({ "choose_file": "x" })] {
+            assert!(serde_json::from_value::<TexturesChange>(other).is_err());
+        }
     }
 
     /// A number or a word in every place, and nothing that could hold a path,

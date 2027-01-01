@@ -394,6 +394,34 @@ async fn a_download_shows_its_progress_and_ends_when_its_told(#[case] decline: b
     server.ends().await;
 }
 
+/// Each of the page's words does its own thing and no other's.
+#[tokio::test]
+async fn every_change_the_page_asks_for_does_what_it_says() {
+    let mut pc = Pc::new();
+    let picked = pc.dir.path().join("picked.jar");
+    fs::write(&picked, &pc.jar).unwrap();
+    pc.picker = StandIn::picking(picked);
+    let (server, half) = halfway(&pc);
+    let textures = pc.started_with(server.source(PATIENT));
+
+    let accepted = textures.change(TexturesChange::Accept).await;
+    assert_eq!(accepted.now, failed(TexturesFailure::NotFound));
+    let (_, cancelled) = tokio::join!(textures.change(TexturesChange::Download), async {
+        let halfway = TexturesState::Downloading {
+            done_bytes: u32::try_from(half).unwrap(),
+        };
+        until(&textures, |now| now == halfway).await;
+        textures.change(TexturesChange::CancelDownload).await
+    });
+    assert_eq!(cancelled.now, failed(TexturesFailure::NotFound));
+    assert_eq!(pc.picker.asked(), 0);
+    let chosen = textures.change(TexturesChange::ChooseFile).await;
+    assert_eq!(chosen.now, TexturesState::Ready);
+    assert_eq!(pc.picker.asked(), 1);
+    let declined = textures.change(TexturesChange::Decline).await;
+    assert_eq!(declined.now, TexturesState::Declined);
+}
+
 #[tokio::test]
 async fn a_cancel_without_a_download_changes_nothing_and_isnt_kept_for_the_next() {
     let pc = Pc::new();
@@ -607,16 +635,16 @@ async fn work_runs_off_the_callers_thread_and_one_piece_at_a_time() {
     let pc = Pc::new();
     let textures = pc.started();
     let caller = std::thread::current().id();
-    let (begin, begun) = tokio::sync::oneshot::channel();
+    let (starts, has_started) = tokio::sync::oneshot::channel();
     let (go_on, may_go_on) = mpsc::channel::<()>();
 
     let work = textures.off_the_runtime(move || {
-        begin.send(()).unwrap();
+        starts.send(()).unwrap();
         let told = may_go_on.recv_timeout(PATIENT.whole).is_ok();
         (told, std::thread::current().id() != caller)
     });
     let (worked, ()) = tokio::join!(work, async {
-        begun.await.unwrap();
+        has_started.await.unwrap();
         // It's at work, and nothing else gets a turn.
         assert_eq!(textures.turn.available_permits(), 0);
         go_on.send(()).unwrap();

@@ -3,8 +3,8 @@ import type { TexturesState } from "./TexturesState";
 
 /**
  * The textures of the person's own Minecraft, as the app has them on this PC
- * (P18.9; ADR-0079): what each of the commands about them answers. Nothing in
- * it says where a file is or was.
+ * (P18.9; ADR-0079): what `textures` and `change_textures` answer. Nothing in it
+ * says where a file is or was.
  */
 export type TexturesStatus = { 
 /**

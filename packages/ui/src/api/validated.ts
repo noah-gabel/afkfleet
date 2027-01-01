@@ -210,11 +210,8 @@ export function validated(client: ApiClient): ApiClient {
     convertToScript: async (request) =>
       client.convertToScript(check(schemas.scriptConvertRequest, request)),
     textures: async () => client.textures(),
-    answerTextures: async (wanted) =>
-      client.answerTextures(check(schemas.texturesWanted, wanted, "wanted")),
-    downloadTextures: async () => client.downloadTextures(),
-    cancelTexturesDownload: async () => client.cancelTexturesDownload(),
-    chooseTexturesFile: async () => client.chooseTexturesFile(),
+    changeTextures: async (change) =>
+      client.changeTextures(check(schemas.texturesChange, change, "change")),
     texturePack: async (request) => client.texturePack(check(schemas.texturePackRequest, request)),
   };
 }

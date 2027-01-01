@@ -65,6 +65,7 @@ import type { SessionPage } from "@afkfleet/ui/generated/SessionPage";
 import type { SetupStepResponse } from "@afkfleet/ui/generated/SetupStepResponse";
 import type { StepUpRequest } from "@afkfleet/ui/generated/StepUpRequest";
 import type { TexturePackRequest } from "@afkfleet/ui/generated/TexturePackRequest";
+import type { TexturesChange } from "@afkfleet/ui/generated/TexturesChange";
 import type { TexturesStatus } from "@afkfleet/ui/generated/TexturesStatus";
 import type { UpdateCheck } from "@afkfleet/ui/generated/UpdateCheck";
 import type { UpdateModeRequest } from "@afkfleet/ui/generated/UpdateModeRequest";
@@ -412,20 +413,8 @@ export class TauriApiClient implements ApiClient {
     return this.#call("textures");
   }
 
-  answerTextures(wanted: boolean): Promise<TexturesStatus> {
-    return this.#call("answer_textures", { wanted });
-  }
-
-  downloadTextures(): Promise<TexturesStatus> {
-    return this.#call("download_textures");
-  }
-
-  cancelTexturesDownload(): Promise<TexturesStatus> {
-    return this.#call("cancel_textures_download");
-  }
-
-  chooseTexturesFile(): Promise<TexturesStatus> {
-    return this.#call("choose_textures_file");
+  changeTextures(change: TexturesChange): Promise<TexturesStatus> {
+    return this.#call("change_textures", { change });
   }
 
   // Tauri hands a command's raw answer over as an ArrayBuffer.

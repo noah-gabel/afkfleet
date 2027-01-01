@@ -80,10 +80,7 @@
     "allow-check-script",
     "allow-convert-to-script",
     "allow-textures",
-    "allow-answer-textures",
-    "allow-download-textures",
-    "allow-cancel-textures-download",
-    "allow-choose-textures-file",
+    "allow-change-textures",
     "allow-texture-pack"
   ]
 }

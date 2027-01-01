@@ -757,54 +757,15 @@
       }
     },
     {
-      "command": "answer_textures",
-      "method": "answerTextures",
-      "inputs": [true],
-      "args": { "wanted": true },
+      "command": "change_textures",
+      "method": "changeTextures",
+      "inputs": ["accept"],
+      "args": { "change": "accept" },
       "expect": {
         "ok": {
           "minecraft": "26.4.1",
           "download_bytes": 42629497,
           "now": { "state": "failed", "why": "not_found" }
-        }
-      }
-    },
-    {
-      "command": "download_textures",
-      "method": "downloadTextures",
-      "inputs": [],
-      "args": {},
-      "expect": {
-        "ok": {
-          "minecraft": "26.4.1",
-          "download_bytes": 42629497,
-          "now": { "state": "failed", "why": "unreachable" }
-        }
-      }
-    },
-    {
-      "command": "cancel_textures_download",
-      "method": "cancelTexturesDownload",
-      "inputs": [],
-      "args": {},
-      "expect": {
-        "ok": {
-          "minecraft": "26.4.1",
-          "download_bytes": 42629497,
-          "now": { "state": "failed", "why": "unreachable" }
-        }
-      }
-    },
-    {
-      "command": "choose_textures_file",
-      "method": "chooseTexturesFile",
-      "inputs": [],
-      "args": {},
-      "expect": {
-        "ok": {
-          "minecraft": "26.4.1",
-          "download_bytes": 42629497,
-          "now": { "state": "failed", "why": "unreachable" }
         }
       }
     },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ACTION_KINDS } from "../features/modes/modeForm";
 import type { FactsPart } from "../generated/FactsPart";
+import type { TexturesChange } from "../generated/TexturesChange";
 import type { TexturesStatus } from "../generated/TexturesStatus";
 import type { WatchBotRequest } from "../generated/WatchBotRequest";
 import type { WatchRequest } from "../generated/WatchRequest";
@@ -46,10 +47,7 @@ function client() {
     checkScript: ok,
     convertToScript: ok,
     textures: ok,
-    answerTextures: ok,
-    downloadTextures: ok,
-    cancelTexturesDownload: ok,
-    chooseTexturesFile: ok,
+    changeTextures: ok,
     texturePack: ok,
     serverProfile: ok,
     setServerProfile: ok,
@@ -244,25 +242,20 @@ type HoldsText<T> = string extends T
 type Never<T extends false> = T;
 
 describe("validated, the live view's textures (ADR-0079)", () => {
-  it("passes each call on, with nothing of a file or an address in it", async () => {
-    const { fake, api } = client();
+  it.each<TexturesChange>(["accept", "decline", "download", "cancel_download", "choose_file"])(
+    "passes the word %s on, and nothing of a file or an address with it",
+    async (change) => {
+      const { fake, api } = client();
 
-    await api.textures();
-    await api.answerTextures(true);
-    await api.answerTextures(false);
-    await api.downloadTextures();
-    await api.cancelTexturesDownload();
-    await api.chooseTexturesFile();
+      await api.textures();
+      await api.changeTextures(change);
 
-    expect(fake.calls).toEqual([
-      { method: "textures", args: [] },
-      { method: "answerTextures", args: [true] },
-      { method: "answerTextures", args: [false] },
-      { method: "downloadTextures", args: [] },
-      { method: "cancelTexturesDownload", args: [] },
-      { method: "chooseTexturesFile", args: [] },
-    ]);
-  });
+      expect(fake.calls).toEqual([
+        { method: "textures", args: [] },
+        { method: "changeTextures", args: [change] },
+      ]);
+    },
+  );
 
   it("answers with a type no path and no file's name fits in", () => {
     const status: Never<HoldsText<TexturesStatus>> = false;
@@ -272,12 +265,10 @@ describe("validated, the live view's textures (ADR-0079)", () => {
     expect([status, text]).toEqual([false, true]);
   });
 
-  it("refuses an answer that is neither yes nor no", async () => {
+  it("refuses any other word", async () => {
     const { fake, api } = client();
 
-    expect(await refusedFields(api.answerTextures("yes" as unknown as boolean))).toEqual([
-      "wanted",
-    ]);
+    expect(await refusedFields(api.changeTextures("Accept" as "accept"))).toEqual(["change"]);
     expect(fake.calls).toEqual([]);
   });
 

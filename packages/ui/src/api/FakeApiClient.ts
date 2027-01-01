@@ -63,6 +63,7 @@ import type { SessionPage } from "../generated/SessionPage";
 import type { SetupStepResponse } from "../generated/SetupStepResponse";
 import type { StepUpRequest } from "../generated/StepUpRequest";
 import type { TexturePackRequest } from "../generated/TexturePackRequest";
+import type { TexturesChange } from "../generated/TexturesChange";
 import type { TexturesStatus } from "../generated/TexturesStatus";
 import type { UpdateCheck } from "../generated/UpdateCheck";
 import type { UpdateModeRequest } from "../generated/UpdateModeRequest";
@@ -366,20 +367,8 @@ export class FakeApiClient implements ApiClient {
     return this.#handler("textures", [])();
   }
 
-  async answerTextures(wanted: boolean): Promise<TexturesStatus> {
-    return this.#handler("answerTextures", [wanted])(wanted);
-  }
-
-  async downloadTextures(): Promise<TexturesStatus> {
-    return this.#handler("downloadTextures", [])();
-  }
-
-  async cancelTexturesDownload(): Promise<TexturesStatus> {
-    return this.#handler("cancelTexturesDownload", [])();
-  }
-
-  async chooseTexturesFile(): Promise<TexturesStatus> {
-    return this.#handler("chooseTexturesFile", [])();
+  async changeTextures(change: TexturesChange): Promise<TexturesStatus> {
+    return this.#handler("changeTextures", [change])(change);
   }
 
   async texturePack(request: TexturePackRequest): Promise<ArrayBuffer> {

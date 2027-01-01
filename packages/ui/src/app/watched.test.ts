@@ -219,19 +219,13 @@ describe("watched", () => {
     };
     const { client, stores, events } = setup({
       textures: () => answered(status),
-      answerTextures: () => answered(status),
-      downloadTextures: () => answered(status),
-      cancelTexturesDownload: () => answered(status),
-      chooseTexturesFile: () => answered(status),
+      changeTextures: () => answered(status),
       texturePack: () => answered(new ArrayBuffer(80)),
     });
     const all = () =>
       Promise.allSettled([
         client.textures(),
-        client.answerTextures(true),
-        client.downloadTextures(),
-        client.cancelTexturesDownload(),
-        client.chooseTexturesFile(),
+        client.changeTextures("download"),
         client.texturePack({ states: ["minecraft:stone"] }),
       ]);
     stores.session.getState().signIn();
@@ -241,8 +235,8 @@ describe("watched", () => {
     answer = "no_session";
     const bad = await all();
 
-    expect(good.map((call) => call.status)).toEqual(Array(6).fill("fulfilled"));
-    expect(bad.map((call) => call.status)).toEqual(Array(6).fill("rejected"));
+    expect(good.map((call) => call.status)).toEqual(Array(3).fill("fulfilled"));
+    expect(bad.map((call) => call.status)).toEqual(Array(3).fill("rejected"));
     expect(stores.connection.getState().status).toBe("down");
     expect(events.recovered).not.toHaveBeenCalled();
     expect(events.sessionEnded).not.toHaveBeenCalled();

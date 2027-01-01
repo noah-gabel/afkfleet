@@ -472,8 +472,14 @@ export const scriptConvertRequest = z.strictObject({
   steps: modeSteps,
 });
 
-/** The person's answer about the live view's textures (ADR-0079). */
-export const texturesWanted = z.boolean();
+/** What the person wants done about the live view's textures (ADR-0079). */
+export const texturesChange = z.enum([
+  "accept",
+  "decline",
+  "download",
+  "cancel_download",
+  "choose_file",
+]);
 
 /** The block states a pack of textures is for, within the live view's own bounds (ADR-0079). */
 export const texturePackRequest = z.strictObject({

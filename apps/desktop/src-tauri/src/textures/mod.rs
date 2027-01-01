@@ -38,8 +38,8 @@ use std::sync::Arc;
 
 use fleet_api_types::BoundedText;
 use fleet_api_types::app::{
-    CommandError, CommandErrorCode, TexturePackRequest, TexturesFailure, TexturesState,
-    TexturesStatus,
+    CommandError, CommandErrorCode, TexturePackRequest, TexturesChange, TexturesFailure,
+    TexturesState, TexturesStatus,
 };
 use fleet_textures::{Assets, JarIdentity, MINECRAFT, Pack};
 use garde::Validate as _;
@@ -178,10 +178,23 @@ impl Textures {
         self.answer()
     }
 
-    /// The `answer_textures` command: the person's answer to the app's
-    /// question, at any time. A yes looks at the known places, again after a
-    /// failure. A no ends a download, and takes away what's kept.
-    pub async fn say(&self, wanted: bool) -> TexturesStatus {
+    /// The `change_textures` command: does what the person asked for, and
+    /// answers how things stand once it's done. One that doesn't fit the
+    /// state changes nothing.
+    pub async fn change(&self, change: TexturesChange) -> TexturesStatus {
+        match change {
+            TexturesChange::Accept => self.say(true).await,
+            TexturesChange::Decline => self.say(false).await,
+            TexturesChange::Download => self.download().await,
+            TexturesChange::CancelDownload => self.cancel_download().await,
+            TexturesChange::ChooseFile => self.choose_file().await,
+        }
+    }
+
+    /// The person's answer to the app's question, at any time. A yes looks at
+    /// the known places, again after a failure. A no ends a download, and
+    /// takes away what's kept.
+    async fn say(&self, wanted: bool) -> TexturesStatus {
         self.open().await;
         if wanted {
             let may = |now: &Phase| now.is_settled() && !matches!(now, Phase::Ready(_));
@@ -200,9 +213,9 @@ impl Textures {
         self.answer()
     }
 
-    /// The `download_textures` command: the jar from Mojang. Only after a yes
-    /// that gave none; otherwise it does nothing.
-    pub async fn download(&self) -> TexturesStatus {
+    /// The jar from Mojang. Only after a yes that gave none; otherwise it does
+    /// nothing.
+    async fn download(&self) -> TexturesStatus {
         self.open().await;
         let stop = Arc::new(Notify::new());
         let mut before = None;
@@ -259,9 +272,9 @@ impl Textures {
         self.source.fetch(size, progress).await
     }
 
-    /// The `cancel_textures_download` command: ends a download, and answers
-    /// once it ended. Everything is as it was before it.
-    pub async fn cancel_download(&self) -> TexturesStatus {
+    /// Ends a download, and answers once it ended. Everything is as it was
+    /// before it.
+    async fn cancel_download(&self) -> TexturesStatus {
         if self.stop_the_download() {
             self.until(Phase::is_settled).await;
         }
@@ -279,10 +292,10 @@ impl Textures {
         }
     }
 
-    /// The `choose_textures_file` command: the jar from a file the person
-    /// picks in a dialog of Windows'. Only after a yes that gave none, and
-    /// one dialog at a time; otherwise it does nothing.
-    pub async fn choose_file(&self) -> TexturesStatus {
+    /// The jar from a file the person picks in a dialog of Windows'. Only after
+    /// a yes that gave none, and one dialog at a time; otherwise it does
+    /// nothing.
+    async fn choose_file(&self) -> TexturesStatus {
         self.open().await;
         let failed = |now: &Phase| matches!(now, Phase::Failed(_));
         if !failed(&self.phase.borrow()) {
