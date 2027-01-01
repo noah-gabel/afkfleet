@@ -1,4 +1,4 @@
-// "What friends see", option A: every part of the job in one list, each opens in a window of its own, and the live
+// "What friends see": every part of the job in one list, each opens in a window of its own, and the live
 // preview stands beside.
 import { HashIcon, MessageSquareTextIcon } from "lucide-react";
 import { useState } from "react";
@@ -36,7 +36,7 @@ const TITLES: Readonly<Record<Part["is"], string>> = {
 };
 
 /** What a background task is called, ours or a made one. */
-export const taskName = (id: string): string =>
+const taskName = (id: string): string =>
   id === "payout"
     ? "Pay out"
     : id === "eat"
@@ -224,12 +224,7 @@ function PartSheet({
 }
 
 /** Takes a part away; one the script still reads asks first. */
-export function RemovePart({
-  made,
-  change,
-  part,
-  onGone,
-}: FormOf & { part: Part; onGone: () => void }) {
+function RemovePart({ made, change, part, onGone }: FormOf & { part: Part; onGone: () => void }) {
   const [asks, setAsks] = useState(false);
   if (!("key" in part) || (isTask(made) && (part.key === "every" || part.key === "at"))) {
     return null;
@@ -256,13 +251,7 @@ export function RemovePart({
 }
 
 /** Which of the ten controls. The spot is the job's own, with its basics. */
-export function KindSheet({
-  onPick,
-  onClose,
-}: {
-  onPick: (kind: Kind) => void;
-  onClose: () => void;
-}) {
+function KindSheet({ onPick, onClose }: { onPick: (kind: Kind) => void; onClose: () => void }) {
   return (
     <Sheet name="kind-sheet" title="What should somebody set?" onClose={onClose}>
       <ul className="flex flex-col gap-2">

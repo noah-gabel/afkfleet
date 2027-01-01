@@ -24,8 +24,6 @@ import { Does } from "./Does";
 import { problemsOf } from "./editor/check";
 import type { EditorHandle } from "./editor/Editor";
 import { Friends } from "./Friends";
-import { useMaking } from "./making";
-import { OnPage } from "./OnPage";
 import { wantsOf } from "./parts";
 import { Preview } from "./preview";
 import { ReadDoes, ReadFriends } from "./Reading";
@@ -35,6 +33,7 @@ import {
   draftId,
   dropDraft,
   goBack,
+  isOld,
   mayChange,
   remove,
   setDraft,
@@ -62,7 +61,6 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
   const { world } = useWorld();
   const { note } = useAppWindow();
   const { openScript, openPlace } = useShell();
-  const option = useMaking();
   const line = Number(/^line-(\d+)$/.exec(first ?? "")?.[1] ?? 0);
   const [room, setRoom] = useState<Room>(line > 0 ? "does" : first === "try" ? "try" : "friends");
   const [asks, setAsks] = useState<"save" | "remove" | "drop" | null>(null);
@@ -80,6 +78,7 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
   const bot = world.bots.find((each) => each.sharedBy === null && isHere(each)) ?? world.bots[0];
   const what = isTask(made) ? "background task" : "job";
   const may = mayChange(world, one);
+  const old = isOld(world, one);
   // The editor is there only once its room is.
   useEffect(() => {
     if (goTo !== null && room === "does") {
@@ -123,7 +122,9 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
                   ? "Changed, not saved"
                   : one.isShared
                     ? "Everybody can pick it"
-                    : "Only you can pick it"}
+                    : one.by === world.me
+                      ? "Only you can pick it"
+                      : `Only ${one.by} can pick it`}
             </StatusLine>
             {users.length === 0 ? null : (
               <span>
@@ -139,6 +140,12 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
             Make a copy
           </Button>
         )}
+        {old ? (
+          <Button variant="outline" onClick={() => setAsks("remove")}>
+            <Trash2Icon aria-hidden />
+            Delete it
+          </Button>
+        ) : null}
         <span className={cx("items-center gap-2", may ? "flex" : "hidden")}>
           <Menu
             name="maker-menu"
@@ -162,13 +169,18 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
               ...(one.isNew
                 ? []
                 : [item("copy", CopyIcon, "Make a copy", () => copy(draftId(id)))]),
-              ...(one.isNew || (one.isShared && users.some(({ sharedBy }) => sharedBy !== null))
+              ...(one.isNew ||
+              (one.isShared && users.some(({ sharedBy }) => (sharedBy ?? world.me) !== one.by))
                 ? []
                 : [
                     item(
                       "share",
                       UsersIcon,
-                      one.isShared ? "Only I can pick it" : "Share it with everybody",
+                      !one.isShared
+                        ? "Share it with everybody"
+                        : one.by === world.me
+                          ? "Only I can pick it"
+                          : `Only ${one.by} can pick it`,
                       () => share(id, !one.isShared),
                     ),
                   ]),
@@ -188,8 +200,9 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
       </div>
       {may ? null : (
         <p data-name="not-yours" className="surface-quiet p-3 text-muted-foreground">
-          Only {one.by} and the fleet's Owner can change it. You can read it, try it, and make a
-          copy of your own.
+          {old
+            ? `${one.by} made it before only Admins and the Owner made jobs, and ${one.by}'s bots keep it. To change it or give it to everybody, make a copy.`
+            : `Only ${one.by} and the fleet's Owner can change it. You can read it, try it, and make a copy of your own.`}
         </p>
       )}
       {one.clash === null ? null : (
@@ -229,7 +242,7 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
           onChange={setRoom}
         />
         {/* In a small window the preview has no room beside the form, so it's a press away. */}
-        {room === "friends" && option === "list" && may ? (
+        {room === "friends" && may ? (
           <Button
             data-name="see-it"
             variant="outline"
@@ -255,11 +268,7 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
       ) : !may && room === "does" ? (
         <ReadDoes made={made} />
       ) : room === "friends" ? (
-        option === "list" ? (
-          <Friends {...form} onNewTask={onNewTask} />
-        ) : (
-          <OnPage {...form} onNewTask={onNewTask} />
-        )
+        <Friends {...form} onNewTask={onNewTask} />
       ) : room === "does" ? (
         <Does
           {...form}

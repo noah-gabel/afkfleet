@@ -40,7 +40,7 @@ export const sampleOf = ({ text, gaps }: Says): string =>
   );
 
 /** Its row under "Change job". */
-export function InTheList({ made }: { made: Made }) {
+function InTheList({ made }: { made: Made }) {
   return (
     <div className="flex w-full items-center gap-3 surface-choice p-2.5 text-left">
       <PictureSlot item={made.picture} />
@@ -55,7 +55,7 @@ export function InTheList({ made }: { made: Made }) {
 }
 
 /** Its settings, as somebody fills them in. What's tried here is kept nowhere. */
-export function SettingUp({ made, bot }: { made: Made; bot: Bot }) {
+function SettingUp({ made, bot }: { made: Made; bot: Bot }) {
   const [values, setValues] = useState<Values>({});
   const id = draftId(made.id);
   return made.settings.length === 0 ? (
@@ -74,7 +74,7 @@ export function SettingUp({ made, bot }: { made: Made; bot: Bot }) {
 }
 
 /** What stands in its card on a bot's page; `Says` and `Numbers` can be drawn by somebody else. */
-export function JobCardView({
+function JobCardView({
   made,
   bot,
   says,
@@ -112,7 +112,7 @@ export function JobCardView({
 }
 
 const nothing = () => {};
-export function TasksView({ made }: { made: Made }) {
+function TasksView({ made }: { made: Made }) {
   return (
     <div className="flex flex-col gap-1 surface-card pad-card">
       <span className="type-section">Background tasks</span>
@@ -129,7 +129,7 @@ export function TasksView({ made }: { made: Made }) {
 }
 const nameOf = (id: string) => taskInfo(id as JobDeclaration["tasks"][number]).name;
 
-export function ActionsView({ made }: { made: Made }) {
+function ActionsView({ made }: { made: Made }) {
   return (
     <div className="flex flex-col gap-2 surface-card pad-card">
       <span className="type-section">Quick actions</span>

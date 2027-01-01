@@ -116,10 +116,12 @@ export function SaveSheet({
   const { world } = useWorld();
   const { refusesNext, held } = useShelf();
   const isHeld = held === one.now.id;
+  const isMine = one.by === world.me;
   const [refused, setRefused] = useState<number | null>(null);
   const after = one.draft ?? one.now;
   const before = one.isNew ? null : one.now;
   const users = usersOf(world, one.now.id);
+  const others = users.filter(({ sharedBy }) => (sharedBy ?? world.me) !== one.by);
   const changes = before === null ? [] : changesOf(before, after, users);
   const sends = newMessages(before, after);
   const isTried = one.tried?.of === JSON.stringify(after) && one.tried.isGood;
@@ -263,15 +265,17 @@ export function SaveSheet({
       <Part title={`Who can pick this ${what}?`}>
         <div className="flex flex-col gap-2">
           <ChoiceCard
-            title="Only you"
+            title={isMine ? "Only you" : `Only ${one.by}`}
             about={
-              one.isShared && users.some(({ sharedBy }) => sharedBy !== null)
-                ? `Not possible: ${together(users.filter(({ sharedBy }) => sharedBy !== null).map(({ name }) => name))} has it.`
-                : "For your own bots."
+              one.isShared && others.length > 0
+                ? `Not possible: ${together(others.map(({ name }) => name))} ${others.length === 1 ? "has" : "have"} it.`
+                : isMine
+                  ? "For your own bots."
+                  : `For ${one.by}'s own bots.`
             }
             chosen={!shared}
             onChoose={() => {
-              if (users.every(({ sharedBy }) => sharedBy === null)) {
+              if (others.length === 0) {
                 setShared(false);
               }
             }}

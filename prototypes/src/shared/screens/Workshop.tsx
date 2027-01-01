@@ -7,7 +7,7 @@ import { FaultLookup } from "../../d3/a/Fault";
 import { PictureSlot } from "../../d3/a/JobSlot";
 import { Maker } from "../../d10/Maker";
 import { emptyJob } from "../../d10/ours";
-import { begin, type From, pickable, setDraft, usersOf, useShelf } from "../../d10/shelf";
+import { begin, type From, maySee, pickable, setDraft, usersOf, useShelf } from "../../d10/shelf";
 import { isTask, type Shelved } from "../../d10/types";
 import { plural } from "../format";
 import { Help } from "../Help";
@@ -26,7 +26,7 @@ function Shelf() {
   const { world } = useWorld();
   const { items } = useShelf();
   const [open, setOpen] = useState<"job" | "task" | "fault" | null>(null);
-  const seen = items.filter((one) => one.isShared || one.by === world.me);
+  const seen = items.filter((one) => maySee(world, one));
   const jobs = seen.filter(({ now }) => !isTask(now));
   const tasks = seen.filter(({ now }) => isTask(now));
   return (
@@ -116,7 +116,9 @@ function List({ all }: { all: readonly Shelved[] }) {
                     ? "Changed"
                     : isShared
                       ? "Shared"
-                      : "Only you"}
+                      : by === world.me
+                        ? "Only you"
+                        : `Only ${by}`}
               </StatusLine>
               <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             </button>

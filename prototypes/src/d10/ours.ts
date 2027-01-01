@@ -589,6 +589,24 @@ export const FIRST: readonly Shelved[] = [
     },
     { isShared: false, saved: "last week" },
   ),
+  // kim, a Member, made it before only Admins and the Owner made jobs.
+  shelved(
+    {
+      ...plain,
+      id: "job:look-around",
+      name: "Look around",
+      line: "Stays online, and looks around now and then.",
+      picture: "Torch",
+      does: "steps",
+      script: EMPTY_SCRIPT,
+      steps: {
+        join: [],
+        online: [step(1, "look-around", { every: 60, more: 60 })],
+        respawn: [],
+      },
+    },
+    { by: "kim", isShared: false, saved: "last week" },
+  ),
   shelved(
     {
       ...plain,

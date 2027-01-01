@@ -2,7 +2,7 @@
 
 One clickable app that shows what the design track decided, screen by screen, so that it can be tried before it's built. **Nothing here ships:** no part of the app imports this folder, all data is made up and in memory, and nothing is asked of any network.
 
-What was decided, and why, is in [docs/design/decisions.md](../docs/design/decisions.md). Where the prototype and that file disagree, the file is right. Only D10, making a job, still has two options, which the bar's "Making a job" changes between while the Owner looks. The options that weren't chosen elsewhere are out of the prototype; the topics' documents describe them, and git has them as they were (before 2027-01-01).
+What was decided, and why, is in [docs/design/decisions.md](../docs/design/decisions.md). Where the prototype and that file disagree, the file is right. The options that weren't chosen are out of the prototype; the topics' documents describe them, and git has them as they were (before 2027-01-01).
 
 ## Run it
 It's a pnpm project of its own, outside the root workspace. In this folder:
@@ -38,7 +38,7 @@ What's outside the app's window isn't part of it.
 - **The tuning panel** has speed, spring, spacing and colours, with **Copy settings** (T-2).
 - **Names:** with it on, a click on a part of the app copies that part's name, to talk about it.
 
-The choices are kept in the address behind the `#`, so a link keeps them: `who` (`new`, `user`, `admin`), `role`, `right`, `w` (`800`, `1100`, `fill`), `t` (`light`, `dark`), `time` (`real`, `fast`), `data` (`here`, `loading`, `failed`), `pc`, `draws`, `room` (`job`, `inventory`, `chat`, `view`), `make` (`list`, `page`: D10's two options), `task` (`1` to `5`), `tune`, `tools`, `panel` and `names`. For example `#who=admin&w=800&t=light`. `src/frame/choices.ts` has every value.
+The choices are kept in the address behind the `#`, so a link keeps them: `who` (`new`, `user`, `admin`), `role`, `right`, `w` (`800`, `1100`, `fill`), `t` (`light`, `dark`), `time` (`real`, `fast`), `data` (`here`, `loading`, `failed`), `pc`, `draws`, `room` (`job`, `inventory`, `chat`, `view`), `task` (`1` to `5`), `tune`, `tools`, `panel` and `names`. For example `#who=admin&w=800&t=light`. `src/frame/choices.ts` has every value.
 
 ## What's pretended
 - **The people:** alex is the Owner, sam an Admin, kim a Member, robin new. kim sees BerryBot, which is alex's, and Miner_2, which is sam's. In the Owner's view some of kim's bots are alex's, so that both have enough to look at.
@@ -52,7 +52,7 @@ The scripts open the built file in the installed Edge and borrow Playwright from
 
 | Script | What it does |
 |---|---|
-| `node scripts/pictures.mjs <800\|1100\|wide> <light\|dark> [screen…] [--friends] [--sheet]` | Opens each of the 55 screens, fails on one that doesn't open or an error on the page, and takes a picture into `target/shots/`. About 20 seconds |
+| `node scripts/pictures.mjs <800\|1100\|wide> <light\|dark> [screen…] [--friends] [--sheet]` | Opens each of the 53 screens, fails on one that doesn't open or an error on the page, and takes a picture into `target/shots/`. About 20 seconds |
 | `node scripts/walk.mjs "who=user&w=1100" <step>…` | Goes through the app step by step; its head says what a step can be |
 | `node scripts/sheet.mjs <folder> <out> [picture…]` | Lays pictures beside each other |
 | `node scripts/check-schedule.mjs` | The schedule's rules on the days the clocks change, in several time zones |

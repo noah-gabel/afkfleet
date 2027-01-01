@@ -8,10 +8,6 @@ export type Part =
   | { is: "basics" }
   | { is: "setting" | "action" | "says" | "counts"; key: string }
   | { is: "tasks" };
-export const isSamePart = (one: Part | null, other: Part): boolean =>
-  one !== null &&
-  one.is === other.is &&
-  ("key" in one ? one.key : null) === ("key" in other ? other.key : null);
 
 /** The settings beside the spot, which belongs to the basics. */
 export const settingsIn = (made: Made): readonly Control[] =>

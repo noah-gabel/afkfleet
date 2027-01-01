@@ -115,14 +115,6 @@ const WALKS = {
       ["job-empty", press("nav-workshop"), press("new-job"), button("With a script")],
     ],
   },
-  makerOnPage: {
-    who: "admin",
-    more: { make: "page" },
-    steps: [
-      ["page-friends", press("nav-workshop"), press("script-row")],
-      ["page-part", press("page-part", 1)],
-    ],
-  },
   // What goes wrong, and what the app says then.
   trouble: {
     who: "user",

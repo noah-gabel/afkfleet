@@ -1,5 +1,4 @@
-// The form of one part of a job: a setting, a quick action, a sentence or a number. Both options use it: one in a
-// window of its own, the other beside the page that's being built.
+// The form of one part of a job: a setting, a quick action, a sentence or a number. It opens in a window of its own.
 import { CheckIcon, CopyIcon, MinusCircleIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { ControlField } from "../d3/a/Controls";

@@ -119,9 +119,18 @@ export const usersOf = (world: World, id: string): readonly Bot[] =>
     return own !== undefined && (own.job === id || own.made[id]?.on === true);
   });
 
+/** A Member's own list of steps, from before only Admins and the Owner made jobs. It stays with the Member's bots as
+ *  it is, and an admin makes a job of it with a copy. */
+export const isOld = ({ people }: World, { by }: Shelved): boolean =>
+  people.find(({ name }) => name === by)?.role === "Member";
+
+/** What stands in the Workshop for whoever looks: what's shared, their own, and what Members made before. */
+export const maySee = (world: World, one: Shelved): boolean =>
+  one.isShared || one.by === world.me || world.setup?.role === "Owner" || isOld(world, one);
+
 /** Who changes a job: whoever made it, and the Owner, who changes them all. Everybody else copies it. */
-export const mayChange = ({ me, setup }: World, { by, isNew }: Shelved): boolean =>
-  isNew || by === me || setup?.role === "Owner";
+export const mayChange = (world: World, one: Shelved): boolean =>
+  one.isNew || one.by === world.me || (world.setup?.role === "Owner" && !isOld(world, one));
 
 // What its author does.
 
