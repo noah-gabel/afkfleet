@@ -137,7 +137,7 @@ enum Issued {
 }
 
 impl Issued {
-    /// What the metrics count it as, and its log line's `kind`.
+    /// What the metrics count it as.
     const fn kind(self) -> GrantKind {
         match self {
             Self::Online(_) => GrantKind::Online,
@@ -320,15 +320,24 @@ impl SessionGrants for SessionGrantService {
     async fn grant(&self, stream: GrantStream, request: GrantRequest) {
         match self.issue(stream, request).await {
             Ok(issued) => {
-                let kind = issued.kind();
-                self.metrics.session_granted(kind, request.fresh);
+                self.metrics.session_granted(issued.kind(), request.fresh);
                 match issued {
-                    Issued::Online(expires_at) | Issued::Bedrock(expires_at) => info!(
+                    Issued::Online(expires_at) => info!(
                         request_id = %stream.request,
                         agent_id = %stream.agent,
                         bot_id = %request.bot,
                         session_request = request.number.get(),
-                        kind = kind.label(),
+                        kind = "online",
+                        fresh = request.fresh,
+                        expires_at = %expires_at,
+                        "a session was granted"
+                    ),
+                    Issued::Bedrock(expires_at) => info!(
+                        request_id = %stream.request,
+                        agent_id = %stream.agent,
+                        bot_id = %request.bot,
+                        session_request = request.number.get(),
+                        kind = "bedrock",
                         fresh = request.fresh,
                         expires_at = %expires_at,
                         "a session was granted"
@@ -338,7 +347,7 @@ impl SessionGrants for SessionGrantService {
                         agent_id = %stream.agent,
                         bot_id = %request.bot,
                         session_request = request.number.get(),
-                        kind = kind.label(),
+                        kind = "offline",
                         fresh = request.fresh,
                         "a session was granted"
                     ),
