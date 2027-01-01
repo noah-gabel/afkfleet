@@ -1,16 +1,23 @@
-//! [`SessionTokenError`]: why no Minecraft session was handed out, and
-//! [`WaitBoundError`].
+//! [`SessionTokenError`]: why no Minecraft session and no Bedrock login was
+//! handed out, and [`WaitBoundError`].
 
 use chrono::{DateTime, Utc};
 use fleet_core::account::AccountStatus;
 use fleet_core::audit::AuditError;
 
+use crate::ports::bedrock_auth::{
+    BedrockSessionFailure, KeyError, LoginTokenError, MultiplayerError,
+};
+use crate::ports::bedrock_record::RecordRule;
 use crate::ports::msauth::{Failure, TokenError};
 use crate::ports::store::StoreError;
 use crate::ports::vault::VaultError;
 
 /// Why [`SessionTokenService::session`](super::SessionTokenService::session)
-/// handed out nothing. No variant carries a token, a name or a UUID.
+/// or
+/// [`SessionTokenService::bedrock_login`](super::SessionTokenService::bedrock_login)
+/// handed out nothing. No variant carries a token, a name, a UUID or an Xbox
+/// ID.
 #[derive(Debug, thiserror::Error)]
 pub enum SessionTokenError {
     /// No account has this ID.
@@ -23,6 +30,9 @@ pub enum SessionTokenError {
     /// own (ADR-0072).
     #[error("a Bedrock account has no Java session")]
     Bedrock,
+    /// A Java account has no Bedrock login.
+    #[error("a Java account has no Bedrock login")]
+    Java,
     /// The account isn't active: it waits for approval, or must be linked
     /// again. Also the answer when this request just changed its status.
     #[error("the account is {status}, not active")]
@@ -43,6 +53,19 @@ pub enum SessionTokenError {
     /// The call to Microsoft failed.
     #[error(transparent)]
     Microsoft(Failure),
+    /// No Bedrock session could be started, for a reason that isn't the
+    /// account's.
+    #[error(transparent)]
+    BedrockSession(BedrockSessionFailure),
+    /// No multiplayer token could be had.
+    #[error("no multiplayer token: {0}")]
+    BedrockToken(MultiplayerError),
+    /// The multiplayer token makes no login.
+    #[error(transparent)]
+    BedrockLogin(LoginTokenError),
+    /// No key pair could be made for the login.
+    #[error("no key pair for the login: {0}")]
+    LoginKey(KeyError),
     /// Another request for this account still runs past the wait bound.
     #[error("another request for this account is still running")]
     InFlight,
@@ -66,6 +89,9 @@ pub enum SessionTokenError {
     /// The stored refresh token opened, but isn't a valid token.
     #[error("the account's stored refresh token isn't a valid token")]
     StoredToken(#[source] TokenError),
+    /// The Bedrock account's stored sign-in opened, but can't be read.
+    #[error("the account's stored sign-in can't be read: {0}")]
+    StoredSignIn(RecordRule),
     /// The new refresh token couldn't be sealed; it's kept in memory.
     #[error("the new refresh token can't be sealed")]
     Seal(#[source] VaultError),
@@ -86,6 +112,10 @@ impl SessionTokenError {
         match self {
             Self::BackingOff { .. }
             | Self::Microsoft(_)
+            | Self::BedrockSession(_)
+            | Self::BedrockToken(_)
+            | Self::BedrockLogin(_)
+            | Self::LoginKey(_)
             | Self::InFlight
             | Self::TimedOut
             | Self::ChangedMeanwhile
@@ -96,10 +126,12 @@ impl SessionTokenError {
             Self::NotFound
             | Self::Offline
             | Self::Bedrock
+            | Self::Java
             | Self::NotActive { .. }
             | Self::OwnerDisabled
             | Self::Envelope(_)
             | Self::StoredToken(_)
+            | Self::StoredSignIn(_)
             | Self::Store(StoreError::Corrupt { .. } | StoreError::Unstorable { .. })
             | Self::Audit(_) => false,
         }
@@ -108,13 +140,14 @@ impl SessionTokenError {
 
 impl SessionTokenError {
     /// Whether it refuses the account itself: it's missing, offline, plays
-    /// Bedrock, isn't active or its owner is disabled.
+    /// the other edition, isn't active or its owner is disabled.
     pub(super) const fn refuses_the_account(&self) -> bool {
         matches!(
             self,
             Self::NotFound
                 | Self::Offline
                 | Self::Bedrock
+                | Self::Java
                 | Self::NotActive { .. }
                 | Self::OwnerDisabled
         )
@@ -131,6 +164,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::ports::bedrock_auth::BedrockSessionError;
     use crate::ports::msauth::{Endpoint, Rule};
 
     fn at() -> DateTime<Utc> {
@@ -145,6 +179,14 @@ mod tests {
         endpoint: Endpoint::Refresh,
         rule: Rule::NotJson,
     }))]
+    #[case::bedrock_session(SessionTokenError::BedrockSession(BedrockSessionFailure {
+        endpoint: Endpoint::PlayFabLogin,
+        error: BedrockSessionError::Failed(Failure::RateLimited),
+        new_player: None,
+    }))]
+    #[case::bedrock_token(SessionTokenError::BedrockToken(MultiplayerError::SessionRefused))]
+    #[case::bedrock_login(SessionTokenError::BedrockLogin(LoginTokenError::OtherKey))]
+    #[case::login_key(SessionTokenError::LoginKey(KeyError::NoNumber))]
     #[case::in_flight(SessionTokenError::InFlight)]
     #[case::timed_out(SessionTokenError::TimedOut)]
     #[case::changed_meanwhile(SessionTokenError::ChangedMeanwhile)]
@@ -161,11 +203,13 @@ mod tests {
     #[case::not_found(SessionTokenError::NotFound)]
     #[case::offline(SessionTokenError::Offline)]
     #[case::bedrock(SessionTokenError::Bedrock)]
+    #[case::java(SessionTokenError::Java)]
     #[case::pending(SessionTokenError::NotActive { status: AccountStatus::Pending })]
     #[case::reauth(SessionTokenError::NotActive { status: AccountStatus::ReauthRequired })]
     #[case::owner_disabled(SessionTokenError::OwnerDisabled)]
     #[case::envelope(SessionTokenError::Envelope(VaultError::Malformed))]
     #[case::stored_token(SessionTokenError::StoredToken(TokenError::Length))]
+    #[case::stored_sign_in(SessionTokenError::StoredSignIn(RecordRule::Form))]
     #[case::corrupt(SessionTokenError::Store(StoreError::Corrupt {
         table: "mc_accounts",
         column: "status",

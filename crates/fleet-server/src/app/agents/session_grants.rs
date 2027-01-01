@@ -18,7 +18,11 @@
 //!    assigned, so a request whose bot was released or taken over by a
 //!    later stream while it waited never reaches the token service.
 //! 2. **The session:** an online account's from [`MinecraftSessions`] with
-//!    the request's `fresh`; an offline account's grant is its name.
+//!    the request's `fresh`; an offline account's grant is its name. A
+//!    Bedrock account's is a login for this one connection, also from there
+//!    (ADR-0072), and only for a stream that said it has a translator: no
+//!    other agent can use one, and each costs a request to Minecraft's
+//!    service.
 //! 3. **At the moment of issue, fenced:** inside a write transaction that
 //!    writes nothing (`BEGIN IMMEDIATE` holds every other writer off, the
 //!    host's disable included), the pre-check again and the same account;
@@ -56,7 +60,7 @@ use chrono::{DateTime, Utc};
 use fleet_core::agent::{CertificateFacts, ConnectRefusal, admit};
 use fleet_core::bot::BotAccount;
 use fleet_core::id::BotId;
-use fleet_core::mc::SessionCredentials;
+use fleet_core::mc::{GrantedSession, SessionCredentials};
 use fleet_core::placement::{PlacePolicy, Unplaced};
 use fleet_core::system::Clock;
 use secrecy::SecretString;
@@ -64,6 +68,7 @@ use tracing::{Level, debug, error, info, warn};
 
 use crate::app::session_tokens::{MinecraftSessions, SessionTokenError};
 use crate::metrics::{GrantKind, ServerMetrics, SessionDenial};
+use crate::ports::bedrock_auth::BedrockSessionError;
 use crate::ports::bots::BotRecord;
 use crate::ports::live_agents::{AnswerRefused, LiveAgents, SessionAnswer, SessionOutcome};
 use crate::ports::msauth::MinecraftSession;
@@ -99,6 +104,9 @@ enum Refusal {
     AccountChanged,
     /// The stream doesn't hold the bot assigned any more.
     NotHeld,
+    /// The bot plays Bedrock, and the stream's agent said no translator: the
+    /// reconciler takes the bot from it.
+    NoTranslator,
 }
 
 /// Why a request got no grant.
@@ -110,9 +118,8 @@ enum Denial {
     Store(StoreError),
     /// The session-token service's refusal.
     Tokens(SessionTokenError),
-    /// The grant couldn't be written for the wire, or this version writes
-    /// none for the account: a Bedrock one, whose login nothing makes yet
-    /// (ADR-0067).
+    /// The grant couldn't be written for the wire, or the stream's agent
+    /// couldn't read it.
     Unsendable,
     /// The stream that asked ended: nobody is left to answer.
     Undelivered,
@@ -125,6 +132,19 @@ enum Issued {
     Online(DateTime<Utc>),
     /// An offline account's name.
     Offline,
+    /// A Bedrock account's login, whose token ends then.
+    Bedrock(DateTime<Utc>),
+}
+
+impl Issued {
+    /// What the metrics count it as, and its log line's `kind`.
+    const fn kind(self) -> GrantKind {
+        match self {
+            Self::Online(_) => GrantKind::Online,
+            Self::Offline => GrantKind::Offline,
+            Self::Bedrock(_) => GrantKind::Bedrock,
+        }
+    }
 }
 
 impl SessionGrantService {
@@ -171,13 +191,13 @@ impl SessionGrantService {
         {
             return Err(Denial::Refused(Refusal::NotHeld));
         }
-        let (credentials, issued) = match &record.account {
-            BotAccount::Offline(name) => (
-                SessionCredentials::Offline {
+        let (session, issued) = match &record.account {
+            BotAccount::Offline(name) => {
+                let offline = SessionCredentials::Offline {
                     username: name.clone(),
-                },
-                Issued::Offline,
-            ),
+                };
+                (GrantedSession::from(offline), Issued::Offline)
+            }
             BotAccount::Online(account) => {
                 let session = self
                     .tokens
@@ -185,16 +205,29 @@ impl SessionGrantService {
                     .await
                     .map_err(Denial::Tokens)?;
                 let expires_at = session.expires_at;
-                (online(session), Issued::Online(expires_at))
+                (online(session).into(), Issued::Online(expires_at))
             }
-            // The server can't sign it in yet (ADR-0074). Its bot must never
-            // get a Java session, so it gets none.
-            BotAccount::Bedrock(_) => return Err(Denial::Unsendable),
+            BotAccount::Bedrock(account) => {
+                if !self
+                    .live
+                    .live(stream.agent)
+                    .is_some_and(|live| live.runs.translator)
+                {
+                    return Err(Denial::Refused(Refusal::NoTranslator));
+                }
+                let login = self
+                    .tokens
+                    .bedrock_login(*account, request.fresh)
+                    .await
+                    .map_err(Denial::Tokens)?;
+                let expires_at = login.expires_at;
+                (GrantedSession::Bedrock(login), Issued::Bedrock(expires_at))
+            }
         };
         let answer = SessionAnswer {
             number: request.number,
             bot: request.bot,
-            outcome: SessionOutcome::Grant(credentials.into()),
+            outcome: SessionOutcome::Grant(session),
         };
         // At the moment of issue (S59): while this transaction holds the
         // write lock, nothing commits, the host's disable included, so what
@@ -286,32 +319,30 @@ impl SessionGrantService {
 impl SessionGrants for SessionGrantService {
     async fn grant(&self, stream: GrantStream, request: GrantRequest) {
         match self.issue(stream, request).await {
-            Ok(Issued::Online(expires_at)) => {
-                self.metrics
-                    .session_granted(GrantKind::Online, request.fresh);
-                info!(
-                    request_id = %stream.request,
-                    agent_id = %stream.agent,
-                    bot_id = %request.bot,
-                    session_request = request.number.get(),
-                    kind = "online",
-                    fresh = request.fresh,
-                    expires_at = %expires_at,
-                    "a session was granted"
-                );
-            }
-            Ok(Issued::Offline) => {
-                self.metrics
-                    .session_granted(GrantKind::Offline, request.fresh);
-                info!(
-                    request_id = %stream.request,
-                    agent_id = %stream.agent,
-                    bot_id = %request.bot,
-                    session_request = request.number.get(),
-                    kind = "offline",
-                    fresh = request.fresh,
-                    "a session was granted"
-                );
+            Ok(issued) => {
+                let kind = issued.kind();
+                self.metrics.session_granted(kind, request.fresh);
+                match issued {
+                    Issued::Online(expires_at) | Issued::Bedrock(expires_at) => info!(
+                        request_id = %stream.request,
+                        agent_id = %stream.agent,
+                        bot_id = %request.bot,
+                        session_request = request.number.get(),
+                        kind = kind.label(),
+                        fresh = request.fresh,
+                        expires_at = %expires_at,
+                        "a session was granted"
+                    ),
+                    Issued::Offline => info!(
+                        request_id = %stream.request,
+                        agent_id = %stream.agent,
+                        bot_id = %request.bot,
+                        session_request = request.number.get(),
+                        kind = kind.label(),
+                        fresh = request.fresh,
+                        "a session was granted"
+                    ),
+                }
             }
             Err(Denial::Undelivered) => debug!(
                 request_id = %stream.request,
@@ -343,6 +374,7 @@ const fn counted(denial: &Denial) -> Option<SessionDenial> {
         Denial::Refused(Refusal::Unplaced(why)) => SessionDenial::Unplaced(*why),
         Denial::Refused(Refusal::AccountChanged) => SessionDenial::AccountChanged,
         Denial::Refused(Refusal::NotHeld) => SessionDenial::NotHeld,
+        Denial::Refused(Refusal::NoTranslator) => SessionDenial::NoTranslator,
         Denial::Store(_) => SessionDenial::Store,
         Denial::Tokens(_) => SessionDenial::SessionToken,
         Denial::Unsendable => SessionDenial::Unsendable,
@@ -390,6 +422,8 @@ const fn level(denial: &Denial) -> Level {
         Denial::Store(StoreError::Busy | StoreError::Backend(_))
         | Denial::Tokens(
             SessionTokenError::Microsoft(_)
+            | SessionTokenError::BedrockToken(_)
+            | SessionTokenError::BedrockLogin(_)
             | SessionTokenError::TimedOut
             | SessionTokenError::Seal(_)
             | SessionTokenError::Store(StoreError::Busy | StoreError::Backend(_)),
@@ -400,15 +434,28 @@ const fn level(denial: &Denial) -> Level {
             | SessionTokenError::NotActive { .. }
             | SessionTokenError::OwnerDisabled
             | SessionTokenError::Envelope(_)
-            | SessionTokenError::StoredToken(_),
+            | SessionTokenError::StoredToken(_)
+            | SessionTokenError::StoredSignIn(_),
         ) => Level::INFO,
+        // A key that can't be made or used is this machine's fault, and no
+        // later request mends it.
+        Denial::Tokens(SessionTokenError::BedrockSession(failure)) => match failure.error {
+            BedrockSessionError::Key(_) => Level::ERROR,
+            BedrockSessionError::Xbox(_)
+            | BedrockSessionError::NoPlayer
+            | BedrockSessionError::Banned
+            | BedrockSessionError::Deleted
+            | BedrockSessionError::Failed(_) => Level::WARN,
+        },
         Denial::Store(StoreError::Corrupt { .. } | StoreError::Unstorable { .. })
         | Denial::Unsendable
         | Denial::Tokens(
             SessionTokenError::Store(StoreError::Corrupt { .. } | StoreError::Unstorable { .. })
             | SessionTokenError::Audit(_)
-            // Asked for a bot of another account than its row's.
-            | SessionTokenError::Bedrock,
+            | SessionTokenError::LoginKey(_)
+            // Asked for what the account's edition doesn't play with.
+            | SessionTokenError::Bedrock
+            | SessionTokenError::Java,
         ) => Level::ERROR,
     }
 }
@@ -423,6 +470,7 @@ const fn reason(denial: &Denial) -> &'static str {
         Denial::Refused(Refusal::Unplaced(why)) => why.as_str(),
         Denial::Refused(Refusal::AccountChanged) => "account_changed",
         Denial::Refused(Refusal::NotHeld) => "not_held",
+        Denial::Refused(Refusal::NoTranslator) => "no_translator",
         Denial::Store(_) => "store",
         Denial::Tokens(_) => "session_token",
         Denial::Unsendable => "unsendable",
@@ -468,6 +516,10 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::ports::bedrock_auth::{
+        BedrockSessionFailure, KeyError, LoginTokenError, MultiplayerError,
+    };
+    use crate::ports::bedrock_record::RecordRule;
     use crate::ports::msauth::{Endpoint, Failure, Rule, TokenError};
     use crate::ports::vault::VaultError;
 
@@ -477,6 +529,14 @@ mod tests {
             column: "desired_state",
             rowid: 1,
         }
+    }
+
+    fn bedrock_session(error: BedrockSessionError) -> SessionTokenError {
+        SessionTokenError::BedrockSession(BedrockSessionFailure {
+            endpoint: Endpoint::BedrockSession,
+            error,
+            new_player: None,
+        })
     }
 
     #[rstest]
@@ -502,6 +562,30 @@ mod tests {
     #[case::reauth(SessionTokenError::NotActive { status: AccountStatus::ReauthRequired }, false, Level::INFO)]
     #[case::envelope(SessionTokenError::Envelope(VaultError::Malformed), false, Level::INFO)]
     #[case::stored_token(SessionTokenError::StoredToken(TokenError::Length), false, Level::INFO)]
+    #[case::stored_sign_in(SessionTokenError::StoredSignIn(RecordRule::Form), false, Level::INFO)]
+    #[case::bedrock_session(
+        bedrock_session(BedrockSessionError::Failed(Failure::TimedOut)),
+        true,
+        Level::WARN
+    )]
+    #[case::device_key(
+        bedrock_session(BedrockSessionError::Key(KeyError::Refused)),
+        true,
+        Level::ERROR
+    )]
+    #[case::bedrock_token(
+        SessionTokenError::BedrockToken(MultiplayerError::SessionRefused),
+        true,
+        Level::WARN
+    )]
+    #[case::bedrock_login(
+        SessionTokenError::BedrockLogin(LoginTokenError::OtherKey),
+        true,
+        Level::WARN
+    )]
+    #[case::login_key(SessionTokenError::LoginKey(KeyError::NoNumber), true, Level::ERROR)]
+    #[case::a_bedrock_account_asked_for_javas(SessionTokenError::Bedrock, false, Level::ERROR)]
+    #[case::a_java_account_asked_for_bedrocks(SessionTokenError::Java, false, Level::ERROR)]
     #[case::corrupt(SessionTokenError::Store(corrupt()), false, Level::ERROR)]
     #[case::unstorable(
         SessionTokenError::Store(StoreError::Unstorable { table: "mc_accounts", column: "mc_name" }),
@@ -559,6 +643,7 @@ mod tests {
     #[case::refused(Denial::Refused(Refusal::Unplaced(Unplaced::Refused)), Level::DEBUG)]
     #[case::account_changed(Denial::Refused(Refusal::AccountChanged), Level::DEBUG)]
     #[case::not_held(Denial::Refused(Refusal::NotHeld), Level::DEBUG)]
+    #[case::no_translator(Denial::Refused(Refusal::NoTranslator), Level::DEBUG)]
     #[case::busy(Denial::Store(StoreError::Busy), Level::WARN)]
     #[case::backend(Denial::Store(StoreError::Backend("x".into())), Level::WARN)]
     #[case::corrupt(Denial::Store(corrupt()), Level::ERROR)]
@@ -580,6 +665,7 @@ mod tests {
     #[case::pending(Denial::Refused(Refusal::Unplaced(Unplaced::Pending)))]
     #[case::account_changed(Denial::Refused(Refusal::AccountChanged))]
     #[case::not_held(Denial::Refused(Refusal::NotHeld))]
+    #[case::no_translator(Denial::Refused(Refusal::NoTranslator))]
     #[case::store(Denial::Store(StoreError::Busy))]
     #[case::tokens(Denial::Tokens(SessionTokenError::TimedOut))]
     #[case::unsendable(Denial::Unsendable)]

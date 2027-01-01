@@ -134,6 +134,7 @@ use crate::http::rate_limit::RateLimits;
 use crate::http::router::{AppState, Services, metrics_router, router};
 use crate::http::ws::{LiveEvents, LiveSockets};
 use crate::infra::crypto::attempt_keys::HmacAttemptKeys;
+use crate::infra::crypto::bedrock_record::VaultBedrockRecords;
 use crate::infra::crypto::passwords::Argon2Passwords;
 use crate::infra::crypto::recovery_codes::Sha256RecoveryCodes;
 use crate::infra::crypto::tokens::Sha256Tokens;
@@ -589,6 +590,8 @@ pub fn app_with(
             registry: fleet.registry.clone(),
             vault,
             microsoft: ports.microsoft,
+            bedrock: ports.bedrock,
+            bedrock_keys: ports.bedrock_keys,
             shutdown: shutdown.clone(),
             bus: events.clone(),
             reconcile: ports.reconcile,
@@ -1075,8 +1078,8 @@ fn mfa_service(
 
 /// What the control plane's services run on: the app's clock, randomness,
 /// store and tokens, the rate limits and the request IDs; for the session
-/// grants, the vault, Microsoft and serve's shutdown token; and the
-/// reconciler's timing.
+/// grants, the vault, Microsoft for both editions, the Bedrock logins' keys
+/// and serve's shutdown token; and the reconciler's timing.
 struct EnrollmentPorts {
     clock: Arc<dyn Clock>,
     random: Arc<dyn SecureRandom>,
@@ -1087,6 +1090,8 @@ struct EnrollmentPorts {
     registry: AgentRegistry,
     vault: Arc<dyn Vault>,
     microsoft: Arc<dyn MicrosoftAuthProvider>,
+    bedrock: Arc<dyn BedrockAuthProvider>,
+    bedrock_keys: Arc<dyn BedrockKeys>,
     shutdown: CancellationToken,
     bus: EventBus,
     reconcile: ReconcileTimings,
@@ -1106,6 +1111,9 @@ fn session_grants(
             store: Arc::clone(&ports.store),
             vault: Arc::clone(&ports.vault),
             microsoft: Arc::clone(&ports.microsoft),
+            bedrock_records: Arc::new(VaultBedrockRecords::new(Arc::clone(&ports.vault))),
+            bedrock: Arc::clone(&ports.bedrock),
+            bedrock_keys: Arc::clone(&ports.bedrock_keys),
             live_hints: Arc::new(ports.bus.clone()),
         },
         &ports.shutdown,

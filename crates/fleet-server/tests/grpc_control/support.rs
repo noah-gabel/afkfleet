@@ -16,6 +16,7 @@ use fleet_core::authz::{Actor, Role};
 use fleet_core::bot::LastReport;
 use fleet_core::bot::{BotSnapshot, BotState, DesiredRunState};
 use fleet_core::id::{AccountId, AgentId, BotId, RequestId, SessionId, UserId};
+use fleet_core::mc::{BedrockLogin, DeviceId, LoginKey};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
 use fleet_core::placement::{BedrockServers, DetachReason, PlacePolicy, UnassignReason};
@@ -205,11 +206,13 @@ pub(crate) const TOKEN: &str = "mc-token-for-the-loopback-suite-0123456789";
 
 /// The session-token service as the grants see it (R46): each call answers
 /// the next script, in order, or a session with [`TOKEN`] when none is
-/// left, and counts itself, so a test can wait for a call to arrive.
+/// left, and counts itself, so a test can wait for a call to arrive. A
+/// Bedrock account gets [`bedrock_login`], and its calls are apart.
 #[derive(Debug, Clone)]
 pub(crate) struct ScriptedSessions {
     scripts: Arc<std::sync::Mutex<std::collections::VecDeque<Script>>>,
     calls: Arc<std::sync::Mutex<Vec<(AccountId, bool)>>>,
+    bedrock_calls: Arc<std::sync::Mutex<Vec<(AccountId, bool)>>>,
     called: tokio::sync::watch::Sender<usize>,
 }
 
@@ -227,6 +230,7 @@ impl Default for ScriptedSessions {
         Self {
             scripts: Arc::default(),
             calls: Arc::default(),
+            bedrock_calls: Arc::default(),
             called: tokio::sync::watch::Sender::new(0),
         }
     }
@@ -255,6 +259,11 @@ impl ScriptedSessions {
         self.calls.lock().unwrap().clone()
     }
 
+    /// The calls for a Bedrock login so far, as [`ScriptedSessions::calls`].
+    pub(crate) fn bedrock_calls(&self) -> Vec<(AccountId, bool)> {
+        self.bedrock_calls.lock().unwrap().clone()
+    }
+
     /// Waits, at most [`BOUND`], until `count` calls arrived.
     pub(crate) async fn called(&self, count: usize) {
         let mut seen = self.called.subscribe();
@@ -280,6 +289,26 @@ impl MinecraftSessions for ScriptedSessions {
             Some(Script::Gated(gate)) => gate.await.unwrap_or(Err(SessionTokenError::Interrupted)),
             None => Ok(minecraft_session(TOKEN, PROFILE, "AfkOnline1")),
         }
+    }
+
+    async fn bedrock_login(
+        &self,
+        account: AccountId,
+        fresh: bool,
+    ) -> Result<BedrockLogin, SessionTokenError> {
+        self.bedrock_calls.lock().unwrap().push((account, fresh));
+        Ok(bedrock_login())
+    }
+}
+
+/// The login every Bedrock account gets.
+pub(crate) fn bedrock_login() -> BedrockLogin {
+    BedrockLogin {
+        token: TOKEN.parse().unwrap(),
+        key: LoginKey::try_from([7; LoginKey::LEN].as_slice()).unwrap(),
+        device_id: DeviceId::try_from(uuid::Uuid::from_u128(7)).unwrap(),
+        gamertag: Some(Gamertag::try_from("Afk Bot#1").unwrap()),
+        expires_at: DateTime::from_timestamp(1_900_000_000, 0).unwrap(),
     }
 }
 

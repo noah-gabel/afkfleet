@@ -7,15 +7,19 @@
 //! it ends: at most one refresh per account, even when its caller is gone.
 
 use core::num::NonZeroU32;
+use core::time::Duration;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use chrono::{DateTime, Utc};
+use fleet_core::mc::DeviceId;
 use fleet_core::resilience::Doubling;
 use fleet_core::time;
 use tokio::sync::Mutex as AsyncMutex;
 
-use super::REUSE_MARGIN;
-use crate::ports::msauth::{MinecraftSession, RefreshToken};
+use super::sign_in::SignIn;
+use super::{BEDROCK_SESSION_KEPT, REUSE_MARGIN};
+use crate::ports::bedrock_auth::BedrockSession;
+use crate::ports::msauth::MinecraftSession;
 
 /// One account's slot. Slots are created only for accounts that may get a
 /// session and are never removed, so an account never has two flights.
@@ -28,17 +32,41 @@ pub(super) struct Slot {
 /// What a slot remembers between requests.
 #[derive(Default)]
 struct SlotState {
-    cached: Option<Cached>,
+    cached: Option<Cached<MinecraftSession>>,
+    /// A Bedrock account's. An account keeps its edition, so a slot has one
+    /// of the two at most.
+    bedrock: Option<Cached<KeptSession>>,
     /// The number of the last minting started; a fresh request reuses only
     /// a session minted after it arrived.
     mint: u64,
     backoff: Backoff,
+    /// How many Bedrock logins the account may still ask for.
+    logins: Allowance,
 }
 
-/// A session minted for the account, and the number of its minting.
-struct Cached {
-    session: MinecraftSession,
+/// A session minted for the account, until when it counts, and the number of
+/// its minting.
+struct Cached<T> {
+    session: T,
+    ends: DateTime<Utc>,
     mint: u64,
+}
+
+impl<T: Clone> Cached<T> {
+    /// The session, if it may be used at `now`: see [`reusable`].
+    fn reusable(&self, now: DateTime<Utc>, fresh: bool, seen: u64) -> Option<T> {
+        reusable(self.ends, self.mint, now, fresh, seen).then(|| self.session.clone())
+    }
+}
+
+/// A Bedrock account's session.
+#[derive(Clone)]
+pub(super) struct KeptSession {
+    pub(super) session: BedrockSession,
+    /// The device it was started from: a login made with it says that one.
+    pub(super) device: DeviceId,
+    /// The sealed sign-in it came from, as the row held it then.
+    pub(super) envelope: Vec<u8>,
 }
 
 /// What only the flight's holder touches.
@@ -51,8 +79,9 @@ pub(super) struct Flight {
 
 /// A rotated refresh token that isn't stored yet.
 pub(super) struct Unsaved {
-    /// The token Microsoft answered with.
-    pub(super) token: RefreshToken,
+    /// What signs the account in from now on, with the token Microsoft
+    /// answered with.
+    pub(super) sign_in: SignIn,
     /// The envelope it replaces: it's stored only while the row still holds
     /// this one.
     pub(super) replaces: Vec<u8>,
@@ -94,24 +123,45 @@ impl Slot {
         fresh: bool,
         seen: u64,
     ) -> Option<MinecraftSession> {
-        self.state()
-            .cached
-            .as_ref()
-            .filter(|cached| reusable(cached.session.expires_at, cached.mint, now, fresh, seen))
-            .map(|cached| cached.session.clone())
+        self.state().cached.as_ref()?.reusable(now, fresh, seen)
+    }
+
+    /// The same for a Bedrock account's.
+    pub(super) fn reusable_bedrock(
+        &self,
+        now: DateTime<Utc>,
+        fresh: bool,
+        seen: u64,
+    ) -> Option<KeptSession> {
+        self.state().bedrock.as_ref()?.reusable(now, fresh, seen)
     }
 
     /// Caches `session`, minted by the minting `mint`.
     pub(super) fn cache(&self, session: &MinecraftSession, mint: u64) {
         self.state().cached = Some(Cached {
+            ends: session.expires_at,
             session: session.clone(),
+            mint,
+        });
+    }
+
+    /// Caches `kept`, started at `now` by the minting `mint`.
+    pub(super) fn cache_bedrock(&self, kept: &KeptSession, mint: u64, now: DateTime<Utc>) {
+        self.state().bedrock = Some(Cached {
+            ends: kept
+                .session
+                .expires_at
+                .min(time::add(now, BEDROCK_SESSION_KEPT)),
+            session: kept.clone(),
             mint,
         });
     }
 
     /// Drops the cached session.
     pub(super) fn clear_cache(&self) {
-        self.state().cached = None;
+        let mut state = self.state();
+        state.cached = None;
+        state.bedrock = None;
     }
 
     /// Until when this account's backoff runs at `now`, if it does.
@@ -122,6 +172,12 @@ impl Slot {
     /// Records a failure at `now` and returns when the backoff ends.
     pub(super) fn fail(&self, policy: Doubling, now: DateTime<Utc>) -> DateTime<Utc> {
         self.state().backoff.fail(policy, now)
+    }
+
+    /// Takes one of the account's Bedrock logins at `now`; see
+    /// [`Allowance::take`].
+    pub(super) fn take_login(&self, now: DateTime<Utc>) -> Result<(), DateTime<Utc>> {
+        self.state().logins.take(now)
     }
 
     /// Records a success: the backoff ends.
@@ -177,6 +233,40 @@ impl Backoff {
     /// millisecond on.
     pub(super) fn active_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
         self.until.filter(|until| *until > now)
+    }
+}
+
+/// How many Bedrock logins an account may ask for: [`Self::AT_ONCE`], and one
+/// more every [`Self::EVERY`].
+///
+/// Each one asks Minecraft's service, also with a kept session, and a 429
+/// there pauses every account. A bot that comes back after every kick, with
+/// the agent's backoff, needs about seven in its first ten minutes and then
+/// far less than one a minute, so this stops only an agent that asks for no
+/// reason.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Allowance {
+    /// From when on all of them are there again; `None` if they always were.
+    whole_at: Option<DateTime<Utc>>,
+}
+
+impl Allowance {
+    /// How many there are at most.
+    pub(super) const AT_ONCE: u32 = 10;
+    /// How long one more takes.
+    pub(super) const EVERY: Duration = Duration::from_mins(1);
+
+    /// Takes one at `now`, or says from when on there is one again.
+    pub(super) fn take(&mut self, now: DateTime<Utc>) -> Result<(), DateTime<Utc>> {
+        let whole_at = self.whole_at.map_or(now, |at| at.max(now));
+        // One is left as long as the others take less than all but one.
+        let others = Self::EVERY.saturating_mul(Self::AT_ONCE.saturating_sub(1));
+        let wait = time::elapsed(now, whole_at).saturating_sub(others);
+        if !wait.is_zero() {
+            return Err(time::add(now, wait));
+        }
+        self.whole_at = Some(time::add(whole_at, Self::EVERY));
+        Ok(())
     }
 }
 
@@ -312,6 +402,24 @@ mod tests {
         #[case] expected: Option<DateTime<Utc>>,
     ) {
         assert_eq!(later(a, b), expected);
+    }
+
+    #[test]
+    fn ten_logins_may_come_at_once_and_then_one_a_minute() {
+        let minute = 60_000;
+        let mut logins = Allowance::default();
+
+        let at_once: Vec<_> = (0..11).map(|_| logins.take(at(T0))).collect();
+        let too_soon = logins.take(at(T0 + minute - 1));
+        let a_minute_on = [(); 2].map(|()| logins.take(at(T0 + minute)));
+        let much_later: Vec<_> = (0..11).map(|_| logins.take(at(T0 + 60 * minute))).collect();
+
+        assert!(at_once[..10].iter().all(Result::is_ok), "{at_once:?}");
+        assert_eq!(at_once[10], Err(at(T0 + minute)));
+        assert_eq!(too_soon, Err(at(T0 + minute)));
+        assert_eq!(a_minute_on, [Ok(()), Err(at(T0 + 2 * minute))]);
+        assert!(much_later[..10].iter().all(Result::is_ok), "{much_later:?}");
+        assert_eq!(much_later[10], Err(at(T0 + 61 * minute)), "never more");
     }
 
     #[test]
