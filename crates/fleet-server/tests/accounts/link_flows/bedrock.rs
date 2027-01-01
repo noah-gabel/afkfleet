@@ -26,7 +26,9 @@ use serde_json::{Value, json};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use super::{approval, script_link};
-use crate::support::bedrock::{BedrockCall, Device, Token, bedrock_session, no_session, player};
+use crate::support::bedrock::{
+    BedrockCall, Device, Token, bedrock_session, no_session, player, player_written,
+};
 use crate::support::link::{IP, LinkSetup, USER_CODE, meta};
 use crate::support::msauth::{Script, gated, refresh_token};
 use crate::support::service::{DAY, T0, at, bounded, json_logs, levels, setup_entry, xuid};
@@ -1082,7 +1084,8 @@ async fn a_demotion_while_linking_it_again_stores_nothing(
 // --- Nothing secret or personal in a log ------------------------------------------------
 
 /// Security rule 4, on every path a Bedrock link takes: no code, no token,
-/// no header, no gamertag, no Xbox ID, and nothing of the device.
+/// no header, no gamertag, no Xbox ID, and nothing of the device or of the
+/// account's player.
 #[sqlx::test(migrations = false)]
 async fn no_secret_name_or_device_reaches_any_log(
     _pool: SqlitePoolOptions,
@@ -1128,6 +1131,17 @@ async fn no_secret_name_or_device_reaches_any_log(
     ))));
     let flow = setup.started_bedrock(&owner, "device-code-3").await;
     setup.ended(flow).await;
+    // A player that was made.
+    approved(&setup, 3);
+    setup
+        .bedrock
+        .script_session(Script::Answer(Ok(BedrockSession {
+            new_player: Some(true),
+            player: Some(player(2)),
+            ..bedrock_session("session-3", at(T0 + DAY))
+        })));
+    let flow = setup.started_bedrock(&owner, "device-code-3").await;
+    setup.ended(flow).await;
     for odd in [
         token(1, name).for_another_key(),
         token(1, name).with("xname", json!(7)),
@@ -1164,6 +1178,7 @@ async fn no_secret_name_or_device_reaches_any_log(
         secrets.push(id.simple().to_string());
         secrets.push(format!("{:?}", device.key));
     }
+    secrets.extend([player_written(1), player_written(2)].concat());
     for secret in secrets {
         log_capture::check_absent(&secret).unwrap_or_else(|leak| panic!("{secret}: {leak:?}"));
         assert!(!shown.contains(&secret));

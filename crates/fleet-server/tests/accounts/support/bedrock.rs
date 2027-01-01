@@ -13,7 +13,7 @@
 //!
 //! Nothing here reaches a network, and every value is invented.
 
-use core::fmt;
+use core::fmt::{self, Write as _};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -295,9 +295,33 @@ impl BedrockKeys for CountedKeys {
 
 // --- Invented values ---------------------------------------------------------
 
-/// A player at `PlayFab`. Every scripted account has the first.
+/// A player at `PlayFab`. Every scripted account has the first. Its bytes are
+/// one byte that no other invented value is made of, so any part of it shows
+/// it.
 pub(crate) fn player(n: u8) -> PlayerFingerprint {
-    PlayerFingerprint::from([n; PlayerFingerprint::LEN])
+    PlayerFingerprint::from([0xa0 + n; PlayerFingerprint::LEN])
+}
+
+/// How a part of `player(n)` would look in a text.
+pub(crate) fn player_written(n: u8) -> [String; 5] {
+    written(&player(n).as_bytes()[..6])
+}
+
+/// `bytes` as they would look in a text: in hex, as a list of numbers, or in
+/// base64.
+pub(crate) fn written(bytes: &[u8]) -> [String; 5] {
+    let hex = bytes.iter().fold(String::new(), |mut hex, byte| {
+        write!(hex, "{byte:02x}").unwrap();
+        hex
+    });
+    let numbers: Vec<String> = bytes.iter().map(u8::to_string).collect();
+    [
+        hex.to_uppercase(),
+        hex,
+        numbers.join(", "),
+        numbers.join(","),
+        STANDARD.encode(bytes),
+    ]
 }
 
 /// A session whose header carries `token`, for a player that was there

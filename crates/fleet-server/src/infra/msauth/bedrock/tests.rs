@@ -1300,6 +1300,9 @@ async fn no_value_of_the_chain_reaches_a_log_at_any_level() {
     // The capture works: the failures' lines are there.
     assert!(log_capture::count("fleet_server::infra::msauth", FAILED) >= errors.len());
     let shown = format!("{errors:?} {:?} {:?} {adapter:?}", device(), flow);
+    // The ID's fingerprint as the beginning of each way to write it.
+    let [hex, upper, numbers, base64] = ["1d844f97", "1D844F97", "29, 132, 79", "HYRPl08w"];
+    assert_eq!(&STANDARD.encode(fingerprint().as_bytes())[..8], base64);
     for value in [
         ACCESS,
         REFRESH,
@@ -1321,6 +1324,10 @@ async fn no_value_of_the_chain_reaches_a_log_at_any_level() {
         "5e2d8c1b9a7f4e3d8c6b5a4f3e2d1c0b",
         &STANDARD.encode(DEVICE_NUMBER),
         &STANDARD.encode(PUBLIC_KEY),
+        hex,
+        upper,
+        numbers,
+        base64,
     ] {
         log_capture::check_absent(value).unwrap();
         assert!(!shown.contains(value), "an error or a Debug shows {value}");
