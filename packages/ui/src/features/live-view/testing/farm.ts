@@ -1,6 +1,7 @@
 // A small farm that's made up, of fleet-textures' made-up blocks: a pen with cows, a channel, a
-// hut with a roof over the bot, trees, a shaft, and rock below. In the rock is a cow: it stands in
-// a closed cave, of which an agent tells only that nobody can see it.
+// hut with a roof over the bot, trees, a shaft, and rock below. In the rock is a cow, of
+// which no agent would tell: the view has to leave it out by itself.
+import { MARKS } from "../form/caps";
 import type { Details, Entity, Name, OutlineBox } from "../form/message";
 import { MADE_UP_STATES } from "./packs";
 import { CUBE, type MadeUpWorld } from "./world";
@@ -41,8 +42,8 @@ export const FARM_NAMES: readonly Name[] = [
   ...KINDS.map((text) => ({ text, outline: [] })),
 ];
 
-const codeOf = (kind: (typeof KINDS)[number], marks: number) =>
-  marks + FARM_NAMES.findIndex(({ text }) => text === kind);
+const codeOf = (kind: (typeof KINDS)[number]) =>
+  MARKS + FARM_NAMES.findIndex(({ text }) => text === kind);
 
 const NO_DETAILS: Details = new Map();
 const FENCE = "minecraft:oak_fence[east=false,north=true,south=false,waterlogged=false,west=true]";
@@ -82,8 +83,7 @@ function state(x: number, y: number, z: number): string {
   return y === 63 ? "minecraft:grass_block[snowy=false]" : "minecraft:stone";
 }
 
-/** The farm, for a reader whose codes have this many marks. */
-export function farm(marks: number): MadeUpWorld {
+export function farm(): MadeUpWorld {
   const entity = (
     id: number,
     kind: (typeof KINDS)[number],
@@ -92,7 +92,7 @@ export function farm(marks: number): MadeUpWorld {
     [width, height]: readonly [number, number],
   ): Entity => ({
     id,
-    kind: codeOf(kind, marks),
+    kind: codeOf(kind),
     name,
     width,
     height,
@@ -115,12 +115,12 @@ export function farm(marks: number): MadeUpWorld {
       entity(4, "minecraft:cow", "", [3.5, 64, 20.5], [58, 90]),
       entity(5, "minecraft:cow", "", [-6.5, 64, 21.5], [58, 90]),
       entity(6, "minecraft:item", "", [1.5, 64, 10.5], [16, 16]),
-      // In the closed cave.
+      // In the rock, where nobody can see it.
       entity(7, "minecraft:cow", "Hidden", [2.5, 50, -0.5], [58, 90]),
     ],
     blockEntities: [-3, -2].map((x) => ({
       at: { x, y: 64, z: -3 },
-      kind: codeOf("minecraft:chest", marks),
+      kind: codeOf("minecraft:chest"),
       details: NO_DETAILS,
     })),
   };

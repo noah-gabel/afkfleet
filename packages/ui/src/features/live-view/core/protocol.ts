@@ -6,11 +6,8 @@ import type { Open, Raster } from "../map/raster";
 
 /** To the thread. */
 export type ToCore =
-  /**
-   * The first word: how many pictures the graphics card takes, 0 for a PC that draws no faces, and
-   * how many codes are marks.
-   */
-  | { readonly kind: "open"; readonly pictures: number; readonly marks?: number | undefined }
+  /** The first word: how many pictures the graphics card takes, 0 for a PC that draws no faces. */
+  | { readonly kind: "open"; readonly pictures: number }
   /** A message from the agent, inflated. */
   | { readonly kind: "message"; readonly bytes: Uint8Array<ArrayBuffer> }
   /** The pack for the names that were last asked for, or that there's none. */

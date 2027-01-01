@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { MARKS } from "../form/caps";
 import { farm } from "../testing/farm";
 import { tellWorld } from "../testing/world";
 import { Telling } from "../testing/writer";
 import { openHost } from "./host";
 import type { FromCore } from "./protocol";
 
-const messages = () => tellWorld(farm(MARKS), new Telling(), MARKS);
+const messages = () => tellWorld(farm(), new Telling());
 
 describe("a host without workers", () => {
   beforeEach(() => {

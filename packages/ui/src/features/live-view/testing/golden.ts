@@ -25,9 +25,3 @@ export const GOLDEN: ReadonlyMap<string, Uint8Array> = new Map(
 export const STORY: readonly (readonly [string, Uint8Array])[] = [...GOLDEN].filter(([name]) =>
   /^\d/.test(name),
 );
-
-/**
- * How many marks the golden files were written with. **To be taken out, with its uses, once the
- * form's "hidden" is merged:** from then on they have `MARKS` as everything else does.
- */
-export const GOLDEN_MARKS = 2;

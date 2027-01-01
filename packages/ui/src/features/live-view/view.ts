@@ -64,8 +64,6 @@ export interface Beginning {
   readonly clock?: Clock | undefined;
   /** Whether this PC is slow, where that isn't to be found out. */
   readonly slow?: boolean | undefined;
-  /** How many codes are marks, for the golden files. */
-  readonly marks?: number | undefined;
 }
 
 const MEANS: Means = { openHost, openGraphics, loadEyes: () => import("./eyes/eyes") };
@@ -117,7 +115,7 @@ export class View {
   constructor(
     places: Places,
     around: Around,
-    { big, clock = CLOCK, slow, marks }: Beginning,
+    { big, clock = CLOCK, slow }: Beginning,
     given: Partial<Means> = {},
   ) {
     const means = { ...MEANS, ...given };
@@ -133,7 +131,7 @@ export class View {
       (message) => this.hear(message),
       () => this.stop(),
     );
-    this.host.send({ kind: "open", pictures: graphics?.pictures ?? 0, marks });
+    this.host.send({ kind: "open", pictures: graphics?.pictures ?? 0 });
     this.watchThePage();
     around.onState(this.state);
     if (slow === true) {

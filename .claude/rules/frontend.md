@@ -45,7 +45,7 @@ Moved from `CLAUDE.md` word for word; it points here.
 ## The live view (ADR-0078)
 - **`src/features/live-view/index.ts` is its one entrance:** bytes and a pack in, typed states out. Nothing else of the folder is imported from outside, or the app's start grows by it. Only `eyes/` imports `three`; `core/`, `form/`, `pack/`, `mesh/`, `map/raster.ts` and `map/space.ts` run in a worker and touch no DOM.
 - **Missing and hidden are never drawn as air or as a block.** Whatever draws the world asks `mesh/looks.ts`, which answers them as kinds of their own; a code it doesn't know is missing.
-- **The map draws the sky's side and the bot's own space, nothing else that was sent** (the user's rule, D7-2): what's on it comes from `map/raster.ts` and `map/space.ts` alone, and who's on it from `Onto.openAt`. A test holds it with a cave of ores that the stream told.
+- **The map draws the sky's side and the bot's own space, nothing else that was sent** (the user's rule, D7-2): what's on it comes from `map/raster.ts` and `map/space.ts` alone, and who's on it from `Onto.openAt`. A test holds it with a cave of ores that the stream told, and `core/hidden.test.ts` with worlds told by the agent's rule (ADR-0076, F10) and whole: the map is the same. What ends the agent's space, as lava does, has to end the map's too.
 - **The reader counts before it takes:** a refused message changes nothing but that the viewer is behind. A bound or a mark is a constant in `form/caps.ts`, named like fleet-core's; a change to the form changes both readers and the golden files together (ADR-0076).
 - **Whatever it makes has an end in `close()`:** a buffer, a texture, a listener, a frame that was asked for. A frame is asked for only when something changed.
 - **No place in the world goes to the graphics card,** only its distance from `Eyes.origin`: 32 bits don't know half a block at the world's border. What geometries share is taken off one before it's disposed of, since three.js frees it with the first.
@@ -53,6 +53,7 @@ Moved from `CLAUDE.md` word for word; it points here.
 - **Nothing that arrives moves what's in the view:** the lines under the pictures keep their height, and a notice lies over the picture without taking a press.
 - **No text of it says where the bot is** (D4, criterion 10): no coordinate, chunk or world's name in a line, a label, a canvas or the state. A new text goes into `texts.ts` and into the table of `texts.test.ts`, which says each of them for a bot in two places and expects the same.
 - **A kind's shape and its sign on the map are `shapes.ts`'s to say,** and a colour of the world is a token that `palette.ts` reads.
+- **Worlds in tests are told as the agent would** (`testing/world.ts`), or whole with `tellsAll`; a change to F10 changes that agent too.
 - **Its page for development and the specs** is `apps/desktop/e2e/app/liveView.tsx` (`/?page=live-view`), with worlds made up in `testing/`: never one of Mojang's pictures, in a test or a screenshot.
 
 ## The desktop app's IPC types

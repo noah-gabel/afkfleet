@@ -1,7 +1,8 @@
 // From a section's blocks to the faces one can see: a side behind a block that covers it is left
 // out, and equal whole sides next to each other become one (S3). Where an open place borders on
-// something that isn't known, or on a block nobody can see, a side is drawn that says so: never
-// nothing, which would look like air (ADR-0076, F5).
+// something that isn't known, or on a place nobody can see, a side is drawn that says so: never
+// nothing, which would look like air (ADR-0076, F5). Around the bot there's none of the second: an
+// agent tells all that the bot's space is made of, and what stands beside it (F10).
 import { AIR, MISSING } from "../form/caps";
 import type { OutlineBox } from "../form/message";
 import { codeIn, type Section, spread } from "../form/section";

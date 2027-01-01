@@ -81,11 +81,6 @@ export interface LiveViewProps {
   readonly slow?: boolean | undefined;
   /** For the development page: what the view holds, when it's asked. */
   readonly onOpen?: ((info: () => ViewInfo) => void) | undefined;
-  /**
-   * For the golden files of before the form had "hidden": how many codes are marks. **To be taken
-   * out with `GOLDEN_MARKS`.**
-   */
-  readonly marks?: number | undefined;
   readonly className?: string | undefined;
 }
 
@@ -123,7 +118,6 @@ export function LiveView({
   clock,
   slow,
   onOpen,
-  marks,
   className,
 }: LiveViewProps) {
   const eyesPlace = useRef<HTMLDivElement>(null);
@@ -164,7 +158,7 @@ export function LiveView({
         },
         onAway: setAway,
       },
-      { big: keptBig(), clock: given.current.clock, slow: given.current.slow, marks },
+      { big: keptBig(), clock: given.current.clock, slow: given.current.slow },
     );
     view.current = opened;
     given.current.onOpen?.(() => opened.info());
@@ -176,7 +170,7 @@ export function LiveView({
       view.current = undefined;
       opened.close();
     };
-  }, [messages, marks]);
+  }, [messages]);
 
   const askedFor = useRef(jar);
   useEffect(() => {
@@ -189,12 +183,12 @@ export function LiveView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: another view has to be told as well.
   useEffect(() => {
     view.current?.mark(spot);
-  }, [spot, messages, marks]);
+  }, [spot, messages]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: another view has to be told as well.
   useEffect(() => {
     view.current?.minimised(minimised);
-  }, [minimised, messages, marks]);
+  }, [minimised, messages]);
 
   const { big, rest } = state;
   const other: Big = big === "eyes" ? "map" : "eyes";

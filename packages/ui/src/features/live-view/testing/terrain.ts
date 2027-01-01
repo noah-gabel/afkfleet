@@ -1,7 +1,7 @@
 // A made-up terrain as large as the largest picture the spike measured (docs/spikes/S3.md: 1,186 KB
-// inflated): hills, caves, ores, trees and a pond, 25 chunks from -64 to 128. It's told with every
-// block by its name, also those no open side shows, which is the most a picture can be. Told as an
-// agent tells it, the same hills are mostly rock nobody can see into.
+// inflated): hills, caves, ores, trees and a pond, 25 chunks from -64 to 128. It's told whole,
+// also what nobody can see, which is the most a picture can be. Told as an agent tells it, its ores
+// and most of its caves are hidden.
 import type { Name } from "../form/message";
 import { MADE_UP_STATES } from "./packs";
 import { CUBE, type MadeUpWorld } from "./world";

@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { Suspense } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { MARKS } from "./form/caps";
 import type { Message } from "./form/message";
 import { LiveView, MapSigns } from "./index";
 import { BIG_KEY } from "./kept";
@@ -41,11 +40,11 @@ function held(packFor = vi.fn(async () => null), clock?: Clock) {
     </Suspense>
   );
   const tell = (name = "Bessie", entities = named(name), whole = true) => {
-    const world = farm(MARKS);
+    const world = farm();
     const telling = new Telling();
     const tell = (message: Message) =>
       telling.tell(message.kind === "moves" ? { ...message, whole } : message);
-    const messages = tellWorld({ ...world, entities }, { tell } as unknown as Telling, MARKS);
+    const messages = tellWorld({ ...world, entities }, { tell } as unknown as Telling);
     for (const bytes of messages) {
       take?.(bytes);
     }
@@ -55,7 +54,7 @@ function held(packFor = vi.fn(async () => null), clock?: Clock) {
 
 /** The farm's people, with the cow called so. */
 const named = (name: string) =>
-  farm(MARKS).entities.map((one) => (one.id === 3 ? { ...one, name } : one));
+  farm().entities.map((one) => (one.id === 3 ? { ...one, name } : one));
 
 /** The farm's faces are made here in the page, in slices: on a busy PC that takes its time. */
 const DRAWN = { timeout: 4_000 };

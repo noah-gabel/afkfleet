@@ -27,7 +27,7 @@ const AREA: Area = { center: { x: 0, z: 0 }, radius: 1, lowest: -1, sections: 3 
 const LOWEST = -16;
 const TOP = 31;
 
-const looks = new Looks(MARKS);
+const looks = new Looks();
 looks.start([
   { text: "minecraft:stone", outline: [[0, 0, 0, 32, 32, 32]] },
   { text: "minecraft:dirt", outline: [[0, 0, 0, 32, 32, 32]] },

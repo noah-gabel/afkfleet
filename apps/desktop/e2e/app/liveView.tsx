@@ -14,7 +14,7 @@ import {
 import { AIR, MARKS } from "../../../../packages/ui/src/features/live-view/form/caps";
 import type { Bot, Message } from "../../../../packages/ui/src/features/live-view/form/message";
 import { farm } from "../../../../packages/ui/src/features/live-view/testing/farm";
-import { GOLDEN_MARKS, STORY } from "../../../../packages/ui/src/features/live-view/testing/golden";
+import { STORY } from "../../../../packages/ui/src/features/live-view/testing/golden";
 import { packFor } from "../../../../packages/ui/src/features/live-view/testing/packs";
 import { terrain } from "../../../../packages/ui/src/features/live-view/testing/terrain";
 import {
@@ -32,15 +32,16 @@ import { LIVE_VIEW_HOOK } from "./marker";
  * knows only every second block there.
  */
 const FAR = [29_999_936, 640, -29_999_936] as const;
-const WORLDS = ["farm", "far", "hills", "terrain", "golden"] as const;
+/** `farm` and `hills` as an agent tells them; `whole` and `terrain` are the same with all of it. */
+const WORLDS = ["farm", "whole", "far", "hills", "terrain", "golden"] as const;
 type WorldName = (typeof WORLDS)[number];
 
 const madeUp = (world: WorldName): MadeUpWorld =>
   world === "terrain" || world === "hills"
     ? terrain(world === "terrain")
     : world === "far"
-      ? shifted(farm(MARKS), FAR)
-      : farm(MARKS);
+      ? shifted(farm(), FAR)
+      : { ...farm(), tellsAll: world === "whole" };
 
 /** What a spec does with the page. Every place in it is the farm's, also where that's far away. */
 export interface LiveViewHook {
@@ -51,9 +52,14 @@ export interface LiveViewHook {
   play(world: WorldName, but?: number): void;
   /**
    * Makes a world's messages, which `play` then tells: so only the view's own work is measured.
-   * `without` are chunks its agent doesn't have. Answers how many bytes they are.
+   * `without` are chunks its agent doesn't have, and `bot` is where it stands if not at its usual
+   * place. Answers how many bytes they are.
    */
-  prepare(world: WorldName, without?: readonly (readonly [number, number])[]): number;
+  prepare(
+    world: WorldName,
+    without?: readonly (readonly [number, number])[],
+    bot?: Partial<Bot>,
+  ): number;
   /** Tells where the bot is now. */
   move(bot: Partial<Bot>, jumped?: boolean): void;
   /** Tells that a block of the farm is gone. */
@@ -101,7 +107,7 @@ class Agent implements LiveViewHook {
   take: ((bytes: Uint8Array) => void) | undefined;
   private picture = 0;
   private telling = new Telling();
-  private world: MadeUpWorld = farm(MARKS);
+  private world: MadeUpWorld = farm();
   /** Where the farm is that was played last. */
   private from: readonly [number, number, number] = [0, 0, 0];
   private readonly prepared = new Map<WorldName, Uint8Array[]>();
@@ -118,17 +124,22 @@ class Agent implements LiveViewHook {
     this.clock.skip(ms);
   }
 
-  prepare(world: WorldName, without: readonly (readonly [number, number])[] = []): number {
+  prepare(
+    world: WorldName,
+    without: readonly (readonly [number, number])[] = [],
+    bot: Partial<Bot> = {},
+  ): number {
     this.picture += 1;
     this.telling = new Telling(this.picture);
-    this.world = madeUp(world);
+    const made = madeUp(world);
+    this.world = { ...made, bot: { ...made.bot, ...bot } };
     this.from = world === "far" ? FAR : [0, 0, 0];
     const [dx, , dz] = this.from;
     const gone = without.map(([x, z]) => [x + dx / 16, z + dz / 16] as const);
     const messages =
       world === "golden"
         ? STORY.map(([, bytes]) => bytes)
-        : tellWorld({ ...this.world, without: gone }, this.telling, MARKS);
+        : tellWorld({ ...this.world, without: gone }, this.telling);
     this.prepared.set(world, messages);
     return messages.reduce((sum, { length }) => sum + length, 0);
   }
@@ -183,7 +194,7 @@ class Agent implements LiveViewHook {
   }
 
   otherVersion(): void {
-    const begin = tellWorld(farm(MARKS), new Telling(this.picture + 1), MARKS)[0]?.slice();
+    const begin = tellWorld(farm(), new Telling(this.picture + 1))[0]?.slice();
     if (begin !== undefined) {
       // Behind the kind and the two numbers: the form's version.
       begin[9] = 99;
@@ -208,7 +219,6 @@ Object.defineProperty(window, LIVE_VIEW_HOOK, { value: agent });
 export default function LiveViewPage() {
   const asked = new URLSearchParams(window.location.search);
   const first = WORLDS.find((name) => name === asked.get("world"));
-  const [golden, setGolden] = useState(first === "golden");
   const [open, setOpen] = useState(asked.get("open") !== "no");
   const pace = asked.get("pace") ?? "";
   const [jar, setJar] = useState(asked.get("jar") === "no" ? 0 : 1);
@@ -226,17 +236,12 @@ export default function LiveViewPage() {
     [first],
   );
   const button = "rounded-md border px-2 py-1 text-sm";
-  const play = (world: WorldName) => {
-    setGolden(world === "golden");
-    // The view begins anew for other marks, and hears what's told from then on.
-    setTimeout(() => agent.play(world), 50);
-  };
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-3 p-4">
       <h1 className="font-semibold text-lg">The live view, made up</h1>
       <div className="flex flex-wrap gap-2">
         {WORLDS.map((world) => (
-          <button key={world} type="button" className={button} onClick={() => play(world)}>
+          <button key={world} type="button" className={button} onClick={() => agent.play(world)}>
             Play the {world}
           </button>
         ))}
@@ -273,7 +278,6 @@ export default function LiveViewPage() {
             onOpen={(info) => {
               agent.asked = info;
             }}
-            marks={golden ? GOLDEN_MARKS : undefined}
           />
           <details>
             <summary className="text-sm">What the map's signs mean</summary>

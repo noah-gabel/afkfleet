@@ -1,86 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { AIR, HIDDEN, MARKS, WHOLE_WITHIN } from "../form/caps";
+import { AIR, MARKS, WHOLE_WITHIN } from "../form/caps";
 import type { Message } from "../form/message";
 import { SPOT_GROUND, SPOT_HIDDEN, SPOT_MISSING, SPOT_WALL, spotAt } from "../map/raster";
 import { UNKNOWN, UNSEEN } from "../mesh/quads";
 import { MAX_STATES } from "../pack/pack";
 import { farm } from "../testing/farm";
 import { MADE_UP, packFor, WITHOUT_A_JAR } from "../testing/packs";
-import { bounds, type Quad, quadsOf } from "../testing/quads";
+import { Page } from "../testing/page";
+import { quadsOf } from "../testing/quads";
 import { Random } from "../testing/random";
 import { there } from "../testing/there";
 import { CUBE, type MadeUpWorld, movesOf, tellWorld } from "../testing/world";
 import { Telling } from "../testing/writer";
-import { Core } from "./core";
-import type { FromCore, MadeSection, Scene } from "./protocol";
-
-/** A page that keeps what a core tells it, as the real one does. */
-class Page {
-  now = 0;
-  readonly heard: FromCore[] = [];
-  /** The made sections by their picture's number. */
-  readonly turns = new Map<number, Map<string, MadeSection>>();
-  shown = -1;
-  readonly core: Core;
-  constructor(most?: number, pictures = 2048) {
-    const send = (message: FromCore) => {
-      this.heard.push(message);
-      if (message.kind === "sections") {
-        const sections = this.turns.get(message.turn) ?? new Map<string, MadeSection>();
-        this.turns.set(message.turn, sections);
-        // In the order of `Eyes.sections`: what goes first, then what's made.
-        for (const key of message.gone) {
-          expect(sections.delete(key), `${key} went, and was never there`).toBe(true);
-        }
-        for (const one of message.made) {
-          sections.set(one.key, one);
-        }
-      } else if (message.kind === "show") {
-        this.shown = message.turn;
-      }
-    };
-    this.core = new Core({ now: () => this.now, send }, { pictures }, most);
-  }
-  take(...messages: Uint8Array[]): void {
-    for (const bytes of messages) {
-      this.core.handle({ kind: "message", bytes: bytes.slice() });
-    }
-  }
-  work(): void {
-    while (this.core.work(this.now)) {
-      // One section a slice: the clock stands still, and every slice is over at once.
-    }
-  }
-  dress(bytes: Uint8Array | null): void {
-    this.core.handle({ kind: "pack", bytes: bytes?.slice() ?? null });
-  }
-  last<K extends FromCore["kind"]>(kind: K): Extract<FromCore, { kind: K }> | undefined {
-    const backwards = [...this.heard].reverse();
-    return backwards.find((one): one is Extract<FromCore, { kind: K }> => one.kind === kind);
-  }
-  count(kind: FromCore["kind"]): number {
-    return this.heard.filter((one) => one.kind === kind).length;
-  }
-  get sections(): ReadonlyMap<string, MadeSection> {
-    return this.turns.get(this.shown) ?? new Map();
-  }
-  /** Every face that's shown, at its place in the world. */
-  get faces(): readonly { quad: Quad; low: readonly number[] }[] {
-    return [...this.sections.values()].flatMap(({ x, y, z, solid, blended }) =>
-      [...quadsOf(solid), ...quadsOf(blended)].map((quad) => ({
-        quad,
-        low: bounds(quad)[0].map((part, axis) => part + ([x, y, z][axis] ?? 0) * 16),
-      })),
-    );
-  }
-  get scene(): Scene | undefined {
-    return this.last("scene")?.scene;
-  }
-  get standing(): string | undefined {
-    return this.last("standing")?.picture.kind;
-  }
-}
 
 /** A flat world of stone with its top at 15, one chunk to every side. */
 function plain(more: Partial<MadeUpWorld> = {}): MadeUpWorld {
@@ -106,7 +38,7 @@ function plain(more: Partial<MadeUpWorld> = {}): MadeUpWorld {
 function enterWorld(world: MadeUpWorld, telling: Telling): Uint8Array[] {
   const tell = (message: Message) =>
     telling.tell(message.kind === "begin" ? { ...message, kind: "enter" } : message);
-  return tellWorld(world, { tell } as unknown as Telling, MARKS);
+  return tellWorld(world, { tell } as unknown as Telling);
 }
 
 const change = (y: number, cells: [number, number][]): Message => ({
@@ -138,7 +70,7 @@ describe("Core", () => {
 
   it("makes the first picture's sections as they come, the bot's first, and a map and a scene", () => {
     const page = new Page();
-    page.take(...tellWorld(plain(), new Telling(), MARKS));
+    page.take(...tellWorld(plain(), new Telling()));
     expect(page.core.work(0)).toBe(true);
     expect([...page.sections.keys()]).toEqual(["0,0,0"]);
     page.work();
@@ -152,7 +84,7 @@ describe("Core", () => {
 
   it("never shows a chunk that isn't there as air", () => {
     const page = new Page();
-    page.take(...tellWorld(plain({ without: [[1, 0]] }), new Telling(), MARKS));
+    page.take(...tellWorld(plain({ without: [[1, 0]] }), new Telling()));
     page.work();
     const borders = page.faces.filter(({ quad }) => quad.picture === UNKNOWN);
     // From the north, the west and the south, as high as the open air is.
@@ -166,7 +98,7 @@ describe("Core", () => {
   it("makes only what may look different anew after a change", () => {
     const page = new Page();
     const telling = new Telling();
-    page.take(...tellWorld(plain(), telling, MARKS));
+    page.take(...tellWorld(plain(), telling));
     page.work();
     const before = page.heard.length;
     // The block at 5, 15, 5 goes: what was under it and beside it is told with it.
@@ -191,10 +123,10 @@ describe("Core", () => {
     expect(page.faces.some(({ quad }) => quad.picture === UNSEEN)).toBe(false);
   });
 
-  it("shows a hidden block that came to lie open as one nobody has told yet", () => {
+  it("shows a hidden place that came to lie open as one nobody has told yet", () => {
     const page = new Page();
     const telling = new Telling();
-    page.take(...tellWorld(plain(), telling, MARKS));
+    page.take(...tellWorld(plain(), telling));
     page.take(telling.tell(change(0, [[(15 << 8) | (5 << 4) | 5, AIR]])));
     page.work();
     expect(page.faces.filter(({ quad }) => quad.picture === UNSEEN).length).toBe(1);
@@ -204,7 +136,7 @@ describe("Core", () => {
   it("lets a section go that has nothing to show any more", () => {
     const page = new Page();
     const telling = new Telling();
-    page.take(...tellWorld(plain(), telling, MARKS));
+    page.take(...tellWorld(plain(), telling));
     page.work();
     page.take(telling.tell({ kind: "chunks_gone", gone: [{ x: 1, z: 1 }] }));
     page.work();
@@ -214,14 +146,14 @@ describe("Core", () => {
 
   it("keeps the old picture whole until all of the next is made, and then has no more of it", () => {
     const page = new Page();
-    page.take(...tellWorld(plain(), new Telling(1), MARKS));
+    page.take(...tellWorld(plain(), new Telling(1)));
     page.work();
     const old = page.sections;
     const moved = plain({
       bot: { ...plain().bot, x: 1 },
       state: (_, y) => (y < 9 ? "minecraft:stone" : "air"),
     });
-    const messages = tellWorld(moved, new Telling(2), MARKS);
+    const messages = tellWorld(moved, new Telling(2));
     page.take(...messages.slice(0, -1));
     page.work();
     expect(page.standing).toBe("renewing");
@@ -240,7 +172,7 @@ describe("Core", () => {
   it("drops the old world at once when the bot enters another", () => {
     const page = new Page();
     const telling = new Telling();
-    page.take(...tellWorld(plain(), telling, MARKS));
+    page.take(...tellWorld(plain(), telling));
     page.work();
     const area = { center: { x: 9, z: 9 }, radius: 1, lowest: 0, sections: 2 } as const;
     const dimension = { name: "minecraft:the_end", lowest: 0, sections: 16 };
@@ -252,7 +184,7 @@ describe("Core", () => {
   it("keeps the picture behind a loss", () => {
     const page = new Page();
     const telling = new Telling();
-    page.take(...tellWorld(plain(), telling, MARKS));
+    page.take(...tellWorld(plain(), telling));
     page.work();
     telling.tell(change(0, [[0, AIR]]));
     page.take(telling.tell(change(0, [[1, AIR]])));
@@ -263,10 +195,10 @@ describe("Core", () => {
 
   it("measures its half minute with the clock it's given", () => {
     const page = new Page();
-    page.take(...tellWorld(plain(), new Telling(1), MARKS));
+    page.take(...tellWorld(plain(), new Telling(1)));
     page.work();
     const next = new Telling(2);
-    const messages = tellWorld(plain(), next, MARKS);
+    const messages = tellWorld(plain(), next);
     page.take(...messages.slice(0, -1));
     page.now = WHOLE_WITHIN;
     page.take(next.tell({ kind: "skipped" }));
@@ -277,7 +209,7 @@ describe("Core", () => {
   describe("textures", () => {
     it("sends no more pictures than the graphics card takes", () => {
       const page = new Page(undefined, 4);
-      page.take(...tellWorld(plain(), new Telling(), MARKS));
+      page.take(...tellWorld(plain(), new Telling()));
       page.dress(packFor(page.last("names")?.names ?? []));
       page.work();
       // The pack has nine.
@@ -299,10 +231,10 @@ describe("Core", () => {
       ];
       const state = (_: number, y: number) =>
         y < 16 ? "minecraft:grass_block[snowy=false]" : "air";
-      page.take(...tellWorld(plain({ names, state }), new Telling(1), MARKS));
+      page.take(...tellWorld(plain({ names, state }), new Telling(1)));
       page.work();
       const old = page.last("names")?.names ?? [];
-      page.take(...tellWorld(plain(), new Telling(2), MARKS));
+      page.take(...tellWorld(plain(), new Telling(2)));
       page.dress(packFor(old));
       page.work();
       expect(page.shown).toBe(2);
@@ -318,7 +250,7 @@ describe("Core", () => {
 
     it("asks again for another jar while an answer is on its way, which then counts for nothing", () => {
       const page = new Page();
-      page.take(...tellWorld(plain(), new Telling(), MARKS));
+      page.take(...tellWorld(plain(), new Telling()));
       const names = page.last("names")?.names ?? [];
       page.core.handle({ kind: "ask_again" });
       // One question at a time: the first answer ends the first question.
@@ -334,7 +266,7 @@ describe("Core", () => {
     it("asks for all names once, and for the longer list when more came meanwhile", () => {
       const page = new Page();
       const telling = new Telling();
-      page.take(...tellWorld(plain(), telling, MARKS));
+      page.take(...tellWorld(plain(), telling));
       expect(page.count("names")).toBe(1);
       expect(page.last("names")?.names).toEqual(["minecraft:stone", "minecraft:cow"]);
       const names = [{ text: "minecraft:glass", outline: [CUBE] }];
@@ -353,7 +285,7 @@ describe("Core", () => {
 
     it("draws flat until the pack comes, and then with its pictures, in place", () => {
       const page = new Page();
-      page.take(...tellWorld(plain(), new Telling(), MARKS));
+      page.take(...tellWorld(plain(), new Telling()));
       page.work();
       expect(page.faces.every(({ quad }) => quad.picture === -1)).toBe(true);
       page.dress(packFor(page.last("names")?.names ?? []));
@@ -365,11 +297,11 @@ describe("Core", () => {
 
     it("keeps the pack for the next picture, which has its textures from the first moment", () => {
       const page = new Page();
-      page.take(...tellWorld(plain(), new Telling(1), MARKS));
+      page.take(...tellWorld(plain(), new Telling(1)));
       page.dress(packFor(page.last("names")?.names ?? []));
       page.work();
       const names = [...plain().names].reverse();
-      page.take(...tellWorld(plain({ names }), new Telling(2), MARKS));
+      page.take(...tellWorld(plain({ names }), new Telling(2)));
       page.work();
       expect(page.count("names")).toBe(1);
       expect(page.shown).toBe(2);
@@ -379,7 +311,7 @@ describe("Core", () => {
     it("makes only the sections anew whose blocks the longer pack is for", () => {
       const page = new Page();
       const telling = new Telling();
-      page.take(...tellWorld(plain(), telling, MARKS));
+      page.take(...tellWorld(plain(), telling));
       page.dress(packFor(page.last("names")?.names ?? []));
       page.take(
         telling.tell({ kind: "names", names: [{ text: "minecraft:glass", outline: [CUBE] }] }),
@@ -402,7 +334,7 @@ describe("Core", () => {
       ["no pack", null, "none"],
     ])("goes on without textures after %s, and says so", (_, bytes, textures) => {
       const page = new Page();
-      page.take(...tellWorld(plain(), new Telling(), MARKS));
+      page.take(...tellWorld(plain(), new Telling()));
       page.dress(bytes);
       page.work();
       expect(page.last("textures")).toMatchObject({ textures, count: 0 });
@@ -412,7 +344,7 @@ describe("Core", () => {
 
     it("turns to another jar's pack all at once: no face is ever shown with a wrong picture", () => {
       const page = new Page();
-      page.take(...tellWorld(plain(), new Telling(), MARKS));
+      page.take(...tellWorld(plain(), new Telling()));
       const names = page.last("names")?.names ?? [];
       page.dress(packFor(names));
       page.work();
@@ -436,7 +368,7 @@ describe("Core", () => {
   describe("entities", () => {
     it("are told without the bot, and without one nobody could see", () => {
       const page = new Page();
-      page.take(...tellWorld(farm(MARKS), new Telling(), MARKS));
+      page.take(...tellWorld(farm(), new Telling()));
       page.work();
       const named = page.scene?.entities.map(({ id, kind, name }) => [id, kind, name]);
       expect(named).toEqual([
@@ -452,13 +384,13 @@ describe("Core", () => {
     it("come once their chunk is there, without a word about them", () => {
       const page = new Page();
       const telling = new Telling();
-      const world = farm(MARKS);
-      const messages = tellWorld({ ...world, without: [[0, 1]] }, telling, MARKS);
+      const world = farm();
+      const messages = tellWorld({ ...world, without: [[0, 1]] }, telling);
       page.take(...messages);
       page.work();
       expect(page.scene?.entities.map(({ id }) => id)).toEqual([2, 3, 5, 6]);
       const moves = page.scene?.moves;
-      const chunk = tellWorld(world, new Telling(), MARKS).find(
+      const chunk = tellWorld(world, new Telling()).find(
         (bytes) => bytes[0] === 5 && bytes[9] === 0 && bytes[10] === 2,
       );
       const renumbered = chunk?.slice() ?? new Uint8Array();
@@ -474,7 +406,7 @@ describe("Core", () => {
     it("count a message of positions, so that the view glides only when something moved", () => {
       const page = new Page();
       const telling = new Telling();
-      page.take(...tellWorld(plain(), telling, MARKS));
+      page.take(...tellWorld(plain(), telling));
       page.work();
       const first = page.scene?.moves ?? 0;
       page.take(telling.tell(movesOf(plain(), { jumped: false })));
@@ -486,8 +418,8 @@ describe("Core", () => {
   describe("the bot's eyes", () => {
     const at = (x: number, y: number, z: number) => {
       const page = new Page();
-      const world = farm(MARKS);
-      page.take(...tellWorld({ ...world, bot: { ...world.bot, x, y, z } }, new Telling(), MARKS));
+      const world = farm();
+      page.take(...tellWorld({ ...world, bot: { ...world.bot, x, y, z } }, new Telling()));
       page.work();
       page.dress(packFor(page.last("names")?.names ?? []));
       page.work();
@@ -512,10 +444,10 @@ describe("Core", () => {
       [0, 1.62],
     ])("are as high as a player's that's %s blocks tall", (tall, eyes) => {
       const page = new Page();
-      const world = farm(MARKS);
+      const world = farm();
       const [own, ...others] = world.entities;
       const entities = [{ ...there(own), height: Math.round(tall * 64) }, ...others];
-      page.take(...tellWorld({ ...world, entities }, new Telling(), MARKS));
+      page.take(...tellWorld({ ...world, entities }, new Telling()));
       page.work();
       expect(page.scene?.eyes).toBe(eyes);
     });
@@ -523,7 +455,7 @@ describe("Core", () => {
 
   it("draws less far when it's told to, as if the picture ended there", () => {
     const page = new Page();
-    page.take(...tellWorld(farm(MARKS), new Telling(), MARKS));
+    page.take(...tellWorld(farm(), new Telling()));
     page.work();
     const chunks = () =>
       Math.max(
@@ -548,23 +480,23 @@ describe("Core", () => {
     const page = new Page();
     page.core.handle({ kind: "left" });
     expect(page.standing).toBe("waiting");
-    page.take(...tellWorld(plain(), new Telling(), MARKS));
+    page.take(...tellWorld(plain(), new Telling()));
     page.work();
     const before = page.faces.length;
     page.core.handle({ kind: "left" });
     expect(page.standing).toBe("behind");
     expect(page.faces).toHaveLength(before);
-    page.take(...tellWorld(plain(), new Telling(2), MARKS));
+    page.take(...tellWorld(plain(), new Telling(2)));
     page.work();
     expect(page.standing).toBe("current");
   });
 
   it("tells of someone who stands over the highest block there is", () => {
     const page = new Page();
-    const world = farm(MARKS);
+    const world = farm();
     const [, other] = world.entities;
     const above = { ...there(other), spot: { ...there(other).spot, y: 200 * 64 } };
-    page.take(...tellWorld({ ...world, entities: [above] }, new Telling(), MARKS));
+    page.take(...tellWorld({ ...world, entities: [above] }, new Telling()));
     page.work();
     expect(page.scene?.entities.map(({ id }) => id)).toEqual([2]);
   });
@@ -572,7 +504,7 @@ describe("Core", () => {
   describe("the map", () => {
     it("shows the hut's floor under its roof, its walls, and the trees from above", () => {
       const page = new Page();
-      page.take(...tellWorld(farm(MARKS), new Telling(), MARKS));
+      page.take(...tellWorld(farm(), new Telling()));
       page.work();
       const at = (x: number, z: number) => spotAt(there(page.last("map")).map, x, z);
       expect(at(1, 1)).toEqual({ spot: SPOT_GROUND, height: 63 });
@@ -603,14 +535,14 @@ describe("Core", () => {
         },
         tellsAll: true,
       });
-      const [, , cow] = farm(MARKS).entities;
+      const [, , cow] = farm().entities;
       const spot = (y: number) => ({ ...there(cow).spot, x: 8 * 64, y: y * 64, z: 8 * 64 });
       const entities = [
         { ...there(cow), id: 7, kind: MARKS + 2, spot: spot(3) },
         { ...there(cow), id: 8, kind: MARKS + 2, spot: spot(16) },
       ];
       const page = new Page();
-      page.take(...tellWorld({ ...world, entities }, new Telling(), MARKS));
+      page.take(...tellWorld({ ...world, entities }, new Telling()));
       page.work();
       const { map } = there(page.last("map"));
       expect(new Set(map.heights)).toEqual(new Set([15]));
@@ -624,7 +556,7 @@ describe("Core", () => {
     it("is made anew when the bot's height changes, and not when it only walks", () => {
       const page = new Page();
       const telling = new Telling();
-      page.take(...tellWorld(plain(), telling, MARKS));
+      page.take(...tellWorld(plain(), telling));
       page.work();
       const maps = page.count("map");
       const bot = plain().bot;
@@ -639,10 +571,10 @@ describe("Core", () => {
     it("is another world's at once, before anyone is told of who's in it", () => {
       const page = new Page();
       const telling = new Telling();
-      page.take(...tellWorld(plain(), telling, MARKS));
+      page.take(...tellWorld(plain(), telling));
       page.work();
       const maps = page.count("map");
-      const [, other] = farm(MARKS).entities;
+      const [, other] = farm().entities;
       // In the last world that place was under the sky; here it's in a hall of its own.
       const hall = (y: number) => y > 2 && y < 7;
       const spot = { ...there(other).spot, x: 512, y: 192, z: 512 };
@@ -661,8 +593,8 @@ describe("Core", () => {
     it("is made anew when the bot goes under a roof and out again", () => {
       const page = new Page();
       const telling = new Telling();
-      const world = farm(MARKS);
-      page.take(...tellWorld(world, telling, MARKS));
+      const world = farm();
+      page.take(...tellWorld(world, telling));
       page.work();
       const spots = [0, 1, 2].map((_, n) => {
         const z = [3.5, 8.5, 2.5][n] ?? 0;
@@ -676,16 +608,17 @@ describe("Core", () => {
   });
 
   describe("a world with more faces than a picture may have", () => {
-    /** Every other block: each shows all its sides. */
+    /** Every other block: each shows all its sides, as told by an agent that hides nothing. */
     const board = (high: number) =>
       plain({
         sections: 1,
+        tellsAll: true,
         state: (x, y, z) => ((x + y + z) & 1 && y < high ? "minecraft:stone" : "air"),
       });
 
     it("shows what's farthest as not known, says how much, and ends", () => {
       const page = new Page(40_000);
-      page.take(...tellWorld(board(16), new Telling(), MARKS));
+      page.take(...tellWorld(board(16), new Telling()));
       page.work();
       const { leftOut } = page.last("standing") ?? {};
       expect(leftOut?.sections).toBeGreaterThan(3);
@@ -730,7 +663,7 @@ describe("Core", () => {
 
     it("lets none go for another that's as near", () => {
       const page = new Page(40_000);
-      page.take(...tellWorld(board(16), new Telling(), MARKS));
+      page.take(...tellWorld(board(16), new Telling()));
       page.work();
       // The four beside the bot's are all as near, and not all of them have room.
       const gone = page.heard.flatMap((one) => (one.kind === "sections" ? one.gone : []));
@@ -741,7 +674,7 @@ describe("Core", () => {
     it("leaves out the farthest when one beside the bot is made anew, never that one", () => {
       const page = new Page(40_000);
       const telling = new Telling();
-      page.take(...tellWorld(board(16), telling, MARKS));
+      page.take(...tellWorld(board(16), telling));
       page.work();
       const first = [...page.sections.keys()];
       // All beside the bot goes, so that there's room for a farther one; and then it comes back.
@@ -762,7 +695,7 @@ describe("Core", () => {
       const page = new Page(40_000);
       const telling = new Telling();
       const world = board(16);
-      page.take(...tellWorld(world, telling, MARKS));
+      page.take(...tellWorld(world, telling));
       page.work();
       for (const [x, z] of [
         [-8, -8],
@@ -800,12 +733,17 @@ describe("Core", () => {
         const only = x === -16 && y === 0 && z === 0;
         return only || (full && (x + y + z) & 1) ? "minecraft:stone" : "air";
       };
-      const world = plain({ sections: 1, state, bot: { ...plain().bot, x: 9 } });
+      const world = plain({
+        sections: 1,
+        state,
+        bot: { ...plain().bot, x: 9 },
+        tellsAll: true,
+      });
       const grows: Message = { kind: "changes", changes: [filled(-1, 0, true)] };
       const open = (most?: number) => {
         const page = new Page(most);
         const telling = new Telling();
-        page.take(...tellWorld(world, telling, MARKS));
+        page.take(...tellWorld(world, telling));
         page.work();
         expect([...page.sections.keys()].sort()).toEqual([m, "0,0,0", n, z].sort());
         page.take(telling.tell(grows));
@@ -827,7 +765,7 @@ describe("Core", () => {
     it("tries what it left out again only when the agent told something more", () => {
       const page = new Page(40_000);
       const telling = new Telling();
-      page.take(...tellWorld(board(16), telling, MARKS));
+      page.take(...tellWorld(board(16), telling));
       page.work();
       page.take(telling.tell({ kind: "changes", changes: [filled(0, 0, false)] }));
       page.work();
@@ -853,7 +791,7 @@ describe("Core", () => {
       const page = new Page(20_000);
       const telling = new Telling();
       const world = board(16);
-      page.take(...tellWorld(world, telling, MARKS));
+      page.take(...tellWorld(world, telling));
       page.work();
       for (let n = 0; n < 40; n += 1) {
         if (random.chance(0.5)) {
@@ -893,7 +831,7 @@ describe("Core", () => {
     it("shows it once there's room again", () => {
       const page = new Page(40_000);
       const telling = new Telling();
-      page.take(...tellWorld(board(16), telling, MARKS));
+      page.take(...tellWorld(board(16), telling));
       page.work();
       const empty = { kind: "one", code: AIR } as const;
       for (const [x, z] of [
@@ -918,19 +856,17 @@ describe("Core", () => {
 
   it("makes the map alone where no faces are drawn", () => {
     const page = new Page(undefined, 0);
-    page.take(...tellWorld(plain(), new Telling(), MARKS));
+    page.take(...tellWorld(plain(), new Telling()));
     page.work();
     expect(page.count("sections")).toBe(0);
     expect(page.standing).toBe("current");
     expect(spotAt(there(page.last("map")).map, 5, 5)?.spot).toBe(SPOT_GROUND);
   });
 
-  it("draws hidden rock where a shaft's wall wasn't told, and never air", () => {
+  it("shows nobody a place they can't see into on the farm, a shaft's walls neither", () => {
     const page = new Page();
-    const world = farm(MARKS);
-    page.take(...tellWorld(world, new Telling(), MARKS));
+    page.take(...tellWorld(farm(), new Telling()));
     page.work();
     expect(page.faces.some(({ quad }) => quad.picture === UNSEEN)).toBe(false);
-    expect(HIDDEN).toBe(2);
   });
 });

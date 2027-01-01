@@ -42,10 +42,10 @@ export const WHOLE_WITHIN = 30_000;
 export const MISSING = 0;
 /** Air of any kind: nothing to draw. */
 export const AIR = 1;
-/** A block that no open side shows: there is one, and its name never travels. */
-export const HIDDEN = 2;
 /**
- * How many codes are marks; the picture's names start behind them. **The one place that says so:**
- * everything else takes it from here, or is handed it by the golden test.
+ * No way leads here from the bot, and no open sky is over it (ADR-0076, F10): rock, or a hole in it.
+ * What's here isn't told, and that it may be air isn't either.
  */
+export const HIDDEN = 2;
+/** How many codes are marks: the picture's names start behind them. */
 export const MARKS = 3;

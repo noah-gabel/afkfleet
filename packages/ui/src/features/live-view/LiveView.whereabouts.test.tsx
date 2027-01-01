@@ -5,7 +5,6 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Suspense } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { MARKS } from "./form/caps";
 import type { Message } from "./form/message";
 import { LiveView, MapSigns } from "./index";
 import type { Clock } from "./rest";
@@ -20,7 +19,7 @@ import { Telling } from "./testing/writer";
 // distance in the farm. The world's name is a server's own, and might say whose it is.
 const WORLD = "example:deep_vault";
 const AWAY: MadeUpWorld = {
-  ...shifted(farm(MARKS), [48_221, 645, -70_422]),
+  ...shifted(farm(), [48_221, 645, -70_422]),
   dimension: WORLD,
 };
 const SPOT = { world: WORLD, x: 48_221, z: -70_421 };
@@ -130,7 +129,7 @@ it("says nowhere where the bot is, whatever state it's in", { timeout: 60_000 },
       const tell = (message: Message) =>
         telling.tell(message.kind === "moves" ? { ...message, whole } : message);
       const told = { ...AWAY, ...world };
-      for (const bytes of tellWorld(told, { tell } as unknown as Telling, MARKS)) {
+      for (const bytes of tellWorld(told, { tell } as unknown as Telling)) {
         take(bytes);
       }
     });
@@ -199,7 +198,7 @@ it("says nowhere where the bot is, whatever state it's in", { timeout: 60_000 },
 
   render(view(true));
   await seen(/^This PC draws slowly/);
-  const [begin] = tellWorld(AWAY, new Telling(), MARKS);
+  const [begin] = tellWorld(AWAY, new Telling());
   // Behind the kind and the two numbers: the form's version.
   begin?.fill(99, 9, 10);
   act(() => take(begin ?? new Uint8Array()));

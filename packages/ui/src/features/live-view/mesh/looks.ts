@@ -2,7 +2,7 @@
 // its outline's boxes in a flat colour (ADR-0078). **This is the one place that decides a block's
 // shape:** a chest, a sign or a banner is a plain box here because the pack gives it no faces, and
 // a later shape of its own (P18.15 to P18.19) begins in `lookOf`.
-import { AIR, HIDDEN, MISSING } from "../form/caps";
+import { AIR, HIDDEN, MARKS, MISSING } from "../form/caps";
 import type { Name, OutlineBox } from "../form/message";
 import { MAX_STATES, NO_PICTURE, type Pack, type Rgb, SIDES } from "../pack/pack";
 
@@ -119,7 +119,11 @@ function boxed(
   return {
     kind: "block",
     hides: seeThrough ? 0 : boxes.reduce((sides, box) => sides | covers(box), 0),
-    closes: name.outline.reduce((sides, box) => sides | covers(box), 0),
+    // One doesn't see through lava, and what an agent tells ends at it (ADR-0076, F10).
+    closes:
+      more.fluid === "lava"
+        ? ALL_SIDES
+        : name.outline.reduce((sides, box) => sides | covers(box), 0),
     group: 0,
     fluid: "none",
     height: 0,
@@ -194,7 +198,6 @@ function lookOf(name: Name, pack: Pack | undefined, state: number | undefined): 
  * place has its textures from its first moment.
  */
 export class Looks {
-  private readonly marks: number;
   private looks: Look[] = [];
   private names: readonly Name[] = [];
   private listed: string[] = [];
@@ -207,8 +210,7 @@ export class Looks {
   readonly closes = new Uint8Array(OUTSIDE + 1).fill(ALL_SIDES);
   private dressed: Pack | undefined;
 
-  constructor(marks: number) {
-    this.marks = marks;
+  constructor() {
     // What isn't known has no side one sees through, so nothing is drawn towards it.
     this.hides[OUTSIDE] = ALL_SIDES;
     this.start([]);
@@ -241,16 +243,14 @@ export class Looks {
     this.names = names;
     this.set(MISSING, IS_MISSING);
     this.set(AIR, NOTHING);
-    if (this.marks > HIDDEN) {
-      this.set(HIDDEN, IS_HIDDEN);
-    }
+    this.set(HIDDEN, IS_HIDDEN);
     this.grow();
   }
 
   /** More names came. */
   grow(): void {
-    for (let code = this.looks.length; code < this.marks + this.names.length; code += 1) {
-      const text = this.names[code - this.marks]?.text ?? "";
+    for (let code = this.looks.length; code < MARKS + this.names.length; code += 1) {
+      const text = this.names[code - MARKS]?.text ?? "";
       if (text !== "" && !this.numbers.has(text) && this.listed.length < MAX_STATES) {
         this.numbers.set(text, this.listed.length);
         this.listed.push(text);
@@ -269,8 +269,8 @@ export class Looks {
       pack !== undefined && before !== undefined && pack.continues(before) ? before.states : 0;
     this.dressed = pack;
     let lowest = OUTSIDE;
-    for (let code = this.looks.length - 1; code >= this.marks; code -= 1) {
-      const number = this.numbers.get(this.names[code - this.marks]?.text ?? "");
+    for (let code = this.looks.length - 1; code >= MARKS; code -= 1) {
+      const number = this.numbers.get(this.names[code - MARKS]?.text ?? "");
       if (number !== undefined && number >= had) {
         this.put(code);
         lowest = code;
@@ -280,7 +280,7 @@ export class Looks {
   }
 
   private put(code: number): void {
-    const name = this.names[code - this.marks];
+    const name = this.names[code - MARKS];
     if (name !== undefined) {
       this.set(code, lookOf(name, this.dressed, this.numbers.get(name.text)));
     }

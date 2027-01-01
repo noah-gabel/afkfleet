@@ -96,7 +96,7 @@ describe("Viewer", () => {
     expect(viewer.standing).toBe("waiting");
   });
 
-  it("has a mark for a block no open side shows, which is no name and no air", () => {
+  it("has a mark for a place nobody can see into, which is no name and no air", () => {
     const { viewer } = told(BEGIN, NAMES, chunk(0, 0, HIDDEN), chunk(1, 0, MISSING), chunk(0, 1));
     expect(viewer.block(0, 0, 0)).toEqual({ kind: "hidden" });
     expect(viewer.block(16, 0, 0)).toEqual({ kind: "missing" });

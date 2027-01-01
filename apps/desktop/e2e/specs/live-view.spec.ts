@@ -588,6 +588,52 @@ test("what nobody can see is drawn as that, and the eyes see nothing from within
   expect(all.filter((one) => !near(one, unseen))).toEqual([]);
 });
 
+/** Where the bot looks from, in a world that's told as an agent does and then whole. */
+const FARM = ["farm", "whole"] as const;
+const HILLS = ["hills", "terrain"] as const;
+const LOOKS = [
+  ["from under a roof", FARM, {}],
+  ["from a field", FARM, { x: 8.5, z: 10.5, yaw: 60 }],
+  ["from a shaft's ground", FARM, { x: 12.5, y: 41, z: 2.5, pitch: -80 }],
+  ["from a hill", HILLS, {}],
+  ["from a closed cave", HILLS, { x: -3.5, y: 76, z: 3.5, yaw: 300, pitch: 0 }],
+  ["from a cave far below", HILLS, { x: 5.5, y: -29, z: 21.5, yaw: 200, pitch: 0 }],
+] as const;
+
+for (const [from, worlds, bot] of LOOKS) {
+  test(`what an agent hides is missed in neither picture, ${from}`, async ({ page }) => {
+    const taken: { size: number; eyes: Buffer; map: Buffer }[] = [];
+    for (const world of worlds) {
+      await opened(page);
+      const size = await (await agentOf(page)).evaluate(
+        (view, [name, at]) => {
+          const bytes = view.prepare(name, [], at);
+          view.play(name);
+          return bytes;
+        },
+        [world, bot] as const,
+      );
+      await stands(page, "current");
+      await still(page);
+      const eyes = await eyesOf(page).locator("canvas").screenshot();
+      await page.getByRole("button", { name: "Map: make it large" }).click();
+      await still(page);
+      taken.push({ size, eyes, map: await mapOf(page).locator("canvas").screenshot() });
+      await page.keyboard.press("m");
+    }
+    const [as, all] = taken;
+    if (worlds === HILLS) {
+      // Most of its ores and caves aren't told. The farm's rock is one name, as small as a mark.
+      expect(as?.size).toBeLessThan((all?.size ?? 0) * 0.9);
+    }
+    const none = Buffer.of();
+    // On the seam of two large faces a pixel may show what's far behind them: the sky, or in the
+    // whole world another cave's wall.
+    expect(await different(page, as?.eyes ?? none, all?.eyes ?? none)).toBeLessThan(50);
+    expect(await different(page, as?.map ?? none, all?.map ?? none)).toBe(0);
+  });
+}
+
 test("an old picture stays, and says that it's old", async ({ page }) => {
   await opened(page, "farm");
   const before = await colours(page, eyesOf(page), GRID);

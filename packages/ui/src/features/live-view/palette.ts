@@ -9,7 +9,7 @@ export const TOKENS = {
   /** What isn't known: a chunk that isn't there yet, and everything past the picture. */
   unknown: "--view-unknown",
   unknownLine: "--view-unknown-line",
-  /** A block that no open side shows. */
+  /** A place that nobody can see into, be it rock or a cave. */
   unseen: "--view-unseen",
   unseenDot: "--view-unseen-dot",
   /** Nothing down to the lowest block that's shown. */

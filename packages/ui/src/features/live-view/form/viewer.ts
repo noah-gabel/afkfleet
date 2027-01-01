@@ -93,7 +93,6 @@ export function hasHeight(area: Area, y: number): boolean {
 }
 
 export class Viewer {
-  private readonly marks: number;
   private picture = 0;
   /** The place of the message it needs next. */
   private next = 0;
@@ -107,11 +106,6 @@ export class Viewer {
   private known = new Map<number, Entity>();
   private knownBlocks = new Map<string, BlockEntity>();
   private touched = new Map<string, SectionPos>();
-
-  /** `marks` is how many codes are marks; the names start behind them. */
-  constructor(marks: number = MARKS) {
-    this.marks = marks;
-  }
 
   /** Takes a message's inflated bytes, and answers where that leaves it or why it refused. */
   take(bytes: Uint8Array): Result<Standing> {
@@ -251,7 +245,7 @@ export class Viewer {
 
   /** Whether the picture named a code, or it's a mark. */
   private knows(code: number): boolean {
-    return code < this.marks + this.named.length;
+    return code < MARKS + this.named.length;
   }
 
   /** Takes a message that fits. */
@@ -416,14 +410,9 @@ export class Viewer {
     return this.told?.whole ?? false;
   }
 
-  /** The picture's names, in their codes' order from `firstName` on. */
+  /** The picture's names, in their codes' order from `MARKS` on. */
   get names(): readonly Name[] {
     return this.named;
-  }
-
-  /** The first name's code. */
-  get firstName(): number {
-    return this.marks;
   }
 
   get entities(): ReadonlyMap<number, Entity> {
@@ -464,14 +453,14 @@ export class Viewer {
 
   /** What a code stands for; nothing for a mark and for a name nobody can read. */
   name(code: number): Name | undefined {
-    const name = this.named[code - this.marks];
+    const name = this.named[code - MARKS];
     return name === undefined || name.text === "" ? undefined : name;
   }
 
   /** What it has at a block's place. */
   block(x: number, y: number, z: number): Seen {
     const code = this.code(x, y, z);
-    if (code >= this.marks) {
+    if (code >= MARKS) {
       const name = this.name(code);
       return name === undefined ? SEEN_MISSING : { kind: "block", name };
     }

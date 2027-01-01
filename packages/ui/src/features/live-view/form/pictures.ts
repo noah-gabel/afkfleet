@@ -20,20 +20,13 @@ export type PictureStanding =
   | { readonly kind: "other_version"; readonly version: number };
 
 export class Pictures {
-  private readonly marks: number | undefined;
-  private viewer: Viewer;
+  private viewer = new Viewer();
   private coming: { readonly viewer: Viewer; readonly begun: number } | undefined;
   /** The next picture missed a message: the old one stays, and another one is needed. */
   private lost = false;
   private otherVersion: number | undefined;
   private turns = 0;
   private atOnce = true;
-
-  /** `marks` is how many codes are marks, for the golden test. */
-  constructor(marks?: number) {
-    this.marks = marks;
-    this.viewer = new Viewer(marks);
-  }
 
   /** The picture that's shown. Behind, it's the last thing known. */
   get shown(): Viewer {
@@ -115,7 +108,7 @@ export class Pictures {
   private begin(packet: Packet, now: number): void {
     this.otherVersion = undefined;
     this.lost = false;
-    const viewer = new Viewer(this.marks);
+    const viewer = new Viewer();
     viewer.apply(packet);
     if (this.viewer.hasChunks) {
       this.coming = { viewer, begun: now };

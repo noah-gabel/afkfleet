@@ -49,7 +49,7 @@ function alone(
 }
 
 const flat = (names: readonly Name[]) => {
-  const looks = new Looks(MARKS);
+  const looks = new Looks();
   looks.start(names);
   return looks;
 };
@@ -274,7 +274,7 @@ describe("the mesher, without a pack", () => {
 describe("the mesher, with the pack of made-up blocks", () => {
   const code = (state: string) => MARKS + MADE_UP_STATES.indexOf(state as "minecraft:air");
   const dressed = (bytes = MADE_UP) => {
-    const looks = new Looks(MARKS);
+    const looks = new Looks();
     looks.start(MADE_UP_STATES.map((text) => ({ text, outline: [CUBE] })));
     const pack = Pack.read(bytes, MADE_UP_STATES.length);
     if (pack === undefined) {

@@ -1,8 +1,9 @@
 // The world from above, a pixel a block: in each place the highest block with open sky over it, and
 // where the bot is under a roof or underground also the space that air joins to it, inside that
 // roof's outline. **Nothing else that was sent is on the map,** no ore and no cave in rock: servers
-// send made-up blocks there (the user's rule, D7-2). What isn't known, and a block no open side
-// shows, stay what they are: the map draws neither as a block.
+// send made-up blocks there (the user's rule, D7-2). What isn't known, and a place an
+// agent hides (ADR-0076, F10), stay what they are: the map draws neither as a block. Of the second
+// there's none where this looks, whatever caves there are, so that none is given away.
 import { AIR } from "../form/caps";
 import type { Area } from "../form/message";
 import type { Look, Looks } from "../mesh/looks";

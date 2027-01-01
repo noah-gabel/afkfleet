@@ -162,7 +162,7 @@ const frame = () => vi.advanceTimersByTimeAsync(20);
 
 describe("View", () => {
   it("opens its core with what the graphics card takes", () => {
-    expect(opened().sent).toEqual([{ kind: "open", pictures: 512, marks: undefined }]);
+    expect(opened().sent).toEqual([{ kind: "open", pictures: 512 }]);
   });
 
   it("hands a message on as a copy, so that its caller's stays whole", () => {

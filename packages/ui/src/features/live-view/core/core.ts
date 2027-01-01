@@ -1,7 +1,6 @@
 // The live view's own thread, without the thread: takes the agent's messages and a pack, and makes
 // faces, the map and the scene from them, a slice at a time. It runs in a worker, and where there's
 // none in the page itself, between two of the page's own tasks (ADR-0078).
-import { MARKS } from "../form/caps";
 import type { Area, Entity } from "../form/message";
 import { type PictureStanding, Pictures } from "../form/pictures";
 import { hasChunk, hasHeight, type SectionPos, sectionKey } from "../form/viewer";
@@ -20,6 +19,8 @@ export const MAX_QUADS = 2 ** 20;
 const ROOM_AGAIN = 0.9;
 /** How long a map may be old while sections wait, in ms. */
 const MAP_EVERY = 300;
+/** How many blocks above an entity's feet are looked at: as many as the agent asks for. */
+const MOST_ABOVE = 3;
 /** How far over its feet a player's eyes are, in blocks, by how tall it is at least. */
 const EYES: readonly (readonly [number, number])[] = [
   [1.7, 1.62],
@@ -72,8 +73,8 @@ interface Question {
 
 export class Core {
   private readonly to: Surroundings;
-  private readonly pictures: Pictures;
-  private readonly looks: Looks;
+  private readonly pictures = new Pictures();
+  private readonly looks = new Looks();
   private readonly mesher: Mesher;
   private readonly world: World;
   private readonly most: number;
@@ -106,14 +107,12 @@ export class Core {
 
   constructor(
     to: Surroundings,
-    { pictures, marks = MARKS }: { pictures: number; marks?: number | undefined },
+    { pictures }: { readonly pictures: number },
     most: number = MAX_QUADS,
   ) {
     this.to = to;
     this.most = most;
     this.takes = pictures;
-    this.pictures = new Pictures(marks);
-    this.looks = new Looks(marks);
     this.mesher = new Mesher(this.looks, pictures);
     this.world = {
       around: (at) => {
@@ -539,14 +538,20 @@ export class Core {
   }
 
   /**
-   * Whether an entity is where anyone could see it: neither its feet nor its middle are in a block
-   * that isn't known or that no open side shows. Its server tells of it all the same.
+   * Whether an entity is where anyone could see it: some of it, from its feet on, is in a place
+   * that was told. An agent leaves the others out by the same heights (ADR-0076, F10); this holds
+   * whatever it tells.
    */
   private isSeen({ spot, height }: Entity): boolean {
-    return [spot.y, spot.y + height / 2].some((y) => {
-      const look = this.lookAt(spot.x / SPOT_PARTS, y / SPOT_PARTS, spot.z / SPOT_PARTS);
-      return look.kind === "nothing" || look.kind === "block";
-    });
+    const feet = Math.floor(spot.y / SPOT_PARTS);
+    const top = Math.floor((spot.y + Math.max(height, 1) - 1) / SPOT_PARTS);
+    for (let y = feet; y <= Math.min(top, feet + MOST_ABOVE); y += 1) {
+      const look = this.lookAt(spot.x / SPOT_PARTS, y, spot.z / SPOT_PARTS);
+      if (look.kind === "nothing" || look.kind === "block") {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Says how the picture stands, if that changed. */

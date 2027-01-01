@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import rustCaps from "../../../../../../crates/fleet-core/src/live_view/caps.rs?raw";
+import rustName from "../../../../../../crates/fleet-core/src/live_view/name.rs?raw";
 import rustText from "../../../../../../crates/fleet-core/src/text.rs?raw";
 import * as caps from "./caps";
 import { BIDI_CONTROLS, INVISIBLE } from "./text";
@@ -22,15 +23,26 @@ function rust(name: string): number {
 }
 
 describe("the form's numbers", () => {
-  const marks = new Set(["MISSING", "AIR", "HIDDEN", "MARKS"]);
-  const shared = Object.entries(caps).filter(([name]) => !marks.has(name));
+  const { MISSING, AIR, HIDDEN, MARKS, ...shared } = caps;
 
-  it.each(shared)("%s is fleet-core's", (name, value) => {
+  it.each(Object.entries(shared))("%s is fleet-core's", (name, value) => {
     expect(rust(name)).toBe(value);
   });
 
+  it("has fleet-core's marks, all of them and no other, and the first name right behind", () => {
+    const marks = [...rustName.matchAll(/pub const (\w+): Self = Self\((\d+)\);/g)];
+    const first = /const FIRST: u16 = (\d+);/.exec(rustName)?.[1];
+    expect(Object.fromEntries(marks.map(([, name, code]) => [name, Number(code)]))).toEqual({
+      MISSING,
+      AIR,
+      HIDDEN,
+    });
+    expect(Number(first)).toBe(MARKS);
+    expect(MARKS).toBe(marks.length);
+  });
+
   it("leaves no name's code outside two bytes", () => {
-    expect(caps.MAX_NAMES + caps.MARKS).toBeLessThanOrEqual(65_536);
+    expect(caps.MAX_NAMES + MARKS).toBeLessThanOrEqual(65_536);
   });
 });
 
