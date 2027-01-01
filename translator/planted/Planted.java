@@ -14,10 +14,12 @@ import org.apache.logging.log4j.LogManager;
  * these in what the keeper let out, compares that with {@code expected.txt}, and measures the folder.
  */
 public final class Planted {
-    /** An account's name, a server's address, an IP address, a token and a line of chat. */
+    /** An account's name, a server's address, an IP address, a token, a key's private number and a line of chat. */
     private static final String[] SECRETS = {
         "Planted_Player7", "planted.example.com:19132", "192.0.2.77",
-        "eyJhbGciOiJFUzM4NCJ9.cGxhbnRlZA.c2lnbmF0dXJl", "<Planted_Player7> planted chat, for you alone",
+        "eyJhbGciOiJFUzM4NCJ9.cGxhbnRlZA.c2lnbmF0dXJl",
+        "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "<Planted_Player7> planted chat, for you alone",
     };
     /** Enough warnings for 20 MiB of log, where one is written. */
     private static final int MANY = 100_000;
@@ -27,7 +29,7 @@ public final class Planted {
 
     public static void main(final String[] args) throws IOException {
         Logger.setup();
-        Logger.LOGGER.info("Enabled plugin 's7-bedrock'");
+        Logger.LOGGER.info("Enabled plugin 'afkfleet'");
         Logger.LOGGER.info("Binding proxy server to {}", SECRETS[1]);
         for (final String secret : SECRETS) {
             logged(secret);
@@ -35,7 +37,7 @@ public final class Planted {
             beneath(secret);
         }
         for (int i = 0; i < MANY; i++) {
-            LogManager.getLogger("ViaBedrock").warn("Unknown bedrock sound: {} number {} of {}", SECRETS[4], i, MANY);
+            LogManager.getLogger("ViaBedrock").warn("Unknown bedrock sound: {} number {} of {}", SECRETS[5], i, MANY);
         }
         Logger.LOGGER.info("Binding proxy server to {}", SECRETS[1]);
         System.exit(7);
@@ -55,8 +57,11 @@ public final class Planted {
     }
 
     private static void printed(final String secret) {
-        System.out.println("S7: put off with \"" + secret + "\"");
-        System.out.println("S7: " + secret);
+        for (final String said : new String[] {"a login was refused", "nobody came for a login", "a server put a bot off", "a server sent a bot to another address"}) {
+            System.out.println("afkfleet: " + said);
+            System.out.println("afkfleet: " + said + ": " + secret);
+        }
+        System.out.println("afkfleet: " + secret);
         System.out.println(secret);
         System.err.println(secret);
         new IllegalStateException(secret, new ConnectException(secret)).printStackTrace();

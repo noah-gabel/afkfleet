@@ -8,7 +8,7 @@
 // - What the image carries: the versions its notices and its Dockerfile name; and how it starts
 //   Java, with which switches and settings nothing it writes can grow (the user's order).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -201,6 +201,54 @@ describe("the release's images", () => {
   });
 });
 
+describe("the translator's plugin", () => {
+  const folder = "translator/plugin/src/afkfleet/translator";
+  const sources = readdirSync(join(ROOT, folder)).map((file) => [file, read(`${folder}/${file}`)]);
+
+  it("prints sentences of a closed list alone, and the keeper knows each of them", () => {
+    const said = new Map(sources).get("Say.java");
+    const sentences = [...said.matchAll(/^ {4}[A-Z_]+\("(.*)"\)[,;]$/gm)].map((match) => match[1]);
+    const known = read("translator/keeper/src/lines.rs").match(/^const PLUGIN: .*?^\];/ms)[0];
+
+    assert.ok(sentences.length > 3);
+    assert.deepEqual(
+      sentences,
+      [...known.matchAll(/"(.*)"/g)].map((match) => match[1]),
+    );
+    for (const [file, source] of sources) {
+      const prints = source.match(/System\.(out|err)|printStackTrace|getLogger|\bLogger\b/g) ?? [];
+      assert.deepEqual(prints, file === "Say.java" ? ["System.out"] : [], file);
+    }
+  });
+
+  it("reads no token with a library, and passes on no other fault's words", () => {
+    for (const [file, source] of sources) {
+      assert.doesNotMatch(source, /jsonwebtoken|jose4j|\bJwts?\b/, file);
+      assert.doesNotMatch(source, /getMessage|getLocalizedMessage|getCause|initCause/, file);
+      if (file !== "Handlers.java") {
+        // Handlers names a packet's kind, before anybody is let through.
+        const faults = source.match(/new \w*(Exception|Error)\([^;]*;/g) ?? [];
+        for (const fault of faults) assert.match(fault, /^(new \w+\()+"[^"+]*"\)+;$/, file);
+      }
+    }
+  });
+
+  it("is played the way it's written: nothing outside it can switch it", () => {
+    assert.ok(sources.length > 5);
+    for (const [file, source] of sources) {
+      assert.doesNotMatch(
+        source,
+        /getenv|getProperty|Boolean\.getBoolean|(Integer|Long)\.getInteger/,
+        file,
+      );
+    }
+    assert.deepEqual(
+      instructions(DOCKERFILE).filter((instruction) => instruction.startsWith("ENV ")),
+      [],
+    );
+  });
+});
+
 describe("the translator's image", () => {
   it("pins every input and fetches nothing after its download", () => {
     assert.deepEqual(problems(DOCKERFILE), []);
@@ -245,13 +293,38 @@ describe("the translator's image", () => {
         "--bind-address",
         "0.0.0.0:25568",
         "--backend-address",
-        "agent:19132",
+        "127.0.0.1:1",
         "--backend-version",
         "Bedrock 1.26.70",
         "--auth-method",
         "NONE",
       ],
     ]);
+  });
+
+  it("is rehearsed in its build with the image's own start", () => {
+    const [, , ...image] = JSON.parse(
+      instructions(DOCKERFILE)
+        .find((instruction) => instruction.startsWith("CMD "))
+        .slice(4),
+    );
+    const rehearsed = read("translator/planted/check.sh")
+      .match(/^as_the_image\(\) \{\n\t"\$@" "\$java" ([^}]*)\n\}$/m)[1]
+      .replaceAll("\\\n", " ")
+      .match(/"[^"]*"|\S+/g)
+      .map((word) => word.replaceAll('"', ""));
+
+    assert.deepEqual(rehearsed, image);
+  });
+
+  it("is well only when both of its ports answer", () => {
+    assert.deepEqual(
+      instructions(DOCKERFILE).filter((instruction) => /^(EXPOSE|HEALTHCHECK) /.test(instruction)),
+      [
+        "EXPOSE 25568 25569",
+        'HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --start-interval=1s --retries=3 CMD ["/usr/local/bin/afkfleet-translator", "healthcheck", "127.0.0.1:25568", "127.0.0.1:25569"]',
+      ],
+    );
   });
 
   // The stack test shows what it's for: nothing else in the container can write into the keeper's log.

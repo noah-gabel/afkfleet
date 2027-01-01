@@ -1,0 +1,6 @@
+POST /v1/join/1234567890123456789 HTTP/1.1
+Host: 192.0.2.2:40001
+Content-Type: application/sdp
+Accept: application/sdp
+Content-Length: 2214
+

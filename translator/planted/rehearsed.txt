@@ -1,0 +1,14 @@
+ERROR 1 times: server that couldn't be reached (ConnectException)
+ERROR held back, the first of its kind: server that couldn't be reached (ConnectException)
+ERROR the translator ended with code 143
+INFO held back since the last report: warnings=7 notes=N
+INFO the translator listens
+INFO the translator starts
+WARN 1 times: a connection without a login was refused
+WARN 1 times: a login was refused
+WARN 1 times: a server put a bot off
+WARN 3 times: another library's
+WARN held back, the first of its kind: a connection without a login was refused
+WARN held back, the first of its kind: a login was refused
+WARN held back, the first of its kind: a server put a bot off
+WARN held back, the first of its kind: another library's

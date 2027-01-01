@@ -1,0 +1,40 @@
+# Over compose.yaml: the product's own translator (`just images`) in the place of the rig's, and
+# beside it an agent's part with made-up logins (product/Agent.java). 127.0.0.1:25581 leads there.
+#   docker compose -f compose.yaml -f compose.product.yaml up -d --build --wait
+services:
+  translator: !override
+    image: afkfleet-translator:dev
+    pull_policy: never
+    # The product's cage (deploy/compose.bedrock.yaml), but for its network: the server is on this one.
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ulimits: { core: 1 }
+    tmpfs: ["/tmp:size=64m,noexec,nosuid,nodev"]
+    mem_limit: 1g
+    memswap_limit: 1g
+    pids_limit: 256
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    depends_on:
+      geyser:
+        condition: service_healthy
+  agent:
+    build:
+      context: product
+      additional_contexts:
+        helper: ../../translator/plugin/test/afkfleet/translator
+    image: afkfleet-s7-agent:test
+    ports:
+      - "127.0.0.1:25581:25581"
+    dns: ["127.0.0.1"]
+    networks: [rig]
+    depends_on:
+      translator:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/25581"]
+      start_period: 60s
+      start_interval: 1s
+      interval: 1h
