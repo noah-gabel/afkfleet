@@ -148,7 +148,7 @@ Said when all nine topics were decided.
 - **The overview:** a bot that needs somebody comes first, and its card says what happened and has the button that helps. The strip over the cards is hidden while there's one bot alone.
 - **The band names a payout whose end isn't known** ("Its last payout needs your word") and leads to the question.
 - **"Pause updates" stands in the head of what it pauses,** the timeline and the audit log.
-- **Changing the password, setting up 2FA again and new recovery codes** ask for the password first, in the same sheet. Under "Sessions" stands when each was signed in and last used, and "Sign out the others".
+- **Changing the password, setting up 2FA again and new recovery codes** ask for the password first, in the same sheet. Under "Sessions" stands when each PC was signed in and last used, with "Sign it out" for every other one.
 - **On a card in a small window** the badge "Shared" is left out; the bot's page has it.
 
 **Two decisions that don't sit well together,** given to the user with a picture: the job's line stands in the band (D4-1, and D4-13: "the band never changes") and again in the card "Job" right under it when that room is open (D3). Built as decided.
