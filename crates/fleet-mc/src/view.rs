@@ -21,6 +21,8 @@ mod openings;
 mod scene;
 mod states;
 
+use core::time::Duration;
+
 use azalea::Client;
 use azalea::app::{App, Plugin, Update};
 use azalea::block_update::{QueuedServerBlockUpdates, handle_block_update_event};
@@ -32,6 +34,8 @@ use azalea::ecs as bevy_ecs;
 use azalea::ecs::component::Component;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::message::MessageReader;
+#[cfg(feature = "fault-injection")]
+use azalea::ecs::resource::Resource;
 use azalea::ecs::schedule::IntoScheduleConfigs as _;
 use azalea::ecs::schedule::common_conditions::any_with_component;
 use azalea::ecs::system::{Commands, Query, Res};
@@ -46,6 +50,7 @@ use fleet_core::live_view::{ChunkPos, Dimension, Draft, Encoder, ViewAsk};
 use fleet_core::script::{BlockPosition, Stopwatch};
 use rand::SeedableRng as _;
 use rand::rngs::StdRng;
+use tracing::trace;
 
 use self::guesses::Guesses;
 use self::openings::{Arrivals, Moment, Newcomers, Openings};
@@ -54,11 +59,18 @@ use crate::menu::Monotonic;
 use crate::script::{block, identifier};
 use crate::unread::Unread;
 
-/// How many game ticks a bot stays watched after a look: five seconds. Whoever watches looks
-/// several times a second.
-const LEASE: u32 = 100;
+/// How many game ticks a bot stays watched after a look: fifteen seconds. Whoever watches looks
+/// several times a second, but rests for some seconds while a bot has sent more than it may.
+const LEASE: u32 = 300;
 /// The place of an entity's flags among what a server says of it, its invisibility's too.
 const FLAGS: u8 = 0;
+
+/// In a session's App: every block counts as open there, so that the view tells whatever the
+/// bot's world holds. It's the slow tests' control, which shows what F10 keeps from being told
+/// (ADR-0080).
+#[cfg(feature = "fault-injection")]
+#[derive(Debug, Resource)]
+pub struct NothingHides;
 
 /// On a bot somebody watches: its view.
 #[derive(Component)]
@@ -180,9 +192,15 @@ impl Watch {
         if states::closes(new) {
             self.openings.close(at);
         }
-        if !self.openings.holds(at) {
-            self.encoder.mark_block(at);
-        }
+        // Where something waits, the mark finds what it was.
+        self.encoder.mark_block(at);
+    }
+
+    /// Says how long `step` took the bot's thread, which began at `begun`: for the tests that
+    /// measure it on a real server.
+    fn took(&self, step: &str, begun: Duration) {
+        let micros = self.clock.elapsed().saturating_sub(begun).as_micros();
+        trace!(step, micros = u64::try_from(micros).unwrap_or(u64::MAX));
     }
 
     /// A game tick ends.
@@ -255,6 +273,7 @@ fn hear(
         }
     }
     for (mut watch, _, holder, queued, guessed) in &mut bots {
+        let begun = watch.clock.elapsed();
         let blocks = holder.shared.read();
         for (name, _) in unread.counts() {
             watch.lose(name, blocks.entity_by_id.keys().map(|id| **id));
@@ -262,22 +281,24 @@ fn hear(
         if queued.list.is_empty() {
             continue;
         }
-        let mut said = watch.guesses.of(guessed);
+        let said = watch.guesses.of(guessed);
         for (at, new) in &queued.list {
             let old = said.get(at).copied();
             // A chunk the bot doesn't know has no blocks to change.
             if let Some(old) = old.or_else(|| blocks.get_block_state(*at)) {
-                said.insert(*at, *new);
                 watch.change(block(*at), old, *new);
             }
         }
+        watch.took("blocks", begun);
     }
 }
 
 /// Counts a watched bot's ticks, and ends the watch nobody asks for any more.
 fn tick(mut bots: Query<(Entity, &mut Watch)>, mut commands: Commands) {
     for (bot, mut watch) in &mut bots {
+        let begun = watch.clock.elapsed();
         watch.tick();
+        watch.took("tick", begun);
         if watch.idle > LEASE {
             commands.entity(bot).remove::<Watch>();
         }
@@ -307,7 +328,9 @@ fn look_at(world: &mut World, bot: Entity, ask: &ViewAsk) -> Option<Draft> {
     };
     watch.idle = 0;
     watch.encoder.hear(ask);
+    let begun = watch.clock.elapsed();
     let draft = next(&mut watch, world, bot);
+    watch.took(if draft.is_some() { "message" } else { "look" }, begun);
     world.get_entity_mut(bot).ok()?.insert(watch);
     draft
 }
@@ -326,6 +349,8 @@ fn next(watch: &mut Watch, world: &World, bot: Entity) -> Option<Draft> {
             .of(world.get::<BlockStatePredictionHandler>(bot)?),
         openings: &watch.openings,
         newcomers: &watch.newcomers,
+        #[cfg(feature = "fault-injection")]
+        nothing_hides: world.contains_resource::<NothingHides>(),
     };
     let now = watch.now();
     // A frame has ended, and with it everything azalea does with a packet.

@@ -43,6 +43,8 @@ uuid.workspace = true
 [dev-dependencies]
 # The log capture for the redaction tests (ADR-0011).
 fleet-testkit.workspace = true
+# How large the live view's messages are on their way (P18.9).
+flate2.workspace = true
 rstest.workspace = true
 # Installing the process's TLS provider, as a binary does, and reading the greeting
 # azalea's own requests send (ADR-0064).

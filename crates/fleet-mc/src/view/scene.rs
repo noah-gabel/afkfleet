@@ -52,6 +52,8 @@ pub(super) struct Surroundings<'a> {
     pub(super) said: HashMap<BlockPos, BlockState>,
     pub(super) openings: &'a Openings,
     pub(super) newcomers: &'a Newcomers,
+    #[cfg(feature = "fault-injection")]
+    pub(super) nothing_hides: bool,
 }
 
 /// The state as the form has it.
@@ -291,10 +293,18 @@ impl Scene for Surroundings<'_> {
     }
 
     fn is_open(&self, state: StateId) -> bool {
+        #[cfg(feature = "fault-injection")]
+        if self.nothing_hides {
+            return true;
+        }
         state_of(state).is_some_and(states::is_open)
     }
 
     fn lets_sky_through(&self, state: StateId) -> bool {
+        #[cfg(feature = "fault-injection")]
+        if self.nothing_hides {
+            return true;
+        }
         state_of(state).is_some_and(states::lets_sky_through)
     }
 

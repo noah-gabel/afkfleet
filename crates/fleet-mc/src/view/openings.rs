@@ -157,6 +157,7 @@ impl Openings {
     }
 
     /// Whether the block `at` waits by itself.
+    #[cfg(test)]
     pub(super) fn holds(&self, at: BlockPosition) -> bool {
         matches!(
             self.sections.get(&SectionPos::holding(at)),

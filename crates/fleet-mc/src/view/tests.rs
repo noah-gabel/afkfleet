@@ -114,15 +114,16 @@ fn entity(id: i32, kind: EntityKind, (x, y, z): At) -> ClientboundGamePacket {
     })
 }
 
-/// An entity's flags, its invisibility's among them.
-fn flags(id: i32, flags: u8) -> ClientboundGamePacket {
+fn data(id: i32, index: u8, value: EntityDataValue) -> ClientboundGamePacket {
     ClientboundGamePacket::SetEntityData(ClientboundSetEntityData {
         id: MinecraftEntityId(id),
-        packed_items: EntityMetadataItems(vec![EntityDataItem {
-            index: FLAGS,
-            value: EntityDataValue::Byte(flags),
-        }]),
+        packed_items: EntityMetadataItems(vec![EntityDataItem { index, value }]),
     })
+}
+
+/// An entity's flags, its invisibility's among them.
+fn flags(id: i32, flags: u8) -> ClientboundGamePacket {
+    data(id, FLAGS, EntityDataValue::Byte(flags))
 }
 
 const INVISIBLE: u8 = 0x20;
@@ -335,10 +336,14 @@ fn a_picture_shows_the_surface_and_nothing_of_whats_in_the_rock() {
         ((4, 64, 4), BlockKind::Dandelion),
         ((5, 64, 4), BlockKind::Chest),
         ((6, 30, 6), BlockKind::Chest),
+        // All of Minecraft's airs are one.
+        ((3, 64, 4), BlockKind::CaveAir),
+        ((2, 64, 4), BlockKind::VoidAir),
     ]);
 
     let seen = [(4, 63, 4), ore, bubble, (4, 64, 4), (4, 65, 4)].map(|at| stage.sees(at));
     assert_eq!(seen, ["stone", "hidden", "hidden", "dandelion", "air"]);
+    assert_eq!([2, 3].map(|x| stage.sees((x, 64, 4))), ["air", "air"]);
     let chests: Vec<_> = (stage.viewer.block_entities())
         .map(|chest| (chest.at.x, chest.at.y, chest.at.z))
         .collect();
@@ -360,7 +365,8 @@ fn what_the_bot_mines_opens_when_the_server_has_said_what_is_behind_it() {
     stage.passes(20);
     assert_eq!(stage.followed(TOP), ["stone"], "only azalea has guessed");
     stage.frame([update(TOP, BlockKind::Air)]);
-    stage.passes(2);
+    stage.silent(20);
+    assert_eq!(stage.followed(TOP), ["stone"], "only half of it is said");
     stage.frame([update(UNDER, BlockKind::Dirt), ack(0)]);
     stage.passes(A_WORD + 6);
 
@@ -427,8 +433,11 @@ fn a_block_that_closes_again_at_once_was_never_open() {
     stage.follow(UNDER);
 
     stage.frame([update(TOP, BlockKind::Air)]);
-    stage.passes(2);
+    stage.silent(20);
     stage.frame([update(TOP, BlockKind::GoldBlock)]);
+    // At once: a closed block hides what's behind it, whatever that is.
+    stage.silent(5);
+    assert_eq!(stage.followed(TOP), ["stone", "gold_block"]);
     stage.passes(20);
 
     assert_eq!(stage.followed(TOP), ["stone", "gold_block"]);
@@ -448,13 +457,11 @@ fn a_block_that_changes_twice_in_a_frame_opens_all_the_same() {
         update(TOP, BlockKind::Air),
         update(TOP, BlockKind::Torch),
     ]);
-    stage.passes(3);
+    stage.silent(20);
     stage.frame([update(UNDER, BlockKind::Dirt)]);
     stage.passes(A_WORD + 6);
 
-    let seen = stage.followed(TOP);
-    assert_eq!(seen.last(), Some(&"torch"));
-    assert!(!seen.contains(&"air"), "{seen:?}");
+    assert_eq!(stage.followed(TOP), ["stone", "torch"]);
     assert_eq!(stage.followed(UNDER), ["hidden", "dirt"]);
 }
 
@@ -468,6 +475,38 @@ fn what_opens_around_something_unreadable_stays_as_it_was(#[case] name: Option<&
 
     stage.frame([update(TOP, BlockKind::Air)]);
     stage.unread(name);
+    stage.passes(60);
+
+    assert_eq!(stage.followed(TOP), ["stone"]);
+    assert_eq!(stage.followed(UNDER), ["hidden"]);
+}
+
+/// Not to somebody who begins to watch just then either.
+#[test]
+fn what_the_server_said_of_a_block_holds_over_azaleas_guess() {
+    let mut stage = Stage::watched(&[(UNDER, BlockKind::DiamondOre)]);
+    stage.mines(TOP);
+
+    stage.ask.watch = 2;
+    stage.viewer = Viewer::new();
+    stage.passes(A_PICTURE);
+    assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["stone", "hidden"]);
+    stage.frame([update(TOP, BlockKind::GoldBlock)]);
+    stage.passes(10);
+
+    let sees = [TOP, UNDER].map(|at| stage.sees(at));
+    assert_eq!(sees, ["gold_block", "hidden"]);
+}
+
+/// What was lost may have been what's behind the next one.
+#[test]
+fn what_opens_right_behind_something_unreadable_stays_as_it_was() {
+    let mut stage = Stage::watched(&[(UNDER, BlockKind::DiamondOre)]);
+    stage.follow(TOP);
+    stage.follow(UNDER);
+
+    stage.unread(Some("block_update"));
+    stage.frame([update(TOP, BlockKind::Air)]);
     stage.passes(60);
 
     assert_eq!(stage.followed(TOP), ["stone"]);
@@ -496,10 +535,13 @@ fn a_chunk_that_goes_is_missing_and_one_that_comes_is_told() {
     let mut stage = Stage::watched(&[]);
     stage.follow(there);
 
+    stage.frame([update(there, BlockKind::Air)]);
+    assert!(stage.watch().openings.holds(block(pos(there))));
     let gone = ClientboundForgetLevelChunk {
         pos: AzaleasChunkPos::new(1, 0),
     };
     stage.frame([ClientboundGamePacket::ForgetLevelChunk(gone)]);
+    assert!(!stage.watch().openings.holds(block(pos(there))));
     stage.passes(30);
     stage.frame([chunk(1, 0, &[(there, BlockKind::GoldBlock)])]);
     stage.passes(30);
@@ -524,6 +566,7 @@ fn another_dimension_is_another_picture() {
 
     stage.frame([respawn()]);
     assert!(!stage.watch().newcomers.is_new(20));
+    assert!(!stage.watch().openings.holds(block(pos(TOP))));
     stage.arrives(&[(TOP, BlockKind::Netherrack)]);
     stage.looks();
     stage.follow(TOP);
@@ -588,24 +631,32 @@ fn whoever_comes_waits_until_the_server_has_said_how_they_look() {
     assert_eq!(stage.entities(), []);
 }
 
-#[test]
-fn everybody_waits_behind_something_unreadable_until_their_looks_are_told_again() {
+#[rstest]
+#[case::which_one(None)]
+#[case::looks(Some("set_entity_data"))]
+fn everybody_waits_behind_something_unreadable_until_their_looks_are_told_again(
+    #[case] name: Option<&str>,
+) {
     let mut stage = Stage::watched(&[]);
     stage.frame([20, 21, 22].map(|id| entity(id, EntityKind::Cow, (id - 15, 64, 4))));
     stage.passes(20);
     assert_eq!(stage.entities().len(), 3);
 
-    stage.unread(Some("set_entity_data"));
+    stage.unread(name);
     stage.passes(5);
     assert_eq!(stage.entities(), []);
     stage.frame([
         flags(20, 0),
         removed(&[MinecraftEntityId(21)]),
         entity(21, EntityKind::Cow, (6, 64, 4)),
+        // Something else of it, its air.
+        data(22, 1, EntityDataValue::Int(300)),
     ]);
     stage.passes(30);
 
     assert_eq!(stage.entities(), [(20, None), (21, None)]);
+    stage.frame([removed(&[MinecraftEntityId(22)])]);
+    assert!(!stage.watch().newcomers.is_new(22));
 }
 
 /// The server says where a boat is, and nothing more of whoever sits in it.
@@ -730,10 +781,12 @@ fn another_watch_begins_anew_and_knows_what_has_to_wait() {
 /// all, and nothing of it was made up.
 #[test]
 fn what_opens_in_a_flood_is_missing_for_a_moment() {
-    let mut stage = Stage::watched(&[((8, 46, 8), BlockKind::DiamondOre)]);
-    stage.follow((8, 46, 8));
+    let mut stage = Stage::watched(&[((8, 61, 8), BlockKind::DiamondOre)]);
+    stage.follow(TOP);
+    stage.follow((8, 61, 8));
+    // The bot's own chunk comes last.
     let all = (0..49).flat_map(|index| {
-        let (x, z) = (index % 7 - 3, index / 7 - 3);
+        let (x, z) = ((index % 7 + 4) % 7 - 3, (index / 7 + 4) % 7 - 3);
         (0..16).flat_map(move |cx| {
             (0..16).flat_map(move |cz| {
                 [63, 62].map(|y| update((16 * x + cx, y, 16 * z + cz), BlockKind::Air))
@@ -744,9 +797,12 @@ fn what_opens_in_a_flood_is_missing_for_a_moment() {
     assert!(opened.len() > 16 * 1024);
 
     stage.frame(opened);
-    stage.passes(3);
+    stage.silent(1);
+    stage.frame([update((8, 61, 8), BlockKind::Dirt)]);
+    stage.silent(60);
+    assert_eq!(stage.followed(TOP), ["stone", "missing"]);
     stage.passes(100);
 
-    assert_eq!(stage.sees((8, 62, 8)), "air");
-    assert_eq!(stage.followed((8, 46, 8)), ["hidden"]);
+    assert_eq!(stage.followed(TOP), ["stone", "missing", "air"]);
+    assert_eq!(stage.followed((8, 61, 8)), ["hidden", "dirt"]);
 }

@@ -366,6 +366,55 @@ mod tests {
         assert!(both.contains("glass") && !both.contains("stone"));
     }
 
+    /// What `harness solid` wrote on a Paper server of this version: its version, how many states
+    /// it has, which of them its anti-xray calls solid, and the blocks with a block entity. The
+    /// slow tests hold it against the server, and say how it's made anew (`view.rs`).
+    const PAPERS: &str = include_str!("paper.txt");
+
+    /// The rest of the line of Paper's table that begins with `name`.
+    fn papers(name: &str) -> &'static str {
+        let mut lines = PAPERS.lines().filter_map(|line| line.split_once(' '));
+        let found = lines.find(|(first, _)| *first == name);
+        found
+            .unwrap_or_else(|| panic!("Paper's table has no {name}"))
+            .1
+    }
+
+    /// A new version of Minecraft needs Paper's table anew, and a look at its new blocks.
+    #[test]
+    fn papers_table_is_of_this_version() {
+        assert_eq!(papers("version"), azalea::protocol::packets::VERSION_NAME);
+        assert_eq!(papers("states"), every_state().count().to_string());
+    }
+
+    /// Behind what Paper calls solid may be fakes: none of it is open, and where it goes, what's
+    /// behind it waits for the server's word.
+    #[test]
+    fn nothing_solid_to_paper_is_open() {
+        let mut solid = 0;
+        for range in papers("solid").split(' ') {
+            let (first, last) = range.split_once('-').unwrap();
+            for id in first.parse::<u32>().unwrap()..=last.parse().unwrap() {
+                let state = BlockState::try_from(id).unwrap();
+                assert!(may_hide(state) && !is_open(state), "{:?}", name(state));
+                solid += 1;
+            }
+        }
+        assert!(solid > 1000, "{solid}");
+    }
+
+    #[test]
+    fn what_has_a_block_entity_here_has_one_in_paper() {
+        let papers: BTreeSet<&str> = papers("block-entities").split(' ').collect();
+        let ours = every_state().filter(|state| block_entity(*state).is_some());
+        let ours: BTreeSet<&str> = ours.map(|state| state.to_trait().id()).collect();
+
+        assert_eq!(
+            ours.difference(&papers).collect::<Vec<_>>(),
+            Vec::<&&str>::new()
+        );
+    }
+
     #[rstest]
     #[case("chest", BlockEntityKind::Chest)]
     #[case("waxed_oxidized_copper_chest", BlockEntityKind::Chest)]

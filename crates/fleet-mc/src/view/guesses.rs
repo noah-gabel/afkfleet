@@ -84,3 +84,30 @@ impl Guesses {
         core::mem::take(&mut *self.notes.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use azalea::Vec3;
+    use azalea::registry::builtin::BlockKind;
+
+    use super::*;
+
+    /// Air is a word as any other: azalea's guess may be that something is there.
+    #[test]
+    fn the_servers_word_is_known_wherever_azalea_guessed_and_stays_with_azalea() {
+        let mut azaleas = BlockStatePredictionHandler::default();
+        let (stone, air, guesses) = (
+            BlockPos::new(1, 2, 3),
+            BlockPos::new(4, 5, 6),
+            Guesses::default(),
+        );
+        azaleas.start_predicting();
+        azaleas.retain_known_server_state(stone, BlockKind::Stone.into(), Vec3::ZERO);
+        azaleas.start_predicting();
+        azaleas.retain_known_server_state(air, BlockState::AIR, Vec3::ZERO);
+
+        let said = HashMap::from([(stone, BlockKind::Stone.into()), (air, BlockState::AIR)]);
+        assert_eq!(guesses.of(&azaleas), said);
+        assert_eq!(guesses.of(&azaleas), said, "asked again");
+    }
+}
