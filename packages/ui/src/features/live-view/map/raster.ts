@@ -1,17 +1,21 @@
-// The world from above, a pixel a block: what one sees looking down from the height of the bot's
-// head, so that a roof doesn't hide it (Plan.md P18.9). Rock that's cut there is a wall. What isn't
-// known, and a block no open side shows, stay what they are: the map draws neither as a block.
+// The world from above, a pixel a block: in each place the highest block with open sky over it, and
+// where the bot is under a roof or underground also the space that air joins to it, inside that
+// roof's outline. **Nothing else that was sent is on the map,** no ore and no cave in rock: servers
+// send made-up blocks there (the user's rule, D7-2). What isn't known, and a block no open side
+// shows, stay what they are: the map draws neither as a block.
+import { AIR } from "../form/caps";
 import type { Area } from "../form/message";
-import { codeIn, type Section } from "../form/section";
-import type { SectionPos } from "../form/viewer";
-import { isFull, type Looks } from "../mesh/looks";
+import type { Look, Looks } from "../mesh/looks";
+import { BESIDE, Blocks, MOST_PLACES, type Sections, Space, type Standing } from "./space";
+
+export type { Sections, Standing } from "./space";
 
 /** What's at a place of the map. */
 export const SPOT_MISSING = 0;
 export const SPOT_HIDDEN = 1;
 /** Something one looks down on. */
 export const SPOT_GROUND = 2;
-/** A block that's cut at the bot's height. */
+/** A block beside the bot's space, cut at the height one looks down from. */
 export const SPOT_WALL = 3;
 /** Nothing down to the lowest block that's shown. */
 export const SPOT_EMPTY = 4;
@@ -23,8 +27,6 @@ export interface Raster {
   readonly z: number;
   /** How many blocks it's wide and high. */
   readonly size: number;
-  /** The height it's cut at: the block the bot's head is in. */
-  readonly cut: number;
   /** What's at each place. */
   readonly spots: Uint8Array<ArrayBuffer>;
   /** Red, green, blue and 255, or four times 0 where there's no block to show. */
@@ -33,8 +35,31 @@ export interface Raster {
   readonly heights: Int16Array<ArrayBuffer>;
 }
 
-/** What the raster reads the world from: a section, or nothing where nothing is known. */
-export type Sections = (at: SectionPos) => Section | undefined;
+/** What a map is made from. */
+export interface Ground {
+  readonly sections: Sections;
+  readonly looks: Looks;
+  readonly area: Area;
+  /** Whether nothing of the world is higher than the area: only then is the sky known. */
+  readonly toTheSky: boolean;
+  readonly bot: Standing;
+  /** The most places of the bot's space; for tests. */
+  readonly most?: number;
+}
+
+/** Under the sky, in the bot's space, or on the roof over it, which the map leaves out. */
+export type Open = "sky" | "space" | "roof";
+
+/** A map, and who would be on it. */
+export interface Onto {
+  readonly map: Raster;
+  /** Whether it shows a space the bot is in. */
+  readonly space: boolean;
+  /** Whether whoever is at a place, in blocks, is on the map: open to the sky or to the bot. */
+  openAt(x: number, y: number, z: number, height: number): Open | undefined;
+  /** Whether it's still the map for a bot that stands there, while no block changes. */
+  isFor(bot: Standing): boolean;
+}
 
 /** Ground gets darker the deeper it lies, down to this many blocks. */
 const DEEP = 24;
@@ -42,70 +67,114 @@ const DARKEST = 0.55;
 /** A wall is darker than any ground, and a step in the ground a little lighter or darker. */
 const WALL = 0.4;
 const STEP = 0.1;
+/** Higher than any block: nothing is known of the sky there. */
+const NO_SKY = 2 ** 15 - 1;
 
-export function raster(sections: Sections, looks: Looks, area: Area, cut: number): Raster {
-  const size = (2 * area.radius + 1) * 16;
-  const x0 = (area.center.x - area.radius) * 16;
-  const z0 = (area.center.z - area.radius) * 16;
-  const lowest = area.lowest * 16;
-  const top = Math.min(cut, lowest + area.sections * 16 - 1);
+export function raster({
+  sections,
+  looks,
+  area,
+  toTheSky,
+  bot,
+  most = MOST_PLACES,
+}: Ground): Onto {
+  const blocks = new Blocks(sections, area);
+  const { size, high } = blocks;
   const spots = new Uint8Array(size * size);
   const pixels = new Uint8ClampedArray(4 * size * size);
-  const heights = new Int16Array(size * size).fill(lowest);
-  for (let chunkZ = 0; chunkZ < size / 16; chunkZ += 1) {
-    for (let chunkX = 0; chunkX < size / 16; chunkX += 1) {
-      const column = new Map<number, Section | undefined>();
-      const at = (y: number): Section | undefined => {
-        if (!column.has(y)) {
-          const x = area.center.x - area.radius + chunkX;
-          const z = area.center.z - area.radius + chunkZ;
-          column.set(y, sections({ x, y, z }));
-        }
-        return column.get(y);
-      };
-      for (let n = 0; n < 256; n += 1) {
-        const pixel = (chunkZ * 16 + (n >> 4)) * size + chunkX * 16 + (n & 15);
-        spots[pixel] = look(at, looks, n, top, lowest, cut, pixel, pixels, heights);
-      }
-    }
-  }
-  shade(size, top, spots, pixels, heights);
-  return { x: x0, z: z0, size, cut, spots, pixels, heights };
-}
+  const heights = new Int16Array(size * size);
 
-/** Looks down one column, and notes the colour and the height of what it meets. */
-function look(
-  at: (y: number) => Section | undefined,
-  looks: Looks,
-  cell: number,
-  top: number,
-  lowest: number,
-  cut: number,
-  pixel: number,
-  pixels: Uint8ClampedArray,
-  heights: Int16Array,
-): number {
-  for (let y = top; y >= lowest; y -= 1) {
-    const section = at(y >> 4);
-    if (section === undefined) {
-      return SPOT_MISSING;
-    }
-    const seen = looks.of(codeIn(section, ((y & 15) << 8) | cell));
-    if (seen.kind === "nothing") {
-      if (section.kind === "one") {
+  /** Looks down a column from a height, and notes what it meets. Answers how high that is. */
+  const look = (x: number, z: number, top: number): number => {
+    const pixel = z * size + x;
+    for (let y = top; y >= 0; y -= 1) {
+      const section = blocks.section(x, y, z);
+      if (section?.kind === "one" && section.code === AIR) {
         // All of it is air: on with the section below.
         y = (y >> 4) * 16;
+        continue;
       }
-      continue;
+      const seen = looks.of(blocks.code(x, y, z));
+      if (seen.kind !== "nothing") {
+        note(pixel, y, seen, SPOT_GROUND);
+        return y;
+      }
     }
+    spots[pixel] = SPOT_EMPTY;
+    return -1;
+  };
+  const note = (pixel: number, y: number, seen: Look, spot: number) => {
     heights[pixel] = y;
-    if (seen.kind !== "block") {
-      return seen.kind === "missing" ? SPOT_MISSING : SPOT_HIDDEN;
+    pixels.fill(0, pixel * 4, pixel * 4 + 4);
+    if (seen.kind === "block") {
+      pixels.set([...seen.fromAbove, 255], pixel * 4);
+      spots[pixel] = spot;
+    } else {
+      spots[pixel] = seen.kind === "missing" ? SPOT_MISSING : SPOT_HIDDEN;
     }
-    pixels.set([...seen.fromAbove, 255], pixel * 4);
-    return y === cut && isFull(seen) ? SPOT_WALL : SPOT_GROUND;
+  };
+
+  const roofs = new Int16Array(size * size).fill(NO_SKY);
+  for (let z = 0; z < size && toTheSky; z += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const height = look(x, z, high - 1);
+      const known = blocks.section(x, high - 1, z) !== undefined;
+      roofs[z * size + x] = known ? height : NO_SKY;
+    }
   }
-  return SPOT_EMPTY;
+
+  const space = Space.around(blocks, looks, roofs, bot, most);
+  if (space !== undefined) {
+    space.from.forEach((from, pixel) => {
+      const [x, z] = [pixel % size, Math.floor(pixel / size)];
+      if (from >= 0) {
+        look(x, z, from);
+        return;
+      }
+      // Rock right beside the space shows one of its sides to the bot: it's the space's wall.
+      for (const [dx, dz] of BESIDE) {
+        const beside = blocks.has(x + dx, 0, z + dz) ? (space.from[pixel + dz * size + dx] ?? -1) : -1;
+        const seen = beside < 0 ? undefined : looks.of(blocks.code(x, beside, z));
+        if (seen?.kind === "block" && beside <= (roofs[pixel] ?? -1)) {
+          note(pixel, beside, seen, SPOT_WALL);
+          return;
+        }
+      }
+    });
+  }
+  shade(size, bot.head - blocks.y, spots, pixels, heights);
+  return {
+    map: {
+      x: blocks.x,
+      z: blocks.z,
+      size,
+      spots,
+      pixels,
+      heights: heights.map((height) => height + blocks.y),
+    },
+    space: space !== undefined,
+    openAt: (atX, atY, atZ, height) => {
+      const [x, y, z] = [Math.floor(atX) - blocks.x, atY - blocks.y, Math.floor(atZ) - blocks.z];
+      if (!blocks.has(x, 0, z)) {
+        return undefined;
+      }
+      // Its head is over the highest block, or in it, as in high grass.
+      if (y + height > (roofs[z * size + x] ?? NO_SKY)) {
+        return (space?.from[z * size + x] ?? -1) < 0 ? "sky" : "roof";
+      }
+      const inIt = [y, y + height / 2].some((one) => space?.has(x, Math.floor(one), z));
+      return inIt ? "space" : undefined;
+    },
+    isFor: (now) => {
+      const [x, z] = [now.x - blocks.x, now.z - blocks.z];
+      if (now.head !== bot.head || !blocks.has(x, 0, z)) {
+        // What's as deep as it was is as dark as it was only from the same height.
+        return false;
+      }
+      const open = now.head - blocks.y > (roofs[z * size + x] ?? NO_SKY);
+      return space === undefined ? open : space.isFor(now);
+    },
+  };
 }
 
 /** Darkens what lies deep, and lights the ground from the north, so that its steps show. */
@@ -127,7 +196,8 @@ function shade(
       const north = pixel - size;
       const beside = spots[north] === SPOT_GROUND ? (heights[north] ?? 0) : height;
       const step = Math.sign(height - beside) * STEP;
-      light = Math.max(DARKEST, 1 - ((top - height) / DEEP) * (1 - DARKEST)) + step;
+      const deep = Math.min(1, Math.max(0, (top - height) / DEEP));
+      light = 1 - deep * (1 - DARKEST) + step;
     }
     for (let part = 0; part < 3; part += 1) {
       pixels[pixel * 4 + part] = (pixels[pixel * 4 + part] ?? 0) * light;

@@ -15,8 +15,12 @@ export const TOKENS = {
   /** Nothing down to the lowest block that's shown. */
   empty: "--background",
   bot: "--primary",
+  /** The frame around the job's spot. */
+  spot: "--primary",
   player: "--chart-2",
-  mob: "--chart-3",
+  hurts: "--chart-5",
+  creature: "--chart-3",
+  stand: "--chart-4",
   thing: "--chart-4",
   label: "--popover",
   labelText: "--popover-foreground",

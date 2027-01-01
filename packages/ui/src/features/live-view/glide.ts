@@ -62,6 +62,8 @@ class Glide {
 
 /** Everything as it stands at one moment. */
 export interface Moment {
+  /** The dimension's name. */
+  readonly world: string;
   readonly bot: Pick<Bot, "x" | "y" | "z" | "yaw" | "pitch">;
   /** Where the eyes look: as the bot does, or where the person turned them. */
   readonly look: { readonly yaw: number; readonly pitch: number };
@@ -147,8 +149,8 @@ export class Motion {
       const at = glide.at(now);
       return { ...entity, x: at[0], y: at[1], z: at[2], yaw: at[3] };
     });
-    const { eyes, covered } = this.scene;
+    const { world, eyes, covered } = this.scene;
     const look = this.own ?? { yaw, pitch };
-    return { bot: { x, y, z, yaw, pitch }, look, eyes, covered, entities, moving };
+    return { world, bot: { x, y, z, yaw, pitch }, look, eyes, covered, entities, moving };
   }
 }

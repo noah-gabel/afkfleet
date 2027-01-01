@@ -136,7 +136,7 @@ describe("Core", () => {
     // The ground is one side a section, and nothing of the rock below it.
     expect(page.sections.size).toBe(9);
     expect(page.faces.every(({ quad }) => quad.side === 1)).toBe(true);
-    expect(page.last("map")?.map.cut).toBe(17);
+    expect(page.last("map")?.map).toMatchObject({ x: -16, z: -16, size: 48 });
     expect(page.scene).toMatchObject({ world: "minecraft:overworld", jumped: true, entities: [] });
   });
 
@@ -450,8 +450,43 @@ describe("Core", () => {
       page.take(...tellWorld({ ...world, entities }, new Telling(), MARKS));
       page.work();
       expect(page.scene?.eyes).toBe(eyes);
-      expect(page.last("map")?.map.cut).toBe(Math.floor(64 + eyes));
     });
+  });
+
+  it("draws less far when it's told to, as if the picture ended there", () => {
+    const page = new Page();
+    page.take(...tellWorld(farm(MARKS), new Telling(), MARKS));
+    page.work();
+    const chunks = () =>
+      Math.max(...[...page.sections.values()].map(({ x, z }) => Math.max(Math.abs(x), Math.abs(z))));
+    expect(chunks()).toBe(2);
+    page.core.handle({ kind: "reach", chunks: 1 });
+    page.work();
+    expect(chunks()).toBe(1);
+    expect(page.last("map")?.map.size).toBe(48);
+    expect(page.scene?.area.radius).toBe(1);
+    // Nothing is said of what's past it, neither that it's missing nor that it's air.
+    const edge = page.faces.filter(({ quad }) => quad.picture === UNKNOWN);
+    expect(edge).toEqual([]);
+    page.core.handle({ kind: "reach", chunks: 2 });
+    page.work();
+    expect(chunks()).toBe(2);
+    expect(page.standing).toBe("current");
+  });
+
+  it("is behind once its stream was given back, and keeps what it shows until the next", () => {
+    const page = new Page();
+    page.core.handle({ kind: "left" });
+    expect(page.standing).toBe("waiting");
+    page.take(...tellWorld(plain(), new Telling(), MARKS));
+    page.work();
+    const before = page.faces.length;
+    page.core.handle({ kind: "left" });
+    expect(page.standing).toBe("behind");
+    expect(page.faces).toHaveLength(before);
+    page.take(...tellWorld(plain(), new Telling(2), MARKS));
+    page.work();
+    expect(page.standing).toBe("current");
   });
 
   it("tells of someone who stands over the highest block there is", () => {
@@ -465,13 +500,55 @@ describe("Core", () => {
   });
 
   describe("the map", () => {
-    it("is cut at the bot's head, under the hut's roof", () => {
+    it("shows the hut's floor under its roof, its walls, and the trees from above", () => {
       const page = new Page();
       page.take(...tellWorld(farm(MARKS), new Telling(), MARKS));
       page.work();
       const at = (x: number, z: number) => spotAt(there(page.last("map")).map, x, z);
       expect(at(1, 1)).toEqual({ spot: SPOT_GROUND, height: 63 });
-      expect(at(4, 4)?.spot).toBe(SPOT_WALL);
+      expect(at(4, 2)).toEqual({ spot: SPOT_WALL, height: 65 });
+      expect(at(-20, 0)).toEqual({ spot: SPOT_GROUND, height: 70 });
+      // Whoever is in the rock isn't on it, and neither is anyone past a door from under the roof.
+      expect(page.scene?.entities.map(({ id, open }) => [id, open])).toEqual([
+        [2, "sky"],
+        [3, "sky"],
+        [4, "sky"],
+        [5, "sky"],
+        [6, "sky"],
+      ]);
+    });
+
+    it("shows nothing of a closed cave under the bot's field, nor who is in it, told or not", () => {
+      const cave = (x: number, y: number, z: number) =>
+        y > 2 && y < 7 && Math.abs(x - 8) < 6 && Math.abs(z - 8) < 6;
+      const world = plain({
+        names: [
+          { text: "minecraft:stone", outline: [CUBE] },
+          { text: "minecraft:diamond_ore", outline: [CUBE] },
+          { text: "minecraft:cow", outline: [] },
+        ],
+        state: (x, y, z) => {
+          if (y > 15 || cave(x, y, z)) return "air";
+          return y === 15 ? "minecraft:stone" : "minecraft:diamond_ore";
+        },
+        tellsAll: true,
+      });
+      const [, , cow] = farm(MARKS).entities;
+      const spot = (y: number) => ({ ...there(cow).spot, x: 8 * 64, y: y * 64, z: 8 * 64 });
+      const entities = [
+        { ...there(cow), id: 7, kind: MARKS + 2, spot: spot(3) },
+        { ...there(cow), id: 8, kind: MARKS + 2, spot: spot(16) },
+      ];
+      const page = new Page();
+      page.take(...tellWorld({ ...world, entities }, new Telling(), MARKS));
+      page.work();
+      const { map } = there(page.last("map"));
+      expect(new Set(map.heights)).toEqual(new Set([15]));
+      expect(new Set(map.spots)).toEqual(new Set([SPOT_GROUND]));
+      expect(page.scene?.entities.map(({ id, open }) => [id, open])).toEqual([
+        [7, undefined],
+        [8, "sky"],
+      ]);
     });
 
     it("is made anew when the bot's height changes, and not when it only walks", () => {
@@ -486,7 +563,23 @@ describe("Core", () => {
       expect(page.count("map")).toBe(maps);
       page.take(telling.tell(movesOf({ bot: { ...bot, y: 19 }, entities: [] })));
       page.work();
-      expect(page.last("map")?.map.cut).toBe(20);
+      expect(page.count("map")).toBe(maps + 1);
+    });
+
+    it("is made anew when the bot goes under a roof and out again", () => {
+      const page = new Page();
+      const telling = new Telling();
+      const world = farm(MARKS);
+      page.take(...tellWorld(world, telling, MARKS));
+      page.work();
+      const spots = [0, 1, 2].map((_, n) => {
+        const z = [3.5, 8.5, 2.5][n] ?? 0;
+        page.take(telling.tell(movesOf({ bot: { ...world.bot, z }, entities: [] })));
+        page.work();
+        return spotAt(there(page.last("map")).map, 1, 1)?.height;
+      });
+      expect(spots).toEqual([63, 68, 63]);
+      expect(page.count("map")).toBe(3);
     });
   });
 

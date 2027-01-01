@@ -2,10 +2,10 @@
 // faces, the map and the scene from them, a slice at a time. It runs in a worker, and where there's
 // none in the page itself, between two of the page's own tasks (ADR-0078).
 import { MARKS } from "../form/caps";
-import type { Entity } from "../form/message";
+import type { Area, Entity } from "../form/message";
 import { type PictureStanding, Pictures } from "../form/pictures";
 import { hasChunk, hasHeight, type SectionPos, sectionKey } from "../form/viewer";
-import { raster } from "../map/raster";
+import { type Onto, raster, type Standing } from "../map/raster";
 import { isFull, type Look, Looks, NOTHING } from "../mesh/looks";
 import { Mesher, type World } from "../mesh/mesher";
 import { Pack } from "../pack/pack";
@@ -67,7 +67,8 @@ export class Core {
   private textures: Extract<FromCore, { kind: "textures" }> | undefined;
   private mapIsOld = false;
   private mapMade = Number.NEGATIVE_INFINITY;
-  private cut: number | undefined;
+  private map: Onto | undefined;
+  private reach: Area["radius"] = 2;
   private sceneIsOld = false;
   private moves = 0;
   private bot: unknown;
@@ -86,7 +87,7 @@ export class Core {
     this.mesher = new Mesher(this.looks, pictures);
     this.world = {
       around: (at) => {
-        const { area } = this.pictures.shown;
+        const { area } = this;
         if (area === undefined || !hasChunk(area, at) || !hasHeight(area, at.y)) {
           return "outside";
         }
@@ -110,6 +111,12 @@ export class Core {
         this.askedFor = 0;
         this.ask();
         break;
+      case "reach":
+        this.reachTo(message.chunks);
+        break;
+      case "left":
+        this.pictures.leave();
+        break;
     }
     this.say();
   }
@@ -123,11 +130,7 @@ export class Core {
       this.begin(!this.pictures.turnedAtOnce);
     }
     this.looks.grow();
-    for (const at of viewer.takeTouched()) {
-      this.queue.set(sectionKey(at), at);
-      this.mapIsOld = true;
-      this.sceneIsOld = true;
-    }
+    this.queueTouched();
     if (this.sceneIsOld && this.quads < this.most * ROOM_AGAIN) {
       // Only when the agent told something, never because of what was made here: a section that
       // comes and its neighbours that grow could otherwise push each other out for ever.
@@ -139,11 +142,44 @@ export class Core {
       this.bot = viewer.bot;
       this.moves += 1;
       this.sceneIsOld = true;
-      const cut = viewer.bot && Math.floor(viewer.bot.y + this.eyes());
-      this.mapIsOld ||= cut !== this.cut;
-      this.cut = cut;
+      const standing = this.standing();
+      this.mapIsOld ||= standing !== undefined && this.map?.isFor(standing) !== true;
     }
     this.ask();
+  }
+
+  /** What's drawn: the agent's area, or less of it on a PC that draws slowly. */
+  private get area(): Area | undefined {
+    const { area } = this.pictures.shown;
+    return area && { ...area, radius: this.reach === 1 ? 1 : area.radius };
+  }
+
+  /** Everything past the reach goes, and what's at the new edge borders on nothing known. */
+  private reachTo(chunks: Area["radius"]): void {
+    this.reach = chunks;
+    this.pictures.shown.touchEverything();
+    this.queueTouched();
+  }
+
+  private queueTouched(): void {
+    for (const at of this.pictures.shown.takeTouched()) {
+      this.queue.set(sectionKey(at), at);
+      this.mapIsOld = true;
+      this.sceneIsOld = true;
+    }
+  }
+
+  /** The blocks the bot's feet and its head are in. */
+  private standing(): Standing | undefined {
+    const { bot } = this.pictures.shown;
+    return (
+      bot && {
+        x: Math.floor(bot.x),
+        z: Math.floor(bot.z),
+        feet: Math.floor(bot.y),
+        head: Math.floor(bot.y + this.eyes()),
+      }
+    );
   }
 
   /** Another picture: it's shown as it's made, or waits until all of it is. */
@@ -317,26 +353,35 @@ export class Core {
   }
 
   private tellMap(done: boolean): void {
-    const { area } = this.pictures.shown;
+    const { area } = this;
+    const { dimension } = this.pictures.shown;
+    const bot = this.standing();
     const now = this.to.now();
     if (
       !this.mapIsOld ||
       area === undefined ||
-      this.cut === undefined ||
+      dimension === undefined ||
+      bot === undefined ||
       (!done && now - this.mapMade < MAP_EVERY)
     ) {
       return;
     }
     const viewer = this.pictures.shown;
-    const map = raster((at) => viewer.section(at), this.looks, area, this.cut);
+    const sections = (at: SectionPos) => viewer.section(at);
+    const toTheSky = area.lowest + area.sections >= dimension.lowest + dimension.sections;
+    this.map = raster({ sections, looks: this.looks, area, toTheSky, bot });
+    const { map } = this.map;
     this.mapIsOld = false;
     this.mapMade = now;
+    // Who's on it may have changed with it.
+    this.sceneIsOld = true;
     this.to.send({ kind: "map", map }, [map.spots.buffer, map.pixels.buffer, map.heights.buffer]);
   }
 
   private tellScene(): void {
     const viewer = this.pictures.shown;
-    const { area, bot, dimension } = viewer;
+    const { bot, dimension } = viewer;
+    const { area } = this;
     if (!this.sceneIsOld || area === undefined || bot === undefined || dimension === undefined) {
       return;
     }
@@ -344,18 +389,12 @@ export class Core {
     const entities = [...viewer.entities.values()]
       .filter((entity) => entity.id !== bot.id && this.isSeen(entity))
       .map((entity): SceneEntity => {
-        const { id, name, spot, width, height } = entity;
-        return {
-          id,
-          kind: viewer.name(entity.kind)?.text ?? "",
-          name,
-          x: spot.x / SPOT_PARTS,
-          y: spot.y / SPOT_PARTS,
-          z: spot.z / SPOT_PARTS,
-          width: width / SPOT_PARTS,
-          height: height / SPOT_PARTS,
-          yaw: spot.head * TURN,
-        };
+        const { id, name, spot } = entity;
+        const [x, y, z] = [spot.x / SPOT_PARTS, spot.y / SPOT_PARTS, spot.z / SPOT_PARTS];
+        const [width, height] = [entity.width / SPOT_PARTS, entity.height / SPOT_PARTS];
+        const open = this.map?.openAt(x, y, z, height);
+        const kind = viewer.name(entity.kind)?.text ?? "";
+        return { id, kind, name, x, y, z, width, height, yaw: spot.head * TURN, open };
       });
     const { jumped } = viewer;
     const eyes = this.eyes();

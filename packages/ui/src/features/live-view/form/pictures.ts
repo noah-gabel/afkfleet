@@ -124,6 +124,11 @@ export class Pictures {
     }
   }
 
+  /** Nobody tells it anything from now on: what it has is old until another picture begins. */
+  leave(): void {
+    this.miss();
+  }
+
   /** A message of the picture that's being told was lost, unreadable or didn't fit. */
   private miss(): void {
     this.viewer.fallBehind();

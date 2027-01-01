@@ -2,7 +2,7 @@
 // one to the other: plain values and arrays of numbers.
 import type { Area, Bot } from "../form/message";
 import type { PictureStanding } from "../form/pictures";
-import type { Raster } from "../map/raster";
+import type { Open, Raster } from "../map/raster";
 
 /** To the thread. */
 export type ToCore =
@@ -16,7 +16,11 @@ export type ToCore =
   /** The pack for the names that were last asked for, or that there's none. */
   | { readonly kind: "pack"; readonly bytes: Uint8Array<ArrayBuffer> | null }
   /** Another pack may be there now: ask for all the names again. */
-  | { readonly kind: "ask_again" };
+  | { readonly kind: "ask_again" }
+  /** How many chunks to every side are drawn at most: fewer on a PC that draws slowly. */
+  | { readonly kind: "reach"; readonly chunks: Area["radius"] }
+  /** The stream was given back: what's held is old, until another picture begins. */
+  | { readonly kind: "left" };
 
 /** A section's faces, ready for the graphics card. */
 export interface MadeSection {
@@ -45,6 +49,8 @@ export interface SceneEntity {
   readonly height: number;
   /** Where its head is turned, in degrees as the bot's yaw. */
   readonly yaw: number;
+  /** What it's open to where it stands on the map; who's open to nothing isn't on the map. */
+  readonly open: Open | undefined;
 }
 
 /** Where the bot is, and who is around it. */
@@ -53,6 +59,7 @@ export interface Scene {
   readonly moves: number;
   /** The dimension's name. */
   readonly world: string;
+  /** What's drawn of it: never more than the agent tells. */
   readonly area: Area;
   readonly bot: Bot;
   /** How far over its feet its eyes are, in blocks: less while it sneaks, swims or crawls. */

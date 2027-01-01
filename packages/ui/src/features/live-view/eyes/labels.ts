@@ -8,18 +8,19 @@ import {
   Sprite,
   SpriteMaterial,
   SRGBColorSpace,
+  Vector3,
 } from "three";
 
 import type { SceneEntity } from "../core/protocol";
+import { type Box, firstOf, isCalled, MOST_NAMES, roomFor } from "../names";
 import type { Palette } from "../palette";
-import { shapeOf } from "../shapes";
 import { calledOf, shortened } from "../texts";
 
-/** The most names at once, the nearest of them: each is a texture of its own. */
-export const MAX_LABELS = 64;
 /** A letter's height, and the room around a name, in CSS pixels. */
 const LETTERS = 12;
 const ROOM = 4;
+/** How far two names over each other are apart, in CSS pixels. */
+const APART = 2;
 /** How far over its head a name stands, in blocks. */
 const OVER = 0.3;
 
@@ -37,8 +38,16 @@ export interface Ink {
   readonly ratio: number;
 }
 
+/** How large the picture is, in CSS pixels. */
+interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
 export class Labels {
   readonly group = new Group();
+  private readonly at = new Vector3();
+  private readonly eye = new Vector3();
   private readonly byId = new Map<number, { label: Label; text: string }>();
   private ink: Ink | undefined;
 
@@ -53,45 +62,77 @@ export class Labels {
     return this.byId.size;
   }
 
-  /** Puts a name over each of the nearest to the eye that has one. */
-  place(entities: readonly SceneEntity[], eye: { x: number; y: number; z: number }): void {
-    const far = (one: SceneEntity) => Math.hypot(one.x - eye.x, one.y - eye.y, one.z - eye.z);
-    const named = entities
-      .filter((one) => one.name !== "" || shapeOf(one.kind).labelled)
-      .sort((one, next) => far(one) - far(next))
-      .slice(0, MAX_LABELS);
+  /**
+   * Puts a name over whoever is in the picture and has one: twelve at most, players first. Each is
+   * as large on the screen however far it is, and one that would lie on another stands over it.
+   */
+  place(entities: readonly SceneEntity[], camera: PerspectiveCamera, size: Size): void {
+    camera.updateMatrixWorld();
+    const seen = new Map<number, { readonly x: number; readonly y: number }>();
+    for (const one of entities) {
+      const at = this.at.set(one.x, one.y + one.height + OVER, one.z);
+      // Behind the eyes everything is upside down: that's nowhere on the screen.
+      const ahead = isCalled(one) && this.eye.copy(at).applyMatrix4(camera.matrixWorldInverse).z < 0;
+      if (ahead && Math.abs(at.project(camera).x) <= 1 && Math.abs(at.y) <= 1) {
+        seen.set(one.id, { x: ((at.x + 1) / 2) * size.width, y: ((1 - at.y) / 2) * size.height });
+      }
+    }
+    const named = firstOf(
+      entities.filter(({ id }) => seen.has(id)),
+      camera.position,
+    ).slice(0, MOST_NAMES);
     const there = new Set(named.map(({ id }) => id));
     for (const [id, { label }] of this.byId) {
       if (!there.has(id)) {
         this.drop(id, label);
       }
     }
+    const pixel = (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, size.height);
+    const taken: Box[] = [];
     for (const entity of named) {
-      const text = shortened(calledOf(entity));
-      let has = this.byId.get(entity.id);
-      if (has !== undefined && has.text !== text) {
-        this.drop(entity.id, has.label);
-        has = undefined;
+      const label = this.labelOf(entity);
+      const at = seen.get(entity.id);
+      if (label === undefined || at === undefined) {
+        continue;
       }
-      if (has === undefined) {
-        const label = this.made(text);
-        if (label === undefined) {
-          continue;
-        }
-        has = { label, text };
-        this.byId.set(entity.id, has);
-        this.group.add(label.sprite);
+      const { sprite, width, height } = label;
+      const line = height + APART;
+      const box = roomFor(
+        Array.from({ length: MOST_NAMES + 1 }, (_, n) => ({
+          x: at.x - width / 2,
+          y: at.y - height - n * line,
+          width,
+          height,
+        })),
+        taken,
+      );
+      sprite.visible = box !== undefined;
+      if (box !== undefined) {
+        taken.push(box);
+        sprite.position.set(entity.x, entity.y + entity.height + OVER, entity.z);
+        sprite.scale.set(width * pixel, height * pixel, 1);
+        // Its foot is over the head, or as many lines higher as there are names under it.
+        sprite.center.set(0.5, (box.y + height - at.y) / height);
       }
-      has.label.sprite.position.set(entity.x, entity.y + entity.height + OVER, entity.z);
     }
   }
 
-  /** Keeps every name as large on the screen, however far it is. */
-  scale(camera: PerspectiveCamera, height: number): void {
-    const pixel = (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, height);
-    for (const { label } of this.byId.values()) {
-      label.sprite.scale.set(label.width * pixel, label.height * pixel, 1);
+  /** The name over an entity, painted anew if it's another one. */
+  private labelOf(entity: SceneEntity): Label | undefined {
+    const text = shortened(calledOf(entity));
+    const has = this.byId.get(entity.id);
+    if (has?.text === text) {
+      return has.label;
     }
+    if (has !== undefined) {
+      this.drop(entity.id, has.label);
+    }
+    const label = this.made(text);
+    if (label !== undefined) {
+      this.byId.set(entity.id, { label, text });
+      this.group.add(label.sprite);
+    }
+    return label;
   }
 
   clear(): void {

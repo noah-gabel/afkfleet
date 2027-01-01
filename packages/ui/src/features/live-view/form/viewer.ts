@@ -375,7 +375,8 @@ export class Viewer {
     }
   }
 
-  private touchEverything(): void {
+  /** Every section may look different, such as when less or more of them is drawn. */
+  touchEverything(): void {
     for (const key of this.chunks.keys()) {
       this.touchChunk(chunkOf(key));
     }

@@ -324,8 +324,7 @@ export class Eyes {
       this.camera.rotation.y = Math.PI - radians(look.yaw);
       this.camera.rotation.x = -radians(look.pitch);
       this.place(moment.entities);
-      this.labels.place(moment.entities, this.camera.position);
-      this.labels.scale(this.camera, height);
+      this.labels.place(moment.entities, this.camera, { width, height });
     }
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);

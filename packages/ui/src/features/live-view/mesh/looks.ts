@@ -30,6 +30,8 @@ export type Look =
       readonly kind: "block";
       /** The sides on which it hides a neighbour's face, a bit each. */
       readonly hides: number;
+      /** The sides its outline fills, whatever it looks like: nobody gets through there. */
+      readonly closes: number;
       /** 0, or a group: no side is drawn between two blocks of one. */
       readonly group: number;
       readonly fluid: "none" | "water" | "lava";
@@ -117,6 +119,7 @@ function boxed(
   return {
     kind: "block",
     hides: seeThrough ? 0 : boxes.reduce((sides, box) => sides | covers(box), 0),
+    closes: name.outline.reduce((sides, box) => sides | covers(box), 0),
     group: 0,
     fluid: "none",
     height: 0,
@@ -199,6 +202,8 @@ export class Looks {
   /** The sides on which each code hides a neighbour's face: read for every side of every block. */
   readonly hides = new Uint8Array(OUTSIDE + 1);
   readonly groups = new Uint16Array(OUTSIDE + 1);
+  /** The sides on which each code ends the space beside it, whatever its textures are. */
+  readonly closes = new Uint8Array(OUTSIDE + 1).fill(ALL_SIDES);
   private dressed: Pack | undefined;
 
   constructor(marks: number) {
@@ -278,6 +283,8 @@ export class Looks {
     this.looks[code] = look;
     this.hides[code] = look.kind === "block" ? look.hides : look.kind === "nothing" ? 0 : ALL_SIDES;
     this.groups[code] = look.kind === "block" ? look.group : 0;
+    this.closes[code] =
+      look.kind === "block" ? look.closes : look.kind === "nothing" ? 0 : ALL_SIDES;
   }
 
   /** What a code looks like; outside the picture there's nothing, and nothing is claimed. */
