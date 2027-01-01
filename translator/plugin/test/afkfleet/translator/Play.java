@@ -172,6 +172,16 @@ final class Play {
         return new Stack(8, count, this.stacks++);
     }
 
+    /** Whether a fault went to the connection since the last look, as ViaProxy gets it to end the connection. */
+    boolean broke() {
+        try {
+            this.channel.checkException();
+            return false;
+        } catch (final Exception fault) {
+            return true;
+        }
+    }
+
     /** Step by step, as a later timer may be set by an earlier one. */
     void passes(final int millis) {
         for (int left = millis; left > 0; left -= 10) {
@@ -405,7 +415,7 @@ final class Play {
         }
     }
 
-    private static void item(final ByteBuf to, final Stack item) {
+    static void item(final ByteBuf to, final Stack item) {
         to.writeShortLE(item == null ? 0 : item.kind());
         to.writeShortLE(item == null ? 0 : item.count());
         BedrockTypes.UNSIGNED_VAR_INT.write(to, 0); // its data

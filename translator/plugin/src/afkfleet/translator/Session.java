@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 import com.viaversion.viaversion.api.connection.StorableObject;
 import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.minecraft.item.HashedItem;
+import io.netty.channel.Channel;
 import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
 
 /**
@@ -89,8 +90,28 @@ final class Session implements StorableObject {
         return this.inventory().getCurrentContainer() instanceof Menu menu ? menu : null;
     }
 
+    /**
+     * Runs it later on. Netty would keep a fault of it to itself, and the bot would play on with half of it done. So it
+     * ends the connection, as one in a packet's handler does.
+     */
     void later(final long millis, final Runnable what) {
-        this.user.getChannel().eventLoop().schedule(what, millis, TimeUnit.MILLISECONDS);
+        final Channel channel = this.user.getChannel();
+        channel.eventLoop().schedule(() -> {
+            try {
+                what.run();
+            } catch (final Throwable fault) {
+                this.broken();
+                channel.pipeline().fireExceptionCaught(fault);
+            }
+        }, millis, TimeUnit.MILLISECONDS);
+    }
+
+    /** An act has ended by a fault. Nothing that waits goes out on top of it, until the connection is over. */
+    private void broken() {
+        this.acts.clear();
+        this.last = null;
+        this.batch = null;
+        this.busy = false;
     }
 
     /** A tick's clicks are out: a batch goes on in the next one. */
@@ -196,7 +217,12 @@ final class Session implements StorableObject {
                     this.next();
                 }
             };
-            this.acts.poll().does().accept(done);
+            try {
+                this.acts.poll().does().accept(done);
+            } catch (final RuntimeException | Error fault) {
+                this.broken();
+                throw fault;
+            }
         }
     }
 }

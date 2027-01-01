@@ -1,8 +1,11 @@
 package afkfleet.translator;
 
 import java.net.InetSocketAddress;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -30,6 +33,7 @@ import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.lenni0451.lambdaevents.EventHandler;
 import net.raphimc.netminecraft.constants.ConnectionState;
 import net.raphimc.netminecraft.constants.IntendedState;
 import net.raphimc.netminecraft.packet.impl.common.S2CDisconnectPacket;
@@ -41,7 +45,10 @@ import net.raphimc.viabedrock.protocol.data.DataValues;
 import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
 import net.raphimc.viabedrock.protocol.provider.NettyPipelineProvider;
 import net.raphimc.viabedrock.protocol.provider.SkinProvider;
+import net.raphimc.viabedrock.protocol.rewriter.ItemRewriter;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
+import net.raphimc.viaproxy.ViaProxy;
+import net.raphimc.viaproxy.plugins.events.FillPlayerDataEvent;
 import net.raphimc.viaproxy.plugins.events.PreConnectEvent;
 import net.raphimc.viaproxy.proxy.util.CloseAndReturn;
 
@@ -106,6 +113,7 @@ final class EndingTests {
     static void add() {
         kicks();
         transfers();
+        faults();
         viaProxys();
     }
 
@@ -300,6 +308,70 @@ final class EndingTests {
                 same(false, said.contains("planted"));
             }
         });
+    }
+
+    private static void faults() {
+        test("a fault in what was put off ends the connection as one in a packet does", () -> {
+            try (Server server = new Server(); Gate gate = new Gate()) {
+                server.behind(gate);
+                final CompletableFuture<UserConnection> user = new CompletableFuture<>();
+                final Listener listener = new Listener(user);
+                ViaProxy.EVENT_MANAGER.register(listener);
+                try {
+                    final CompletableFuture<String> bot = GateTests.joins(gate.hand());
+                    server.login();
+                    final Session session = Session.of(user.get(20, TimeUnit.SECONDS));
+                    session.later(0, () -> {
+                        throw new IllegalStateException("planted words");
+                    });
+                    same("afkfleet-translator: fault", bot.get(20, TimeUnit.SECONDS));
+                } finally {
+                    ViaProxy.EVENT_MANAGER.unregister(listener);
+                }
+            }
+        });
+        test("... also where it's an item of a noted content that ViaBedrock can't turn into one of Java's", () -> {
+            final Play play = Play.answering();
+            play.opens(Map.of());
+            play.told();
+            play.gives(Map.of(3, play.gold(1)));
+            play.user.remove(ItemRewriter.class);
+            same(false, play.broke());
+            play.passes(20);
+            same(List.of(), play.told());
+            same(true, play.broke());
+        });
+        test("an act with a fault doesn't hold the next ones for good", () -> {
+            final Play play = Play.answering();
+            final List<String> done = new ArrayList<>();
+            String fault = "none";
+            try {
+                play.session.act(over -> {
+                    throw new IllegalStateException("the act");
+                });
+            } catch (final IllegalStateException thrown) {
+                fault = thrown.getMessage();
+            }
+            same("the act", fault);
+            play.session.act(over -> done.add("the next one"));
+            same(List.of("the next one"), done);
+            play.session.later(10, () -> {
+                throw new IllegalStateException("what it has put off");
+            });
+            play.session.act(over -> done.add("one that waits"));
+            play.passes(10);
+            same(true, play.broke());
+            play.session.act(over -> done.add("one behind it"));
+            same(List.of("the next one", "one behind it"), done); // what waited isn't done on top of half a one
+        });
+    }
+
+    /** Hears which connection a bot's hello came on. */
+    private record Listener(CompletableFuture<UserConnection> user) {
+        @EventHandler
+        public void onHello(final FillPlayerDataEvent event) {
+            this.user.complete(event.getProxyConnection().getUserConnection());
+        }
     }
 
     private static void viaProxys() {

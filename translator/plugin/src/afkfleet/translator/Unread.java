@@ -6,11 +6,16 @@ import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
+import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.protocol.packet.State;
 import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMapping;
 import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMappings;
 import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
+import com.viaversion.viaversion.api.type.Types;
+import net.raphimc.viabedrock.api.model.entity.Entity;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
+import net.raphimc.viabedrock.protocol.storage.EntityTracker;
+import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 
 /**
  * The server's packets that are dropped: those a bot has no use for before they're read, and of a few other kinds one
@@ -39,6 +44,9 @@ final class Unread {
             ClientboundBedrockPackets.ANIMATE, 39,
             ClientboundBedrockPackets.BOSS_EVENT, 40,
             ClientboundBedrockPackets.LEVEL_EVENT, 41);
+    /** Those of them that put something new into the world. */
+    private static final Set<ClientboundBedrockPackets> NEW = Set.of(ClientboundBedrockPackets.ADD_ENTITY, ClientboundBedrockPackets.ADD_PLAYER,
+            ClientboundBedrockPackets.ADD_ITEM_ENTITY);
     private static final long MINUTE_MS = 60_000;
 
     private final Session session;
@@ -58,16 +66,53 @@ final class Unread {
         })));
     }
 
-    /** Around the handler of a kind of which one may be left out. */
-    static PacketHandler guard(final int number, final PacketHandler before) {
+    /**
+     * Around the handler of a kind of which one may be left out. Not one on the bot itself: with half of that done the
+     * bot would play on with a wrong place or a wrong state. Nor may anything new go by one of the bot's numbers:
+     * ViaBedrock would take it for the bot from then on. Either ends the connection.
+     */
+    static PacketHandler guard(final ClientboundBedrockPackets kind, final PacketHandler before) {
         return wrapper -> {
+            final EntityTracker all = wrapper.user().get(EntityTracker.class);
+            final Entity bot = all == null ? null : all.getClientPlayer();
+            boolean itself = false;
             try {
+                itself = bot != null && names(kind, wrapper, bot);
+                wrapper.resetReader();
+                if (itself && NEW.contains(kind)) {
+                    throw new IllegalArgumentException("the bot's own number");
+                }
                 before.handle(wrapper);
             } catch (final Exception unreadable) { // its text may name anything, and is let go unread
+                if (itself || bot != null && all.getEntityByUid(bot.uniqueId()) != bot) {
+                    throw unreadable;
+                }
                 wrapper.cancel();
-                Session.of(wrapper.user()).unread.dropped(number, Say.UNREADABLE);
+                Session.of(wrapper.user()).unread.dropped(UNREADABLE.get(kind), Say.UNREADABLE);
             }
         };
+    }
+
+    /** Whether it names the bot: by its number in this world, or what's new by the bot's unique one. A player's unique one comes too late in the packet to be looked at here. */
+    private static boolean names(final ClientboundBedrockPackets kind, final PacketWrapper wrapper, final Entity bot) {
+        switch (kind) {
+            case ADD_ENTITY, ADD_ITEM_ENTITY -> {
+                if (wrapper.passthrough(BedrockTypes.VAR_LONG) == bot.uniqueId()) {
+                    return true;
+                }
+            }
+            case ADD_PLAYER -> {
+                wrapper.passthrough(BedrockTypes.UUID);
+                wrapper.passthrough(BedrockTypes.STRING);
+            }
+            case ANIMATE -> wrapper.passthrough(Types.UNSIGNED_BYTE); // what it does
+            case BOSS_EVENT, LEVEL_EVENT -> {
+                return false; // they're on nothing that moves
+            }
+            default -> {
+            }
+        }
+        return wrapper.passthrough(BedrockTypes.UNSIGNED_VAR_LONG) == bot.runtimeId();
     }
 
     private void dropped(final int kind, final Say say) {

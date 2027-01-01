@@ -2,6 +2,8 @@ package afkfleet.translator;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import com.viaversion.viaversion.api.protocol.packet.State;
 import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMapping;
@@ -38,9 +40,12 @@ final class UnreadTests {
     static void add() {
         useless();
         unreadable();
+        itself();
     }
 
     private static void useless() {
+        test("every packet with a sound is on the list", () ->
+            same(List.of(), Stream.of(ClientboundBedrockPackets.values()).filter(kind -> kind.name().contains("SOUND") && !Unread.USELESS.containsKey(kind)).toList()));
         test("each kind on the list is dropped and nothing of it is read", () -> {
             final Play play = new Play();
             for (final ClientboundBedrockPackets kind : USELESS) {
@@ -175,7 +180,7 @@ final class UnreadTests {
             final String said = Tests.printed(() -> {
                 for (int times = 0; times < 100; times++) {
                     play.from(ClientboundBedrockPackets.ADD_ENTITY, packet -> {
-                        packet.writeByte(2).writeByte(1);
+                        packet.writeByte(14).writeByte(7);
                         Game.string(packet, "planted:words");
                     });
                 }
@@ -183,6 +188,73 @@ final class UnreadTests {
             // The log puts a word of its own before each line.
             same(List.of("afkfleet: a packet that couldn't be read was dropped"), said.lines().map(line -> line.substring(Math.max(0, line.indexOf("afkfleet:")))).toList());
         });
+    }
+
+    /** The bot's own two numbers are 1 here, and nothing else may go by one of them: its moves would be that one's. */
+    private static void itself() {
+        for (final ClientboundBedrockPackets kind : List.of(ClientboundBedrockPackets.ADD_ENTITY, ClientboundBedrockPackets.ADD_ITEM_ENTITY, ClientboundBedrockPackets.ADD_PLAYER)) {
+            test(kind + " under one of the bot's own numbers ends the connection", () -> {
+                same("nothing", outcome(new Play(), kind, packet -> comes(kind, packet, 7, 8)));
+                same("a fault", outcome(new Play(), kind, packet -> comes(kind, packet, 1, 8)));
+                same("a fault", outcome(new Play(), kind, packet -> comes(kind, packet, 7, 1)));
+            });
+        }
+        test("of the kinds that say something of what is there, one on the bot itself that can't be read ends the connection", () -> {
+            for (final ClientboundBedrockPackets kind : List.of(ClientboundBedrockPackets.SET_ENTITY_DATA, ClientboundBedrockPackets.MOB_EQUIPMENT,
+                ClientboundBedrockPackets.MOB_ARMOR_EQUIPMENT, ClientboundBedrockPackets.ANIMATE)) {
+                for (final long number : new long[] {1, 7}) {
+                    same(kind + " on " + number + ": " + (number == 1 ? "a fault" : "dropped"), kind + " on " + number + ": " + outcome(new Play(), kind, packet -> {
+                        if (kind == ClientboundBedrockPackets.ANIMATE) {
+                            packet.writeByte(1);
+                        }
+                        BedrockTypes.UNSIGNED_VAR_LONG.write(packet, number);
+                    }));
+                }
+            }
+        });
+    }
+
+    /** "a fault" that ends the connection, "dropped" and counted, or "nothing" of either. */
+    private static String outcome(final Play play, final ClientboundBedrockPackets kind, final Consumer<ByteBuf> content) throws Exception {
+        try {
+            play.from(kind, content);
+        } catch (final InformativeException unread) {
+            return "a fault";
+        }
+        play.told();
+        play.passes(60_000);
+        return play.told().stream().anyMatch(line -> line.startsWith("tells 03")) ? "dropped" : "nothing";
+    }
+
+    /** Something new in the world, whole: by its unique number, and by the one it has in this world. */
+    private static void comes(final ClientboundBedrockPackets kind, final ByteBuf packet, final long unique, final long number) {
+        switch (kind) {
+            case ADD_ENTITY -> CartsTests.added(packet, unique, number, "minecraft:cow", 64);
+            case ADD_ITEM_ENTITY -> {
+                BedrockTypes.VAR_LONG.write(packet, unique);
+                BedrockTypes.UNSIGNED_VAR_LONG.write(packet, number);
+                Play.item(packet, new Play.Stack(7, 1, 100));
+                packet.writeZero(6 * Float.BYTES); // where it is and how it moves
+                packet.writeByte(0); // data
+                packet.writeBoolean(false); // not from fishing
+            }
+            default -> {
+                packet.writeZero(16); // the account's number
+                Game.string(packet, "AfkBot2");
+                BedrockTypes.UNSIGNED_VAR_LONG.write(packet, number);
+                Game.string(packet, "");
+                packet.writeZero(9 * Float.BYTES); // where, how it moves, how it's turned
+                Play.item(packet, null);
+                BedrockTypes.VAR_INT.write(packet, 0); // its game mode
+                packet.writeByte(0); // data
+                packet.writeByte(0).writeByte(0); // properties
+                packet.writeLongLE(unique).writeByte(0).writeByte(0).writeByte(0); // what it may do
+                packet.writeByte(0); // links
+                packet.writeBoolean(false); // rides no blocks
+                Game.string(packet, "");
+                packet.writeIntLE(0);
+            }
+        }
     }
 
     private static void drop(final Play play, final ClientboundBedrockPackets kind) throws Exception {

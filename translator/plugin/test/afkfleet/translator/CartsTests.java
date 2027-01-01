@@ -105,7 +105,11 @@ final class CartsTests {
 
     /** Something new in the world, as Geyser describes it. */
     static void added(final ByteBuf packet, final long number, final String kind, final float height) {
-        BedrockTypes.VAR_LONG.write(packet, number);
+        added(packet, number, number, kind, height);
+    }
+
+    static void added(final ByteBuf packet, final long unique, final long number, final String kind, final float height) {
+        BedrockTypes.VAR_LONG.write(packet, unique);
         BedrockTypes.UNSIGNED_VAR_LONG.write(packet, number);
         Game.string(packet, kind);
         packet.writeFloatLE(1.5F).writeFloatLE(height).writeFloatLE(-2.5F);

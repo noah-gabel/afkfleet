@@ -152,6 +152,7 @@ Plugin messages inside the bot's own Java connection, so they come in order with
 | | | 40 | `BOSS_EVENT` |
 | | | 41 | `LEVEL_EVENT` |
 
+- **Of 33 to 41 none that names the bot itself is dropped:** that ends the connection.
 - **The largest message is 162 bytes.** The agent drops a longer one, and one it doesn't know. The plugin does the same.
 - **No text of a server's is in any message,** and no server can send one: no packet of Bedrock's becomes a plugin message.
 - When a connection just breaks, the counts of its last minute are lost.
