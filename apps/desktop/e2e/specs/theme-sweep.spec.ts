@@ -8,12 +8,12 @@
 import { SCRIPT_API } from "@afkfleet/ui/generated/script-api";
 import type { WatchStatus } from "@afkfleet/ui/generated/WatchStatus";
 import type { Page } from "@playwright/test";
-import { type FakeBackend, MEMBER, NEW_USER, OWNER } from "../fake/backend";
+import { BEDROCK_NAME, type FakeBackend, MEMBER, NEW_USER, OWNER } from "../fake/backend";
 import { CONTAINER_OPENS, IN_A_WORLD } from "../fake/facts";
 import { expect, fakeBackend, shooting, test } from "../fixtures";
 
 import { NOW } from "../shots";
-import { ahead, enterCode, expectHome, idle, logIn, push } from "./steps";
+import { ahead, enterCode, expectHome, FLOW_END_MS, idle, logIn, push } from "./steps";
 import {
   AA,
   bothThemes,
@@ -1000,6 +1000,70 @@ test("an account's screen: a row's question, and below Manage", async ({ page, c
   await main.getByRole("button", { name: "Leave", exact: true }).click();
   await expect(main.getByRole("button", { name: "Leave account" })).toBeVisible();
   await bothThemes(page, "an account below Manage, the question");
+});
+
+// Each Bedrock account and its server here is made up; the longest name a gamertag can have is 32.
+test("Bedrock accounts: beside Java's, one alone, and its bot while no agent can run it", async ({
+  page,
+  context,
+}) => {
+  const backend = await fakeBackend(context);
+  backend.allowBedrock("play.example.com");
+  backend.addAccount(OWNER);
+  backend.addBedrockAccount(OWNER, { name: "Afk Bot With A Very Long Tag#123" });
+  backend.addBedrockAccount(OWNER, {
+    name: "Afk Bot#5678",
+    status: "refused",
+    reason: "no_bedrock_player",
+  });
+  backend.addBedrockAccount(OWNER);
+  backend.setBot(BEDROCK_NAME, {
+    desiredState: "running",
+    serverAddress: "play.example.com",
+    status: { kind: "unplaced", why: "no_translator" },
+  });
+  await signIn(page, backend, OWNER);
+  const main = page.getByRole("main");
+  await nav(page, "Accounts");
+  await expect(main.getByRole("link", { name: BEDROCK_NAME, exact: true })).toBeVisible();
+  await expect(main.getByText(/^Open Minecraft Bedrock once/)).toBeVisible();
+  await bothThemes(page, "accounts, Java and Bedrock");
+  await main.getByRole("link", { name: BEDROCK_NAME, exact: true }).click();
+  await expect(main.getByText("Nobody else has access.")).toBeVisible();
+  await bothThemes(page, "a Bedrock account");
+
+  await nav(page, "Home");
+  await page.getByRole("link", { name: `Open ${BEDROCK_NAME}` }).click();
+  await expect(main.getByText(/^A Bedrock bot needs an agent online/)).toBeVisible();
+  await bothThemes(page, "a Bedrock bot without a translator");
+  await main.getByRole("button", { name: "Change" }).click();
+  await main.getByLabel("Server address").fill("mc.example.com");
+  await main.getByRole("button", { name: "Save" }).click();
+  await expect(main.getByText(/^This host allows Bedrock bots only/)).toBeVisible();
+  await textsInBothThemes(page, "a Bedrock bot's server, refused");
+});
+
+test("linking a Bedrock account: the choice, and an end without a player", async ({
+  page,
+  context,
+}) => {
+  const backend = await fakeBackend(context);
+  backend.allowBedrock("play.example.com");
+  backend.endLinkWith({ status: "refused", reason: "no_bedrock_player" });
+  await signIn(page, backend, OWNER);
+  const main = page.getByRole("main");
+  await nav(page, "Accounts");
+  await main.getByRole("link", { name: "Microsoft account" }).click();
+  await expect(main.getByRole("radio", { name: "Java" })).toBeChecked();
+  await bothThemes(page, "a link's edition, Java first");
+  await main.getByRole("radio", { name: "Bedrock" }).check();
+  await expect(main.getByText(/the account you play Minecraft Bedrock with/)).toBeVisible();
+  await bothThemes(page, "a link's edition, Bedrock");
+  await main.getByRole("button", { name: "Get a code" }).click();
+  await expect(main.getByRole("button", { name: "Get a new code" })).toBeVisible({
+    timeout: FLOW_END_MS,
+  });
+  await bothThemes(page, "a Bedrock link without a player");
 });
 
 test("accounts and an account while they load", async ({ page, context }) => {

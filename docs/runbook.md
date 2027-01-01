@@ -327,7 +327,7 @@ AFKFLEET_SERVER__BEDROCK__SERVERS=["play.example.com"]
 ```
 
 - **An entry** is a name or an address, with a port or without: no port means 19132. A server that's reached by its name and by its address needs both entries, and a name doesn't stand for the names under it. At most 64. A wrong entry stops the start and is named.
-- **Who:** the Owner and Admins link one, an Admin's waits for the Owner's approval as ever. Members don't see that the host allows it. Such an account can't be shared yet.
+- **Who:** the Owner and Admins link one, in the app where a Microsoft account is linked: choose "Bedrock" under "Edition". An Admin's waits for the Owner's approval as ever. Members don't see that the host allows it. Such an account can't be shared yet.
 - **Before you go back to 0.5.1 or older,** take both lines out of `.env` ([Updating](#updating), **Going back from the release after 0.5.1**).
 - **Turning it off, or taking a server off the list,** stops the bots it's about at the server's next start. The accounts stay, and can be deleted; they can't be linked again meanwhile.
 - **Two warnings at the start:** "[bedrock] is on, but servers is empty" means that no Bedrock bot has anywhere to play, and "Bedrock accounts are kept while [bedrock] enabled is off" says how many wait.

@@ -534,11 +534,11 @@ Decided from 2026-12-30 to 2027-01-01 (D8-1 to D8-10): option C, "What works her
 ### Linking
 | What | Needs | Today |
 |---|---|---|
-| The edition is chosen on two cards | Choosing the edition when an account is linked | The contract's "An account's edition": built for reading; choosing comes with part E1 |
-| The early version, for admins alone (D8-8) | Whether this person may link a Bedrock account at all. A Member's "Add a bot" then has no Bedrock card | **New** as a fact the app reads |
-| Linking's ends for Bedrock | Each told apart: the account has no Xbox profile; the sign-in for Bedrock was refused; and today's ends | **New** |
-| The second edition of one Microsoft account (D8-1) | That two of a person's accounts are the same Microsoft account, told to their owner alone, so linking can say its one sentence | **New** |
-| The warning before the second bot starts | That the other bot of the same Microsoft account is online on the same server. The app works it out from the line above and the bots it has | App only |
+| The edition is chosen on two cards | Choosing the edition when an account is linked | **Contract** ("An account's edition") |
+| The early version, for admins alone (D8-8) | Whether this person may link a Bedrock account at all. A Member's "Add a bot" then has no Bedrock card | **Contract** (`may_link_bedrock`) |
+| Linking's ends for Bedrock | Each told apart: the account has no Xbox profile; it has no Bedrock player; it's banned; Xbox Live refused it; and today's ends | **Contract** (`reason`) |
+| The second edition of one Microsoft account (D8-1) | That two of a person's accounts are the same Microsoft account, told to their owner alone, so linking can say its one sentence | **New.** Today's app says the sentence to everybody who chooses Bedrock, since it can't tell |
+| The warning before the second bot starts | That the other bot of the same Microsoft account is online on the same server. The app works it out from the line above and the bots it has | App only, once the line above is there. Until then nothing warns: a start can put the other bot off |
 | The limit (D6-23) | One limit for both editions; each account counts | D6's part |
 
 ### A Bedrock bot, in the same screens as a Java bot

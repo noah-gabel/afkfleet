@@ -108,7 +108,7 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 - **The world around the bot.** The live view has a stream of its own (P18.9).
 
 ## An account's edition
-*Built: server (P18.53, [ADR-0071](adr/0071-the-wire-for-bedrock-accounts.md); P18.56, [ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)). An Admin or the Owner links a Bedrock account where the host allows it. The app's side comes with part E1's third piece.*
+*Built: server (P18.53, [ADR-0071](adr/0071-the-wire-for-bedrock-accounts.md); P18.56, [ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)) and today's app. An Admin or the Owner links a Bedrock account where the host allows it.*
 
 - **`edition`** is `"java"` or `"bedrock"` (the type `Edition`; more may come, so the interface has a fallback for a value it doesn't know).
 - **Where:** always on `AccountResponse`, `AccountLabel` (so on every bot's account too) and `CreatedOfflineAccountResponse`; on `LinkFlowResponse` once its state is `linked`.
@@ -121,9 +121,10 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 - **Start:** `POST /accounts/link/bedrock`, without a body. The answer, the flow's states and the 429 and 503 are `POST /accounts/link`'s. 404 means that the host stopped allowing it, or that the person isn't an Admin any more.
 - **New reasons of a `refused` flow, and of an account:** `no_bedrock_player` ("Open Minecraft Bedrock once with this account, then try again.") and `bedrock_banned` ("Banned from Minecraft Bedrock.").
 - **Linking it again** is `POST /accounts/{id}/relink`, as for Java: 403 for a person who isn't an Admin any more, 409 while the host doesn't allow Bedrock. So hide it without `may_link_bedrock`.
+- **In the app:** a command of its own, `start_bedrock_link`, a direct call since its answer holds the code. A new code for a link that ended stays a Bedrock one. `app/bedrockUntold.test.tsx` holds for every screen that nobody else learns of it: a new screen needs its row there.
 
 **What's different for such an account**
-- **It can't be shared yet:** a new grant and a raised one are 409 `conflict`. Lowering and revoking work.
+- **It can't be shared yet:** a new grant and a raised one are 409 `conflict`. Lowering and revoking work. So the app shows who has access without the sharing form, and no level above the one somebody has.
 - **Its bot's server must be on the host's list:** otherwise `PATCH /bots/{id}` is 422 at `server_address`, "This host allows Bedrock bots only on the servers in its configuration." The same for an unchanged address that's no longer on it, and for every address once the owner isn't an Admin any more. The list itself is in no answer.
 - **A server address without a port means 19132** there.
 - **Its bot waits for reasons of its own:** the status is `unplaced` with one of these as `why`. An app that doesn't know a value shows its fallback.
