@@ -3,7 +3,7 @@
 - **Status:** decided on 2026-12-24 and 25: presets are values in three steps (shipped; an admin's corrections to what bots read; people's own presets), made by pointing (see "What was decided"). The options, the reviews and the first recommendation stay below as the record of how it got there.
 - **Date:** 2026-12-25
 - **Builds on:** [D1](D1-structure.md) (D1-4, D1-6: a bot reads its preset's values by itself; a Member sees the presets and their own bots' servers. D1-3, each person's own switch, was the draft's starting point and is replaced), [D3](D3-modes.md) (a job declares what the app shows; what gives something away needs Manage) and ADR-0060, T6 (a preset may name a public server, and nothing of a person).
-- **Prototype:** first the three options below, then the decided version as one thing, clickable, inside the decided structure and look, on the design track's local branch (`prototypes/`).
+- **Prototype:** first the three options below, then the decided version as one thing, clickable, inside the decided structure and look, on the design track's local branch (`prototypes/`). Since 2027-01-01 all topics are one app there, with what was chosen alone.
 
 ## The problem
 A job like Sell is the same idea on every server and different in every detail: the command that opens the menu, the menu's title, the button's name, the line the server prints afterwards, where the balance stands on the screen. Today those details are typed into a script by an admin. A friend must never type one.
