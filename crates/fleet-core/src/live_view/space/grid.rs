@@ -10,6 +10,8 @@ pub(super) struct Grid {
     /// Whether the lowest and the highest section shown are the world's own. Under and over
     /// those there's open room, where no block can be.
     ends: (bool, bool),
+    /// The section above the world's highest one.
+    top: i32,
 }
 
 /// Where something is.
@@ -30,7 +32,32 @@ impl Grid {
         Self {
             area,
             ends: (area.lowest() == dimension.lowest(), area.top() == top),
+            top,
         }
+    }
+
+    /// The section above the world's highest one, where that's higher than what's shown.
+    pub(super) fn higher(&self) -> Option<i32> {
+        (!self.ends.1).then_some(self.top)
+    }
+
+    /// The chunk of a section between what's shown and the world's top.
+    pub(super) fn chunk_under(&self, at: SectionPos) -> Option<usize> {
+        let top = self.higher()?;
+        (self.area.top()..top)
+            .contains(&at.y)
+            .then(|| self.chunk(at.chunk))?
+    }
+
+    /// Every chunk's number, the nearest to the middle first.
+    pub(super) fn nearest(&self) -> Vec<usize> {
+        let (width, middle) = (self.width(), self.width() / 2);
+        let mut all: Vec<usize> = (0..width * width).collect();
+        all.sort_by_key(|chunk| {
+            let (x, z) = (chunk % width, chunk / width);
+            x.abs_diff(middle).pow(2) + z.abs_diff(middle).pow(2)
+        });
+        all
     }
 
     pub(super) fn height(&self) -> usize {
@@ -155,6 +182,15 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Light falls into the bot's own chunk first, and last into the corners.
+    #[test]
+    fn the_nearest_chunks_come_first() {
+        let order = grid(-4, 24, 100.0, 64.0).nearest();
+        assert_eq!(order.len(), 25);
+        assert_eq!(order[..5], [12, 7, 11, 13, 17]);
+        assert_eq!(order[21..], [0, 4, 20, 24]);
     }
 
     /// Only where the picture's end is the world's there's room behind it.

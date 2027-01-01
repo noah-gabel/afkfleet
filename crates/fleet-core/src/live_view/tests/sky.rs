@@ -1,0 +1,280 @@
+//! What has open sky straight above it is told wherever the bot is, for the app's map; and what
+//! lies under it isn't (ADR-0076, F10).
+
+use super::super::*;
+use super::hidden::{HALL, all, blocks_told, cow_at, cuboid, dig, ids, in_rock, names};
+use super::world::{
+    HIDDEN, ROCK, Rig, World, around, assert_true, block, chunk, kind, place, rock, sign, spot,
+    state, state_name,
+};
+use crate::script::BlockPosition;
+
+/// A field, a bot in a closed room under it, a cave of ores, and a cave with its mouth in the
+/// field.
+fn field() -> World {
+    let mut world = in_rock();
+    // Ground at 24, a hill, and a tree: a trunk, and leaves that one sees through.
+    dig(&mut world, ((-16, 24, -16), (31, 31, 31)), Block::Air);
+    dig(&mut world, ((-16, 23, -16), (31, 23, 31)), rock(1));
+    dig(&mut world, ((-16, 24, -16), (-9, 28, 31)), rock(2));
+    dig(&mut world, ((10, 24, 10), (10, 27, 10)), rock(3));
+    dig(&mut world, ((9, 27, 9), (11, 28, 11)), state(4));
+    world.set(block(10, 27, 10), rock(3));
+    // No way leads to this one.
+    dig(&mut world, HALL, Block::Air);
+    world.set(block(7, 15, 1), rock(7));
+    // And to this one leads a shaft, which opens into a hall at its side.
+    dig(&mut world, ((20, 18, 20), (20, 23, 20)), Block::Air);
+    dig(&mut world, ((21, 18, 20), (27, 20, 20)), Block::Air);
+    world.set(block(24, 17, 20), rock(8));
+    world
+}
+
+/// The user's own measure of the map: it shows the field and nothing of the cave.
+#[test]
+fn the_field_is_told_and_nothing_of_the_caves_under_it() {
+    let mut world = field();
+    let in_cave = block(24, 18, 20);
+    world.entities.insert(5, cow_at(5, 7.5, 24.0));
+    let warden = Entity::new(6, kind("warden"), [0.9, 2.9], spot(24.5, 18.0, 20.5));
+    world.entities.insert(6, warden);
+    world.block_entities.insert(place(in_cave), sign(in_cave));
+    let on_field = block(6, 24, 6);
+    world.block_entities.insert(place(on_field), sign(on_field));
+    let mut rig = Rig::new(world, Radius::One);
+
+    let told = rig.tell_all();
+
+    assert_true(&rig.viewer, &rig.world, all());
+    // The ground, a hill's side, the tree with what's under its leaves, and the shaft's wall.
+    for (at, is) in [
+        (block(7, 23, 1), rock(1)),
+        (block(-9, 25, 5), rock(2)),
+        (block(9, 27, 9), state(4)),
+        (block(9, 23, 9), rock(1)),
+        (block(10, 24, 10), rock(3)),
+        (block(20, 18, 20), Block::Air),
+        (block(21, 18, 20), Block::Air),
+        (block(19, 19, 20), rock(0)),
+    ] {
+        assert_eq!(rig.sees(at), is, "{at:?}");
+    }
+    // One step to the side of the shaft's light is a cave, as is all below the ground.
+    assert!(cuboid((22, 18, 20), (27, 20, 20)).all(|at| rig.sees(at) == HIDDEN));
+    assert!(cuboid(HALL.0, HALL.1).all(|at| rig.sees(at) == HIDDEN));
+    let names = names(&told);
+    for hidden in [
+        &state_name(ROCK + 7),
+        &state_name(ROCK + 8),
+        "minecraft:warden",
+    ] {
+        assert!(!names.contains(&hidden), "{hidden}");
+    }
+    assert_eq!(ids(&rig), [5]);
+    let signs: Vec<_> = rig.viewer.block_entities().map(|one| one.at).collect();
+    assert_eq!(signs, [on_field]);
+    assert_eq!(rig.viewer.left_out(), (0, 0));
+}
+
+/// Digging down from the field, each block under it comes to light with the one before.
+#[test]
+fn what_is_dug_from_above_is_told_with_the_change() {
+    let mut rig = Rig::told(field(), Radius::One);
+    let shaft = |y| block(7, y, 1);
+
+    for y in (18..=23).rev() {
+        assert_eq!(rig.sees(shaft(y - 1)), HIDDEN, "{y}");
+        rig.change(shaft(y), Block::Air);
+        rig.tell();
+        let next = if y == 18 { Block::Air } else { rock(0) };
+        assert_eq!(rig.sees(shaft(y - 1)), next, "{y}");
+        assert_true(&rig.viewer, &rig.world, all());
+        rig.pass(250);
+    }
+    // Down in the cave it's only the light's own column and what stands beside it.
+    assert_eq!(rig.sees(block(7, 15, 1)), rock(7));
+    assert_eq!(rig.sees(block(6, 16, 1)), Block::Air);
+    assert_eq!(rig.sees(block(5, 16, 1)), HIDDEN);
+}
+
+/// A roof over everything that opens and closes all the time costs its own blocks alone. Once it
+/// stays closed, all that's under it is hidden.
+#[test]
+fn a_roof_that_never_rests_never_tells_what_is_under_it_again() {
+    let roof = || cuboid((0, 30, 0), (15, 30, 15));
+    let mut rig = Rig::told(field(), Radius::One);
+    let under = block(7, 23, 7);
+    let mut told = Vec::new();
+
+    for turn in 0..120 {
+        let now = if turn % 2 == 0 { rock(5) } else { Block::Air };
+        roof().for_each(|at| rig.change(at, now));
+        rig.world.set(block(5, 23, 5), rock(10 + turn % 2));
+        told.extend(rig.tell());
+        rig.pass(50);
+    }
+    // 6 seconds, four messages a second, 256 blocks each.
+    assert!(blocks_told(&told) <= 25 * 256, "{}", blocks_told(&told));
+    assert_eq!(rig.sees(under), rock(1));
+
+    roof().for_each(|at| rig.change(at, rock(5)));
+    rig.tell_all();
+    assert_eq!(rig.sees(under), HIDDEN);
+    assert_true(&rig.viewer, &rig.world, all());
+}
+
+/// A world of 64 sections, of which a picture shows 24 around the bot in its closed room.
+fn high_world() -> World {
+    let mut world = World::empty();
+    world.dimension = Dimension::new(kind("test:high"), 0, 64).unwrap();
+    for at in cuboid((-1, 0, -1), (1, 0, 1)) {
+        world.load(chunk(at.x, at.z), Block::Air);
+    }
+    dig(&mut world, ((-16, 400, -16), (31, 400, 31)), rock(0));
+    for at in around(block(1, 300, 1)).chain(around(block(1, 301, 1))) {
+        world.set(at, rock(1));
+    }
+    dig(&mut world, ((1, 300, 1), (1, 301, 1)), Block::Air);
+    world.walk_to(1.5, 300.0, 1.5);
+    world
+}
+
+/// The blocks beside the middle column at a few heights of the picture.
+fn lit(rig: &Rig, x: i32, z: i32) -> Vec<Block> {
+    let at = |y| rig.sees(block(x, y, z));
+    [399, 401, 450].into_iter().map(at).collect()
+}
+
+/// Where a picture ends below the world's top, its upper edge is no sky: that begins at the
+/// world's own, and what closes a column may be far above all that's shown.
+#[test]
+fn the_sky_begins_at_the_worlds_own_top() {
+    let mut world = high_world();
+    // A roof over a part of it, higher than the picture, and a block the reader can't say.
+    let roof = || cuboid((-16, 900, -16), (10, 900, 31));
+    roof().for_each(|at| world.set(at, rock(4)));
+    world.set(block(25, 700, 25), Block::Missing);
+    let mut rig = Rig::told(world, Radius::One);
+    let top = rig.viewer.area().unwrap().heights().max().unwrap();
+    assert!((450..700).contains(&(top * 16 + 15)));
+    let some = || cuboid((-16, 390, -16), (31, 410, 31)).step_by(3);
+    assert_true(&rig.viewer, &rig.world, some());
+
+    let (dark, open) = (vec![HIDDEN; 3], vec![HIDDEN, Block::Air, Block::Air]);
+    assert_eq!(lit(&rig, 5, 5), dark);
+    assert_eq!(lit(&rig, 20, 20), open);
+    // One column alone: from beside it one still sees in.
+    assert_eq!(lit(&rig, 25, 25), open);
+    assert_eq!(rig.sees(block(5, 400, 5)), HIDDEN);
+
+    // A hole in the roof opens its column, down to the next block that closes it.
+    let hole = block(5, 900, 5);
+    rig.change(block(5, 800, 5), rock(4));
+    rig.change(hole, Block::Air);
+    rig.tell_all();
+    assert_eq!(lit(&rig, 5, 5), dark);
+    rig.change(block(5, 800, 5), Block::Air);
+    rig.tell();
+    assert_eq!(lit(&rig, 5, 5), open);
+    assert_eq!(rig.sees(block(5, 400, 5)), rock(0));
+    assert_eq!(rig.sees(block(5, 399, 5)), HIDDEN);
+
+    rig.change(block(5, 1023, 5), rock(4));
+    rig.tell_all();
+    assert_eq!(lit(&rig, 5, 5), dark);
+
+    // So many changes at once that they aren't kept one by one.
+    roof().for_each(|at| rig.change(at, Block::Air));
+    rig.tell_all();
+    assert_true(&rig.viewer, &rig.world, some());
+    assert_eq!(lit(&rig, 6, 6), open);
+    assert_eq!(lit(&rig, 5, 5), open, "one sees in from beside it");
+}
+
+/// A world so high that it takes many looks to know what closes its columns: until then they're
+/// dark, and the picture isn't whole.
+#[test]
+fn a_sky_that_isnt_looked_at_to_its_end_is_closed() {
+    let mut world = high_world();
+    world.dimension = Dimension::new(kind("test:highest"), 0, 126).unwrap();
+    let mut rig = Rig::new(world, Radius::One);
+    // Right above the picture, where it's looked at last.
+    dig(&mut rig.world, ((-16, 481, -16), (31, 481, 31)), rock(4));
+    let mut ticks = 0;
+    while !rig.viewer.is_whole() {
+        rig.tell();
+        assert_eq!(rig.viewer.area().map(|area| area.top()), Some(30));
+        assert!(!lit(&rig, 5, 5).contains(&Block::Air), "{ticks} ticks");
+        rig.pass(50);
+        ticks += 1;
+    }
+    assert!((3..100).contains(&ticks), "{ticks}");
+
+    rig.change(block(5, 481, 5), Block::Air);
+    rig.tell();
+    assert_eq!(lit(&rig, 5, 5), [HIDDEN, Block::Air, Block::Air]);
+}
+
+/// A cell in the light is open, but no way goes on from it until the bot stands in it.
+#[test]
+fn a_bot_thats_put_into_the_light_sees_what_is_beside_it() {
+    let mut world = field();
+    dig(&mut world, ((4, 19, 10), (4, 23, 10)), Block::Air);
+    dig(&mut world, ((5, 19, 10), (12, 19, 10)), Block::Air);
+    let mut rig = Rig::told(world, Radius::One);
+    let (cave, light) = (block(9, 19, 10), block(4, 19, 10));
+    assert_eq!([cave, light].map(|at| rig.sees(at)), [HIDDEN, Block::Air]);
+
+    rig.world.walk_to(4.5, 19.0, 10.5);
+    rig.tell_all();
+
+    assert_eq!(rig.sees(cave), Block::Air);
+    assert_true(&rig.viewer, &rig.world, all());
+}
+
+/// The bot climbs: the picture shows other heights, and what was known of the sky above the old
+/// ones isn't taken for the new ones'.
+#[test]
+fn a_picture_of_other_heights_looks_at_its_sky_anew() {
+    let mut world = high_world();
+    dig(&mut world, ((-16, 600, -16), (31, 600, 31)), rock(4));
+    let mut rig = Rig::told(world, Radius::One);
+    assert_eq!(lit(&rig, 5, 5), [HIDDEN; 3]);
+
+    // Above the roof, in the open, and the roof's own changes are in the picture now.
+    rig.world.walk_to(1.5, 700.0, 1.5);
+    rig.tell_all();
+    rig.change(block(5, 600, 5), Block::Air);
+    rig.tell_all();
+    rig.world.walk_to(1.5, 300.0, 1.5);
+    rig.tell_all();
+
+    assert_eq!(lit(&rig, 5, 5), [HIDDEN, Block::Air, Block::Air]);
+    assert_eq!(lit(&rig, 9, 9), [HIDDEN; 3]);
+    let some = cuboid((-16, 395, -16), (31, 405, 31)).step_by(3);
+    assert_true(&rig.viewer, &rig.world, some);
+}
+
+/// A chunk that isn't there has no sky, and one that comes has its own.
+#[test]
+fn a_chunk_that_comes_is_lit_from_its_own_top() {
+    let mut world = high_world();
+    let gone = world.chunks.remove(&chunk(1, 1)).unwrap();
+    let mut rig = Rig::told(world, Radius::One);
+    let edge = |x: i32| -> BlockPosition { block(x, 405, 20) };
+    assert_eq!(rig.sees(edge(20)), Block::Missing);
+
+    rig.world.chunks.insert(chunk(1, 1), gone);
+    rig.encoder.mark_chunk(chunk(1, 1));
+    rig.encoder.settle();
+    rig.tell_all();
+    assert_eq!(rig.sees(edge(20)), Block::Air);
+
+    // It comes anew, with a roof.
+    dig(&mut rig.world, ((16, 950, 16), (31, 950, 31)), rock(2));
+    rig.encoder.mark_chunk(chunk(1, 1));
+    rig.encoder.settle();
+    rig.tell_all();
+    assert_eq!(rig.sees(edge(20)), HIDDEN);
+    assert_eq!(rig.sees(edge(16)), Block::Air, "seen from the next chunk");
+}

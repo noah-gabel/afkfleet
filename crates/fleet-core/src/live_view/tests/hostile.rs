@@ -168,9 +168,10 @@ fn the_largest_chunk_fits_into_one_message() {
         "{sizes:?}"
     );
 
-    // The same as changes: more than one message holds, so each has some chunks whole.
+    // The same as changes, of so many sections that the work of one message would do for two
+    // chunks and its bytes don't: each chunk comes whole in a message of its own.
     for at in [chunk(0, 0), chunk(1, 0), chunk(0, 1)] {
-        for y in -4..20 {
+        for y in -4..14 {
             for cell in Cell::all() {
                 encoder.mark_block(SectionPos { chunk: at, y }.block(cell));
             }
@@ -186,7 +187,7 @@ fn the_largest_chunk_fits_into_one_message() {
         encoder.sent(draft.ticket());
         assert!(draft.bytes().len() <= MAX_INFLATED);
         if let Message::Changes(changes) = Packet::decode(draft.bytes()).unwrap().message {
-            assert_eq!(changes.len(), 24);
+            assert_eq!(changes.len(), 18);
             told.extend(changes.iter().map(|change| change.at.chunk));
         }
     }

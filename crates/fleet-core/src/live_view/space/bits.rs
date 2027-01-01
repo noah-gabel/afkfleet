@@ -112,6 +112,16 @@ impl Mask {
         }
     }
 
+    /// These cells and those of `other`.
+    pub(super) fn and(self, other: &Self) -> Self {
+        match (self, other) {
+            (Self::None, other) => other.clone(),
+            (own, Self::None) => own,
+            (Self::All, _) | (_, Self::All) => Self::All,
+            (own, other) => Self::from_words(|index| own.word(index) | other.word(index)),
+        }
+    }
+
     pub(in super::super) const fn is_none(&self) -> bool {
         matches!(self, Self::None)
     }

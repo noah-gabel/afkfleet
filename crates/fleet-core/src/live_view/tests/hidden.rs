@@ -10,13 +10,13 @@ use super::super::caps::{
 };
 use super::super::*;
 use super::world::{
-    HIDDEN, NAMELESS, Place, ROCK, Rig, World, around, assert_true, block, chunk, kind, place,
-    point, rock, sign, spot, state, state_name,
+    HIDDEN, NAMELESS, Place, ROCK, Rig, World, assert_true, block, chunk, kind, place, point, rock,
+    sign, spot, state, state_name,
 };
 use crate::script::BlockPosition;
 
 /// Every block from one corner to the other.
-fn cuboid(from: Place, to: Place) -> impl Iterator<Item = BlockPosition> + Clone {
+pub(super) fn cuboid(from: Place, to: Place) -> impl Iterator<Item = BlockPosition> + Clone {
     let (xs, zs) = (from.0..=to.0, from.2..=to.2);
     let layer = move |y| {
         let xs = xs.clone();
@@ -29,11 +29,11 @@ fn cuboid(from: Place, to: Place) -> impl Iterator<Item = BlockPosition> + Clone
 /// What [`in_rock`]'s world has around the bot: 3 blocks each way, 2 high.
 const ROOM: (Place, Place) = ((0, 16, 0), (2, 17, 2));
 /// A block of the room's wall, and the hole that begins behind it.
-const DOOR: BlockPosition = BlockPosition { x: 3, y: 16, z: 1 };
-const HALL: (Place, Place) = ((4, 16, 1), (10, 17, 1));
+pub(super) const DOOR: BlockPosition = BlockPosition { x: 3, y: 16, z: 1 };
+pub(super) const HALL: (Place, Place) = ((4, 16, 1), (10, 17, 1));
 /// In the middle of the hall's floor, and a block of its far wall.
-const INSIDE: BlockPosition = BlockPosition { x: 7, y: 16, z: 1 };
-const FAR: BlockPosition = BlockPosition { x: 11, y: 16, z: 1 };
+pub(super) const INSIDE: BlockPosition = BlockPosition { x: 7, y: 16, z: 1 };
+pub(super) const FAR: BlockPosition = BlockPosition { x: 11, y: 16, z: 1 };
 
 /// 3×3 chunks of rock, two sections high, and a bot in a closed room in the middle.
 pub(super) fn in_rock() -> World {
@@ -47,7 +47,7 @@ pub(super) fn in_rock() -> World {
     world
 }
 
-fn dig(world: &mut World, (from, to): (Place, Place), into: Block) {
+pub(super) fn dig(world: &mut World, (from, to): (Place, Place), into: Block) {
     for at in cuboid(from, to) {
         world.set(at, into);
     }
@@ -59,7 +59,7 @@ pub(super) fn all() -> impl Iterator<Item = BlockPosition> + Clone {
 }
 
 /// The names a picture was told.
-fn names(told: &[Message]) -> Vec<&str> {
+pub(super) fn names(told: &[Message]) -> Vec<&str> {
     let names = told.iter().flat_map(|message| match message {
         Message::Names(names) => names.as_slice(),
         _ => &[],
@@ -68,7 +68,7 @@ fn names(told: &[Message]) -> Vec<&str> {
 }
 
 /// How many blocks the messages tell, one by one or as whole sections.
-fn blocks_told(told: &[Message]) -> usize {
+pub(super) fn blocks_told(told: &[Message]) -> usize {
     let of = |message: &Message| match message {
         Message::Changes(changes) => changes
             .iter()
@@ -83,18 +83,18 @@ fn blocks_told(told: &[Message]) -> usize {
     told.iter().map(of).sum()
 }
 
-fn cow_at(id: i32, x: f64, y: f64) -> Entity {
+pub(super) fn cow_at(id: i32, x: f64, y: f64) -> Entity {
     Entity::new(id, kind("cow"), [0.9, 1.4], spot(x, y, 1.5))
 }
 
-fn ids(rig: &Rig) -> Vec<i32> {
+pub(super) fn ids(rig: &Rig) -> Vec<i32> {
     rig.viewer.entities().map(Entity::id).collect()
 }
 
 /// The goal in one world: an ore, a cave, a mob and a chest in the rock, and none of it is told:
 /// no block, no name, no thing and no number.
 #[test]
-fn a_bot_in_a_closed_room_shows_its_room_alone() {
+fn a_bot_in_a_closed_room_shows_its_room_and_the_ground_far_above() {
     let mut world = in_rock();
     dig(&mut world, HALL, Block::Air);
     world.set(FAR, rock(7));
@@ -118,9 +118,11 @@ fn a_bot_in_a_closed_room_shows_its_room_alone() {
     let told = rig.tell_all();
 
     assert_true(&rig.viewer, &rig.world, all());
-    let shown = all().filter(|at| rig.sees(*at) != HIDDEN);
+    let shown = all().filter(|at| at.y < 31 && rig.sees(*at) != HIDDEN);
     // Its 18 blocks of air, 9 above and below each, and 6 on every side.
     assert_eq!(shown.count(), 18 + 2 * 9 + 4 * 6);
+    let mut ground = all().filter(|at| at.y == 31);
+    assert!(ground.all(|at| rig.sees(at) == rock(0)));
     let walls = [
         "test:state[number=50000]",
         "test:state[number=50001]",
@@ -137,8 +139,8 @@ fn a_bot_in_a_closed_room_shows_its_room_alone() {
 #[rstest]
 #[case::right_behind_the_wall((3, 16, 0), (3, 17, 2), &[((4, 16, 0), (4, 17, 2))])]
 #[case::many_that_touch((3, 16, 1), (3, 16, 1), &[HALL, ((7, 10, 1), (7, 30, 1)), ((7, 20, -9), (7, 20, 9))])]
-#[case::at_the_pictures_edge((3, 16, 1), (3, 16, 1), &[((-16, 16, 1), (-10, 16, 1)), ((31, 0, 31), (31, 31, 31))])]
-#[case::at_the_worlds_ends((3, 16, 1), (3, 16, 1), &[((8, 31, 8), (9, 31, 9)), ((8, 0, 8), (9, 0, 9))])]
+#[case::at_the_pictures_edge((3, 16, 1), (3, 16, 1), &[((-16, 16, 1), (-10, 16, 1)), ((31, 0, 31), (31, 30, 31))])]
+#[case::right_under_the_ground_and_at_the_worlds_end((3, 16, 1), (3, 16, 1), &[((8, 30, 8), (9, 30, 9)), ((8, 0, 8), (9, 0, 9))])]
 #[case::beside_a_corner_of_the_room((3, 16, 3), (3, 17, 3), &[((3, 16, 3), (3, 17, 3))])]
 fn a_closed_hole_is_as_hidden_as_the_rock_around_it(
     #[case] from: Place,
@@ -193,8 +195,8 @@ fn a_hole_where_the_shown_heights_end_is_hidden() {
         world.load(chunk(at.x, at.z), rock(0));
     }
     world.set(block(1, 500, 1), Block::Air);
-    // Two shafts through all that's shown and beyond; the bot is in one of them.
-    let shafts = [((9, 0, 9), (9, 1023, 9)), ((1, 0, 1), (1, 1023, 1))];
+    // Two shafts through all that's shown and beyond, no sky over either; the bot is in one.
+    let shafts = [((9, 0, 9), (9, 1022, 9)), ((1, 0, 1), (1, 1022, 1))];
     dig(&mut world, shafts[0], Block::Air);
     dig(&mut world, shafts[1], Block::Air);
 
@@ -211,19 +213,27 @@ fn a_hole_where_the_shown_heights_end_is_hidden() {
 /// Over the world's highest block there's nothing but air, so that a way out there leads in again
 /// elsewhere; and under its lowest it's the same.
 #[rstest]
-#[case::over((17, 31), 40.0)]
-#[case::under((0, 16), -9.0)]
-fn a_way_leads_over_the_world_and_under_it(#[case] (from, to): (i32, i32), #[case] outside: f64) {
+#[case::over((17, 31), 40.0, &[5])]
+#[case::under((0, 16), -9.0, &[])]
+fn a_way_leads_over_the_world_and_under_it(
+    #[case] (from, to): (i32, i32),
+    #[case] outside: f64,
+    #[case] before: &[i32],
+) {
     let mut world = in_rock();
     dig(&mut world, ((1, from, 1), (1, to, 1)), Block::Air);
-    let other = ((20, from, 20), (20, to, 20));
+    // Its branch is what no sky shows.
+    let middle = from.midpoint(to);
+    dig(&mut world, ((20, from, 20), (20, to, 20)), Block::Air);
+    let other = ((22, middle, 20), (25, middle, 20));
     dig(&mut world, other, Block::Air);
+    world.set(block(21, middle, 20), Block::Air);
     world.entities.insert(5, cow_at(5, 9.5, outside));
     world.set(block(1, 18, 1), rock(0));
     world.set(block(1, 15, 1), rock(0));
     let mut rig = Rig::told(world, Radius::One);
     assert!(cuboid(other.0, other.1).all(|at| rig.sees(at) == HIDDEN));
-    assert_eq!(ids(&rig), [0; 0]);
+    assert_eq!(ids(&rig), before);
 
     for y in [18, 15] {
         rig.change(block(1, y, 1), Block::Air);
@@ -451,8 +461,8 @@ fn a_bot_thats_put_into_another_room_sees_that_one() {
     assert_true(&rig.viewer, &rig.world, all());
 }
 
-/// Sand fell on it, or it sank into lava: it sees nothing, and the cave beside it isn't told. It
-/// is told itself, with its own number.
+/// Sand fell on it, or it sank into lava: it sees nothing, and the cave beside it isn't told.
+/// The map keeps the ground, and the bot is told itself, with its own number.
 #[test]
 fn a_buried_bot_sees_nothing_but_itself() {
     let mut world = in_rock();
@@ -463,7 +473,7 @@ fn a_buried_bot_sees_nothing_but_itself() {
 
     let rig = Rig::told(world, Radius::One);
 
-    assert!(all().all(|at| rig.sees(at) == HIDDEN));
+    assert!(all().all(|at| at.y == 31 || rig.sees(at) == HIDDEN));
     assert_eq!(ids(&rig), [1]);
 }
 
@@ -708,10 +718,10 @@ fn a_space_that_is_never_found_is_told_as_far_as_it_was() {
 fn nothing_is_told_while_nobody_has_looked_what_closed() {
     let feet = [block(1, 64, 1), block(1, 65, 1)];
     let (door, behind) = (block(2, 64, 1), block(4, 64, 1));
+    // The bot's place and a hall, in the middle of much that has to be looked at.
     let mut world = World::of_air(2);
-    for at in feet.into_iter().flat_map(around) {
-        world.set(at, rock(0));
-    }
+    dig(&mut world, ((0, 63, 0), (7, 67, 3)), rock(0));
+    dig(&mut world, ((3, 64, 1), (6, 66, 2)), Block::Air);
     for at in feet.into_iter().chain([door]) {
         world.set(at, Block::Air);
     }

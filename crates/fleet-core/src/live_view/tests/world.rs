@@ -394,7 +394,7 @@ pub(super) struct Truth {
     /// many cells that is each way.
     from: [i32; 3],
     size: [i32; 3],
-    /// Which of them there's a way to from the bot.
+    /// Which of them there's a way to from the bot, or open sky straight above.
     open: Vec<bool>,
     /// The same as a list.
     reached: Vec<usize>,
@@ -474,6 +474,31 @@ impl Truth {
                 }
             }
         }
+
+        // Straight down from the sky, which begins at the world's own top and not at the
+        // picture's.
+        let mut lit = Vec::new();
+        for at in area.chunks().filter(|at| world.chunks.contains_key(at)) {
+            for (x, z) in (0..256).map(|column| (column % 16, column / 16)) {
+                let (x, z) = (at.x() * 16 + x, at.z() * 16 + z);
+                let mut above = (top * 16 + 16)..(highest * 16 + 16);
+                if above.any(|y| !lets_through(world.get(block(x, y, z)))) {
+                    continue;
+                }
+                let first = truth.index(block(x, top * 16 + 15, z)).unwrap();
+                let down = (layer..=first).rev().step_by(layer);
+                lit.extend(down.take_while(|index| lets[*index]));
+            }
+        }
+        if highest == top {
+            let upper = whole(height - 1) * layer;
+            lit.extend((upper..lets.len()).filter(|index| lets[*index]));
+        }
+        for index in lit {
+            if !core::mem::replace(&mut truth.open[index], true) {
+                truth.reached.push(index);
+            }
+        }
         truth
     }
 
@@ -508,12 +533,12 @@ impl Truth {
         near.filter(|at| self.sees(*at))
     }
 
-    /// Whether there's a way from the bot to this cell.
+    /// Whether this cell is open.
     pub(super) fn is_open(&self, at: BlockPosition) -> bool {
         self.index(at).is_some_and(|index| self.open[index])
     }
 
-    /// Whether the block is in the picture and has a side there's a way to.
+    /// Whether the block is in the picture, and open or beside an open cell.
     pub(super) fn sees(&self, at: BlockPosition) -> bool {
         let inside = |at: i32, way: usize| (1..self.size[way] - 1).contains(&(at - self.from[way]));
         inside(at.x, 0)
@@ -522,7 +547,7 @@ impl Truth {
             && (self.is_open(at) || around(at).any(|at| self.is_open(at)))
     }
 
-    /// Whether there's a way to one of the cells it stands in.
+    /// Whether one of the cells it stands in is open.
     pub(super) fn holds(&self, entity: &Entity) -> bool {
         let [x, y, z] = entity.spot().at;
         let top = y + i32::from(entity.size()[1]).max(1) - 1;

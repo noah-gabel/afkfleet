@@ -71,7 +71,7 @@ impl PartSet {
         self.0.is_empty()
     }
 
-    fn has(&self, part: u16) -> bool {
+    pub(super) fn has(&self, part: u16) -> bool {
         let word = self.0.get(usize::from(part / 64));
         word.is_some_and(|word| word >> (part % 64) & 1 == 1)
     }
@@ -283,6 +283,14 @@ impl Parts {
     /// Every see-through cell.
     pub(super) fn open(&self) -> Bits {
         self.cells(|_| true)
+    }
+
+    /// The same, without memory where it's none or all.
+    pub(super) fn mask(&self) -> Mask {
+        match self.runs.len() {
+            0 => Mask::None,
+            _ => Mask::of(self.open()),
+        }
     }
 
     /// The cells of `those`.

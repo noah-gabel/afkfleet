@@ -1,5 +1,5 @@
 //! Any small world of rock, and anything that may happen in it: no message tells what there's no
-//! way to from the bot, held against [`Truth`] at the moment each is made.
+//! way to from the bot and no sky above, held against [`Truth`] at the moment each is made.
 
 use std::collections::BTreeSet;
 
@@ -33,10 +33,13 @@ enum Event {
 }
 
 /// Near the bot, and at the borders of chunks, of sections and of the picture.
-fn a_place() -> impl Strategy<Value = Place> {
+const LOW: &[i32] = &[0, 1, 14, 15, 16, 17, 18, 31];
+/// The same in a world of 27 sections: a picture shows 24, up to 383 or down to 48.
+const HIGH: &[i32] = &[15, 16, 17, 18, 47, 48, 383, 384, 399, 400, 431];
+
+fn a_place(heights: &'static [i32]) -> impl Strategy<Value = Place> {
     let side = || prop::sample::select(vec![-17, -16, -2, -1, 0, 1, 2, 3, 7, 15, 16, 31, 32]);
-    let height = prop::sample::select(vec![0, 1, 14, 15, 16, 17, 18, 31]);
-    (side(), height, side())
+    (side(), prop::sample::select(heights), side())
 }
 
 /// Rock, the ores a server fakes, and what one can see through.
@@ -50,16 +53,24 @@ fn a_block() -> impl Strategy<Value = Block> {
     ]
 }
 
-fn event() -> impl Strategy<Value = Event> {
+fn event(heights: &'static [i32]) -> impl Strategy<Value = Event> {
     let a_chunk = || (-2..=2_i32, -2..=2_i32).prop_map(|(x, z)| chunk(x, z));
+    let a_place = move || a_place(heights);
+    let (is_high, top) = (heights == HIGH, heights.last().copied().unwrap());
     prop_oneof![
+        // Shafts from the world's top, and what closes them again.
+        if is_high { 8 } else { 1 } => (a_place(), a_block()).prop_map(move |((x, y, z), block)| {
+            Event::Dig((x, y, z), 1, top - y + 1, block)
+        }),
         12 => (a_place(), 0..3_usize, 1..18_i32, a_block())
             .prop_map(|(at, axis, length, block)| Event::Dig(at, axis, length, block)),
         2 => (a_chunk(), (0..3_u16).prop_map(rock), a_place(), a_block())
             .prop_map(|(at, base, row, block)| Event::Load(at, base, row, block)),
         1 => a_chunk().prop_map(Event::Unload),
         3 => a_place().prop_map(Event::Stand),
-        1 => (-1..=1_i32, 1..=2_u16).prop_map(|(low, count)| Event::Enter(low, count)),
+        1 => (-1..=1_i32, 1..=2_u16).prop_map(move |(low, count)| {
+            if is_high { Event::Enter(0, 25 + count) } else { Event::Enter(low, count) }
+        }),
         3 => (1..5_i32, a_place(), prop::sample::select(vec![0.25, 1.4, 2.9]))
             .prop_map(|(id, at, height)| Event::Entity(id, at, height)),
         1 => (1..5_i32).prop_map(Event::EntityGone),
@@ -84,9 +95,9 @@ struct Judge {
 }
 
 impl Judge {
-    fn new() -> Self {
+    fn new(world: World) -> Self {
         Self {
-            rig: Rig::new(in_rock(), Radius::One),
+            rig: Rig::new(world, Radius::One),
             truth: None,
             names: Vec::new(),
             named_at: Vec::new(),
@@ -169,6 +180,31 @@ impl Judge {
         while let Some((_, before)) = self.named_at.pop_if(|(at, _)| *at >= place) {
             self.names.truncate(before);
         }
+    }
+
+    /// Plays it, and then until it's quiet. Once it is, the picture is exactly what's to be
+    /// seen.
+    fn plays(mut self, events: &[Event]) {
+        for event in events {
+            self.happens(event);
+        }
+
+        for _ in 0..24 {
+            while !self.rig.made.is_empty() {
+                self.rig.send();
+            }
+            for _ in 0..1000 {
+                if !self.make() {
+                    break;
+                }
+                self.rig.send();
+            }
+            self.rig.pass(500);
+        }
+        let area = self.area.unwrap();
+        let truth = Truth::of(&self.rig.world, &area);
+        let some = all_of(&area).step_by(7).chain(truth.seen());
+        assert_true(&self.rig.viewer, &self.rig.world, some);
     }
 
     /// Makes a message and holds it against what's to be seen now.
@@ -300,32 +336,29 @@ proptest! {
 
     /// For any world of rock and holes, and any order of openings, closings, moves, chunks that
     /// come and go, losses and other worlds: no message tells what there's no way to at that
-    /// moment, no block, no name, no entity and no number. And once it's quiet, the picture is
-    /// exactly what's to be seen.
+    /// moment and no sky above, no block, no name, no entity and no number.
     #[test]
-    fn nothing_is_ever_told_that_there_is_no_way_to(
-        events in prop::collection::vec(event(), 1..50),
+    fn nothing_is_ever_told_that_is_hidden(
+        events in prop::collection::vec(event(LOW), 1..50),
     ) {
-        let mut judge = Judge::new();
-        for event in &events {
-            judge.happens(event);
-        }
+        Judge::new(in_rock()).plays(&events);
+    }
+}
 
-        for _ in 0..24 {
-            while !judge.rig.made.is_empty() {
-                judge.rig.send();
-            }
-            for _ in 0..1000 {
-                if !judge.make() {
-                    break;
-                }
-                judge.rig.send();
-            }
-            judge.rig.pass(500);
-        }
-        let area = judge.area.unwrap();
-        let truth = Truth::of(&judge.rig.world, &area);
-        let some = all_of(&area).step_by(7).chain(truth.seen());
-        assert_true(&judge.rig.viewer, &judge.rig.world, some);
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 24,
+        max_shrink_iters: 100,
+        ..ProptestConfig::default()
+    })]
+
+    /// The same where the world goes on above the picture, which begins no sky.
+    #[test]
+    fn nor_is_it_where_the_world_is_higher_than_the_picture(
+        events in prop::collection::vec(event(HIGH), 1..40),
+    ) {
+        let mut world = in_rock();
+        world.dimension = Dimension::new(kind("test:high"), 0, 27).unwrap();
+        Judge::new(world).plays(&events);
     }
 }

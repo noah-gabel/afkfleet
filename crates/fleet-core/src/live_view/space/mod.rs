@@ -2,19 +2,27 @@
 //!
 //! Many servers write fake ores and fake holes into rock (Paper's anti-xray does), and every
 //! server sends caves and chests no player has found. So a picture tells only the **open space**
-//! and what stands beside it: the cells the bot itself is in, and every cell a way leads to from
-//! there, through blocks one can see through or that don't fill their cube
-//! ([`Scene::is_open`]). Nothing else begins open space: not the sky, not a hole, not the
-//! picture's edge.
+//! and what stands beside it, and a cell is open in two ways, both through blocks one can see
+//! through or that don't fill their cube ([`Scene::is_open`]):
+//! - **a way leads to it from the bot,** whose own cells it begins in;
+//! - **it has open sky straight above it,** from the world's own top down ([`sky`]). That's what
+//!   a map shows, wherever the bot is. No way goes on from there: a cave whose mouth is on the
+//!   surface is hidden to a bot that isn't joined to it.
+//!
+//! Nothing else begins open space: not a hole, not the picture's edge, and not its upper one
+//! where the world goes on above it.
 //!
 //! **Why no fake is ever in it.** Paper writes a fake only into a block that it calls solid and
 //! whose six neighbours it calls solid, all of them as they truly are. The bot's own cell is
 //! truly open, so none of its neighbours is a fake; each of those that's open is truly open,
-//! because no state counts as open here that Paper calls solid; and so on, cell by cell.
+//! because no state counts as open here that Paper calls solid; and so on, cell by cell. Down
+//! from the sky it's the same: Paper leaves the world's highest layer as it is, looks at the
+//! true block above its height limit, and takes what it doesn't know for see-through.
 //!
 //! How it's found: each section's see-through cells are joined into [`Parts`] once, and the way
-//! from the bot is a walk over parts. A section is read only when the walk arrives at it, so a
-//! bot in a closed room costs its room. Whatever changes what one can see through is looked at
+//! from the bot is a walk over parts. Then the light falls into each chunk, section by section.
+//! A section is read only when the walk or the light arrives at it, so what lies under the
+//! ground costs nothing. Whatever changes what one can see through is looked at
 //! and walked again before anything more is told; what that may cost is bounded by [`Effort`].
 //! The space ends where the picture does: a straight look at something in the picture never
 //! leaves it, so nothing is lost by that but a cave whose only way in leads around outside.
@@ -25,6 +33,7 @@
 mod bits;
 mod grid;
 mod parts;
+mod sky;
 mod states;
 
 use std::collections::VecDeque;
@@ -35,6 +44,7 @@ use chrono::{DateTime, Utc};
 pub(super) use self::bits::{Bits, Mask};
 use self::grid::{Grid, Place};
 use self::parts::{PartSet, Parts, Side};
+use self::sky::{Columns, High, Light};
 use self::states::States;
 use super::area::{Area, Cell, ChunkPos, Dimension, SectionPos, block_at};
 use super::budget::Effort;
@@ -65,13 +75,18 @@ struct Room {
     links: [Vec<(u16, u16)>; 6],
     /// The blocks that changed since it was looked at.
     unseen: Mask,
-    /// Whether the last walk came to it, so that a change in it may change the way.
+    /// Whether the last walk or its light came to it, so that a change in it may change what's
+    /// open.
     beside: bool,
     /// Whether its parts are others than in the last walk.
     anew: bool,
-    /// The parts the walk reached, the last one's, and the cells of them.
+    /// The parts the walk reached, and the last one's.
     reached: PartSet,
     before: PartSet,
+    /// How the sky's light falls through it, and whether that's otherwise than in the last walk.
+    light: Light,
+    relit: bool,
+    /// Its open cells: those of the parts that were reached, and those with light.
     open: Mask,
 }
 
@@ -103,7 +118,10 @@ pub(super) struct Space {
     /// Every section, and for each chunk whether it's there.
     rooms: Vec<Room>,
     there: Vec<bool>,
-    /// Whether the way leads under the world, and over it.
+    /// For each chunk what closes it above the picture, where the world is higher than that.
+    high: Vec<Option<Box<High>>>,
+    /// Whether the way leads under the world, and over it. Over it all is open in any case, but
+    /// only a way leads in again elsewhere.
     under: bool,
     over: bool,
     /// The cell the bot's feet are in.
@@ -168,6 +186,7 @@ impl Space {
             grid: None,
             rooms: Vec::new(),
             there: Vec::new(),
+            high: Vec::new(),
             under: false,
             over: false,
             feet: None,
@@ -186,6 +205,7 @@ impl Space {
         self.grid = None;
         self.rooms.clear();
         self.there.clear();
+        self.high.clear();
         self.partly = None;
         self.stale = true;
     }
@@ -201,6 +221,17 @@ impl Space {
                 self.changed.push(index);
             }
             room.unseen.add(Cell::holding(at));
+        }
+        let above = self
+            .grid
+            .and_then(|grid| grid.chunk_under(SectionPos::holding(at)));
+        if let Some(high) = above.and_then(|chunk| self.high.get_mut(chunk))
+            && let Some(known) = high
+        {
+            if known.mark(at) {
+                *high = None;
+            }
+            self.stale = true;
         }
     }
 
@@ -218,6 +249,9 @@ impl Space {
             room.parts = None;
             room.unseen = Mask::None;
             room.anew = true;
+        }
+        if let Some(high) = self.high.get_mut(chunk) {
+            *high = None;
         }
         self.stale = true;
     }
@@ -249,7 +283,7 @@ impl Space {
         let feet = block_at(position);
         if self.feet != Some(feet) {
             self.feet = Some(feet);
-            self.stale |= !self.is_open(feet);
+            self.stale |= !self.is_reached(feet);
         }
         let is_new = self.stale || !self.changed.is_empty();
         if is_new || self.partly.is_some() {
@@ -292,10 +326,16 @@ impl Space {
             let before = self.grid.replace(grid);
             let mut rooms = core::mem::take(&mut self.rooms);
             let there = core::mem::take(&mut self.there);
+            let mut high = core::mem::take(&mut self.high);
             for chunk in grid.chunks() {
                 let known = before.zip(chunk).and_then(|(before, at)| before.chunk(at));
                 self.there
                     .push(known.and_then(|known| there.get(known)) == Some(&true));
+                let mut high = known.and_then(|known| high.get_mut(known)?.take());
+                if let Some(high) = &mut high {
+                    high.end_at(grid.area.top());
+                }
+                self.high.push(high);
                 for y in grid.area.heights() {
                     let place = before
                         .zip(chunk)
@@ -321,38 +361,106 @@ impl Space {
         }
     }
 
-    /// Walks from the bot to everywhere a way leads to.
+    /// Walks from the bot to everywhere a way leads to, and lets the light fall.
     fn walk(&mut self, walk: &mut Walk, feet: BlockPosition, scene: &impl Scene) {
         for room in &mut self.rooms {
             core::mem::swap(&mut room.before, &mut room.reached);
             room.reached.clear();
             room.beside = false;
         }
-        let ends = (self.under, self.over);
+        let under = self.under;
         (self.under, self.over) = (false, false);
         self.begin(walk, feet, scene);
         while let Some((index, part)) = walk.next.pop_front() {
             self.go_on(walk, index, part, scene);
         }
+        self.shine(walk, scene);
 
         for index in 0..self.rooms.len() {
             let Some(room) = self.rooms.get_mut(index) else {
                 continue;
             };
-            if !core::mem::take(&mut room.anew) && room.before == room.reached {
+            let is_lit_anew = core::mem::take(&mut room.relit);
+            let is_anew = core::mem::take(&mut room.anew) || is_lit_anew;
+            if !is_anew && room.before == room.reached {
                 continue;
             }
             walk.reaches += REACH;
             let parts = room.parts.as_ref();
-            let open = parts.map_or(Mask::None, |parts| parts.cells_of(&room.reached));
+            let reached = parts.map_or(Mask::None, |parts| parts.cells_of(&room.reached));
+            let open = reached.and(&room.light.cells);
             if open != room.open {
                 room.open = open;
                 self.turn(index);
             }
         }
-        if ends != (self.under, self.over) {
+        if under != self.under {
             self.turned = (0..self.rooms.len()).collect();
         }
+    }
+
+    /// Lets the light fall into every chunk from the world's top, the nearest first.
+    fn shine(&mut self, walk: &mut Walk, scene: &impl Scene) {
+        let Some(grid) = self.grid else {
+            return;
+        };
+        for chunk in grid.nearest() {
+            let mut light = if self.there.get(chunk) == Some(&true) {
+                self.light_from_above(walk, chunk, scene)
+            } else {
+                Columns::NONE
+            };
+            let first = chunk * grid.height();
+            for index in (first..first + grid.height()).rev() {
+                if !light.is_none() && !self.come_to(walk, index, scene) {
+                    light = Columns::NONE;
+                }
+                let Some(room) = self.rooms.get_mut(index) else {
+                    continue;
+                };
+                if room.anew || room.light.from != light {
+                    let open = match &room.parts {
+                        Some(parts) if !light.is_none() => parts.mask(),
+                        _ => Mask::None,
+                    };
+                    walk.reaches += u32::from(!light.is_none());
+                    let now = Light::falling(light, &open);
+                    room.relit |= now.cells != room.light.cells;
+                    room.light = now;
+                }
+                light = room.light.to;
+            }
+        }
+    }
+
+    /// The columns of a chunk that are open to the sky down to the highest section shown.
+    fn light_from_above(&mut self, walk: &mut Walk, chunk: usize, scene: &impl Scene) -> Columns {
+        let higher = self.grid.and_then(|grid| Some((grid, grid.higher()?)));
+        let Some((grid, top)) = higher else {
+            return Columns::ALL;
+        };
+        let at = grid.section(chunk * grid.height());
+        let (Some(at), Some(high)) = (at, self.high.get_mut(chunk)) else {
+            return Columns::NONE;
+        };
+        let high = high.get_or_insert_with(|| Box::new(High::new(top)));
+        while !high.is_known(grid.area.top()) {
+            // Where there's no time left to look at all of it, none of it counts.
+            if !walk.may_look() {
+                walk.missed = true;
+                return Columns::NONE;
+            }
+            let states = &mut self.states;
+            if let Some(looks) = high.look(|at| states.is_open(scene.block(at), scene)) {
+                walk.looks += LOOK_AGAIN + units(looks, BLOCKS_A_UNIT);
+            } else if let Some(y) = high.next(grid.area.top()) {
+                walk.looks += LOOK;
+                self.blocks.fill(Block::Missing);
+                scene.section(SectionPos { y, ..at }, &mut self.blocks);
+                high.take(&self.blocks.open(|block| states.is_open(block, scene)));
+            }
+        }
+        high.light()
     }
 
     /// Notes that in this section and the ones beside it other cells may be seen.
@@ -559,6 +667,22 @@ impl Space {
         }
     }
 
+    /// Whether the last walk came to the cell `at`.
+    fn is_reached(&self, at: BlockPosition) -> bool {
+        match self.grid.map(|grid| grid.place(SectionPos::holding(at))) {
+            Some(Place::Room(index)) => self.rooms.get(index).is_some_and(|room| {
+                let part = room
+                    .parts
+                    .as_ref()
+                    .and_then(|parts| parts.at(Cell::holding(at)));
+                part.is_some_and(|part| room.reached.has(part))
+            }),
+            Some(Place::Under) => self.under,
+            Some(Place::Over) => self.over,
+            Some(Place::Nowhere) | None => false,
+        }
+    }
+
     /// Whether the cell `at` is in the open space.
     fn is_open(&self, at: BlockPosition) -> bool {
         match self.grid.map(|grid| grid.place(SectionPos::holding(at))) {
@@ -567,7 +691,7 @@ impl Space {
                 room.is_some_and(|room| room.open.has(Cell::holding(at)))
             }
             Some(Place::Under) => self.under,
-            Some(Place::Over) => self.over,
+            Some(Place::Over) => true,
             Some(Place::Nowhere) | None => false,
         }
     }
@@ -584,7 +708,7 @@ impl Space {
         let open = |place: Place| match place {
             Place::Room(index) => self.rooms.get(index).map_or(&Mask::None, |room| &room.open),
             Place::Under if self.under => &Mask::All,
-            Place::Over if self.over => &Mask::All,
+            Place::Over => &Mask::All,
             _ => &Mask::None,
         };
         let own = open(Place::Room(index));
