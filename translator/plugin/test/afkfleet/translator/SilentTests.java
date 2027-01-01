@@ -187,6 +187,33 @@ final class SilentTests {
             same(List.of("answer", "own 10:63 11:62", "answer", "CONTAINER_SET_SLOT"), play.told());
             same(List.of(), play.sent());
         });
+        test("a menu opened anew shows what the server has, whether it took the unconfirmed stack or not", () -> {
+            for (final boolean taken : new boolean[] {true, false}) {
+                final Play play = Play.silent();
+                final Stack stack = play.diamonds(64);
+                play.gives(Map.of(9, stack, 10, play.gold(3)));
+                play.opens(Map.of());
+                play.told();
+                play.shifts(27, 0, stack);
+                play.asks();
+                play.passes(5000);
+                same(List.of("all 28:3 cursor:64"), play.told()); // what the click would have done
+                play.leaves();
+                play.asks();
+                if (taken) {
+                    play.cursor(null); // the server has it now, and says so only as the menu closes
+                } else {
+                    play.ownSlot(9, play.diamonds(64));
+                }
+                play.hasClosed();
+                play.passes(10);
+                play.told();
+                play.menu++;
+                play.opens(Map.of());
+                same(List.of("OPEN_SCREEN", taken ? "all 28:3" : "all 27:64 28:3"), play.told());
+                same(List.of("-1: take 64 own 9 > cursor 0", "closes 5"), play.sent());
+            }
+        });
         test("a batch of which nothing goes out holds nobody up", () -> {
             final Play play = Play.silent();
             final Stack stack = play.diamonds(64);
