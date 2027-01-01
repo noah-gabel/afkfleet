@@ -31,6 +31,7 @@ use azalea::registry::holder::default::VANILLA_REGISTRIES;
 use azalea::world::palette::Palette;
 use azalea::world::{Section, Worlds};
 use azalea::{BlockPos, ClientInformation, JoinedClientBundle, Vec3};
+use fleet_core::live_view::caps::MAX_BLOCK_ENTITIES;
 use fleet_core::live_view::{Angle, Fate, Radius, Seen, Spot, Ticket, Viewer};
 use fleet_testkit::stopwatch::ManualStopwatch;
 use rstest::rstest;
@@ -315,6 +316,11 @@ impl Stage {
         let position = pos(at);
         let entity = self.bot;
         let world = self.app.world_mut();
+        // As azalea does when it tells the server: an older acknowledgement isn't about it.
+        let mut guesses = world
+            .get_mut::<BlockStatePredictionHandler>(entity)
+            .unwrap();
+        guesses.start_predicting();
         world.trigger(FinishMiningBlockEvent { entity, position });
         let holder = world.get::<WorldHolder>(entity).unwrap();
         let state = holder.shared.read().get_block_state(position);
@@ -695,15 +701,28 @@ fn whoever_sits_in_a_vehicle_is_where_it_is() {
 }
 
 /// A number alone would say that there's a cave.
+/// However many there are, and however near: they don't take the place of anybody else.
 #[test]
-fn whoever_is_inside_the_rock_is_neither_told_nor_counted() {
-    let cave = (4, 50, 4);
-    let mut stage = Stage::watched(&[(cave, BlockKind::CaveAir), ((4, 51, 4), BlockKind::CaveAir)]);
+fn whatever_is_inside_the_rock_is_neither_told_nor_counted() {
+    let (cave, surface) = ((4, 50, 4), (28, 64, 8));
+    let chests = (0..16).flat_map(|x| {
+        (0..16).flat_map(move |z| (52..61).map(move |y| ((x, y, z), BlockKind::Chest)))
+    });
+    let mut blocks: Vec<(At, BlockKind)> = chests.collect();
+    assert!(blocks.len() > MAX_BLOCK_ENTITIES);
+    blocks.extend([
+        (cave, BlockKind::CaveAir),
+        ((4, 51, 4), BlockKind::CaveAir),
+        (surface, BlockKind::Chest),
+    ]);
+    let mut stage = Stage::watched(&blocks);
 
-    stage.frame([entity(20, EntityKind::Zombie, cave)]);
+    let crowd = (20..620).map(|id| entity(id, EntityKind::Zombie, cave));
+    stage.frame(crowd.chain([entity(620, EntityKind::Cow, (26, 64, 8))]));
     stage.passes(30);
 
-    assert_eq!(stage.entities(), []);
+    assert_eq!(stage.entities(), [(620, None)]);
+    assert_eq!(stage.viewer.block_entities().count(), 1);
     assert_eq!(stage.viewer.left_out(), (0, 0));
 }
 
@@ -798,11 +817,14 @@ fn what_opens_in_a_flood_is_missing_for_a_moment() {
 
     stage.frame(opened);
     stage.silent(1);
-    stage.frame([update((8, 61, 8), BlockKind::Dirt)]);
+    stage.frame([
+        update(TOP, BlockKind::Torch),
+        update((8, 61, 8), BlockKind::Dirt),
+    ]);
     stage.silent(60);
     assert_eq!(stage.followed(TOP), ["stone", "missing"]);
     stage.passes(100);
 
-    assert_eq!(stage.followed(TOP), ["stone", "missing", "air"]);
+    assert_eq!(stage.followed(TOP), ["stone", "missing", "torch"]);
     assert_eq!(stage.followed((8, 61, 8)), ["hidden", "dirt"]);
 }

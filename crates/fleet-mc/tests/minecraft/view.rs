@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
-use fleet_core::live_view::caps::BURST;
+use fleet_core::live_view::caps::{BURST, PICTURE_EVERY};
 use fleet_core::live_view::{Fate, Radius, Seen, Ticket, ViewAsk, Viewer};
 use fleet_core::mc::{SessionEvent, SessionHandle as _};
 use fleet_core::mode::GameAction;
@@ -33,7 +33,7 @@ use tracing::{Event, Metadata, Subscriber};
 
 use crate::checks::ticks_pass;
 use crate::harness::{AntiXray, Server, WITHIN, bot, connect_to, offline, wait_for, within};
-use crate::relay::Relay;
+use crate::relay::{Pace, Relay};
 
 const NAME: &str = "AfkBot1";
 /// Where the bot stands in the rock: see the harness's `Rock.java`. What's over the bot's head is
@@ -44,6 +44,9 @@ const ROOM: BlockPosition = at(605, 30, 600);
 const ROOM_BELOW: BlockPosition = at(605, 50, 600);
 /// How far around the bot every moment is noted, in blocks.
 const NEAR: i32 = 11;
+/// How many ticks the server's answer to what the bot did is held back: long enough to mine a
+/// block and to read all around the bot.
+const UNANSWERED: usize = 40;
 /// How many ticks a step is followed for once what it was for is seen.
 const A_LITTLE: usize = 15;
 
@@ -201,8 +204,12 @@ fn deflated(message: &[u8]) -> usize {
 /// A viewer behind a session, and all it was ever shown near the bot since the step began.
 struct Follower {
     number: u64,
+    /// Whether the next look asks for a picture from its beginning.
+    anew: bool,
     fates: Vec<(Ticket, Fate)>,
     viewer: Viewer,
+    /// How many pictures have begun.
+    pictures: usize,
     /// How many deflated bytes and messages it took since the step began.
     bytes: usize,
     messages: usize,
@@ -215,8 +222,10 @@ impl Follower {
     fn new(number: u64) -> Self {
         Self {
             number,
+            anew: false,
             fates: Vec::new(),
             viewer: Viewer::new(),
+            pictures: 0,
             bytes: 0,
             messages: 0,
             shown: BTreeSet::new(),
@@ -229,7 +238,7 @@ impl Follower {
         let ask = ViewAsk {
             watch: self.number,
             radius: Radius::Two,
-            anew: false,
+            anew: core::mem::take(&mut self.anew),
             fates: core::mem::take(&mut self.fates),
         };
         let Some(draft) = within("a look", session.view(ask)).await.unwrap() else {
@@ -239,6 +248,7 @@ impl Follower {
         self.fates.push((draft.ticket(), Fate::Sent));
         self.bytes += deflated(draft.bytes());
         self.messages += 1;
+        self.pictures += usize::from(draft.place() == 0);
         let people = self.viewer.entities().filter_map(|one| one.name());
         self.people.extend(people.map(str::to_owned));
         true
@@ -379,6 +389,13 @@ impl Scenario {
         taken
     }
 
+    async fn follows_for(&mut self, time: Duration) {
+        let begun = Instant::now();
+        while begun.elapsed() < time {
+            self.follows(1).await;
+        }
+    }
+
     /// Follows the view until it's whole, in this dimension.
     async fn until_whole(&mut self, dimension: &str) -> Duration {
         self.until("a whole picture", |viewer| {
@@ -516,6 +533,10 @@ async fn the_room(it: &mut Scenario) {
 
 /// Through the three blocks of rock in the east: the one in the middle and all around it may be
 /// fakes until the one before it goes.
+///
+/// At the first of them somebody asks for a new picture while the bot has mined the block and the
+/// server hasn't answered: all around it is read anew then, and the bot's own world has a hole
+/// there already.
 async fn mining_into_a_cave(it: &mut Scenario) {
     it.rcon(&format!(
         "item replace entity {NAME} hotbar.0 with \
@@ -524,15 +545,27 @@ async fn mining_into_a_cave(it: &mut Scenario) {
     .await;
     it.rcon(&format!("effect give {NAME} minecraft:haste 600 2 true"))
         .await;
-    it.follows(20).await;
+    // A picture begins only so long after the last one.
+    it.follows_for(PICTURE_EVERY).await;
     let before = it.truth().await;
     it.begins();
-    it.relay.one_at_a_time(true);
     let left = Input::Mouse(MouseButton::Left);
     for east in 2..=4 {
         let block = beside(ROOM, east, 1, 0);
         it.looks_at(block).await;
-        it.perform(GameAction::Press(left)).await;
+        if east == 2 {
+            it.relay.hands_on(Pace::Not);
+            let pictures = it.follower.pictures;
+            it.perform(GameAction::Press(left)).await;
+            it.follows(4).await;
+            it.perform(GameAction::Release(left)).await;
+            it.follower.anew = true;
+            it.follows(UNANSWERED).await;
+            assert_eq!(it.follower.pictures, pictures + 1);
+            it.relay.hands_on(Pace::OneAtATime);
+        } else {
+            it.perform(GameAction::Press(left)).await;
+        }
         it.until("a mined block's place", |viewer| {
             shown(viewer, block) == Some("minecraft:air")
         })
@@ -543,7 +576,7 @@ async fn mining_into_a_cave(it: &mut Scenario) {
         viewer.block_entities().next().is_some()
     })
     .await;
-    it.relay.one_at_a_time(false);
+    it.relay.hands_on(Pace::AtOnce);
     it.ends("mining into a cave", Some(&before)).await;
 
     assert_eq!(it.sees(beside(ROOM, 6, 1, 0)), Some("minecraft:air"));
@@ -555,7 +588,7 @@ async fn mining_into_a_cave(it: &mut Scenario) {
 async fn a_wall_the_server_takes_away(it: &mut Scenario) {
     let before = it.truth().await;
     it.begins();
-    it.relay.one_at_a_time(true);
+    it.relay.hands_on(Pace::OneAtATime);
     let BlockPosition { x, y, z } = ROOM;
     let wall = format!("{} {y} {z} {} {} {z}", x - 4, x - 2, y + 1);
     it.rcon(&format!("fill {wall} minecraft:air")).await;
@@ -571,7 +604,7 @@ async fn a_wall_the_server_takes_away(it: &mut Scenario) {
         door.is_some_and(|door| door.contains("open=true"))
     })
     .await;
-    it.relay.one_at_a_time(false);
+    it.relay.hands_on(Pace::AtOnce);
     it.ends("a wall that goes, and a door", Some(&before)).await;
 }
 

@@ -90,11 +90,9 @@ const fn is_see_through(kind: BlockKind) -> bool {
 pub(super) fn is_open(state: BlockState) -> bool {
     match state.as_block_kind() {
         BlockKind::Water | BlockKind::BubbleColumn => true,
-        // One sees nothing through the first, and nobody knows what the second moves. The others
-        // leave a slit of a sixteenth above them that shows nothing of what's under them.
-        BlockKind::Lava | BlockKind::MovingPiston | BlockKind::Farmland | BlockKind::DirtPath => {
-            false
-        }
+        // One sees nothing through the first. The others leave a slit of a sixteenth above them
+        // that shows nothing of what's under them.
+        BlockKind::Lava | BlockKind::Farmland | BlockKind::DirtPath => false,
         kind if is_see_through(kind) => true,
         _ => !may_hide(state) && !fills_its_cube(state),
     }
@@ -302,6 +300,11 @@ mod tests {
     #[case("snow[layers=1]", true, false)]
     // A closed door too: it's a thin wall, and a bot may stand in it.
     #[case("oak_door", true, true)]
+    // Nobody sees these at all, and the app draws them as nothing.
+    #[case("barrier", true, true)]
+    #[case("structure_void", true, true)]
+    #[case("light", true, true)]
+    #[case("moving_piston", true, true)]
     // Full cubes.
     #[case("stone", false, false)]
     #[case("diamond_ore", false, false)]
@@ -320,7 +323,9 @@ mod tests {
     #[case("lava", false, false)]
     #[case("farmland", false, false)]
     #[case("dirt_path", false, false)]
-    #[case("moving_piston", false, false)]
+    // Nothing one bumps into, and still one sees nothing through it.
+    #[case("powder_snow", false, false)]
+    #[case("snow[layers=8]", false, false)]
     fn a_state_is_open_to_the_side_and_from_above(
         #[case] of: &str,
         #[case] open: bool,
