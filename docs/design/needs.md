@@ -394,7 +394,7 @@ Decided on 2026-12-28 (D4-1 to D4-13): option C, a band that never scrolls away 
 ### The edition (new, D4-7 and T-7)
 | What | Needs | Today |
 |---|---|---|
-| "Java" or "Bedrock" on every bot, its page and its card | A bot's and an account's edition, for everyone who may see the bot | **New.** Nothing carries an edition yet |
+| "Java" or "Bedrock" on every bot, its page and its card | A bot's and an account's edition, for everyone who may see the bot | **Contract** since 2026-12-31 (`edition`). More under "D8: Bedrock accounts" |
 
 ### The live view's room (D4-8, D4-10)
 | What | Needs | Today |
@@ -513,3 +513,50 @@ Each needs a reason the app can tell from the others.
 - Which picture is large; "Fill the window"; the notice about a game, which keeps one height while a game is on its way, is played and is ended by somebody else.
 - A button that changed under the finger takes no press for 0.7 seconds, so a press meant for "Give it back" never starts a new game.
 - Asking before the app's window closes while the person plays. Task Manager or a crash asks nothing.
+
+## D8: Bedrock accounts
+Decided from 2026-12-30 to 2027-01-01 (D8-1 to D8-10): option C, "What works here". The build track's plan is [ADR-0067](../adr/0067-bedrock-accounts-through-a-translator.md); this is what the screens need from it. The options and what building them showed are in [D8](D8-bedrock.md). **Two things come first, for later** (D8-9, the user's words):
+
+- **"What a job needs (anvil, sign, a window with buttons) is found in the script itself where possible, otherwise \"not known\"."** Nobody declares it by hand.
+- **"A preset in the repository says only whether Bedrock players can join. When it was last tried stays in the own fleet's data."**
+
+### What "What works here" is made of (D8-7 to D8-9)
+| Line | Needs | Today |
+|---|---|---|
+| Whether the bot can join | From the preset: whether Bedrock players can join, with the address they join at where it differs. From the translator: its list of servers that ban, which refuses before any join. From the join itself: that the server runs a newer Bedrock version than afkfleet speaks | **New** in a preset. The list and the version: ADR-0067 |
+| "Tried" or "not tried" | The fleet's own record: when a Bedrock bot of this fleet last joined this server. Never a fact of the preset | **New,** in the fleet's data |
+| A job: works, doesn't, or "not known" | Read from the job's script where that can be told: whether it opens an anvil, a sign or a window that isn't a chest. "Doesn't" names the window. Whatever can't be told is "not known". So is a job that opens none of them and that nobody has tried with a Bedrock bot (D8-10): "works" is said only of what was tried | **New.** The script's check would have to report the windows. Who writes down that a job was tried is open |
+| What does the same | For a job that doesn't work, another job of the same preset that gets there without that window | **New,** and optional: without it the line says only why |
+| A full inventory sells slower | Nothing: one fixed sentence | |
+| Whether the sell menu keeps its items (D8-4) | A live fact with three states, "not known yet" until the first sale or the plugin's answer | **New** |
+| The owner on this account; playing and the live view | Nothing: fixed sentences (T-9) | |
+
+### Linking
+| What | Needs | Today |
+|---|---|---|
+| The edition is chosen on two cards | Choosing the edition when an account is linked | The contract's "An account's edition": built for reading; choosing comes with part E1 |
+| The early version, for admins alone (D8-8) | Whether this person may link a Bedrock account at all. A Member's "Add a bot" then has no Bedrock card | **New** as a fact the app reads |
+| Linking's ends for Bedrock | Each told apart: the account has no Xbox profile; the sign-in for Bedrock was refused; and today's ends | **New** |
+| The second edition of one Microsoft account (D8-1) | That two of a person's accounts are the same Microsoft account, told to their owner alone, so linking can say its one sentence | **New** |
+| The warning before the second bot starts | That the other bot of the same Microsoft account is online on the same server. The app works it out from the line above and the bots it has | App only |
+| The limit (D6-23) | One limit for both editions; each account counts | D6's part |
+
+### A Bedrock bot, in the same screens as a Java bot
+| What | Needs | Today |
+|---|---|---|
+| "Java" or "Bedrock" beside every bot's name (D4-7) | The account's edition | **Contract** (`edition`), with a fallback for a value the app doesn't know |
+| The name | Up to 32 characters, with spaces and a `#` | **Contract** |
+| The head (D8-3) | None is fetched for a Bedrock account; the app draws one | App only |
+| Why it doesn't start, or stopped | Each told apart: no machine with a translator (the contract's `unplaced` with `no_translator`); the server is on the translator's list; a newer Bedrock version; an address that isn't allowed; a kick in words afkfleet doesn't know, with those words; "already logged in"; its machine's translator restarted | The first: **Contract.** The rest: ADR-0067's parts F and G |
+| A kick's words | Cleaned and bounded as every text from a server. The app shows 140 characters and the rest on a press, always as the server's, never in the app's own look. After such a kick the bot never starts again by itself | ADR-0067, part F |
+| A job's end "it waited for a window a Bedrock bot can't open" | That end told apart from any other wait that ran out, if the engine can | **New** |
+
+### For admins
+- **A machine's page** says whether it can run Bedrock bots, what that costs in memory, and where the guide for setting it up is (D8-8): the agent's hello, the translator's state (running, restarting, how many bots it carries), and a link into the runbook.
+- **A Member is never shown a machine's name.**
+
+### Still waiting for the build track's answers
+- Whether the sign-in can tell that an account doesn't own Bedrock Edition. Until then the app never says that an account owns it.
+- Whether the name a server shows for the bot can be read (D8-5).
+- Whether dropping items and riding minecarts work on a Bedrock bot.
+- Who writes down that a job was tried with a Bedrock bot: the build track before a release, or each fleet for itself as for a server (D8-9, D8-10).
