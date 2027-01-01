@@ -12,8 +12,8 @@
 #    keeper, beside a plugin that leaks on purpose (Leaks.java), so that a search that finds nothing can't pass.
 #    The keeper has no name for a library's warning, so what it reads is copied on the way (copied.sh), and the
 #    libraries' warnings in it are libraries.txt's kinds and no others, each as often as it says there. One kind's
-#    number is luck: the kicked bot's server hangs up at the moment the translator does, and each of the
-#    connection's two channels that comes too late to say goodbye warns of it.
+#    number is luck: a kicked bot's connection can be gone before its two channels are closed, mostly because the
+#    server hangs up at that moment too, and each channel that comes too late to say goodbye warns of it, once.
 # 4. ViaVersion looks for no update of itself: without our plugin it does, soon after its start, and with it not in
 #    twice that time.
 set -eu
