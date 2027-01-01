@@ -26,12 +26,6 @@ const SIZES: Record<What, { far: number; from: number; away: number }> = {
   pip: { far: 8, from: 1.6, away: 0.4 },
 };
 
-/** `way`, but at most `most` pixels of it. */
-export function capped({ x, y }: Way, most: number): Way {
-  const far = Math.hypot(x, y);
-  return far <= most ? { x, y } : { x: (x / far) * most, y: (y / far) * most };
-}
-
 /** An element that's gone from the app and still seen leaving. It takes no click and no focus. */
 export function makeGhost(element: HTMLElement) {
   element.inert = true;

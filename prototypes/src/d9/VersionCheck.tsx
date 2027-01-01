@@ -1,4 +1,4 @@
-// Whether a server runs the Minecraft version the bots speak, in a word.
+// The Minecraft version a server runs, and a word more where the bots speak another one.
 import { cx } from "../shared/ui";
 import { botsVersion, serverOf, versionOf } from "../shared/world/jobs";
 import type { ServerId } from "../shared/world/types";
@@ -14,7 +14,7 @@ export function VersionCheck({ server }: { server: ServerId }) {
       className={cx("text-note", matches ? "text-muted-foreground" : "tone-warning tone-word")}
     >
       {matches
-        ? `Minecraft ${version}, matches your bots`
+        ? `Minecraft ${version}`
         : `Runs Minecraft ${version}, your bots run ${botsVersion(world)}`}
     </span>
   );

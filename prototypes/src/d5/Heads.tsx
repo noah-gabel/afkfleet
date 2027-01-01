@@ -1,11 +1,10 @@
 // What stands over the chat's lines, in every option: how far back the lines go that the app has, with the
 // way to more, and once what a line without a name means.
-import { ChevronUpIcon, XIcon } from "lucide-react";
+import { ChevronUpIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { count } from "../shared/format";
-import { Button } from "../shared/ui";
 import type { Bot } from "../shared/world/types";
-import { type Further, useEarlier, useMine, useReads } from "./reads";
+import { type Further, useEarlier, useReads } from "./reads";
 
 const BUTTON =
   "inline-flex h-6 items-center gap-1 rounded-sm px-1.5 font-semibold text-console-fg underline-offset-2 motion-fade hover:underline";
@@ -85,27 +84,5 @@ export function FurtherRow({
         </button>
       )}
     </HeadRow>
-  );
-}
-
-/** What a line without a name means, said once: whoever puts it away has read it. */
-export function Nameless() {
-  const [mine, setMine] = useMine();
-  return mine.knowsNameless ? null : (
-    <p
-      data-name="nameless"
-      className="mb-1.5 flex min-h-7 items-center justify-between gap-2 text-note text-muted-foreground"
-    >
-      Lines without a name: the server didn't say who wrote them.
-      <Button
-        data-name="nameless-close"
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Got it, don't say this again"
-        onClick={() => setMine({ knowsNameless: true })}
-      >
-        <XIcon aria-hidden />
-      </Button>
-    </p>
   );
 }

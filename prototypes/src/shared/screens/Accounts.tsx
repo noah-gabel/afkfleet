@@ -66,7 +66,7 @@ export function Accounts() {
     <div data-name="accounts" className="flex flex-col gap-3">
       <ScreenHead title="Accounts">
         {world.accounts.length === 0 ? null : (
-          <Button onClick={openLink}>
+          <Button variant="outline" onClick={openLink}>
             <PlusIcon aria-hidden />
             Add a bot
           </Button>
@@ -94,7 +94,9 @@ export function Accounts() {
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-mono font-semibold">{account.name}</span>
                     <EditionMark edition={account.edition} />
-                    <StatusLine tone={tone}>{word}</StatusLine>
+                    {account.state === "linked" ? null : (
+                      <StatusLine tone={tone}>{word}</StatusLine>
+                    )}
                   </div>
                   <span className="text-note text-muted-foreground">
                     {account.state === "approval"
@@ -135,11 +137,11 @@ export function Accounts() {
                     data-name={account.sharedBy === null ? "remove-account" : "leave-account"}
                     variant="outline"
                     size="sm"
-                    aria-label={`${account.sharedBy === null ? "Remove" : "Give back"} ${account.name}`}
+                    aria-label={`${account.sharedBy === null ? "Remove" : "Leave"} ${account.name}`}
                     aria-expanded={removing === account.name}
                     onClick={() => setRemoving(removing === account.name ? null : account.name)}
                   >
-                    {account.sharedBy === null ? "Remove" : "Give back"}
+                    {account.sharedBy === null ? "Remove" : "Leave"}
                   </Button>
                 </div>
                 {removing !== account.name ? null : account.sharedBy === null ? (
@@ -147,7 +149,7 @@ export function Accounts() {
                 ) : (
                   <Confirm
                     name="leave-confirm"
-                    yes="Give it back"
+                    yes="Leave it"
                     onNo={() => setRemoving(null)}
                     onYes={() =>
                       act({ type: "people", step: { do: "leave", account: account.name } })

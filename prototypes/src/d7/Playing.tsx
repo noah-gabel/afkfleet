@@ -27,7 +27,6 @@ import {
   CHAT_NOTICE,
   IF_YOU_DIE,
   lasted,
-  ONLY_CHESTS,
   type Reader,
   type Result,
   resultOf,
@@ -42,22 +41,11 @@ export interface Asking {
   /** Who's about to be sent out of the game, once "Take it back" was pressed. */
   asked: string | null;
   ask: (by: string | null) => void;
-  /** What begins a game as a Bedrock bot, once it's known that it takes Java Edition. */
-  java: { play: () => void } | null;
-  askJava: (java: { play: () => void } | null) => void;
 }
 export const AskContext = createContext<Asking>({
   asked: null,
   ask: () => {},
-  java: null,
-  askJava: () => {},
 });
-
-/** Whether `bot` is the person's now, or about to be: their game is on its way to it. */
-export function useIsTheirGame(bot: Bot): boolean {
-  const game = useWorld().world.setup?.game ?? null;
-  return isPlayedByMe(bot) || (game?.bot === bot.name && isAwaited(game));
-}
 
 /** What had the focus went by itself, with what stood there: `ref`'s part follows it, and takes it on. */
 function useFollows<T extends HTMLElement>() {
@@ -152,31 +140,8 @@ function PlayButton({ bot }: { bot: Bot }) {
           </Become>
         </Button>
       </span>
-      {/* It's no Bedrock game that's needed, and nobody would guess that (T-7). Its place stays while somebody
-          plays: Stop beside it must not move under a hand. */}
-      {bot.edition === "bedrock" ? (
-        <span
-          data-name="play-with-java"
-          className={cx(
-            "self-end text-note text-muted-foreground",
-            (mine || theirs) && "invisible",
-          )}
-        >
-          with Minecraft: Java Edition
-        </span>
-      ) : null}
       {sheet}
     </span>
-  );
-}
-
-/** Asked before the first press does anything: nobody would guess that a Bedrock bot takes the other game. */
-function JavaToo({ bot, onYes, onNo }: { bot: Bot; onYes: () => void; onNo: () => void }) {
-  return (
-    <Confirm name="java-too" yes="Play" onYes={onYes} onNo={onNo}>
-      {bot.name} plays on Bedrock, but you play as it with Minecraft: Java Edition, which you need
-      on this PC.
-    </Confirm>
   );
 }
 
@@ -256,20 +221,17 @@ export function CardPlay({ bot }: { bot: Bot }) {
                   ? button(
                       "play-as",
                       <>
-                        <GamepadIcon aria-hidden />
+                        {/* Without it the three buttons fit one row in a small window. */}
+                        <GamepadIcon aria-hidden className="@max-[44rem]/home:hidden" />
                         Play as this bot
                       </>,
                       begin,
                       `Play as ${bot.name}`,
                     )
                   : null}
-      {sure && (theirs || bot.state === "online") ? (
+      {sure && theirs ? (
         <div className="basis-full">
-          {theirs ? (
-            <TakeBack bot={bot} by={bot.playedBy ?? null} onDone={() => setSure(false)} />
-          ) : (
-            <JavaToo bot={bot} onYes={begin} onNo={() => setSure(false)} />
-          )}
+          <TakeBack bot={bot} by={bot.playedBy ?? null} onDone={() => setSure(false)} />
         </div>
       ) : null}
       {sheet}
@@ -331,7 +293,7 @@ function useResult(bot: Bot): Result | null {
 /** Whether something is said about the person's own game, or asked about somebody else's. */
 function useSaid(bot: Bot) {
   const { world } = useWorld();
-  const { asked, ask, java, askJava } = useContext(AskContext);
+  const { asked, ask } = useContext(AskContext);
   const result = useResult(bot);
   const { view, setup } = world;
   const game = setup?.game?.bot === bot.name ? setup.game : null;
@@ -343,8 +305,6 @@ function useSaid(bot: Bot) {
     result,
     asked,
     ask,
-    java,
-    askJava,
   };
 }
 
@@ -356,25 +316,10 @@ export function Game({ bot }: { bot: Bot }) {
 /** All that's said about a game, in one place that's as high all the time. */
 function GameWords({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
-  const { failure, awaited, game, play, result, asked, ask, java, askJava } = useSaid(bot);
-  const place = cx(
-    "relative surface-card pad-card",
-    (result === null || !result.isOwn) && highOf(bot),
-  );
+  const { failure, awaited, game, play, result, asked, ask } = useSaid(bot);
+  const place = cx("relative surface-card pad-card", (result === null || !result.isOwn) && HIGH);
   if (asked !== null) {
     return <TakeBack bot={bot} by={asked} onDone={() => ask(null)} />;
-  }
-  if (java !== null && awaited === null && bot.state === "online") {
-    return (
-      <JavaToo
-        bot={bot}
-        onYes={() => {
-          askJava(null);
-          java.play();
-        }}
-        onNo={() => askJava(null)}
-      />
-    );
   }
   const joining = world.view?.joining ?? null;
   const leaves = staysWhere(bot);
@@ -413,7 +358,6 @@ function GameWords({ bot }: { bot: Bot }) {
         <p data-name="who-you-are">
           {WHO_YOU_ARE(bot.name)} {IF_YOU_DIE(bot.name)}
         </p>
-        {bot.edition === "bedrock" ? <p data-name="only-chests">{ONLY_CHESTS}</p> : null}
         <p className="text-muted-foreground">
           <span data-name="chat-notice">{CHAT_NOTICE} </span>
           Its job goes on until you're in. {leaves}
@@ -424,7 +368,7 @@ function GameWords({ bot }: { bot: Bot }) {
   if (game !== null && failure !== null) {
     return (
       // As high as what was said until then: it comes by itself, and must move nothing.
-      <Follows className={cx("grid outline-none", highOf(bot))}>
+      <Follows className={cx("grid outline-none", HIGH)}>
         <Failed
           bot={bot}
           game={game}
@@ -457,9 +401,6 @@ function GameWords({ bot }: { bot: Bot }) {
             {leaves} Closing your game gives it back too.
           </p>
         )}
-        {bot.edition === "bedrock" && !isInTrouble(play) ? (
-          <p data-name="only-chests">{ONLY_CHESTS}</p>
-        ) : null}
       </Words>
     );
   }
@@ -500,10 +441,10 @@ function Cancel({ bot }: { bot: Bot }) {
 }
 
 /**
- * As high as what's said before the game joins, which takes a line more on Bedrock: what's said while they play,
- * and what ends it without them, come by themselves and must move nothing.
+ * As high as what's said before the game joins: what's said while they play, and what ends it without them, come
+ * by themselves and must move nothing.
  */
-const highOf = ({ edition }: Bot): string => (edition === "bedrock" ? "min-h-49" : "min-h-43");
+const HIGH = "min-h-43";
 
 const waitsFor = (what: "sale" | "payout") => `Waiting for the ${what} to finish…`;
 

@@ -120,7 +120,10 @@ function OverTheApp({
     };
   }, [hold, coverBelow]);
   useEffect(() => {
-    panel.current?.focus({ preventScroll: true });
+    // A field that's the first thing to do there took it already.
+    if (panel.current?.contains(document.activeElement) !== true) {
+      panel.current?.focus({ preventScroll: true });
+    }
   }, []);
   // While the sheet still comes, its × moves under the pointer. A press where × will be is a press on it.
   useEffect(() => {

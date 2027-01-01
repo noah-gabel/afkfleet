@@ -112,7 +112,7 @@ function Forms({ server, bot }: { server: ServerId; bot: Bot }) {
             None yet. Nobody needs one while the game says it.
           </p>
         ) : (
-          <Rows>
+          <Rows within>
             {forms.map((rule) => (
               <li
                 key={rule.id}

@@ -6,6 +6,7 @@ import { Logo, Wordmark } from "../shared/Brand";
 import { arriveInOrder } from "../shared/motion/acts";
 import { ScreenTitle } from "../shared/ui";
 import type { Door } from "../shared/world/setup";
+import { useWorld } from "../shared/world/world";
 import { PassageContext, StageHere, type StageId, Stages } from "./Stages";
 import { Travels } from "./Travels";
 
@@ -71,6 +72,8 @@ export function PageFrame({
   footer?: ReactNode;
   children: ReactNode;
 }) {
+  // Whoever signed out and comes back has been through the guide on this PC: nothing follows the door.
+  const isGuided = useWorld().world.setup?.guide.at === "on";
   const index = stops.findIndex((stop) => stop.id === at);
   const body = useRef<HTMLDivElement>(null);
   // Only what comes is seen coming: a page may show a secret, so nothing of it is left behind (D2-7).
@@ -103,7 +106,13 @@ export function PageFrame({
   return (
     <div className="@container/page flex h-full">
       <div className="m-auto flex h-[45rem] max-h-full w-full max-w-4xl items-stretch justify-center gap-6 p-4">
-        <Stages {...here} brand={<Brand />} leave={leave} />
+        {isGuided ? (
+          <Stages {...here} brand={<Brand />} leave={leave} />
+        ) : (
+          <div className="hidden w-48 shrink-0 pt-5 @min-[40rem]/page:block">
+            <Brand />
+          </div>
+        )}
         <main
           ref={card}
           data-name={name}
@@ -116,7 +125,7 @@ export function PageFrame({
           }}
           className="relative m-0! flex w-full min-w-0 max-w-lg flex-col gap-4 surface-sheet p-5 outline-none"
         >
-          <StageHere {...here} leave={leave} />
+          {isGuided ? <StageHere {...here} leave={leave} /> : null}
           <div className="flex min-h-8 items-center justify-between gap-3">
             <ScreenTitle key={title}>{title}</ScreenTitle>
             {aside}

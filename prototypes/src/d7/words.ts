@@ -18,17 +18,11 @@ import {
 /** Before the game can frighten anybody with it, and while they play. */
 export const CHAT_NOTICE =
   "Your game will say that chat messages can't be verified. That's expected here.";
-export const CHAT_MEANS =
-  "Your game says that chat messages can't be verified. That's expected, and nothing is wrong: it talks to the server through afkfleet, and others may see a mark on your messages.";
 /** What somebody has to know before they play as `name`, whatever their launcher is signed in with. */
 export const WHO_YOU_ARE = (name: string): string =>
   `Whichever account your launcher is signed in with, you'll play as ${name}.`;
 export const IF_YOU_DIE = (name: string): string =>
   `If you die in the game, it's ${name} that dies. What happens to its items is the server's rule.`;
-/** What the person's own game can't do through a Bedrock bot (D7-view-and-takeover.md, "What the prototype pretends"). */
-export const ONLY_CHESTS =
-  "It's a Bedrock bot, so only chests and menus like them open in your game.";
-
 export const staysWhere = ({ name }: Bot): string => `${name} stays where you leave it.`;
 /** Seconds as `1:05`, and with hours as `1:02:05`. */
 export function lasted(seconds: number): string {
@@ -268,28 +262,20 @@ export function endsGameWords(bot: Bot, what: "stop" | "restart"): string {
 export const MACHINE = (name: string): string =>
   `${name}'s machine is the computer in the fleet that keeps ${name} online.`;
 
-/** What the picture doesn't show, for whoever wonders: one text for each edition. */
+/** What the picture doesn't show, for whoever wonders: one text for each picture. */
 export function leftOut(
   bot: Bot,
   kind: "picture" | "map" | "both",
   showsHidden: boolean,
 ): readonly string[] {
-  const isBedrock = bot.edition === "bedrock";
   const drawn =
     kind === "both"
-      ? isBedrock
-        ? "afkfleet draws both pictures itself. Everybody is a plain box or a dot, with what they are written beside it: a Bedrock server doesn't tell a view their names."
-        : "afkfleet draws both pictures itself. Everybody is a plain box or a dot with their name, and chests and signs are plain boxes too."
+      ? "afkfleet draws both pictures itself. Everybody is a plain box or a dot with their name, and chests and signs are plain boxes too."
       : kind === "map"
         ? "afkfleet draws this map itself, from above: a colour for each block, and a dot for everybody."
-        : isBedrock
-          ? "afkfleet draws this picture itself. Everybody is a plain box, with what they are written over it: a Bedrock server doesn't tell a view their names."
-          : "afkfleet draws this picture itself. Everybody is a plain box with their name over it, and chests and signs are plain boxes too.";
+        : "afkfleet draws this picture itself. Everybody is a plain box with their name over it, and chests and signs are plain boxes too.";
   return [
     drawn,
-    ...(kind === "map" && isBedrock
-      ? ["A Bedrock server doesn't tell a view who's who, so there are no names."]
-      : []),
     // D7-2, in the user's words nearly: servers send made-up blocks where nobody can see.
     ...(kind === "picture"
       ? []
@@ -299,9 +285,6 @@ export function leftOut(
     kind === "both"
       ? "They leave out light, rain, water that flows, things on the ground, and what others wear or hold."
       : "It leaves out light, rain, water that flows, things on the ground, and what others wear or hold.",
-    ...(isBedrock && kind !== "map"
-      ? ["A few blocks look like another one, and item frames are missing."]
-      : []),
     showsHidden
       ? "Players the game hides, such as invisible ones, are shown here."
       : "Players the game hides, such as invisible ones, are left out here as well.",

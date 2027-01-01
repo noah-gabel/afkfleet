@@ -1,7 +1,7 @@
 // Admin → Machines: the computers the bots run on, and a page for each (D8-8). That page says how it's doing,
 // which bots it has, and whether it can run Bedrock bots: what that costs in memory, and where the guide is.
-import { ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
-import { NOT_HERE, useAppWindow } from "../../frame/window";
+import { ChevronRightIcon, ExternalLinkIcon, TriangleAlertIcon } from "lucide-react";
+import { useAppWindow } from "../../frame/window";
 import { stateOf } from "../bot/state";
 import { plural, span } from "../format";
 import { BotTile } from "../icons";
@@ -97,10 +97,17 @@ export function MachinePage({ name }: { name: string }) {
         </p>
       </div>
       {machine.isOnline ? null : (
-        <p role="status" data-name="machine-offline" className="surface-alert">
-          Its bots wait until it's back, then go on by themselves. Nothing is lost. Look whether the
-          computer is on.
-        </p>
+        <div
+          role="status"
+          data-name="machine-offline"
+          className="flex items-start gap-2 surface-alert"
+        >
+          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+          <p className="min-w-0 flex-1">
+            Its bots wait until it's back, then go on by themselves. Nothing is lost. Look whether
+            the computer is on.
+          </p>
+        </div>
       )}
       <Bedrock machine={machine} />
       <Panel name="machine-bots" title={bots.length === 0 ? "No bot runs on it" : "Its bots"}>
@@ -109,7 +116,7 @@ export function MachinePage({ name }: { name: string }) {
             A new bot goes to the machine that has the most room.
           </p>
         ) : (
-          <Rows>
+          <Rows within>
             {bots.map((bot) => {
               const { word, tone } = stateOf(bot);
               return (
@@ -150,7 +157,7 @@ function Bedrock({ machine }: { machine: Machine }) {
             data-name="bedrock-guide"
             variant="outline"
             className="self-start"
-            onClick={() => note(`The guide opens in your browser. ${NOT_HERE}`)}
+            onClick={() => note("The guide opens in your browser.")}
           >
             <ExternalLinkIcon aria-hidden />
             How to set it up

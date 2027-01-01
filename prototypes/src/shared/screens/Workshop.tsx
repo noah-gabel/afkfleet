@@ -1,6 +1,6 @@
 // The Workshop: the scripts and custom jobs, for who writes them. Opening one only reads it; the
 // editor is the app's of today and isn't rebuilt here. The scripts' text is made up.
-import { ChevronRightIcon, CodeXmlIcon, EyeIcon, WorkflowIcon } from "lucide-react";
+import { ChevronRightIcon, CodeXmlIcon, EyeIcon, PlusIcon, WorkflowIcon } from "lucide-react";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
 import { useActivity } from "../activity";
 import { useShell } from "../shell";
@@ -125,7 +125,13 @@ export function Workshop({ script: open }: { script: string | null }) {
   return (
     <div data-name="workshop" key="list" className="flex flex-col gap-3">
       <ScreenHead title="Workshop">
-        <Button onClick={() => note(`A new script: ${NOT_HERE.toLowerCase()}`)}>New script</Button>
+        <Button
+          variant="outline"
+          onClick={() => note(`The script editor stays as it is in today's app. ${NOT_HERE}`)}
+        >
+          <PlusIcon aria-hidden />
+          New script
+        </Button>
       </ScreenHead>
       <p className="text-muted-foreground">{workshop.intro}</p>
       <workshop.Faults />

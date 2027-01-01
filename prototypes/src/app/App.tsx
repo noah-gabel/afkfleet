@@ -17,7 +17,7 @@ import { Welcome } from "../d6/Welcome";
 import { MapAndWindow } from "../d7/c/MapAndWindow";
 import { Closing, EndsGame } from "../d7/EndsGame";
 import { type Large, LargeContext } from "../d7/large";
-import { AskContext, type Asking, CardPlay, Game, HeadPlay } from "../d7/Playing";
+import { AskContext, CardPlay, Game, HeadPlay } from "../d7/Playing";
 import { AddBot, BEDROCK, Keeps, Notices } from "../d8/Parts";
 import { PRESETS } from "../d9/parts";
 import { usePc } from "../frame/pc";
@@ -44,8 +44,7 @@ function whileFree(Part: ComponentType<{ bot: Bot }>) {
 /** The bot's page, with what's asked under its head about a game. */
 function BotPage({ bot }: { bot: Bot }) {
   const [asked, ask] = useState<string | null>(null);
-  const [java, askJava] = useState<Asking["java"]>(null);
-  const value = useMemo(() => ({ asked, ask, java, askJava }), [asked, java]);
+  const value = useMemo(() => ({ asked, ask }), [asked]);
   return (
     <AskContext value={value}>
       <Rooms bot={bot} />

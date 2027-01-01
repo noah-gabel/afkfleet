@@ -1,6 +1,6 @@
 // What a preset means in plain words: what it brings, what a bot types and reads because of it, and which
 // bots go by it.
-import { listed, plural } from "../shared/format";
+import { plural } from "../shared/format";
 import {
   allows,
   type DetailKey,
@@ -145,12 +145,3 @@ export function keptOf(world: World, id: string): OwnPreset | undefined {
 /** `kim's`, or `your own`. */
 export const ofWhom = ({ me }: World, { owner }: Pick<OwnPreset, "owner">): string =>
   owner === me ? "your own" : `${owner}'s`;
-
-/** The names of `bots` in a phrase, or how many where they are many. */
-export const botsWords = (bots: readonly Bot[]): string =>
-  bots.length <= 3
-    ? together(bots.map((bot) => bot.name))
-    : listed(
-        bots.map((one) => one.name),
-        "bots",
-      );

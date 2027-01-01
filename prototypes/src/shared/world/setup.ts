@@ -320,6 +320,10 @@ export type SetupAction =
   | { do: "new-version" }
   /** Somebody else begins to play as `bot`, or hands it back. */
   | { do: "held"; bot: string; by: string | null }
+  /** The person is signed out everywhere but here, by what `phrase` says they did. */
+  | { do: "others-out"; phrase: string }
+  /** Signed out here. `forget`: to go to another server, so the address is asked for again. */
+  | { do: "sign-out"; forget?: boolean }
   /** The sign-in is there, and its 2FA was never set up. */
   | { do: "unfinished" }
   /** The Owner's very first time: their sign-in was made on the host, and it has no 2FA yet. */
@@ -443,6 +447,24 @@ export function setUp(world: World, action: SetupAction): World {
         phrase: "made new recovery codes",
         bot: null,
       });
+    case "others-out":
+      return happened(withSetup(world, { sessions: 1 }), {
+        kind: "sign-in",
+        phrase: action.phrase,
+        bot: null,
+      });
+    case "sign-out":
+      return {
+        ...withSetup(handedBack(world), {
+          door: action.forget === true ? { ...CLOSED, way: "sign-in" } : AT_SIGN_IN,
+          signIn: { is: "finished", name: world.me },
+          welcome: "over",
+          game: null,
+          codeSince: null,
+          opened: setup.opened + 1,
+        }),
+        ready: false,
+      };
     case "codes-later":
       return withSetup(world, { codesLater: true });
     case "code":
@@ -698,7 +720,6 @@ function entered(world: World, name: string): World {
   };
 }
 
-/** The account with the shown code is signed in: its bot stands in the column from now on. */
 /** The account `name`, whose sign-in had ended, is signed in at Microsoft again. */
 function signedInAgain(world: World, name: string): World {
   return happened(
@@ -712,6 +733,7 @@ function signedInAgain(world: World, name: string): World {
   );
 }
 
+/** The account with the shown code is signed in: its bot stands in the column from now on. */
 function signedIn(world: World): World {
   const { setup } = world;
   if (setup === null) {

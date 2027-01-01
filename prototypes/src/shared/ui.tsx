@@ -1,7 +1,7 @@
 // The prototype's primitives, after the app's own (packages/ui/src/components/ui at cd560975): the
 // button, the card, the state line and a few more, on plain React and the tokens. They say what a part
 // is; what that looks like is the look's, in tokens.css.
-import { ArrowLeftIcon, CheckIcon } from "lucide-react";
+import { CheckIcon } from "lucide-react";
 import { type ComponentProps, type ReactNode, useEffect, useId, useRef } from "react";
 import { Moves } from "./motion/Moves";
 import { useGround } from "./motion/useGround";
@@ -210,22 +210,6 @@ export function ScreenHead({ title, children }: { title: string; children?: Reac
   );
 }
 
-/** The way back to where this screen was opened from. */
-export function BackButton({ to, onClick }: { to: string; onClick: () => void }) {
-  return (
-    <Button
-      data-name="back-button"
-      variant="ghost"
-      size="sm"
-      onClick={onClick}
-      className="-ml-1.5 self-start"
-    >
-      <ArrowLeftIcon aria-hidden />
-      {to}
-    </Button>
-  );
-}
-
 /** What stands where nothing is yet, with the one next step. */
 export function Empty({
   title,
@@ -372,9 +356,19 @@ export function ChoiceCard({
 }
 
 /** A list, a hairline between its rows. A row that comes, goes or changes its place has a `data-key`. */
-export function Rows({ children }: { children: ReactNode }) {
+export function Rows({
+  within = false,
+  children,
+}: {
+  /** It stands in a card, whose surface it takes: then its rows reach to that card's edges. */
+  within?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <Moves as="ul" className="overflow-hidden rule-y surface-list">
+    <Moves
+      as="ul"
+      className={cx("overflow-hidden rule-y", within ? "-mx-3 -mb-2" : "surface-list")}
+    >
       {children}
     </Moves>
   );

@@ -35,6 +35,9 @@ export const fingerprintsOf = (file: CertificateFile): readonly string[] => IN_F
 /** How long the server lets an invite live, in the clock's seconds: 72 hours, unless its host says else. */
 export const INVITE_LIVES = 72 * 3_600;
 
+/** The same in a list, where the day and the minute say enough: `26 December, 14:32`. */
+export const endsWords = (at: number): string => `${dateOf(at)}, ${timeOfDay(at)}`;
+
 /** The exact end of an invite, with the zone: `26 Dec 2026, 14:32:00 CET`. */
 export const endOf = (at: number): string => {
   const day = dateOf(at, 0, true).replace(/^\w+,? /, "");

@@ -1,7 +1,6 @@
 // The jobs, the quick actions and the servers: what every person's fake fleet shares. The jobs'
 // list is a placeholder until D3 decides what a job is and how one is set up.
 
-import { whenHandedBack } from "../bot/state";
 import { count, money, span } from "../format";
 import { countOf } from "./items";
 import { knownAt, madeUpOf } from "./madeUp";
@@ -98,41 +97,12 @@ export function jobOf(id: JobId): Job {
   return found;
 }
 
-/** What `bot` is doing, in one line, whatever its state. */
-export function jobLine(bot: Bot, clock: number): string {
-  switch (bot.state) {
-    case "online":
-      return jobOf(bot.job).now(bot, clock);
-    case "reconnecting":
-      return "Goes on as soon as it's back";
-    case "waiting":
-      return "Goes on when its machine is back";
-    case "starting":
-      return "Begins when the bot is online";
-    case "stopping":
-    case "stopped":
-      return bot.endedBy === undefined
-        ? "Begins when you start the bot"
-        : "Goes on when somebody starts it again";
-    case "approval":
-      return "An admin approves its account first";
-    case "refused":
-      return "An admin refused its account";
-    case "unset":
-      return "Nobody has said yet where it plays and what it does";
-    case "taken":
-      return whenHandedBack(bot);
-  }
-}
-
 /** What each quick action says before and while it runs. */
 export const ACTIONS: Record<ActionId, { name: string; busy: string }> = {
   sell: { name: "Sell now", busy: "Selling…" },
   payout: { name: "Pay out now", busy: "Paying out…" },
   balance: { name: "Check balance", busy: "Checking…" },
 };
-
-export const ACTION_IDS: readonly ActionId[] = ["sell", "payout", "balance"];
 
 /** The Minecraft version the bots speak. */
 export const BOTS_VERSION = "26.4.1";

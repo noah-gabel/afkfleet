@@ -4,7 +4,6 @@
 // so the prototype's bar can fill it in.
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Field, INPUT } from "../d3/shared/fields";
-import { NOT_HERE, useAppWindow } from "../frame/window";
 import { StepHead } from "../shared/StepHead";
 import { Button, cx } from "../shared/ui";
 import { foundIn } from "../shared/world/found";
@@ -86,7 +85,7 @@ export function Door() {
             onType={type}
             onRight={() => send({ do: "enter" })}
           />
-          <NoPhone />
+          <NoPhone onRight={() => send({ do: "enter" })} />
         </PageFrame>
       );
   }
@@ -142,16 +141,57 @@ function SetUp2fa({ frame, door, change }: { frame: Frame; door: DoorState; chan
   );
 }
 
+const CODE = /^([a-z0-9]{4}-){4}[a-z0-9]{4}$/;
+
 /** The way in without the phone, which the recovery codes are for. */
-function NoPhone() {
-  const { note } = useAppWindow();
-  return (
+function NoPhone({ onRight }: { onRight: () => void }) {
+  const [isOpen, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const isWhole = CODE.test(typed);
+  return isOpen ? (
+    <form
+      data-name="recovery-code"
+      className="flex flex-col gap-2 rule-t pt-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (isWhole) {
+          onRight();
+        }
+      }}
+    >
+      <Field
+        name="recovery-code-field"
+        label="Or one of your recovery codes"
+        hint="Each of them works once."
+        problem={null}
+      >
+        {({ id, describedBy }) => (
+          <span className="flex gap-2">
+            <input
+              id={id}
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="xxxx-xxxx-xxxx-xxxx-xxxx"
+              aria-describedby={describedBy}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value.trim().toLowerCase())}
+              className={cx(INPUT, "flex-1 font-mono")}
+            />
+            <Button data-name="use-recovery-code" disabled={!isWhole} onClick={onRight}>
+              Sign in
+            </Button>
+          </span>
+        )}
+      </Field>
+    </form>
+  ) : (
     <Button
       data-name="no-phone"
       variant="link"
       size="sm"
       className="self-start px-0!"
-      onClick={() => note(`Typing a recovery code instead: ${NOT_HERE.toLowerCase()}`)}
+      onClick={() => setOpen(true)}
     >
       I don't have my phone, I have a recovery code
     </Button>

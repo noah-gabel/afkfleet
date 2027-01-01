@@ -7,7 +7,7 @@ import { CopyOut } from "../d9/CopyOut";
 import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
 import { Button, Rows, Segmented } from "../shared/ui";
-import { codeOf, endOf, invitationText } from "../shared/world/invitation";
+import { codeOf, endsWords, invitationText } from "../shared/world/invitation";
 import { useWorld } from "../shared/world/world";
 
 export function Invites() {
@@ -43,8 +43,8 @@ export function Invites() {
                   For a new {invite.role}, by {invite.by}
                 </span>
                 <span className="text-note text-muted-foreground">
-                  Works once, until {endOf(invite.expiresAt)}. Its code was shown once, when it was
-                  made
+                  Works once, until {endsWords(invite.expiresAt)}. Its code was shown once, when it
+                  was made
                 </span>
               </span>
               <Button

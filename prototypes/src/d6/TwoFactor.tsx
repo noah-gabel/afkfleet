@@ -30,7 +30,14 @@ const NOD = 0.16;
 const SEEN_RIGHT = 420;
 
 /** What the phone needs, and the picture for it: the `picture`th that was shown. */
-export function ScanIt({ picture }: { picture: number }) {
+export function ScanIt({
+  picture,
+  canClose = true,
+}: {
+  picture: number;
+  /** Whether closing the app loses nothing: at the door signing in leads back to this page. */
+  canClose?: boolean;
+}) {
   const [asText, setAsText] = useState(false);
   const key = keyOf(picture);
   return (
@@ -59,7 +66,9 @@ export function ScanIt({ picture }: { picture: number }) {
             </div>
           ) : null}
           <p data-name="can-close" className="text-note text-muted-foreground">
-            You can close afkfleet meanwhile. Signing in leads back here.
+            {canClose
+              ? "You can close afkfleet meanwhile. Signing in leads back here."
+              : "Your old phone's digits count until the new ones were right."}
           </p>
         </div>
       </div>

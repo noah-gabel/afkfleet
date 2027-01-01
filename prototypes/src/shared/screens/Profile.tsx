@@ -1,9 +1,9 @@
-// The person's own settings, and the connection to the fleet's server. Only the theme and
-// the blur work.
+// The person's own settings, and the connection to the fleet's server.
 import { useEffect, useState } from "react";
+import { ChangePassword, Sessions, TwoFactorAgain } from "../../d6/SignInChanges";
+import { Confirm } from "../../d9/Confirm";
 import type { Theme } from "../../frame/choices";
 import { useTheme } from "../../frame/theme";
-import { NOT_HERE, useAppWindow } from "../../frame/window";
 import { useActivity } from "../activity";
 import { Button, Rows, ScreenHead, Segmented, StatusLine, Switch } from "../ui";
 import { useWorld } from "../world/world";
@@ -45,14 +45,13 @@ function CheckButton({ name, found }: { name: string; found: string }) {
 }
 
 export function Profile() {
-  const { world } = useWorld();
+  const { world, act } = useWorld();
   const { theme, setTheme, blur, setBlur } = useTheme();
-  const { note } = useAppWindow();
   const parts = useActivity().setup;
-  const [makes, setMakes] = useState(false);
+  const [open, setOpen] = useState<"codes" | "password" | "2fa" | "sessions" | null>(null);
+  const close = () => setOpen(null);
   const { setup } = world;
   const sessions = setup?.sessions ?? 2;
-  const stub = (what: string) => () => note(`${what}: ${NOT_HERE.toLowerCase()}`);
   return (
     <div data-name="profile" className="flex flex-col gap-3">
       <ScreenHead title="Profile" />
@@ -75,7 +74,12 @@ export function Profile() {
           <Switch label="Blur behind windows" on={blur} onChange={setBlur} />
         </Setting>
         <Setting name="Password" now={setup?.isNew ? "Chosen today" : "Changed on 18 December"}>
-          <Button variant="outline" size="sm" onClick={stub("Changing the password")}>
+          <Button
+            data-name="change-password"
+            variant="outline"
+            size="sm"
+            onClick={() => setOpen("password")}
+          >
             Change password
           </Button>
         </Setting>
@@ -90,11 +94,11 @@ export function Profile() {
           }
         >
           {setup?.codes === "unsaved" ? (
-            <Button data-name="profile-new-codes" size="sm" onClick={() => setMakes(true)}>
+            <Button data-name="profile-new-codes" size="sm" onClick={() => setOpen("codes")}>
               Make new codes
             </Button>
           ) : null}
-          <Button variant="outline" size="sm" onClick={stub("Setting up 2FA again")}>
+          <Button data-name="again-2fa" variant="outline" size="sm" onClick={() => setOpen("2fa")}>
             Set up again
           </Button>
         </Setting>
@@ -106,27 +110,41 @@ export function Profile() {
               : `This PC, and ${sessions === 2 ? "one" : sessions - 1} more`
           }
         >
-          <Button variant="outline" size="sm" onClick={stub("The sessions")}>
+          <Button
+            data-name="show-sessions"
+            variant="outline"
+            size="sm"
+            onClick={() => setOpen("sessions")}
+          >
             Show sessions
           </Button>
         </Setting>
         <Setting name="Updates" now="afkfleet 0.4.1">
           <CheckButton name="Check for updates" found="Up to date" />
         </Setting>
-        <Setting name="Log out" now="Your bots go on without you">
-          <Button variant="outline" size="sm" onClick={stub("Logging out")}>
-            Log out
+        <Setting name="Sign out" now="Your bots go on without you">
+          <Button
+            data-name="sign-out"
+            variant="outline"
+            size="sm"
+            onClick={() => act({ type: "setup", step: { do: "sign-out" } })}
+          >
+            Sign out
           </Button>
         </Setting>
       </Rows>
       <parts.ThisPc />
-      {makes ? <parts.NewCodes onClose={() => setMakes(false)} /> : null}
+      {open === "codes" ? <parts.NewCodes onClose={close} /> : null}
+      {open === "password" ? <ChangePassword onClose={close} /> : null}
+      {open === "2fa" ? <TwoFactorAgain onClose={close} /> : null}
+      {open === "sessions" ? <Sessions onClose={close} /> : null}
     </div>
   );
 }
 
 export function Connection() {
-  const { note } = useAppWindow();
+  const { act } = useWorld();
+  const [isSure, setSure] = useState(false);
   return (
     <div data-name="connection" className="flex flex-col gap-3">
       <ScreenHead title="Connection" />
@@ -138,10 +156,22 @@ export function Connection() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => note(`Another address: ${NOT_HERE.toLowerCase()}`)}
+            data-name="change-address"
+            aria-expanded={isSure}
+            onClick={() => setSure(!isSure)}
           >
             Change address
           </Button>
+          {isSure ? (
+            <Confirm
+              name="change-address-confirm"
+              yes="Sign out and change it"
+              onNo={() => setSure(false)}
+              onYes={() => act({ type: "setup", step: { do: "sign-out", forget: true } })}
+            >
+              This signs you out here. Your bots on this fleet go on.
+            </Confirm>
+          ) : null}
         </Setting>
         <Setting name="State" now="Answers in 18 ms, its certificate is valid">
           <StatusLine tone="success">Reachable</StatusLine>
