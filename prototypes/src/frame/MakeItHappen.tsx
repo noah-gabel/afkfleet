@@ -4,6 +4,7 @@
 // way back here.
 import { ChevronDownIcon, ZapIcon } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { cannotMakeBedrock, type MadeBedrock, NEXT_JAVA } from "../shared/world/bedrock";
 import { cannotMakeFact, type MadeFact } from "../shared/world/facts";
 import { cannotMake, type Made } from "../shared/world/make";
 import { cannotMakeToServer, type MadeToServer } from "../shared/world/makeServer";
@@ -60,6 +61,28 @@ const IN_CHAT: readonly { what: MadeChat; label: string }[] = [
   { what: "prefix", label: "The server changes its prefix" },
   { what: "suggested", label: "A Member suggests what the vote adverts are" },
   { what: "reopen", label: "Close afkfleet and open it again" },
+];
+
+/** D8: who signs in at Microsoft next, and what happens to the Bedrock bot whose page is open. */
+const TO_BEDROCK: readonly { what: MadeBedrock; label: string }[] = [
+  { what: "friend", label: "The next Bedrock sign-in is your friend's account" },
+  {
+    what: "own",
+    label: `The next Bedrock sign-in is the Microsoft account that's ${NEXT_JAVA} too`,
+  },
+  { what: "no-xbox", label: "The next Bedrock sign-in has no Xbox profile" },
+  { what: "kick-short", label: "Its server kicks it, in words afkfleet doesn't know" },
+  { what: "kick-long", label: "Its server kicks it, in 300 characters" },
+  { what: "kick-app", label: "Its server kicks it, in words that read like afkfleet's own" },
+  { what: "logged-in", label: "The server says that its account is online already" },
+  {
+    what: "owner-joins",
+    label: "Its owner tries to join with Bedrock: nothing shows, the bot isn't told",
+  },
+  { what: "translator", label: "The machine's Bedrock part restarts" },
+  { what: "window", label: "Its job meets a window a Bedrock bot can't open" },
+  { what: "keeps", label: "Its first sale shows: the menu keeps the items" },
+  { what: "keeps-not", label: "Its first sale shows: the menu doesn't keep them" },
 ];
 
 /** D7: what happens around the bot, to its view and to who plays. `pc` and `has` are what this PC can and has. */
@@ -246,6 +269,38 @@ export function MakeItHappen({
       </BarButton>
       {open ? (
         <span className="absolute top-full left-0 z-20 mt-1.5 flex max-h-[calc(100vh-8rem)] w-76 flex-col overflow-y-auto rounded-lg border border-frame-muted bg-frame p-1.5 shadow-lg">
+          {world.bedrock === null ? null : (
+            <>
+              <span className="px-2 py-1 text-frame-muted">To Bedrock accounts</span>
+              <Entries
+                all={TO_BEDROCK}
+                why={(what) => cannotMakeBedrock(world, what)}
+                isNext={(what) => what === world.bedrock?.signer && what !== "friend"}
+                onMake={(what) => {
+                  const name = bot ?? "";
+                  if (what === "friend" || what === "own" || what === "no-xbox") {
+                    act({ type: "bedrock", step: { do: "signer", is: what } });
+                  } else if (what === "kick-short" || what === "kick-long" || what === "kick-app") {
+                    const words =
+                      what === "kick-short" ? "short" : what === "kick-long" ? "long" : "app";
+                    act({ type: "bedrock", step: { do: "kick", bot: name, words } });
+                  } else if (what === "logged-in") {
+                    act({ type: "bedrock", step: { do: "logged-in", bot: name } });
+                  } else if (what === "translator") {
+                    act({ type: "bedrock", step: { do: "translator" } });
+                  } else if (what === "window") {
+                    act({ type: "bedrock", step: { do: "window", bot: name } });
+                  } else if (what === "keeps" || what === "keeps-not") {
+                    act({
+                      type: "bedrock",
+                      step: { do: "keeps", bot: name, is: what === "keeps" },
+                    });
+                  }
+                  setOpen(false);
+                }}
+              />
+            </>
+          )}
           {world.view === null ? null : (
             <>
               <span className="px-2 py-1 text-frame-muted">

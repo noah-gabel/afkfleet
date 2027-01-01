@@ -1,6 +1,7 @@
 // How time passes in the fake world: a step of its clock, a whole day skipped at once, and the change
 // from a slow clock to a fast one. Everything that's due on the way happens.
 import { count, money, span, timeOfDay } from "../format";
+import { bedrockTick } from "./bedrock";
 import {
   asked,
   chatted,
@@ -47,7 +48,7 @@ export function tick(before: World, real: number, speed: number): World {
   const world = paced(before, speed);
   const seconds = real * speed;
   let next = viewTick(setupTick(live(onward(world, seconds, null), real)), world);
-  next = roomTick(factsTick(next), real);
+  next = bedrockTick(roomTick(factsTick(next), real));
   for (const [key, running] of Object.entries(world.running)) {
     const over = next.clock - running.doneAt;
     if (running.result === null && over >= 0) {

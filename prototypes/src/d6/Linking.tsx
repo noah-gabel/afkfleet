@@ -240,6 +240,11 @@ function endOfLink(end: LinkEnd, canGo: boolean): readonly [string, string] {
         "This account is already linked in this fleet",
         `It's yours: you find it under Accounts. To link another one while your browser is signed in with this one: ${OUT_FIRST}`,
       ];
+    case "no-xbox":
+      return [
+        "This Microsoft account has no Xbox profile",
+        `So it can't play Bedrock, and nothing was linked. If you signed in with the wrong account: ${OUT_FIRST}`,
+      ];
     case "no-java":
       return [
         "This account has no Minecraft: Java Edition",

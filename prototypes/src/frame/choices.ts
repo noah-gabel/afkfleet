@@ -87,6 +87,8 @@ export interface Choices {
   room: RoomId | null;
   /** D5's alone: the switches of the chat. */
   chat: ChatSwitches;
+  /** D8's alone: the early version, in which only the fleet's owner and its admins link a Bedrock account. */
+  early: boolean;
   /** D7's alone: the switches of the live view, and where the app says that somebody plays. */
   view: ViewSwitches;
   playing: PlayingWay;
@@ -145,12 +147,6 @@ export const VIEW_OPTIONS: Values<ViewOption> = [
   { value: "b", label: "B · From outside" },
   { value: "c", label: "C · A map and a window" },
 ];
-/** D8: what a person is told about a Bedrock account, and when. Option B was left out (D8-2). */
-export type BedrockOption = "a" | "c";
-export const BEDROCK_OPTIONS: Values<BedrockOption> = [
-  { value: "a", label: "A · Told once, before linking" },
-  { value: "c", label: "C · What works here" },
-];
 export const PLAYING: Values<PlayingWay> = [
   { value: "page", label: "On the page" },
   { value: "screen", label: "A screen of its own" },
@@ -185,7 +181,7 @@ const IN_THE_CHAT: Values<Persona> = [
 const THE_OWNER: Values<Persona> = [{ value: "admin", label: "Owner" }];
 /** Who `topic` can be seen by. */
 export const peopleOf = (topic: Topic): Values<Persona> =>
-  topic === "d5" ? IN_THE_CHAT : topic === "d7" ? THE_OWNER : PEOPLE;
+  topic === "d5" || topic === "d8" ? IN_THE_CHAT : topic === "d7" ? THE_OWNER : PEOPLE;
 export const SIZES: Values<WindowSize> = [
   { value: "800", label: "800×600" },
   { value: "1100", label: "1100×720" },
@@ -235,7 +231,8 @@ export const asViewer = (viewer: Viewer, view: ViewSwitches): Pick<Choices, "rig
  * Whether `topic` has D9's presets in it, and with them every right on a shared bot: D6, D4, D5 and D7 are
  * built on it.
  */
-export const hasPresets = (topic: Topic): boolean => ["d9", "d7", "d6", "d5", "d4"].includes(topic);
+export const hasPresets = (topic: Topic): boolean =>
+  ["d9", "d8", "d7", "d6", "d5", "d4"].includes(topic);
 
 /** The rights `topic` has screens for. */
 export const rightsOf = (topic: Topic): Values<Right> =>
@@ -264,7 +261,7 @@ export function optionsOf(topic: Topic): Values<OptionId> {
     d5: [],
     d6: [],
     d7: [],
-    d8: BEDROCK_OPTIONS,
+    d8: [],
     d9: [],
   }[topic];
 }
@@ -284,11 +281,6 @@ export function chatOption(option: OptionId): ChatOption {
   return known(CHAT_OPTIONS, option) ?? "b";
 }
 
-/** `option` as one of D8's. */
-export function bedrockOption(option: OptionId): BedrockOption {
-  return known(BEDROCK_OPTIONS, option) ?? "a";
-}
-
 /** `option` as one of D7's. */
 export function viewOption(option: OptionId): ViewOption {
   return known(VIEW_OPTIONS, option) ?? "c";
@@ -302,7 +294,7 @@ const optionOf = (topic: Topic, raw: unknown): OptionId | null =>
 
 /** Who `topic` opens for where nobody is named: the first run is a new friend's, the chat the Owner's. */
 const firstPersonOf = (topic: Topic): Persona =>
-  topic === "d6" ? "new" : topic === "d5" || topic === "d7" ? "admin" : "user";
+  topic === "d6" ? "new" : topic === "d5" || topic === "d7" || topic === "d8" ? "admin" : "user";
 
 /** Whether `topic` is about how fast something goes: a chat's lines, or somebody who walks. */
 const isAsItIs = (topic: Topic): boolean => topic === "d5" || topic === "d7";
@@ -314,7 +306,7 @@ const firstRoomOf = (topic: Topic): RoomId | null =>
   topic === "d5" ? "chat" : topic === "d7" ? "view" : null;
 
 /** Whether `topic` shows a bot's page with rooms. */
-const hasRooms = (topic: Topic): boolean => ["d4", "d5", "d7"].includes(topic);
+const hasRooms = (topic: Topic): boolean => ["d4", "d5", "d7", "d8"].includes(topic);
 
 /** What a link without a hash opens, and what Reset goes back to. */
 export const DECIDED = { look: "2", moves: "2", theme: "dark" } as const;
@@ -348,6 +340,7 @@ export function parseChoices(hash: string): Choices {
     chat: topic === "d5" ? parseChat(given.get("chat")) : CHAT_START,
     view: topic === "d7" ? parseView(given.get("view")) : VIEW_START,
     playing: (topic === "d7" ? known(PLAYING, given.get("playing")) : null) ?? "page",
+    early: topic === "d8" && given.get("early") === "on",
     tuning: parseTuning(given.get("tune"), look),
     alternatives: inOrder((given.get("alt") ?? "").split(",").filter(isAlternative)),
     panel: given.get("panel") === "open",
@@ -357,7 +350,7 @@ export function parseChoices(hash: string): Choices {
 }
 
 /** Whether what the person's PC has is part of `topic`: which Minecraft there is to play with. */
-const hasPc = (topic: Topic): boolean => topic === "d6" || topic === "d7";
+const hasPc = (topic: Topic): boolean => topic === "d6" || topic === "d7" || topic === "d8";
 
 const PARAMETERS: Readonly<Record<string, (value: string, topic: Topic) => boolean>> = {
   topic: (value) => known(TOPICS, value) !== null,
@@ -378,6 +371,7 @@ const PARAMETERS: Readonly<Record<string, (value: string, topic: Topic) => boole
   chat: (value, topic) => topic === "d5" && unreadChat(value).length === 0,
   view: (value, topic) => topic === "d7" && unreadView(value).length === 0,
   playing: (value, topic) => topic === "d7" && known(PLAYING, value) !== null,
+  early: (value, topic) => topic === "d8" && value === "on",
   tune: (value) => unreadTuning(value).length === 0,
   alt: (value) => value.split(",").every(isAlternative),
   lab: (value) => value === "open",
@@ -413,8 +407,12 @@ export function formatChoices(choices: Choices): string {
     topic === "d1"
       ? ""
       : `${hasPresets(topic) ? "" : `&p=${preset}`}&right=${right}&time=${time}${
-          topic === "d6" ? `&role=${role}&pc=${pc}` : topic === "d7" ? `&pc=${pc}` : ""
-        }`;
+          topic === "d6"
+            ? `&role=${role}&pc=${pc}`
+            : topic === "d7" || topic === "d8"
+              ? `&pc=${pc}`
+              : ""
+        }${topic === "d8" && choices.early ? "&early=on" : ""}`;
   const switched = topic === "d4" ? formatPage(choices.page) : "";
   const inChat = topic === "d5" ? formatChat(choices.chat) : "";
   const inView = topic === "d7" ? formatView(choices.view) : "";
@@ -465,7 +463,7 @@ export function useChoices(): [Choices, (change: Partial<Choices>) => void] {
         who:
           isNew && next.topic === "d6"
             ? "new"
-            : isNew && (next.topic === "d5" || next.topic === "d7")
+            : isNew && (next.topic === "d5" || next.topic === "d7" || next.topic === "d8")
               ? "admin"
               : isNew && next.topic === "d4" && next.who === "new"
                 ? "user"

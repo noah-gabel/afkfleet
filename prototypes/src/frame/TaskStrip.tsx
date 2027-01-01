@@ -22,7 +22,7 @@ const TASKS = {
       "Your friend plays Bedrock. Add their account as a bot on HugoSMP and let it sell sweet berries.",
       "Then find out two things: can it also put items into the auction house, and what must your friend do before they play on that account themselves?",
     ],
-    who: "You're a Member. Microsoft's page is pretended, and so is everything that happens to the bot.",
+    who: "You're the fleet's Owner. Nobody signs in at Microsoft: the next account is your friend's, unless “Make it happen” says otherwise.",
   },
 };
 

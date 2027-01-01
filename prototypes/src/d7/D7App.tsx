@@ -172,14 +172,27 @@ function useRules() {
   }, [isSet, rules, act]);
 }
 
-export function D7App({ option }: { option: ViewOption }) {
+/** What D7 gives the shared screens, for a topic that's built on it. */
+export const VIEW_ACTIVITY = SHARED;
+
+export function D7App({
+  option,
+  over,
+}: {
+  option: ViewOption;
+  /** D8: what that topic has in its place. */
+  over?: Partial<Activity>;
+}) {
   useRules();
   const [isFilled, onFilled] = useState(false);
   const onPicture = useMemo(
     () => ({ has: option === "a", isFilled, onFilled }),
     [option, isFilled],
   );
-  const more = useMemo<Partial<Activity>>(() => ({ ...SHARED, View: VIEWS[option] }), [option]);
+  const more = useMemo<Partial<Activity>>(
+    () => ({ ...SHARED, View: VIEWS[option], ...over }),
+    [option, over],
+  );
   // The bot's eyes are the large picture until the person says otherwise.
   const [large, setLarge] = useState<Large>("eyes");
   const kept = useMemo(() => ({ large, setLarge }), [large]);

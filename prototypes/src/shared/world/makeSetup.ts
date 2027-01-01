@@ -31,7 +31,7 @@ export type MadeSetup =
   | "no-instances"
   | "no-jar"
   | "signed-in"
-  | LinkEnd
+  | Exclude<LinkEnd, "no-xbox">
   | "approved"
   | "refused"
   | "few-tries"

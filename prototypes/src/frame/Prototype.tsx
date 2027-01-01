@@ -15,6 +15,7 @@ import { startSetup } from "../d6/start";
 import { D7App } from "../d7/D7App";
 import { startView } from "../d7/start";
 import { D8App } from "../d8/D8App";
+import { startBedrock } from "../d8/start";
 import { D9App } from "../d9/D9App";
 import { startPresets } from "../d9/start";
 import { MotionLab } from "../lab/MotionLab";
@@ -29,7 +30,6 @@ import { Become, BecomeWith } from "./Become";
 import { ChatSwitchesContext } from "./chat";
 import {
   activityOption,
-  bedrockOption,
   chatOption,
   pageOption,
   SPEEDS,
@@ -122,6 +122,9 @@ export function Prototype() {
     () => startView(isOut ? "bedrock" : "java"),
     [run, topic, option, isOut],
   );
+  // D8's is D7's with Bedrock accounts in it, for the fleet's Owner or a Member.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as for D4
+  const startD8 = useCallback(() => startBedrock(who), [who, run, topic]);
   return (
     <ThemeContext
       value={{
@@ -146,7 +149,7 @@ export function Prototype() {
               d5: startD5,
               d6: startD6,
               d7: startD7,
-              d8: startD1,
+              d8: startD8,
               d9: startD9,
             }}
             at={topic}
@@ -254,7 +257,17 @@ export function Prototype() {
                               </BotPageContext>
                             </PcContext>
                           ) : topic === "d8" ? (
-                            <D8App key={`${option} ${run}`} option={bedrockOption(option)} />
+                            <PcContext value={{ has: pc }}>
+                              <BotPageContext
+                                value={{
+                                  page: PAGE_DECIDED,
+                                  room: choices.room,
+                                  setRoom: (room) => change({ room }),
+                                }}
+                              >
+                                <D8App isEarly={choices.early} />
+                              </BotPageContext>
+                            </PcContext>
                           ) : topic === "d6" ? (
                             <PcContext value={{ has: pc }}>
                               <D6App />

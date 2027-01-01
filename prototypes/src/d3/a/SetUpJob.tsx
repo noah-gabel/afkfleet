@@ -86,7 +86,10 @@ export function SetUpJob({
   const { note } = useAppWindow();
   const preset = usePreset()(bot);
   const brings = useBrings()(bot);
-  const presets = useActivity()?.presets;
+  const activity = useActivity();
+  const presets = activity?.presets;
+  // D8: what a Bedrock bot can't do is said where the job is chosen.
+  const unfit = activity?.bedrock?.unfit;
   const manages = useManages()(bot);
   // A new bot has never had a job, whatever its setup begins with.
   const [draft, setDraft] = useState<JobSetup>(() =>
@@ -169,13 +172,16 @@ export function SetUpJob({
             const waits =
               !manages &&
               job.settings.some((one) => needsManage(one) && missing(draft, job.id, one) !== null);
+            const fit = unfit?.(bot, job.id) ?? null;
+            const cannot = fit?.is === "not";
             return (
               <li key={job.id}>
                 <button
                   type="button"
                   data-name="job-choice"
                   aria-current={isNow ? "true" : undefined}
-                  disabled={waits}
+                  data-fit={fit?.is}
+                  disabled={waits || cannot}
                   onClick={() => choose(job.id)}
                   className="flex w-full items-center gap-3 surface-choice p-2.5 text-left disabled:opacity-60"
                 >
@@ -188,6 +194,16 @@ export function SetUpJob({
                       ) : null}
                     </span>
                     <span className="text-muted-foreground">{job.about ?? job.line}</span>
+                    {fit === null ? null : (
+                      <span data-name="job-fit" className="text-note">
+                        <span className="font-semibold">
+                          {cannot
+                            ? "Not for a Bedrock bot here. "
+                            : "Not known for a Bedrock bot. "}
+                        </span>
+                        {fit.words}
+                      </span>
+                    )}
                     {waits ? (
                       <span className="text-note text-muted-foreground">
                         Its owner sets the prices first.

@@ -45,7 +45,7 @@ Then open `http://localhost:5190`.
 | `node scripts/check-d4.mjs` | Checks that a move always ends, landed, back where it was or said to be unclear, whatever happens meanwhile, what each right may do, that nothing is made up, counted or called empty because it stopped being known, and that what matters is in sight at 800×600. Names take only those checks, and `--file=…` another build, such as the one before a change. About five minutes |
 | `node scripts/look-d5.mjs` | The short check of the decided chat (T-10): opens every screen of it once, presses the main buttons, and takes a picture of each into `target/shots/d5-look/`. `mine` in the user's own file, `light` and `1100` for the other theme and window. About a minute |
 | `node scripts/look-d7.mjs` | The short check of the decided live view and of playing (D7-1): the two pictures, the swap, the task once, with pictures in `target/shots/d7-look/`. About a minute |
-| `node scripts/look-d8.mjs` | The short check of D8: the task once in each option, and what can happen to a Bedrock bot, with pictures in `target/shots/d8-look/`. About a minute |
+| `node scripts/look-d8.mjs` | The short check of D8 inside the decided screens: the task once, and what can happen to a Bedrock bot, with pictures in `target/shots/d8-look/`. About two minutes |
 | `node scripts/look-all.mjs` | Opens every topic once in both windows and fails on an error on the page; pictures in `target/shots/look-all/`. `mine` in the user's own file |
 | `node scripts/shots-d6.mjs` | D6's screenshots, into `target/shots/d6/`; words take only the ways with one of them in their title, such as `door`, and leave the other pictures. With the user's own file there, the ways to the game's pictures are walked in it too (`…-mine-…`) |
 | `node scripts/shots-d7.mjs` | D7's screenshots, into `target/shots/d7/`; words take only the ways with one of them in their title, such as `"in b"` or `bedrock`, which are a Bedrock bot in this version and as built. With the user's own file there, a few ways are walked in it too (`…-mine-…`) |
@@ -78,7 +78,7 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 
 | Parameter | Values | What it chooses |
 |---|---|---|
-| `topic` | `d1`, `d3`, `d4`, `d5`, `d6`, `d7`, `d9` | The topic: Structure, What a bot does, The bot's page, Chat, First run, Live view and playing, or Presets. Without it, D9 |
+| `topic` | `d1`, `d3`, `d4`, `d5`, `d6`, `d7`, `d8`, `d9` | The topic: Structure, What a bot does, The bot's page, Chat, First run, Live view and playing, Bedrock accounts, or Presets. Without it, D9 |
 | `o` | D1: `a` to `e`; D5: `a` to `d`; D3, D4 and D7: `a`, `b`, `c` | The option. In D3: Jobs, Templates, Routine. In D4: The board, The game's screen, One glance, then rooms. In D5: Marked lines, Channels, Folded stream, then folded and by pointing. In D7: Through its eyes, From outside, A map and a window. D6 and D9 have none |
 | `look` | `1`, `2`, `3` | The look: Graphite, Soft depth, Quiet. Without it, 2 |
 | `m` | `1`, `2`, `3` | The style of motion: Travel, Settle, Dissolve. Without it, 2 |
@@ -346,23 +346,25 @@ Under **Tuning**, the parts **View** and **Playing**. The first value of each is
 ## Trying the Bedrock accounts
 Choose **D8 · Bedrock accounts** in the bar, or open the file with `#topic=d8`. The task stands under the bar.
 
-**The task: “Your friend plays Bedrock. Add their account as a bot on HugoSMP and let it sell sweet berries. Then find out two things: can it also put items into the auction house, and what must your friend do before they play on that account themselves?”** Do it in **A** and in **C**. The answers: yes, with a price typed as a command and not by the sign; and stop the bot first.
+**The task: “Your friend plays Bedrock. Add their account as a bot on HugoSMP and let it sell sweet berries. Then find out two things: can it also put items into the auction house, and what must your friend do before they play on that account themselves?”**
 
-- **A · Told once, before linking:** after the two cards, **Java** and **Bedrock**, one page says what a Bedrock bot can do. After that it's a bot like any other: every server and job can be chosen, and what doesn't work shows when the bot starts or its job runs. The word **Bedrock** on the bot's page opens the page again.
-- **C · What works here:** no such page. A server it can't join and a job it can't do are dimmed where they're chosen, each with why. Before the bot is added, **What works here** lists what's known for exactly this account, server and job. It stays behind the word **Bedrock** on the bot's page, and changes with what the bot learns (whether the sell menu keeps the items).
+**It's option C, “What works here” (D8-7), inside the decided screens (T-11):** the column and the overview of D1, the look of D2, D4's page with its rooms, D6's “Add a bot” and D7's live view. There's no screen that's only Bedrock's. Option A, a page of limits before linking, is taken out.
 
-The same in both: the edition is chosen when the account is linked; the user's sentence at the code, whole; “A Bedrock account is only for servers that allow bots.”; a drawn head; no playing as it and no live view in this version; “stop the bot first”; and whether the sell menu keeps the items, at the sell job alone.
+- **The fleet** is the other topics', with two more bots: **MossyFox7**, a Bedrock bot that stands AFK on HugoSMP, and **MossyFox**, the Java edition of the same Microsoft account, linked and never started. “Java” or “Bedrock” stands beside every name.
+- **“Add a bot” begins with two cards,** Java and Bedrock. After the Bedrock card the code's page also says “A Bedrock account is only for servers that allow bots.” Nobody signs in at Microsoft: after a few seconds the account is your friend's, **BerryFan**.
+- **Where it plays:** HugoSMP says that Bedrock players can join and when a Bedrock bot of this fleet last joined. **Another server** lists four that the fleet knows, three of them dimmed with why (no way in for Bedrock players, on the list of servers that ban, a newer Bedrock version), and takes any other address.
+- **Its job:** Auction is dimmed, since its script types the price into an anvil. Click-farm says that it isn't known. The others can be chosen.
+- **What works here** stands on the last step, before the bot is started, and behind the word **Bedrock** beside the bot's name.
+- **On its page:** no way to play as it, no live view, and at the Sell job whether the menu keeps its items.
+- **Start MossyFox** to see the question before the second edition of one account joins the same server.
 
-This topic has a small world of its own, not the other topics' fleet: two Java bots, six servers, eight jobs. Microsoft's page is pretended by three buttons: your friend signs in, you sign in with the account that's MossyFox already (the same Microsoft account, once as Java and once as Bedrock), or an account without an Xbox profile.
+**Make it happen** has “To Bedrock accounts” first: who signs in next (your friend, the Microsoft account that's SpareAlt too, an account without an Xbox profile), three kinds of kick, “online already”, the machine's Bedrock part restarting, a job that meets a window it can't open, and what the first sale shows of the menu. Most of them are for the Bedrock bot whose page is open.
 
-### The prototype's own strip
-At the window's lower edge, marked as not the app's: who you are (a Member or an admin), how a job is shown that a Bedrock bot can't do, who may link a Bedrock account (everyone, or admins alone as in the early version), and what happens to the open bot: its owner tries to join, a kick in words afkfleet doesn't know (short, 300 characters, or reading like afkfleet's own), “already logged in”, and its machine's Bedrock part restarting.
+**Early version: admins alone** in the bar is the version in which only the fleet's owner and its admins link a Bedrock account. With **Who: Member** the two cards are gone then.
 
-### The short check
-`node scripts/look-d8.mjs [mine] [light] [1100]` does the task once in each option and presses what can happen, with a picture of each screen in `target/shots/d8-look/`.
+What the prototype doesn't have: the machine's page for an admin, and a head that's drawn differently for a Bedrock account (every head here is drawn from the name).
 
-### What isn't built
-The machine's own page for an admin, the list of servers the host's owner entered for the early version, a job that's changed after the bot exists, and the other topics' screens around it (the rail, the bot's real page with its rooms).
+`node scripts/look-d8.mjs [mine] [light] [1100]` does the task once and presses what can happen, with a picture of each step in `target/shots/d8-look/`.
 
 ## Trying the first run
 Choose **D6 · First run** in the bar, or open the file with `#topic=d6`. It begins as a new friend, before the door.
@@ -700,7 +702,8 @@ Every part a person might talk about has a name. Switch on **Names** in the bar,
 | `src/d9/` | D9's screens: the list of servers, the shipped preset, one's own, the preset maker (`Maker.tsx`) with its sheets (`Looks.tsx`), the sidebar and the menu as the game draws them, and what a bot's screens say |
 | `src/d4/` | D4's page of a bot: `Board.tsx` (A), `Stage.tsx` (B) and `Rooms.tsx` (C) lay out the same parts. `told.ts` is all they know of a bot, `Slots.tsx` the inventory, `useMoving.ts` how an item is moved |
 | `src/d5/` | D5's chat: `a/`, `b/`, `c/` and `d/` are the options. `Stream.tsx` is the list that keeps still while somebody is on it, `Heads.tsx` what stands at its head, `Line.tsx` a line, `PressedRow.tsx` one that can be pressed, `Folds.tsx` and `foldRows.ts` what folds, `looks.tsx` how a class looks, `RuleForm.tsx` a rule as text, `WhereName.tsx` a player's form by a press on the name, `TryLine.tsx` “Try a line”, `draft.ts` and `Would.tsx` what a rule would catch before it's kept |
-| `src/d7/` | D7's view and playing: `a/`, `b/` and `c/` are the options. `stream.ts` says whether there's a view and why not, `Stage.tsx` what lies around, over and under a picture, `Shown.tsx` makes a picture, gives it back and makes it once more when it was lost, `Eyes.tsx` what the bot sees, in every option, `Playing.tsx` and `PlayScreen.tsx` are the two ways of playing, `EndsGame.tsx` what asks before a game ends, `words.ts` every sentence that says how a game ended and what the bot does next. `land/` is the made-up world: its blocks, who's in it, and what draws it in 3D (`Picture.ts`, with three.js) and as a map (`LandMap.ts`) |
+| `src/d7/` | D7's view and playing: `c/` is the decided room (D7-1); `a/` and `b/` are the two pictures that weren't chosen, which only a link opens. `stream.ts` says whether there's a view and why not, `Stage.tsx` what lies around, over and under a picture, `Shown.tsx` makes a picture, gives it back and makes it once more when it was lost, `Eyes.tsx` what the bot sees, in every option, `Playing.tsx` and `PlayScreen.tsx` are the two ways of playing, `EndsGame.tsx` what asks before a game ends, `words.ts` every sentence that says how a game ended and what the bot does next. `land/` is the made-up world: its blocks, who's in it, and what draws it in 3D (`Picture.ts`, with three.js) and as a map (`LandMap.ts`) |
+| `src/d8/` | D8, Bedrock accounts inside the decided screens: `Parts.tsx` is what a Bedrock account adds to “Add a bot” and to a bot's page, `works.ts` the list “What works here”, `start.ts` the fleet it starts with. What happens to a Bedrock bot is in `src/shared/world/bedrock.ts` |
 | `src/d6/` | D6's screens: the door (`FirstScreens.tsx`, `Door.tsx`, `TwoFactor.tsx`), the guide (`StartGuide.tsx`, with its rail in `Stages.tsx`), the passage into the app (`Welcome.tsx`), the start card (`NextCard.tsx`), adding a bot (`AddBot.tsx`, `Linking.tsx`, `Limit.tsx`), “Your Minecraft” with its instances (`YourMinecraft.tsx`, `Instance.tsx`), the game's pictures, playing as a bot, and “This PC” |
 | `scripts/` | The one file, the textures, the screenshots, the checks and the measuring. `edge.mjs` is what they share, `screens.mjs` the screens the checks go through, `walks.mjs` the steps the screenshots of D4 to D9 are made of, `d5.mjs` and `d7.mjs` what D5's and D7's have in common |
 | `src/tokens.css` | A copy of the app's tokens, and each look's values and surfaces (`[data-look]`); what only the prototype needs is marked "Prototype only" |

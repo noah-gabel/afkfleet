@@ -170,7 +170,11 @@ export function BotHeader({
           <ScreenTitle className={dense ? "font-mono text-lg!" : "font-mono"}>
             {bot.name}
           </ScreenTitle>
-          {showsEdition ? <EditionMark edition={bot.edition} /> : null}
+          {!showsEdition ? null : activity?.bedrock === undefined ? (
+            <EditionMark edition={bot.edition} />
+          ) : (
+            <activity.bedrock.Edition bot={bot} />
+          )}
           {bot.sharedBy === null ? null : (
             <Badge>
               {bot.byRole

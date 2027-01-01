@@ -10,6 +10,7 @@ import { Field, INPUT } from "../d3/shared/fields";
 import { setupOf } from "../d3/shared/useSetup";
 import { RulesNote } from "../d9/Account";
 import { Confirm } from "../d9/Confirm";
+import { useActivity } from "../shared/activity";
 import { BotTile, ServerMark } from "../shared/icons";
 import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
@@ -41,6 +42,7 @@ export function AddBot({
 }) {
   const { world, act } = useWorld();
   const { openPlace } = useShell();
+  const bedrock = useActivity()?.bedrock;
   const hasTries = triesLeft(world) > 0;
   /** They can't add one, as it stood when they asked: linking the last one they may changes nothing here. */
   const [isFull, setFull] = useState(given === null && isAtLimit(world));
@@ -161,6 +163,7 @@ export function AddBot({
         }
       >
         <MicrosoftCode />
+        {bedrock === undefined ? null : <bedrock.AtCode />}
       </Sheet>
     );
   }
@@ -176,7 +179,12 @@ export function AddBot({
     return (
       <Sheet key="open" {...frame}>
         <SignedInAs bot={bot} hasTries={hasTries} onWrong={() => another(bot.name, true)} />
-        <Server bot={bot} />
+        {bedrock === undefined ? null : <bedrock.Signed bot={bot} />}
+        {bedrock !== undefined && bot.edition === "bedrock" ? (
+          <bedrock.Server bot={bot} />
+        ) : (
+          <Server bot={bot} />
+        )}
       </Sheet>
     );
   }
@@ -209,6 +217,7 @@ function Ready({
   onStarted: (bot: string) => void;
 }) {
   const { world, act } = useWorld();
+  const bedrock = useActivity()?.bedrock;
   const waits = isPending(world, bot.name);
   /** Approved while it's open, its line changes and stays: nothing moves under the pointer (D2-8). */
   const [waited] = useState(waits);
@@ -256,6 +265,7 @@ function Ready({
           {startsLater(bot.name)}
         </p>
       ) : null}
+      {bedrock !== undefined && bot.edition === "bedrock" ? <bedrock.Works bot={bot} /> : null}
       <p data-name="goes-on">{GOES_ON}</p>
     </Sheet>
   );
@@ -318,7 +328,7 @@ const HOST =
   /^(?=.{1,253}(?::|$))[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?::\d{1,5})?$/i;
 
 /** What's wrong with `typed` as a Minecraft server's address; null if nothing is. */
-function wrongAddress(typed: string): string | null {
+export function wrongAddress(typed: string): string | null {
   return /^[a-z]+:\/\//i.test(typed)
     ? "Only the address itself, without https:// in front."
     : !HOST.test(typed)

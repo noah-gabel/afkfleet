@@ -98,6 +98,15 @@ export function Bar({
         <FlaskConicalIcon aria-hidden className="size-3" />
         Motion lab
       </BarButton>
+      {choices.topic === "d8" ? (
+        <BarButton
+          title="The early version: only the fleet's owner and its admins link a Bedrock account (D8-8)"
+          pressed={choices.early}
+          onClick={() => onChange({ early: !choices.early })}
+        >
+          Early version: admins alone
+        </BarButton>
+      ) : null}
       {choices.topic === "d7" ? (
         <Choice
           name="Your right"

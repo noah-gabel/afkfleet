@@ -1,5 +1,6 @@
 // The fake fleet's types. They're the prototype's own and mirror nothing of the server's API.
 import type { ItemIconName } from "../itemDrawings";
+import type { BedrockWorld } from "./bedrock";
 import type { FactsWorld } from "./facts";
 import type { Life } from "./life";
 import type { PresetWorld } from "./presets";
@@ -258,6 +259,8 @@ export interface World {
   chat: ChatWorld | null;
   /** D7: how the live view is doing, and the person's own game; null in the other topics. */
   view: ViewWorld | null;
+  /** D8: Bedrock accounts beside the Java ones; null in the other topics. */
+  bedrock: BedrockWorld | null;
   /** D3: what a newly linked bot has, carries and starts with. */
   fresh: Pick<Bot, "balance" | "slots" | "turns"> | null;
 }

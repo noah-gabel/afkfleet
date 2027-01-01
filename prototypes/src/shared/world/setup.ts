@@ -3,7 +3,9 @@
 // PC is made up: nothing here looks at a real one. Its times go by the world's clock, so "Fast" shortens
 // every wait. An account that needs an admin's word doesn't hold anything up: its bot is set up and started
 // meanwhile, and begins by itself once it's approved.
+
 import { isOn } from "../bot/state";
+import { signsInAs } from "./bedrock";
 import { happened, withBot } from "./change";
 import { foundIn } from "./found";
 import { type CertificateFile, FLEET, INVITE_LIVES } from "./invitation";
@@ -34,7 +36,8 @@ export type BotStep = "server" | "job" | "start";
 export type End = "works" | "version" | "versions" | "nothing" | "port";
 
 /** What came of Microsoft's code in the place of an account. `yours`: the person has linked it themselves. */
-export type LinkEnd = "declined" | "expired" | "taken" | "yours" | "no-java";
+/** `no-xbox`: D8, an account that was to be linked as Bedrock and has no Xbox profile. */
+export type LinkEnd = "declined" | "expired" | "taken" | "yours" | "no-java" | "no-xbox";
 
 /** Which instance or profile a launcher starts: one from its list, or a name the person typed. */
 export interface Instance {
@@ -708,10 +711,16 @@ function signedIn(world: World): World {
   }
   // Nobody stands above the Owner; an Admin's account waits for the Owner, as a Member's does for either.
   const waits = setup.role !== "Owner";
-  const name = nextName(world, setup.notThese);
+  // D8: the card that was chosen says which edition the account is linked as.
+  const as = signsInAs(world);
+  if (as === "no-xbox") {
+    return withSetup(world, { codeSince: null, linkEnd: "no-xbox" });
+  }
+  const name = as?.name ?? nextName(world, setup.notThese);
   const bot: Bot = {
     ...newBot(name, world.playsOn, world.clock, world.bots.length),
     ...world.fresh,
+    ...(as === null ? {} : { edition: as.edition }),
     state: "unset",
   };
   return happened(

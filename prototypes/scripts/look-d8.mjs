@@ -1,8 +1,10 @@
-// The short check of D8 (T-10): the task is done once in each option, the main things that can happen to a
-// Bedrock bot are pressed once, and a picture of each screen goes into target/shots/d8-look/.
+// The short check of D8 (T-10), inside the decided screens: the fleet has Java and Bedrock bots side by side,
+// the task is done once (a friend's Bedrock account, on HugoSMP, selling), and what can happen to a Bedrock bot
+// is pressed once. A picture of each step goes into target/shots/d8-look/.
 //   node scripts/look-d8.mjs [mine] [light] [1100]
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { make, press } from "./d7.mjs";
 import { app, chromium, FILE, load, MINE, named } from "./edge.mjs";
 
 const words = process.argv.slice(2);
@@ -16,18 +18,13 @@ const browser = await chromium.launch({ channel: "msedge" });
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
 const problems = [];
 page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
-let option = "a";
 let shot = 0;
 const picture = async (name) => {
   shot += 1;
   await app(page).screenshot({
-    path: join(out, `${option}-${width}-${theme}-${String(shot).padStart(2, "0")}-${name}.png`),
+    path: join(out, `${width}-${theme}-${String(shot).padStart(2, "0")}-${name}.png`),
   });
-  console.log(`ok     ${option.toUpperCase()}: ${name}`);
-};
-const press = async (name) => {
-  await named(page, name).first().click({ timeout: 6_000 });
-  await page.waitForTimeout(350);
+  console.log(`ok     ${name}`);
 };
 const has = async (name) => (await named(page, name).count()) > 0;
 const said = async () => (await app(page).innerText()).replace(/\s+/g, " ");
@@ -36,194 +33,215 @@ const expect = (isSo, what) => {
     throw new Error(what);
   }
 };
+const until = async (name, seconds = 15) => {
+  await named(page, name)
+    .first()
+    .waitFor({ timeout: seconds * 1_000 });
+  await page.waitForTimeout(400);
+};
 const step = async (name, run) => {
   try {
     await run();
     await picture(name);
   } catch (error) {
     const why = String(error.message).split("\n")[0];
-    problems.push(`${option.toUpperCase()}, ${name}: ${why}`);
-    console.log(`FAILED ${option.toUpperCase()}: ${name}: ${why}`);
+    problems.push(`${name}: ${why}`);
+    console.log(`FAILED ${name}: ${why}`);
   }
 };
+const open = async (more = {}) => {
+  await load(page, file, { topic: "d8", w: width, t: theme, ...more });
+  await page.waitForTimeout(1200);
+};
+/** The row of `name` in the column. */
+const row = (name) =>
+  named(page, "bot-row")
+    .and(page.locator(`[aria-label^="${name},"]`))
+    .first();
 const WARNING =
   "Only enter a code you started yourself here. Never enter a code someone sent you, it would hand them your Minecraft account.";
 
 try {
-  for (option of ["a", "c"]) {
-    shot = 0;
-    await load(page, file, { topic: "d8", o: option, w: width, t: theme });
-    await page.waitForTimeout(800);
-    await step("all-bots", async () => {
-      expect(await has("bots"), "the list of bots isn't there");
-    });
-    await step("the-two-cards", async () => {
-      await press("add-a-bot");
-      await app(page)
-        .getByRole("button", { name: /^Bedrock/ })
-        .click();
-    });
-    if (option === "a") {
-      await step("told-once", async () => {
-        await press("next");
-        const text = await said();
-        expect(
-          text.includes("only for servers that allow bots"),
-          "the sentence about servers is missing",
-        );
-        expect(text.includes("No signs"), "the gaps aren't named");
-      });
+  await open();
+  await step("java-and-bedrock-side-by-side", async () => {
+    expect((await row("BerryBot").count()) === 1, "BerryBot isn't in the column");
+    expect((await row("MossyFox7").count()) === 1, "the Bedrock bot isn't in the column");
+  });
+  await step("the-two-cards", async () => {
+    await press(page, "add-bot");
+    expect(await has("edition-java"), "there's no Java card");
+    expect(await has("edition-bedrock"), "there's no Bedrock card");
+  });
+  await step("the-code", async () => {
+    await press(page, "edition-bedrock");
+    await page.waitForTimeout(600);
+    const text = await said();
+    expect(text.includes(WARNING), "the user's sentence at the code isn't there whole");
+    expect(
+      text.includes("A Bedrock account is only for servers that allow bots."),
+      "the sentence about servers isn't at the code",
+    );
+  });
+  await step("signed-in-where-does-it-play", async () => {
+    await until("plays-on-hugo", 20);
+    const text = await said();
+    expect(text.includes("BerryFan"), "the friend's account isn't named");
+    expect(text.includes("last joined on 2026-12-29"), "the fleet's own record isn't said");
+  });
+  await step("servers-the-fleet-knows", async () => {
+    await press(page, "plays-elsewhere");
+    expect(
+      (await page.locator('[data-name="known-server"]:disabled').count()) === 3,
+      "three of the known servers should be dimmed",
+    );
+    expect((await said()).includes("not tried"), "a server nobody tried doesn't say so");
+  });
+  await step("the-jobs", async () => {
+    await press(page, "plays-on-hugo");
+    await until("job-choice");
+    const auction = named(page, "job-choice").filter({ hasText: "Auction" }).first();
+    expect(await auction.isDisabled(), "Auction can be chosen");
+    expect((await auction.innerText()).includes("anvil"), "Auction doesn't say what it needs");
+    expect(
+      (await page.locator('[data-name="job-choice"][data-fit="unknown"]').count()) === 1,
+      "no job says that it isn't known",
+    );
+  });
+  await step("selling", async () => {
+    await named(page, "job-choice").filter({ hasText: /^Sell/ }).first().click();
+    await page.waitForTimeout(500);
+    // Its steps, each with what the job brings already.
+    for (let tries = 0; tries < 6 && !(await has("start-it")); tries += 1) {
+      const berries = named(page, "item-choice")
+        .filter({ hasText: /^Sweet berries/ })
+        .first();
+      const next = app(page).getByRole("button", { name: "Next", exact: true }).last();
+      if ((await next.count()) === 0 && (await berries.count()) > 0) {
+        await berries.click();
+        await page.waitForTimeout(300);
+      }
+      await next.click({ timeout: 6_000 });
+      await page.waitForTimeout(500);
     }
-    await step("the-code", async () => {
-      await press("next");
-      expect((await said()).includes(WARNING), "the user's sentence at the code isn't there whole");
-      await press("signer-friend");
-      expect(await has("linked"), "nothing was linked");
-    });
-    await step("the-server", async () => {
-      await press("next");
-      if (option === "c") {
-        expect(
-          (await named(page, "server-gravel").getAttribute("aria-disabled")) === "true",
-          "a server on the list can be chosen in C",
-        );
-      }
-      await press("server-hugo");
-    });
-    await step("the-job", async () => {
-      await press("next");
-      if (option === "c") {
-        expect(
-          (await named(page, "job-auction-sign").getAttribute("aria-disabled")) === "true",
-          "the auction by the sign can be chosen in C",
-        );
-        expect(await has("job-needs"), "a locked job doesn't say why");
-      }
-      await press("job-sell");
-    });
-    if (option === "c") {
-      await step("what-works-here", async () => {
-        await press("next");
-        const text = await said();
-        expect(
-          text.includes("Tried with a Bedrock bot on 2026-12-29"),
-          "it doesn't say it was tried",
-        );
-        expect(!/\b(safe|guaranteed|always)\b/i.test(text), "it says safe, guaranteed or always");
-      });
-    }
-    await step("the-bot-is-added", async () => {
-      await press("next");
-      expect(await has("bot-head"), "the bot's page didn't open");
-      const text = await said();
-      expect(
-        text.includes("can't be played as in this version"),
-        "playing isn't said to be missing",
-      );
-      expect(
-        text.includes("has no live view in this version"),
-        "the view isn't said to be missing",
-      );
-      expect(!text.includes("Java Edition"), "the page names Java Edition");
-      expect(text.includes("stop the bot first"), "“stop the bot first” isn't there");
-    });
-    await step("it-sells", async () => {
-      await press("start");
-      expect((await said()).includes("not known yet"), "the menu isn't “not known yet” at first");
-      await page.waitForTimeout(4_600);
-      expect(
-        (await named(page, "menu-keeps").innerText()).includes("yes"),
-        "the menu doesn't say yes after the first sale",
-      );
-    });
-    await step("behind-the-mark", async () => {
-      await press("edition-mark");
-      const text = await said();
-      expect(
-        option === "a"
-          ? text.includes("No anvils")
-          : text.includes("Auction") || text.includes("Sell"),
-        "the mark opens nothing about this bot",
-      );
-      await press("cancel");
-    });
-    await step("its-owner-tries-to-join", async () => {
-      const before = await named(page, "bot-head").first().innerText();
-      await press("own-toggle");
-      await press("happen-owner");
-      expect(
-        (await named(page, "bot-head").first().innerText()) === before,
-        "the bot's page changed",
-      );
-    });
-    await step("a-kick-that-reads-like-the-app", async () => {
-      await press("happen-kick-app");
-      expect(await has("server-said"), "the server's words aren't shown as the server's");
-      await page.waitForTimeout(3_000);
-      expect(await has("start"), "it isn't stopped any more");
-      expect(
-        (await named(page, "bot-head").first().innerText()).includes("Kicked"),
-        "it started again by itself",
-      );
-    });
-    await step("a-long-kick-is-cut", async () => {
-      await press("start");
-      await press("happen-kick-long");
-      expect(await has("said-whole"), "the long words aren't cut");
-    });
-    await step("the-same-account-on-the-same-server", async () => {
-      await press("add-a-bot");
-      await app(page)
-        .getByRole("button", { name: /^Bedrock/ })
-        .click();
-      await press("next");
-      if (option === "a") {
-        await press("next");
-      }
-      await press("signer-own");
-      expect(await has("same-player"), "the sentence about the same player isn't there");
-      await press("next");
-      await press("server-hugo");
-      await press("next");
-      await press("job-afk");
-      await press("next");
-      if (option === "c") {
-        await press("next");
-      }
-      await press("start");
-      expect(await has("same-player-ask"), "it started without the warning");
-      await picture("the-warning");
-      await press("leave-it");
-      expect(await has("start"), "“Leave it” started it");
-    });
-    await step("an-account-without-xbox", async () => {
-      await press("add-a-bot");
-      await app(page)
-        .getByRole("button", { name: /^Bedrock/ })
-        .click();
-      await press("next");
-      if (option === "a") {
-        await press("next");
-      }
-      await press("signer-no-xbox");
-      expect(await has("no-xbox"), "it doesn't say that the account has no Xbox profile");
-      expect(await named(page, "next").isDisabled(), "it can go on without an account");
-    });
-    await step("a-java-account-sees-no-bedrock-page", async () => {
-      await press("back");
-      if (option === "a") {
-        await press("back");
-      }
-      await app(page).getByRole("button", { name: /^Java/ }).click();
-      await press("next");
-      expect(await has("code-warning"), "Java doesn't lead straight to the code");
-      expect(!(await has("only-for")), "the sentence about Bedrock stands on a Java account's way");
-    });
-  }
+    expect(await has("start-it"), "the last step didn't come");
+  });
+  await step("what-works-here", async () => {
+    const text = await named(page, "what-works").first().innerText();
+    expect(text.includes("Joining HugoSMP"), "the list doesn't say whether it can join");
+    expect(text.includes("Not known yet"), "the menu's line isn't “not known yet”");
+    expect(text.includes("stop the bot first"), "what the owner must do isn't said");
+    expect(!/\b(safe|guaranteed|always)\b/i.test(text), "the list promises something");
+  });
+  await step("started", async () => {
+    await press(page, "start-it");
+    await page.waitForTimeout(2500);
+    expect((await row("BerryFan").count()) === 1, "the new bot isn't in the column");
+  });
+  await step("its-page", async () => {
+    await row("BerryFan").click();
+    await page.waitForTimeout(900);
+    const text = await said();
+    expect(text.includes("can't be played as in this version"), "playing isn't said to be missing");
+    expect(await has("edition-bedrock-mark"), "“Bedrock” isn't beside its name");
+    expect(await has("menu-keeps"), "the sell job doesn't say whether the menu keeps its items");
+  });
+  await step("behind-the-word-bedrock", async () => {
+    await press(page, "edition-bedrock-mark");
+    const text = await named(page, "what-works-sheet").first().innerText();
+    expect(text.includes("A Bedrock account is only for servers that allow bots."), "the sentence");
+    await app(page).getByRole("button", { name: "Done", exact: true }).click();
+    await page.waitForTimeout(500);
+  });
+  await step("no-live-view", async () => {
+    await press(page, "room-view");
+    await page.waitForTimeout(600);
+    expect(
+      (await said()).includes("A Bedrock bot has no live view in this version."),
+      "the room doesn't say that there's no view",
+    );
+    await press(page, "room-job");
+  });
+  await step("a-kick-in-words-afkfleet-doesnt-know", async () => {
+    await make(page, "Its server kicks it, in 300 characters");
+    await page.waitForTimeout(600);
+    const text = await named(page, "bedrock-notice").first().innerText();
+    expect(
+      text.includes("afkfleet didn't, and can't check it"),
+      "the words aren't marked as the server's",
+    );
+    expect(text.includes("doesn't try again by itself"), "it doesn't say that it stays stopped");
+    expect(await has("show-all-words"), "300 characters aren't cut");
+  });
+  await step("a-kick-that-reads-like-afkfleet", async () => {
+    await press(page, "start-again");
+    await page.waitForTimeout(2500);
+    await make(page, "Its server kicks it, in words that read like afkfleet's own");
+    await page.waitForTimeout(600);
+    expect(await has("server-said"), "the server's words aren't in their own box");
+  });
+  await step("already-logged-in", async () => {
+    await press(page, "start-again");
+    await page.waitForTimeout(2500);
+    await make(page, "The server says that its account is online already");
+    await page.waitForTimeout(600);
+    expect((await said()).includes("pushes nobody out"), "it doesn't say that it waits");
+  });
+  await step("the-translator-restarts", async () => {
+    await press(page, "start-again");
+    await page.waitForTimeout(2500);
+    await make(page, "The machine's Bedrock part restarts");
+    await page.waitForTimeout(600);
+    expect(
+      (await said()).includes("is coming back by itself"),
+      "it doesn't say that it comes back",
+    );
+  });
+  await step("the-same-account-on-the-same-server", async () => {
+    await row("MossyFox").click();
+    await page.waitForTimeout(900);
+    await press(page, "power-button");
+    expect(await has("same-account-ask"), "starting the other edition didn't ask first");
+    await picture("the-question-before-it-starts");
+    await press(page, "leave-it");
+    expect(!(await has("same-account-ask")), "“Leave it” didn't close the question");
+  });
+  await open({ who: "user", early: "on" });
+  await step("a-member-in-the-early-version", async () => {
+    await press(page, "add-bot");
+    await page.waitForTimeout(700);
+    expect(!(await has("edition-bedrock")), "a Member has a Bedrock card in the early version");
+    expect((await said()).includes(WARNING), "a Member doesn't come to the code at once");
+  });
+  await open();
+  await step("an-account-without-an-xbox-profile", async () => {
+    await make(page, "The next Bedrock sign-in has no Xbox profile");
+    await press(page, "add-bot");
+    await press(page, "edition-bedrock");
+    await until("link-ended", 20);
+    expect((await said()).includes("has no Xbox profile"), "the end isn't said");
+  });
+  await open();
+  await step("the-second-edition-of-one-account", async () => {
+    await make(page, "The next Bedrock sign-in is the Microsoft account that's SpareAlt too");
+    await press(page, "add-bot");
+    await press(page, "edition-bedrock");
+    await until("same-player", 20);
+    const text = await named(page, "add-bot-sheet").first().innerText();
+    expect(text.includes("SpareAlt42"), "the second edition's name isn't shown");
+    expect(text.includes("only one of them can be online there"), "the one sentence isn't said");
+  });
+  await open();
+  await step("a-java-account", async () => {
+    await press(page, "add-bot");
+    await press(page, "edition-java");
+    await until("plays-on-hugo", 20);
+    const text = await named(page, "add-bot-sheet").first().innerText();
+    expect(!text.includes("Bedrock"), "a Java account's way says “Bedrock”");
+  });
 } finally {
   await browser.close();
 }
-console.log(problems.length === 0 ? "\nNothing failed." : `\n${problems.length} failed:`);
+console.log(problems.length === 0 ? "Nothing failed." : `${problems.length} failed:`);
 for (const one of problems) {
   console.log(`  ${one}`);
 }

@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import type { Own } from "../../d3/own";
+import { asksFirst, type BedrockAction, bedrockDone, started } from "./bedrock";
 import { chatted, happened, withBot } from "./change";
 import { type MadeFact, type Move, madeFact, sendMove } from "./facts";
 import { jobOf, serverOf } from "./jobs";
@@ -136,6 +137,8 @@ export type Action =
   | { type: "chat"; step: ChatAction }
   /** D7: the live view, playing as the bot, and giving it back. */
   | { type: "view"; step: ViewAction }
+  /** D8: an account's edition, and what happens to a Bedrock bot. */
+  | { type: "bedrock"; step: BedrockAction }
   /** The tuning panel shows a motion. */
   | { type: "show"; what: Shown; bot: string };
 
@@ -166,7 +169,11 @@ function reduce(world: World, action: Action): World {
         { kind: "job", phrase: `started ${action.bot}'s job again`, bot: action.bot },
       );
     case "start": {
-      const next = setUp(world, { do: "started", bot: action.bot });
+      // D8-1: its other edition is online on the same server, so the person is asked first.
+      if (world.bedrock !== null && asksFirst(world, action.bot)) {
+        return { ...world, bedrock: { ...world.bedrock, asks: action.bot } };
+      }
+      const next = setUp(started(world, action.bot), { do: "started", bot: action.bot });
       // D6: pressed while its account waits for an admin, it begins by itself after that.
       return isPending(world, action.bot)
         ? happened(
@@ -426,6 +433,12 @@ function reduce(world: World, action: Action): World {
     }
     case "setup":
       return setUp(world, action.step);
+    case "bedrock": {
+      const next = bedrockDone(world, action.step);
+      return action.step.do === "start-anyway"
+        ? reduce(next, { type: "start", bot: action.step.bot })
+        : next;
+    }
     case "chat":
       return chatDone(world, action.step);
     case "view": {

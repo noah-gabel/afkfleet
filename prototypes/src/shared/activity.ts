@@ -3,7 +3,7 @@
 // Workshop show them without knowing which option is open.
 import { type ComponentType, createContext, useContext } from "react";
 import { jobLine, jobOf } from "./world/jobs";
-import type { Bot, Person, ServerId, World } from "./world/types";
+import type { Bot, JobId, Person, ServerId, World } from "./world/types";
 import { useWorld } from "./world/world";
 
 /** D9: what a server's preset is to a person, in the places other screens have for it. */
@@ -28,6 +28,22 @@ export interface PresetParts {
   ChatRules?: ComponentType<{ server: ServerId }>;
   /** Whether what the screen `name` under Servers shows is deleted: there's no going back to it then. */
   isGone: (world: World, name: string | null) => boolean;
+}
+
+/** D8: what a Bedrock account adds, in the places the decided screens have for it. */
+export interface BedrockParts {
+  /** Under Microsoft's code: the sentence a Bedrock account comes with. */
+  AtCode: ComponentType;
+  /** Under "Signed in as": the second edition of one Microsoft account says its one sentence. */
+  Signed: ComponentType<{ bot: Bot }>;
+  /** Where a Bedrock bot's server is chosen, in the place of the step every bot has. */
+  Server: ComponentType<{ bot: Bot }>;
+  /** Before it's added: what's known for this account, this server and this job. */
+  Works: ComponentType<{ bot: Bot }>;
+  /** Why `bot` can't do `job`, or that nobody can tell; null where it can. */
+  unfit: (bot: Bot, job: JobId) => { is: "not" | "unknown"; words: string } | null;
+  /** Beside a bot's name: its edition, which opens what works for it. */
+  Edition: ComponentType<{ bot: Bot }>;
 }
 
 /** D6: the first run and the person's own Minecraft, in the places other screens have for them. */
@@ -111,6 +127,8 @@ export interface Activity {
   presets?: PresetParts;
   /** Only in D6. */
   setup?: SetupParts;
+  /** Only in D8. */
+  bedrock?: BedrockParts;
 }
 
 /** The open option's; null in D1. */
