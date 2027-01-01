@@ -6,8 +6,8 @@
 //! What may happen is the user's decision of 2026-12-23:
 //! - **Nothing before a yes.** The app asks once. Until the person said yes it
 //!   looks at no launcher's folder, downloads nothing and takes no file.
-//! - **Then only the known places** ([`places`]), and where there's none a
-//!   download from Mojang ([`download`]) or a file the person picks, each only
+//! - **Then only the known places** (`places`), and where there's none a
+//!   download from Mojang (`download`) or a file the person picks, each only
 //!   when they ask for it.
 //! - **Every jar is checked** against the size and hash compiled into the app
 //!   before anything is read from it, wherever it came from.
