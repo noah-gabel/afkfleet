@@ -42,6 +42,8 @@ mod operator;
 mod pins;
 mod real_account;
 #[cfg(feature = "fault-injection")]
+mod relay;
+#[cfg(feature = "fault-injection")]
 mod riding;
 #[cfg(feature = "fault-injection")]
 mod screens;
@@ -51,5 +53,7 @@ mod scripted;
 mod slot_and_line;
 mod teardown;
 mod threads;
+#[cfg(feature = "fault-injection")]
+mod view;
 #[cfg(feature = "fault-injection")]
 mod witness;

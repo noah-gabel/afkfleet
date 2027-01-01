@@ -38,7 +38,7 @@ const EVERY: Duration = Duration::from_mins(1);
 const KEPT: Duration = Duration::from_hours(1);
 
 /// What a line calls a packet azalea couldn't tell.
-const UNNAMED: &str = "unnamed";
+pub(crate) const UNNAMED: &str = "unnamed";
 
 /// Counts the packets the sessions of one connector couldn't read, for the
 /// log and for the metrics.

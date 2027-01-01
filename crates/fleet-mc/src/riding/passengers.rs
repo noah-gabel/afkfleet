@@ -18,7 +18,7 @@
 //! - At [`Passengers::MOST`] entries it's swept of vehicles the bot no
 //!   longer knows, and if it's still full, a new vehicle isn't taken.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use azalea::core::entity_id::MinecraftEntityId;
 // The `Component` derive names its crate as `bevy_ecs`, which fleet-mc only
@@ -27,21 +27,31 @@ use azalea::ecs as bevy_ecs;
 use azalea::ecs::component::Component;
 use azalea::protocol::packets::game::ClientboundGamePacket;
 
-/// On the bot: the vehicles someone sits in, by the server's ID.
+/// On the bot: the vehicles someone sits in and who does, by the server's IDs.
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Passengers {
-    occupied: HashSet<MinecraftEntityId>,
+    occupied: HashMap<MinecraftEntityId, Box<[MinecraftEntityId]>>,
 }
 
 impl Passengers {
     /// The most vehicles the index holds: far more than a bot sees at
     /// once, and little memory.
     pub(crate) const MOST: usize = 512;
+    /// The most it holds of those who sit in one: twice what Minecraft's
+    /// largest vehicle carries.
+    const MOST_IN_ONE: usize = 8;
 
     /// Whether someone sits in `vehicle`.
     #[must_use]
     pub(crate) fn is_occupied(&self, vehicle: MinecraftEntityId) -> bool {
-        self.occupied.contains(&vehicle)
+        self.occupied.contains_key(&vehicle)
+    }
+
+    /// Everyone who sits in a vehicle, and which.
+    pub(crate) fn seats(&self) -> impl Iterator<Item = (MinecraftEntityId, MinecraftEntityId)> {
+        self.occupied
+            .iter()
+            .flat_map(|(vehicle, riders)| riders.iter().map(|rider| (*rider, *vehicle)))
     }
 
     /// How many vehicles the index holds.
@@ -62,7 +72,9 @@ impl Passengers {
             ClientboundGamePacket::SetPassengers(list) if list.passengers.is_empty() => {
                 self.occupied.remove(&list.vehicle);
             }
-            ClientboundGamePacket::SetPassengers(list) => self.take(list.vehicle, knows),
+            ClientboundGamePacket::SetPassengers(list) => {
+                self.take(list.vehicle, &list.passengers, knows);
+            }
             ClientboundGamePacket::RemoveEntities(removed) => {
                 for entity in &removed.entity_ids {
                     self.occupied.remove(entity);
@@ -79,15 +91,25 @@ impl Passengers {
     /// Notes that someone sits in `vehicle`, if the bot knows it and the
     /// index has room, or makes room by forgetting what the bot no longer
     /// knows.
-    fn take(&mut self, vehicle: MinecraftEntityId, knows: impl Fn(MinecraftEntityId) -> bool) {
-        if self.occupied.contains(&vehicle) || !knows(vehicle) {
+    fn take(
+        &mut self,
+        vehicle: MinecraftEntityId,
+        riders: &[MinecraftEntityId],
+        knows: impl Fn(MinecraftEntityId) -> bool,
+    ) {
+        let riders = riders.iter().copied().take(Self::MOST_IN_ONE).collect();
+        if let Some(seated) = self.occupied.get_mut(&vehicle) {
+            *seated = riders;
+            return;
+        }
+        if !knows(vehicle) {
             return;
         }
         if self.occupied.len() >= Self::MOST {
-            self.occupied.retain(|known| knows(*known));
+            self.occupied.retain(|known, _| knows(*known));
         }
         if self.occupied.len() < Self::MOST {
-            self.occupied.insert(vehicle);
+            self.occupied.insert(vehicle, riders);
         }
     }
 }
@@ -146,6 +168,18 @@ mod tests {
 
         assert!(index.is_occupied(CART) && index.is_occupied(OTHER_CART));
         assert_eq!(index.len(), 2);
+        let mut seats: Vec<_> = index.seats().collect();
+        seats.sort_by_key(|(rider, _)| **rider);
+        assert_eq!(seats, [(BOT, CART), (RIDER, OTHER_CART)]);
+    }
+
+    #[test]
+    fn a_vehicle_with_a_crowd_in_it_keeps_a_few() {
+        let crowd: Vec<_> = (100..1_000).map(MinecraftEntityId).collect();
+
+        let index = after(&[passengers(CART, &crowd)]);
+
+        assert_eq!(index.seats().count(), 8);
     }
 
     #[test]

@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.UUID;
@@ -19,6 +20,8 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
@@ -42,6 +45,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 
 /**
  * afkfleet's test plugin (Plan.md P16.1, ADR-0049): an auction house and a sell menu as a server's
@@ -70,6 +74,8 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
     private boolean listsAtOnce;
     /** How long every tick keeps the main thread busy, in milliseconds: a server that lags. */
     private long busyMillis;
+    /** The busy farm of the live view's tests, while it runs (Plan.md P18.9). */
+    private BukkitTask farm;
 
     @Override
     public void onEnable() {
@@ -642,12 +648,45 @@ public final class HarnessPlugin extends JavaPlugin implements Listener {
                         sender.sendMessage("holds " + args[2]);
                     }
                 }
+                case "rock" -> {
+                    Rock.build(world(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]),
+                            Integer.parseInt(args[4]));
+                    sender.sendMessage("rock built");
+                }
+                case "farm" -> {
+                    if (farm != null) {
+                        farm.cancel();
+                        farm = null;
+                    }
+                    if (!args[1].equals("off")) {
+                        farm = Rock.farm(this, world(args[1]), Integer.parseInt(args[2]),
+                                Integer.parseInt(args[3]), Integer.parseInt(args[4]), 120);
+                    }
+                    sender.sendMessage(farm == null ? "farm off" : "farm on");
+                }
+                case "truth" -> {
+                    Player player = Bukkit.getPlayerExact(args[1]);
+                    sender.sendMessage(player == null ? "not online" : Rock.truth(player, Integer.parseInt(args[2])));
+                }
+                case "solid" -> {
+                    // Paper's own table: by what it asks of each state, whoever's list that is.
+                    Object level = Bukkit.getWorlds().getFirst();
+                    level = level.getClass().getMethod("getHandle").invoke(level);
+                    boolean[] solid = (boolean[]) field(field(level, "chunkPacketBlockController"), "solidGlobal");
+                    sender.sendMessage(Rock.states(Bukkit.getMinecraftVersion(), solid));
+                }
                 default -> sender.sendMessage("harness money|balance|count|list|listings|expire|expiry|buy|price|open|sign|reset"
-                        + "|state|live|cap|stall|snipe|intrude|kickon|drops|hold|holds|confirm|busy");
+                        + "|state|live|cap|stall|snipe|intrude|kickon|drops|hold|holds|confirm|busy|rock|farm|truth|solid");
             }
-        } catch (RuntimeException wrong) {
+        } catch (ReflectiveOperationException | RuntimeException wrong) {
             sender.sendMessage("error " + wrong.getClass().getSimpleName() + ": " + wrong.getMessage());
         }
         return true;
+    }
+
+    /** The world called {@code key}, as {@code minecraft:the_nether}. */
+    private static World world(String key) {
+        return Optional.ofNullable(Bukkit.getWorld(Objects.requireNonNull(NamespacedKey.fromString(key))))
+                .orElseThrow();
     }
 }

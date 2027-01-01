@@ -392,6 +392,14 @@ impl SessionHandle for TimedSession {
         self.session.sidebar()
     }
 
+    fn view(
+        &self,
+        ask: fleet_core::live_view::ViewAsk,
+    ) -> impl Future<Output = Result<Option<fleet_core::live_view::Draft>, SessionError>> + Send
+    {
+        self.session.view(ask)
+    }
+
     fn set_guards(&self, guards: Guards) -> impl Future<Output = Result<(), SessionError>> + Send {
         self.session.set_guards(guards)
     }

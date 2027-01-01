@@ -11,6 +11,7 @@ use fleet_core::chat::ChatMessage;
 use fleet_core::hud::Sidebar;
 use fleet_core::id::BotId;
 use fleet_core::live::{LiveFacts, LiveParts};
+use fleet_core::live_view::{Draft, ViewAsk};
 use fleet_core::mc::{
     Game, Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionHandle,
 };
@@ -29,6 +30,7 @@ use crate::live;
 use crate::menu::Games;
 use crate::script;
 use crate::signing::{self, Decision, Kind, SigningState};
+use crate::view;
 
 /// How much longer than the driver's own wait for azalea's runner
 /// [`disconnect`](McSession::disconnect) waits for the driver to end, before
@@ -530,6 +532,20 @@ impl SessionHandle for McSession {
         async move {
             match known.await {
                 Err(SessionError::NotInWorld) => Ok(Sidebar::not_known()),
+                answer => answer,
+            }
+        }
+    }
+
+    /// A bot that isn't in a world has nothing to show, which is an answer.
+    fn view(
+        &self,
+        ask: ViewAsk,
+    ) -> impl Future<Output = Result<Option<Draft>, SessionError>> + Send {
+        let next = self.call(move |client| Ok(view::look(client, &ask)));
+        async move {
+            match next.await {
+                Err(SessionError::NotInWorld) => Ok(None),
                 answer => answer,
             }
         }

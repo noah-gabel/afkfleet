@@ -71,9 +71,11 @@
 mod connector;
 mod credentials;
 mod session;
+mod view;
 
 pub use connector::FakeConnector;
 pub use credentials::FakeCredentials;
 pub use session::{
     EmitOutcome, FakeEvents, FakeSession, Performed, PressOutcome, SessionController,
 };
+pub use view::{FakeWorld, fake_state_name};
