@@ -20,6 +20,8 @@ export interface MadeUpWorld {
   /** Its states in their codes' order, then the kinds of its entities and block entities. */
   readonly names: readonly Name[];
   state(x: number, y: number, z: number): string | undefined;
+  /** Every block is told by its name, also one that no open side shows. */
+  readonly tellsAll?: boolean;
   /** Chunks that the agent doesn't have yet. */
   readonly without?: readonly (readonly [number, number])[];
   readonly bot: Bot;
@@ -62,13 +64,18 @@ function chunkOf(world: MadeUpWorld, cx: number, cz: number, marks: number): [nu
       } else {
         const closed =
           marks > HIDDEN &&
+          world.tellsAll !== true &&
           solid(x, y - 1, z) &&
           solid(x, y + 1, z) &&
           solid(x, y, z - 1) &&
           solid(x, y, z + 1) &&
           solid(x - 1, y, z) &&
           solid(x + 1, y, z);
-        own[cell] = closed ? HIDDEN : (codes.get(state) ?? MISSING);
+        const code = codes.get(state);
+        if (code === undefined) {
+          throw new Error(`the made-up world has no name for ${state}`);
+        }
+        own[cell] = closed ? HIDDEN : code;
       }
     }
     const section = sectionOf(own);

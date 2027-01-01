@@ -145,7 +145,10 @@ describe("decode", () => {
         {
           ...COW,
           // Two entries of one tag can't be in a map: the writer takes any list of entries.
-          details: { [Symbol.iterator]: () => entries.map(([tag, length]) => [tag, new Uint8Array(length)])[Symbol.iterator]() } as never,
+          details: {
+            [Symbol.iterator]: () =>
+              entries.map(([tag, length]) => [tag, new Uint8Array(length)])[Symbol.iterator](),
+          } as never,
         },
       ],
     });
@@ -169,15 +172,33 @@ describe("decode", () => {
     ["flags of a later release", moves({}).fill(4, 42, 43), "flags"],
     ["a bot that's nowhere", moves({ bot: { ...BOT, y: Number.NaN } }), "position"],
     ["a bot that looks nowhere", moves({ bot: { ...BOT, yaw: Infinity } }), "position"],
-    ["an entity's name of 65 characters", moves({ seen: [{ ...COW, name: "x".repeat(65) }] }), "text"],
+    [
+      "an entity's name of 65 characters",
+      moves({ seen: [{ ...COW, name: "x".repeat(65) }] }),
+      "text",
+    ],
     ["a box whose corners are swapped", outline([0, 9, 0, 9, 8, 9]), "outline_box"],
     ["a cell outside its section", change([4096]), "cell"],
     ["a cell twice", change([5, 5]), "cell"],
     ["cells out of order", change([6, 5]), "cell"],
     ["a section twice", chunk([1, 1]), "chunk"],
     ["sections out of order", chunk([2, 1]), "chunk"],
-    ["an open place with a tag twice", details([[1, 0], [1, 0]]), "details"],
-    ["an open place of 1,025 bytes", details([[1, 1000], [2, 25]]), "details"],
+    [
+      "an open place with a tag twice",
+      details([
+        [1, 0],
+        [1, 0],
+      ]),
+      "details",
+    ],
+    [
+      "an open place of 1,025 bytes",
+      details([
+        [1, 1000],
+        [2, 25],
+      ]),
+      "details",
+    ],
   ])("refuses %s", (_, bytes, part) => {
     expect(refusal(bytes)).toEqual({ kind: "not_allowed", part });
   });
@@ -198,7 +219,9 @@ describe("decode", () => {
     "\ufeffminecraft:overworld",
   ])("reads the dimension %j as an unknown one", (name) => {
     const read = decode(dimension({ name }));
-    expect(read.ok && read.value.message).toMatchObject({ dimension: { name: "minecraft:unknown" } });
+    expect(read.ok && read.value.message).toMatchObject({
+      dimension: { name: "minecraft:unknown" },
+    });
   });
 
   it("keeps none of a message's buffer, only what it says", () => {

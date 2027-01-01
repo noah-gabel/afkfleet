@@ -7,6 +7,7 @@ import { UNKNOWN, UNSEEN } from "../mesh/quads";
 import { farm } from "../testing/farm";
 import { MADE_UP, packFor, WITHOUT_A_JAR } from "../testing/packs";
 import { bounds, type Quad, quadsOf } from "../testing/quads";
+import { there } from "../testing/there";
 import { CUBE, type MadeUpWorld, movesOf, tellWorld } from "../testing/world";
 import { Telling } from "../testing/writer";
 import { Core } from "./core";
@@ -145,9 +146,11 @@ describe("Core", () => {
     page.work();
     const borders = page.faces.filter(({ quad }) => quad.picture === UNKNOWN);
     // From the north, the west and the south, as high as the open air is.
-    expect(borders.map(({ low }) => low.join()).sort()).toEqual(["16,16,0", "16,16,16", "16,16,0"].sort());
-    expect(spotAt(page.last("map")!.map, 20, 5)?.spot).toBe(SPOT_MISSING);
-    expect(spotAt(page.last("map")!.map, 5, 5)?.spot).toBe(SPOT_GROUND);
+    expect(borders.map(({ low }) => low.join()).sort()).toEqual(
+      ["16,16,0", "16,16,16", "16,16,0"].sort(),
+    );
+    expect(spotAt(there(page.last("map")).map, 20, 5)?.spot).toBe(SPOT_MISSING);
+    expect(spotAt(there(page.last("map")).map, 5, 5)?.spot).toBe(SPOT_GROUND);
   });
 
   it("makes only what may look different anew after a change", () => {
@@ -185,7 +188,7 @@ describe("Core", () => {
     page.take(telling.tell(change(0, [[(15 << 8) | (5 << 4) | 5, AIR]])));
     page.work();
     expect(page.faces.filter(({ quad }) => quad.picture === UNSEEN).length).toBe(1);
-    expect(spotAt(page.last("map")!.map, 5, 5)?.spot).toBe(SPOT_HIDDEN);
+    expect(spotAt(there(page.last("map")).map, 5, 5)?.spot).toBe(SPOT_HIDDEN);
   });
 
   it("lets a section go that has nothing to show any more", () => {
@@ -204,7 +207,10 @@ describe("Core", () => {
     page.take(...tellWorld(plain(), new Telling(1), MARKS));
     page.work();
     const old = page.sections;
-    const moved = plain({ bot: { ...plain().bot, x: 1 }, state: (_, y) => (y < 9 ? "minecraft:stone" : "air") });
+    const moved = plain({
+      bot: { ...plain().bot, x: 1 },
+      state: (_, y) => (y < 9 ? "minecraft:stone" : "air"),
+    });
     const messages = tellWorld(moved, new Telling(2), MARKS);
     page.take(...messages.slice(0, -1));
     page.work();
@@ -270,7 +276,11 @@ describe("Core", () => {
       expect(page.count("names")).toBe(1);
       page.dress(packFor(["minecraft:stone", "minecraft:cow"]));
       expect(page.count("names")).toBe(2);
-      expect(page.last("names")?.names).toEqual(["minecraft:stone", "minecraft:cow", "minecraft:glass"]);
+      expect(page.last("names")?.names).toEqual([
+        "minecraft:stone",
+        "minecraft:cow",
+        "minecraft:glass",
+      ]);
       page.dress(packFor(page.last("names")?.names ?? []));
       expect(page.count("names")).toBe(2);
     });
@@ -313,7 +323,9 @@ describe("Core", () => {
       const before = page.heard.length;
       page.dress(packFor(page.last("names")?.names ?? []));
       page.work();
-      const made = page.heard.slice(before).flatMap((one) => (one.kind === "sections" ? one.made : []));
+      const made = page.heard
+        .slice(before)
+        .flatMap((one) => (one.kind === "sections" ? one.made : []));
       expect(made.map(({ key }) => key)).toEqual(["0,1,0"]);
       expect(quadsOf(made[0]?.blended ?? new Int16Array()).length).toBe(6);
     });
@@ -403,12 +415,61 @@ describe("Core", () => {
     });
   });
 
+  describe("the bot's eyes", () => {
+    const at = (x: number, y: number, z: number) => {
+      const page = new Page();
+      const world = farm(MARKS);
+      page.take(...tellWorld({ ...world, bot: { ...world.bot, x, y, z } }, new Telling(), MARKS));
+      page.work();
+      page.dress(packFor(page.last("names")?.names ?? []));
+      page.work();
+      return page.scene;
+    };
+
+    it.each([
+      ["in the open", 0.5, 64, 1.5, undefined],
+      ["over the highest block there is", 0.5, 200, 1.5, undefined],
+      ["in a block it can see", 8.5, 62, 1.5, "block"],
+      ["in rock nobody can see into", 8.5, 50, 1.5, "block"],
+      ["behind a window's glass", 4.5, 64, 0.5, undefined],
+      ["where nothing is known", 200, 64, 0.5, "unknown"],
+    ])("are %s", (_, x, y, z, covered) => {
+      expect(at(x, y, z)).toMatchObject({ eyes: 1.62, covered });
+    });
+
+    it.each([
+      [1.8, 1.62],
+      [1.5, 1.27],
+      [0.6, 0.4],
+      [0, 1.62],
+    ])("are as high as a player's that's %s blocks tall", (tall, eyes) => {
+      const page = new Page();
+      const world = farm(MARKS);
+      const [own, ...others] = world.entities;
+      const entities = [{ ...there(own), height: Math.round(tall * 64) }, ...others];
+      page.take(...tellWorld({ ...world, entities }, new Telling(), MARKS));
+      page.work();
+      expect(page.scene?.eyes).toBe(eyes);
+      expect(page.last("map")?.map.cut).toBe(Math.floor(64 + eyes));
+    });
+  });
+
+  it("tells of someone who stands over the highest block there is", () => {
+    const page = new Page();
+    const world = farm(MARKS);
+    const [, other] = world.entities;
+    const above = { ...there(other), spot: { ...there(other).spot, y: 200 * 64 } };
+    page.take(...tellWorld({ ...world, entities: [above] }, new Telling(), MARKS));
+    page.work();
+    expect(page.scene?.entities.map(({ id }) => id)).toEqual([2]);
+  });
+
   describe("the map", () => {
     it("is cut at the bot's head, under the hut's roof", () => {
       const page = new Page();
       page.take(...tellWorld(farm(MARKS), new Telling(), MARKS));
       page.work();
-      const at = (x: number, z: number) => spotAt(page.last("map")!.map, x, z);
+      const at = (x: number, z: number) => spotAt(there(page.last("map")).map, x, z);
       expect(at(1, 1)).toEqual({ spot: SPOT_GROUND, height: 63 });
       expect(at(4, 4)?.spot).toBe(SPOT_WALL);
     });
@@ -444,7 +505,10 @@ describe("Core", () => {
       const { leftOut } = page.last("standing") ?? {};
       expect(leftOut?.sections).toBeGreaterThan(3);
       expect(page.sections.has("0,0,0")).toBe(true);
-      const quads = [...page.sections.values()].reduce((sum, { solid }) => sum + solid.length / 32, 0);
+      const quads = [...page.sections.values()].reduce(
+        (sum, { solid }) => sum + solid.length / 32,
+        0,
+      );
       expect(quads).toBeLessThanOrEqual(40_000);
       expect(page.faces.some(({ quad }) => quad.picture === UNKNOWN)).toBe(true);
     });
@@ -455,7 +519,15 @@ describe("Core", () => {
       page.take(...tellWorld(board(16), telling, MARKS));
       page.work();
       const empty = { kind: "one", code: AIR } as const;
-      for (const [x, z] of [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [1, -1]] as const) {
+      for (const [x, z] of [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [-1, 0],
+        [0, -1],
+        [1, 1],
+        [1, -1],
+      ] as const) {
         page.take(telling.tell({ kind: "chunk", at: { x, z }, sections: [[0, empty]] }));
       }
       page.take(telling.tell({ kind: "chunks_gone", gone: [] }));
@@ -465,6 +537,15 @@ describe("Core", () => {
       expect(page.last("standing")?.leftOut.sections).toBe(0);
       expect(page.faces.some(({ quad }) => quad.picture === UNKNOWN)).toBe(false);
     });
+  });
+
+  it("makes the map alone where no faces are drawn", () => {
+    const page = new Page(undefined, 0);
+    page.take(...tellWorld(plain(), new Telling(), MARKS));
+    page.work();
+    expect(page.count("sections")).toBe(0);
+    expect(page.standing).toBe("current");
+    expect(spotAt(there(page.last("map")).map, 5, 5)?.spot).toBe(SPOT_GROUND);
   });
 
   it("draws hidden rock where a shaft's wall wasn't told, and never air", () => {

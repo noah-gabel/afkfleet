@@ -1,9 +1,12 @@
 // fleet-core's golden files, read from where they are: what an agent writes and both readers read.
-const FILES = import.meta.glob<string>("../../../../../../crates/fleet-core/src/live_view/golden/*.hex", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
+const FILES = import.meta.glob<string>(
+  "../../../../../../crates/fleet-core/src/live_view/golden/*.hex",
+  {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  },
+);
 
 /** A file's bytes: hex, and what's behind a `#` is a description. */
 function bytes(file: string): Uint8Array {
@@ -14,10 +17,7 @@ function bytes(file: string): Uint8Array {
 /** Every golden message by its file's name, without the ending. */
 export const GOLDEN: ReadonlyMap<string, Uint8Array> = new Map(
   Object.entries(FILES)
-    .map(([path, file]): [string, Uint8Array] => [
-      path.replace(/^.*\/|\.hex$/g, ""),
-      bytes(file),
-    ])
+    .map(([path, file]): [string, Uint8Array] => [path.replace(/^.*\/|\.hex$/g, ""), bytes(file)])
     .sort(([one], [next]) => (one < next ? -1 : 1)),
 );
 

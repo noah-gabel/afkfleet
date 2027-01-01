@@ -64,7 +64,10 @@ describe("Reader", () => {
   it("gives every number back", () => {
     const random = new Random(1);
     const ends = [0, 1, -1, 2 ** 31 - 1, -(2 ** 31)];
-    const many = Array.from({ length: 2000 }, () => (random.below(2 ** 24) << 8) | random.below(256));
+    const many = Array.from(
+      { length: 2000 },
+      () => (random.below(2 ** 24) << 8) | random.below(256),
+    );
     for (const value of [...ends, ...many]) {
       const bytes = [...new Writer().signed(value).var(value).done()];
       const both = read(bytes, (from) => [from.signed(), from.var(), from.left]);

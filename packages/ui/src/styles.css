@@ -127,6 +127,13 @@
   --sidebar-accent-foreground: #16191c;
   --sidebar-border: #d7dadf;
   --sidebar-ring: #2f6291;
+  /* The live view's own, which its canvases read (features/live-view/palette.ts, ADR-0078): the
+     sky, what isn't known with its lines, and what nobody can see with its dots. */
+  --view-sky: #c6d9e8;
+  --view-unknown: #dcdfe3;
+  --view-unknown-line: #c5cad0;
+  --view-unseen: #aab0b8;
+  --view-unseen-dot: #8d949d;
   /* The same in both themes: the server's QR code draws its own white, and this is its margin. */
   --qr-background: #fff;
 }
@@ -171,6 +178,11 @@
   --sidebar-accent-foreground: #e9ebee;
   --sidebar-border: #2f3338;
   --sidebar-ring: #8fbde3;
+  --view-sky: #2c3c4b;
+  --view-unknown: #16191c;
+  --view-unknown-line: #282d32;
+  --view-unseen: #31363c;
+  --view-unseen-dot: #535a62;
   --qr-background: #fff;
 }
 

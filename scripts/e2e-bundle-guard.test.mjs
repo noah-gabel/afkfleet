@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 
-import { check, MARKER, NEEDLES, PUSH_HOOK, ROOT } from "./e2e-bundle-guard.mjs";
+import { check, LIVE_VIEW_HOOK, MARKER, NEEDLES, PUSH_HOOK, ROOT } from "./e2e-bundle-guard.mjs";
 
 /** Bundles in a temporary folder, each `name: { path: text }`, removed after `use`. */
 function withBundles(bundles, use) {
@@ -36,7 +36,7 @@ const FONTS = {
 const CLEAN = { "index.html": "<div id=root>", "assets/app.js": "invoke('me')", ...FONTS };
 const E2E = {
   "index.html": "<div>",
-  "assets/app.js": `dataset.build="${MARKER}";fetch("/e2e/ipc/"+c);window["${PUSH_HOOK}"]=p`,
+  "assets/app.js": `dataset.build="${MARKER}";fetch("/e2e/ipc/"+c);window["${PUSH_HOOK}"]=p;window["${LIVE_VIEW_HOOK}"]=v`,
   ...FONTS,
 };
 
@@ -168,6 +168,25 @@ describe("check", () => {
     );
   });
 
+  it("names a shipped file that holds the live view's page with made-up messages", () => {
+    withBundles(
+      { desktop: { ...FONTS, "assets/live.js": 'window["__afkfleetE2eLiveView"]=v' }, e2e: E2E },
+      (at) => {
+        assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e") }), [
+          `${at("desktop")}/assets/live.js holds "__afkfleetE2eLiveView": the e2e build reached a shipped bundle`,
+        ]);
+      },
+    );
+  });
+
+  it("fails an e2e bundle without the live view's page: the search would prove nothing", () => {
+    withBundles({ desktop: CLEAN, e2e: without(LIVE_VIEW_HOOK) }, (at) => {
+      assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e") }), [
+        `${at("e2e")} doesn't hold "${LIVE_VIEW_HOOK}", so the check proves nothing`,
+      ]);
+    });
+  });
+
   it("fails an e2e bundle without the marker: the search would prove nothing", () => {
     withBundles({ desktop: CLEAN, e2e: without(MARKER) }, (at) => {
       assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e") }), [
@@ -192,10 +211,11 @@ describe("check", () => {
     });
   });
 
-  it("looks for exactly the marker and the hook the e2e build defines", () => {
+  it("looks for exactly the marker and the hooks the e2e build defines", () => {
     assert.equal(exported("apps/desktop/e2e/app/marker.ts", "E2E_MARKER"), MARKER);
     assert.equal(exported("apps/desktop/e2e/app/push.ts", "PUSH_HOOK"), PUSH_HOOK);
-    assert.deepEqual(NEEDLES, [MARKER, "/e2e/ipc/", PUSH_HOOK]);
+    assert.equal(exported("apps/desktop/e2e/app/marker.ts", "LIVE_VIEW_HOOK"), LIVE_VIEW_HOOK);
+    assert.deepEqual(NEEDLES, [MARKER, "/e2e/ipc/", PUSH_HOOK, LIVE_VIEW_HOOK]);
   });
 
   it("fails a bundle that wasn't built", () => {

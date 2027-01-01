@@ -6,7 +6,10 @@ import type { Raster } from "../map/raster";
 
 /** To the thread. */
 export type ToCore =
-  /** The first word: how many pictures the graphics card takes, and how many codes are marks. */
+  /**
+   * The first word: how many pictures the graphics card takes, 0 for a PC that draws no faces, and
+   * how many codes are marks.
+   */
   | { readonly kind: "open"; readonly pictures: number; readonly marks?: number | undefined }
   /** A message from the agent, inflated. */
   | { readonly kind: "message"; readonly bytes: Uint8Array<ArrayBuffer> }
@@ -52,6 +55,13 @@ export interface Scene {
   readonly world: string;
   readonly area: Area;
   readonly bot: Bot;
+  /** How far over its feet its eyes are, in blocks: less while it sneaks, swims or crawls. */
+  readonly eyes: number;
+  /**
+   * What its eyes are in, where nobody could see out: a block, or a place that isn't known. From
+   * there the world would lie open from within, caves and all, so nothing of it is drawn.
+   */
+  readonly covered: "block" | "unknown" | undefined;
   /** The bot was put where it is, so the view doesn't glide there. */
   readonly jumped: boolean;
   /** Without the bot itself, and without what's where nobody can see. */
@@ -88,7 +98,10 @@ export type FromCore =
       readonly made: readonly MadeSection[];
       readonly gone: readonly string[];
     }
-  /** From now on the picture number `turn` is the one that's shown, and no other is needed. */
-  | { readonly kind: "show"; readonly turn: number }
+  /**
+   * From now on the picture number `turn` is the one that's shown, and no other is needed. `empty`
+   * if nothing of it is made yet: then what was known of the world before it is gone too.
+   */
+  | { readonly kind: "show"; readonly turn: number; readonly empty: boolean }
   | { readonly kind: "scene"; readonly scene: Scene }
   | { readonly kind: "map"; readonly map: Raster };

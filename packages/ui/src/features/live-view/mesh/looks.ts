@@ -48,7 +48,8 @@ export type Look =
 
 export type BlockLook = Extract<Look, { kind: "block" }>;
 
-const NOTHING: Look = { kind: "nothing" };
+/** Air, and what lies over the highest place there is. */
+export const NOTHING: Look = { kind: "nothing" };
 const IS_MISSING: Look = { kind: "missing" };
 const IS_HIDDEN: Look = { kind: "hidden" };
 
@@ -150,7 +151,11 @@ function lookOf(name: Name, pack: Pack | undefined, state: number | undefined): 
     const fluid = fluidNamed(name.text);
     return fluid === undefined
       ? boxed(name, grey(name.text), false)
-      : boxed(name, WATER, true, { ...fluid, boxes: [], fromAbove: fluidColour(fluid.fluid, pack) });
+      : boxed(name, WATER, true, {
+          ...fluid,
+          boxes: [],
+          fromAbove: fluidColour(fluid.fluid, pack),
+        });
   }
   const look = pack.look(state);
   const { group, fluid, height, first, count } = look;
@@ -248,7 +253,8 @@ export class Looks {
    */
   dress(pack: Pack | undefined): number {
     const before = this.dressed;
-    const had = pack !== undefined && before !== undefined && pack.continues(before) ? before.states : 0;
+    const had =
+      pack !== undefined && before !== undefined && pack.continues(before) ? before.states : 0;
     this.dressed = pack;
     let lowest = OUTSIDE;
     for (let code = this.looks.length - 1; code >= this.marks; code -= 1) {
@@ -270,8 +276,7 @@ export class Looks {
 
   private set(code: number, look: Look): void {
     this.looks[code] = look;
-    this.hides[code] =
-      look.kind === "block" ? look.hides : look.kind === "nothing" ? 0 : ALL_SIDES;
+    this.hides[code] = look.kind === "block" ? look.hides : look.kind === "nothing" ? 0 : ALL_SIDES;
     this.groups[code] = look.kind === "block" ? look.group : 0;
   }
 

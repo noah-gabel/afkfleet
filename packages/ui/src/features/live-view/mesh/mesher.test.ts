@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "vitest";
-
 import { AIR, HIDDEN, MARKS, MISSING } from "../form/caps";
 import type { Name, OutlineBox } from "../form/message";
 import { ALL_AIR, CELLS, type Section, sectionOf } from "../form/section";
@@ -8,6 +7,7 @@ import { Pack } from "../pack/pack";
 import { MADE_UP, MADE_UP_STATES, WITHOUT_A_JAR } from "../testing/packs";
 import { bounds, type Quad, quadsOf } from "../testing/quads";
 import { Random } from "../testing/random";
+import { there } from "../testing/there";
 import { across, Looks } from "./looks";
 import { Mesher, type World } from "./mesher";
 import { FLAT, MAX_SECTION_QUADS, UNKNOWN, UNSEEN } from "./quads";
@@ -102,7 +102,7 @@ describe("the mesher, without a pack", () => {
     for (const quad of solid) {
       const [low, high] = bounds(quad);
       const axis = [1, 1, 2, 2, 0, 0][quad.side] as 0 | 1 | 2;
-      expect(low[axis]).toBe([3, 4, 5][axis]! + (quad.side % 2));
+      expect(low[axis]).toBe(there([3, 4, 5][axis]) + (quad.side % 2));
       expect(high[axis]).toBe(low[axis]);
       expect(quad.picture).toBe(FLAT);
     }
@@ -179,7 +179,7 @@ describe("the mesher, without a pack", () => {
   it("says where a chunk isn't there yet, and nothing at the picture's edge", () => {
     const missing = mesh(looks, alone(ALL_AIR, { "1,0,0": "missing" }));
     expect(missing.solid.map(({ side, picture }) => [side, picture])).toEqual([[WEST, UNKNOWN]]);
-    expect(bounds(missing.solid[0]!)).toEqual([
+    expect(bounds(there(missing.solid[0]))).toEqual([
       [16, 0, 0],
       [16, 16, 16],
     ]);
@@ -187,18 +187,42 @@ describe("the mesher, without a pack", () => {
   });
 
   it("says it under half a block too, which doesn't cover what's above it", () => {
-    const { solid } = mesh(looks, alone(withBlocks([[0, 15, 0, ONE_SLAB]]), { "0,1,0": "missing" }));
+    const { solid } = mesh(
+      looks,
+      alone(withBlocks([[0, 15, 0, ONE_SLAB]]), { "0,1,0": "missing" }),
+    );
     const borders = solid.filter(({ picture }) => picture === UNKNOWN).flatMap(squares);
     expect(borders.length).toBe(256);
   });
 
   it("draws a part of a block as large as its boxes, and hides only what they cover", () => {
-    const { solid } = mesh(looks, alone(withBlocks([[1, 1, 1, ONE_SLAB], [1, 0, 1, STONE]])));
+    const { solid } = mesh(
+      looks,
+      alone(
+        withBlocks([
+          [1, 1, 1, ONE_SLAB],
+          [1, 0, 1, STONE],
+        ]),
+      ),
+    );
     const of = (side: number) => solid.filter((quad) => quad.side === side).map(bounds);
     // The stone's top and the slab's bottom lie on each other, and neither is drawn.
-    expect(of(DOWN)).toEqual([[[1, 0, 1], [2, 0, 2]]]);
-    expect(of(UP)).toEqual([[[1, 1.5, 1], [2, 1.5, 2]]]);
-    expect(of(WEST)).toContainEqual([[1, 1, 1], [1, 1.5, 2]]);
+    expect(of(DOWN)).toEqual([
+      [
+        [1, 0, 1],
+        [2, 0, 2],
+      ],
+    ]);
+    expect(of(UP)).toEqual([
+      [
+        [1, 1.5, 1],
+        [2, 1.5, 2],
+      ],
+    ]);
+    expect(of(WEST)).toContainEqual([
+      [1, 1, 1],
+      [1, 1.5, 2],
+    ]);
   });
 
   it("draws something where a block has a name and no shape, and never nothing", () => {
@@ -211,7 +235,10 @@ describe("the mesher, without a pack", () => {
   });
 
   it("draws plain cubes where a section would have more faces than it may", () => {
-    const outline = Array.from({ length: 16 }, (_, n): OutlineBox => [n, n, n, n + 2, n + 2, n + 2]);
+    const outline = Array.from(
+      { length: 16 },
+      (_, n): OutlineBox => [n, n, n, n + 2, n + 2, n + 2],
+    );
     const many = flat([{ text: "minecraft:bristles", outline }]);
     const meshed = mesh(many, alone({ kind: "one", code: MARKS }));
     expect(meshed.quads).toBeLessThan(MAX_SECTION_QUADS);
@@ -221,7 +248,10 @@ describe("the mesher, without a pack", () => {
 
   it("knows the highest code it looked at, in the sections beside it too", () => {
     const world = alone(withBlocks([[1, 1, 1, STONE]]), {
-      "0,0,1": withBlocks([[1, 1, 0, ONE_SLAB], [1, 1, 9, SHAPELESS]]),
+      "0,0,1": withBlocks([
+        [1, 1, 0, ONE_SLAB],
+        [1, 1, 9, SHAPELESS],
+      ]),
     });
     expect(mesh(looks, world).highest).toBe(ONE_SLAB);
   });
@@ -257,12 +287,16 @@ describe("the mesher, with the pack of made-up blocks", () => {
     const { solid } = mesh(dressed(), alone(withBlocks([[2, 2, 2, GRASS]])));
     const up = solid.find(({ side }) => side === UP);
     expect([up?.picture, up?.colour]).toEqual([3, [0x66, 0xb2, 0x33]]);
-    expect(solid.filter(({ side }) => side === NORTH).map(({ picture }) => picture)).toEqual([2, 4]);
+    expect(solid.filter(({ side }) => side === NORTH).map(({ picture }) => picture)).toEqual([
+      2, 4,
+    ]);
   });
 
   it("lifts a second face off the first, so that the two don't flicker", () => {
     const { solid } = mesh(dressed(), alone(withBlocks([[2, 2, 2, GRASS]])));
-    const [first, second] = solid.filter(({ side }) => side === NORTH).map((quad) => bounds(quad)[0][2]);
+    const [first, second] = solid
+      .filter(({ side }) => side === NORTH)
+      .map((quad) => bounds(quad)[0][2]);
     expect(first).toBe(2);
     expect(second).toBeLessThan(2);
     expect(second).toBeGreaterThan(1.99);
@@ -284,14 +318,31 @@ describe("the mesher, with the pack of made-up blocks", () => {
   it("leaves out a face whose neighbour covers it, and keeps one inside the block", () => {
     const stairs = code("minecraft:oak_stairs[facing=east,half=bottom]");
     const free = mesh(dressed(), alone(withBlocks([[1, 1, 1, stairs]])));
-    const beside = mesh(dressed(), alone(withBlocks([[1, 1, 1, stairs], [1, 0, 1, ROCK], [2, 1, 1, ROCK]])));
+    const beside = mesh(
+      dressed(),
+      alone(
+        withBlocks([
+          [1, 1, 1, stairs],
+          [1, 0, 1, ROCK],
+          [2, 1, 1, ROCK],
+        ]),
+      ),
+    );
     expect(free.quads).toBe(5);
     // Its bottom and its back are covered; the stone below loses its top, the one behind nothing.
     expect(beside.quads).toBe(5 - 2 + 5 + 6);
   });
 
   it("draws no side between two panes of glass, and leaves one sees through apart", () => {
-    const { solid, blended } = mesh(dressed(), alone(withBlocks([[1, 1, 1, GLASS], [2, 1, 1, GLASS]])));
+    const { solid, blended } = mesh(
+      dressed(),
+      alone(
+        withBlocks([
+          [1, 1, 1, GLASS],
+          [2, 1, 1, GLASS],
+        ]),
+      ),
+    );
     expect(solid).toEqual([]);
     expect(blended.length).toBe(6);
   });
@@ -308,7 +359,13 @@ describe("the mesher, with the pack of made-up blocks", () => {
   it("draws every block flat where there's no jar, and water as water", () => {
     const { solid, blended } = mesh(
       dressed(WITHOUT_A_JAR),
-      alone(withBlocks([[1, 1, 1, GRASS], [5, 5, 5, WATER], [9, 9, 9, GLASS]])),
+      alone(
+        withBlocks([
+          [1, 1, 1, GRASS],
+          [5, 5, 5, WATER],
+          [9, 9, 9, GLASS],
+        ]),
+      ),
     );
     expect(solid.every(({ picture }) => picture === FLAT)).toBe(true);
     expect(solid.find(({ side }) => side === UP)?.colour).toEqual([0x40, 0x80, 0x20]);
@@ -332,12 +389,20 @@ describe("the mesher, with the pack of made-up blocks", () => {
       const up = blended.filter(({ side }) => side === UP);
       expect(up.length).toBe(1);
       expect(up[0]?.picture).toBe(7);
-      expect(bounds(up[0]!)[0][1]).toBeCloseTo(3 + 8 / 9, 2);
+      expect(bounds(there(up[0]))[0][1]).toBeCloseTo(3 + 8 / 9, 2);
       expect(up[0]?.places.flat().reduce((one, next) => Math.max(one, next))).toBe(16);
     });
 
     it("show a side only down to a lower neighbour's surface", () => {
-      const { blended } = mesh(dressed(), alone(withBlocks([[1, 0, 1, WATER], [2, 0, 1, LOW_WATER]])));
+      const { blended } = mesh(
+        dressed(),
+        alone(
+          withBlocks([
+            [1, 0, 1, WATER],
+            [2, 0, 1, LOW_WATER],
+          ]),
+        ),
+      );
       const [low, high] = heights(blended, EAST).find(([, top]) => (top ?? 0) > 0.8) ?? [];
       expect(low).toBeCloseTo(5 / 9, 2);
       expect(high).toBeCloseTo(8 / 9, 2);
@@ -351,7 +416,9 @@ describe("the mesher, with the pack of made-up blocks", () => {
           [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((z) => [`${x},${y},${z}`, deep] as const)),
         ),
       );
-      expect(mesh(dressed(), { around: ({ x, y, z }) => around[`${x},${y},${z}`] ?? deep }).quads).toBe(0);
+      expect(
+        mesh(dressed(), { around: ({ x, y, z }) => around[`${x},${y},${z}`] ?? deep }).quads,
+      ).toBe(0);
     });
 
     it("are in a block that isn't all of its place", () => {
@@ -363,7 +430,10 @@ describe("the mesher, with the pack of made-up blocks", () => {
     });
 
     it("say what borders on them and isn't known", () => {
-      const { solid } = mesh(dressed(), alone({ kind: "one", code: WATER }, { "0,1,0": "missing" }));
+      const { solid } = mesh(
+        dressed(),
+        alone({ kind: "one", code: WATER }, { "0,1,0": "missing" }),
+      );
       expect(solid.map(({ picture, side }) => [picture, side])).toEqual([[UNKNOWN, DOWN]]);
     });
   });

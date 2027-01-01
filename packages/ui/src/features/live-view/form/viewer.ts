@@ -84,9 +84,7 @@ function misfit(part: Part): FormError {
 
 /** Whether an area holds a chunk. */
 export function hasChunk(area: Area, { x, z }: ChunkPos): boolean {
-  return (
-    Math.abs(x - area.center.x) <= area.radius && Math.abs(z - area.center.z) <= area.radius
-  );
+  return Math.abs(x - area.center.x) <= area.radius && Math.abs(z - area.center.z) <= area.radius;
 }
 
 /** Whether an area shows a height, in sections. */

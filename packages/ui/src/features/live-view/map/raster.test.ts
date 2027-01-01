@@ -27,7 +27,9 @@ looks.start([
 ]);
 
 /** The area with columns of blocks in the middle chunk; everything else there is air. */
-function columns(blocks: Record<string, number>): (at: { x: number; y: number; z: number }) => Section {
+function columns(
+  blocks: Record<string, number>,
+): (at: { x: number; y: number; z: number }) => Section {
   return ({ x, y, z }) => {
     if (x !== 0 || z !== 0) {
       return ALL_AIR;
@@ -89,7 +91,8 @@ describe("raster", () => {
   });
 
   it("gets darker with the depth, and lights a step", () => {
-    const light = (blocks: Record<string, number>, x = 0, z = 1) => at(blocks, 20, x, z).rgba[0] ?? 0;
+    const light = (blocks: Record<string, number>, x = 0, z = 1) =>
+      at(blocks, 20, x, z).rgba[0] ?? 0;
     const level = light({ "0,10,0": STONE, "0,10,1": STONE });
     expect(light({ "0,-5,0": STONE, "0,-5,1": STONE })).toBeLessThan(level);
     expect(light({ "0,9,0": STONE, "0,10,1": STONE })).toBeGreaterThan(level);

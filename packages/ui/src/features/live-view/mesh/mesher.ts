@@ -169,8 +169,11 @@ export class Mesher {
       for (let n = 0; n < 16; n += 1) {
         const x = dx === 0 ? n : dx < 0 ? 15 : 0;
         const z = dz === 0 ? n : dz < 0 ? 15 : 0;
-        codes[17 * LAYER + (dz === 0 ? n + 1 : dz < 0 ? 0 : 17) * LONG + (dx === 0 ? n + 1 : dx < 0 ? 0 : 17)] =
-          typeof above === "string" ? MISSING : codeIn(above, (z << 4) | x);
+        codes[
+          17 * LAYER +
+            (dz === 0 ? n + 1 : dz < 0 ? 0 : 17) * LONG +
+            (dx === 0 ? n + 1 : dx < 0 ? 0 : 17)
+        ] = typeof above === "string" ? MISSING : codeIn(above, (z << 4) | x);
       }
     }
     return highest;
@@ -305,7 +308,8 @@ export class Mesher {
     for (const side of EVERY_SIDE) {
       const out = OUT[side] ?? 0;
       // Whether this side of the box lies in its block's, and whether it's all of it.
-      const edge = side & 1 ? box[(out + 3) as 3 | 4 | 5] === BOX_PARTS : box[out as 0 | 1 | 2] === 0;
+      const edge =
+        side & 1 ? box[(out + 3) as 3 | 4 | 5] === BOX_PARTS : box[out as 0 | 1 | 2] === 0;
       if (edge && this.hidden(at, code, side)) {
         continue;
       }
@@ -429,7 +433,10 @@ export class Mesher {
                 wide += 1;
               }
               let deep = 1;
-              while (v + deep < 16 && this.same(sides, from + cell + deep * down, along, wide, key)) {
+              while (
+                v + deep < 16 &&
+                this.same(sides, from + cell + deep * down, along, wide, key)
+              ) {
                 deep += 1;
               }
               for (let dv = 0; dv < deep; dv += 1) {
@@ -478,7 +485,8 @@ export class Mesher {
     const unit =
       face === undefined ? (WHOLE_SIDES[side] ?? []) : (this.looks.pack?.corners(face) ?? []);
     const corners = this.corners;
-    const longer = (value: number, count: number) => (value === 0 ? 0 : value + (count - 1) * PARTS);
+    const longer = (value: number, count: number) =>
+      value === 0 ? 0 : value + (count - 1) * PARTS;
     const along = ALONG[side] ?? 0;
     const down = DOWN[side] ?? 0;
     const border = kind === KEY_UNKNOWN || kind === KEY_UNSEEN;

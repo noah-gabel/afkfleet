@@ -199,12 +199,7 @@ function readDimension(from: Reader): Dimension {
   const text = from.text("dimension", 128);
   const lowest = from.signed();
   const sections = from.short();
-  if (
-    sections === 0 ||
-    lowest < LOWEST ||
-    lowest > HIGHEST ||
-    lowest + sections > HIGHEST + 1
-  ) {
+  if (sections === 0 || lowest < LOWEST || lowest > HIGHEST || lowest + sections > HIGHEST + 1) {
     throw notAllowed("dimension");
   }
   return { name: IDENTIFIER.test(text) ? text : UNKNOWN_DIMENSION, lowest, sections };

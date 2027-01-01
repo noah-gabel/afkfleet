@@ -3,13 +3,13 @@
 // none in the page itself, between two of the page's own tasks (ADR-0078).
 import { MARKS } from "../form/caps";
 import type { Entity } from "../form/message";
-import { Pictures, type PictureStanding } from "../form/pictures";
+import { type PictureStanding, Pictures } from "../form/pictures";
 import { hasChunk, hasHeight, type SectionPos, sectionKey } from "../form/viewer";
 import { raster } from "../map/raster";
-import { Looks } from "../mesh/looks";
+import { isFull, type Look, Looks, NOTHING } from "../mesh/looks";
 import { Mesher, type World } from "../mesh/mesher";
 import { Pack } from "../pack/pack";
-import type { FromCore, MadeSection, SceneEntity, Textures, ToCore } from "./protocol";
+import type { FromCore, MadeSection, Scene, SceneEntity, Textures, ToCore } from "./protocol";
 
 /**
  * The most faces of a whole picture: 64 MB, ten times a village's. A server can build a world in
@@ -20,8 +20,12 @@ export const MAX_QUADS = 2 ** 20;
 const ROOM_AGAIN = 0.9;
 /** How long a map may be old while sections wait, in ms. */
 const MAP_EVERY = 300;
-/** A player's eyes are this far above its feet, in blocks. */
-export const EYES = 1.62;
+/** How far over its feet a player's eyes are, in blocks, by how tall it is at least. */
+const EYES: readonly (readonly [number, number])[] = [
+  [1.7, 1.62],
+  [1, 1.27],
+  [0, 0.4],
+];
 /** Entities are told in 1/64 of a block and 1/256 of a turn. */
 const SPOT_PARTS = 64;
 const TURN = 360 / 256;
@@ -47,6 +51,8 @@ export class Core {
   private readonly mesher: Mesher;
   private readonly world: World;
   private readonly most: number;
+  /** Whether faces are wanted: without them there's the map alone. */
+  private readonly faces: boolean;
   /** The picture's number towards the page, and the one of `pictures` it shows. */
   private turn = 0;
   private shownTurn = 0;
@@ -74,6 +80,7 @@ export class Core {
   ) {
     this.to = to;
     this.most = most;
+    this.faces = pictures > 0;
     this.pictures = new Pictures(marks);
     this.looks = new Looks(marks);
     this.mesher = new Mesher(this.looks, pictures);
@@ -132,7 +139,7 @@ export class Core {
       this.bot = viewer.bot;
       this.moves += 1;
       this.sceneIsOld = true;
-      const cut = viewer.bot && Math.floor(viewer.bot.y + EYES);
+      const cut = viewer.bot && Math.floor(viewer.bot.y + this.eyes());
       this.mapIsOld ||= cut !== this.cut;
       this.cut = cut;
     }
@@ -150,17 +157,17 @@ export class Core {
     this.mapIsOld = true;
     this.sceneIsOld = true;
     if (!waits) {
-      this.show();
+      this.show(true);
     }
   }
 
-  private show(): void {
+  private show(empty: boolean): void {
     this.waits = false;
     if (this.textures !== undefined) {
       this.to.send(this.textures, [this.textures.pixels.buffer]);
       this.textures = undefined;
     }
-    this.to.send({ kind: "show", turn: this.turn }, []);
+    this.to.send({ kind: "show", turn: this.turn, empty }, []);
   }
 
   /** Asks for a pack for all names so far, once at a time. */
@@ -196,6 +203,8 @@ export class Core {
         }
       }
       this.mapIsOld = true;
+      // What one sees through is only known from the pack, and the bot may stand in it.
+      this.sceneIsOld = true;
     }
     this.tell(pack === undefined ? (bytes === null ? "none" : "refused") : "shown", pack);
     this.ask();
@@ -215,6 +224,9 @@ export class Core {
   work(until: number): boolean {
     const made: MadeSection[] = [];
     const gone: string[] = [];
+    if (!this.faces) {
+      this.queue.clear();
+    }
     while (this.queue.size > 0) {
       const [key, at] = this.nearest();
       this.queue.delete(key);
@@ -229,7 +241,7 @@ export class Core {
     }
     const done = this.queue.size === 0;
     if (done && this.waits) {
-      this.show();
+      this.show(false);
     }
     if (!this.waits) {
       this.tellMap(done);
@@ -346,8 +358,33 @@ export class Core {
         };
       });
     const { jumped } = viewer;
-    const scene = { moves: this.moves, world: dimension.name, area, bot, jumped, entities };
+    const eyes = this.eyes();
+    const around = this.lookAt(bot.x, bot.y + eyes, bot.z);
+    const blocked = around.kind === "hidden" || isFull(around);
+    const covered = around.kind === "missing" ? "unknown" : blocked ? "block" : undefined;
+    const { moves } = this;
+    const world = dimension.name;
+    const scene: Scene = { moves, world, area, bot, eyes, covered, jumped, entities };
     this.to.send({ kind: "scene", scene }, []);
+  }
+
+  /** How far over its feet the bot's eyes are. The agent lists the bot among the entities too. */
+  private eyes(): number {
+    const { bot, entities } = this.pictures.shown;
+    const own = bot && entities.get(bot.id);
+    const tall = own === undefined || own.height === 0 ? 1.8 : own.height / SPOT_PARTS;
+    return EYES.find(([least]) => tall >= least)?.[1] ?? 1.62;
+  }
+
+  /** What's drawn at a place, in blocks. Over the highest and under the lowest there's nothing. */
+  private lookAt(x: number, y: number, z: number): Look {
+    const viewer = this.pictures.shown;
+    const { area } = viewer;
+    const [bx, by, bz] = [Math.floor(x), Math.floor(y), Math.floor(z)];
+    const column = area && viewer.section({ x: bx >> 4, y: area.lowest, z: bz >> 4 });
+    return area !== undefined && column !== undefined && !hasHeight(area, by >> 4)
+      ? NOTHING
+      : this.looks.of(viewer.code(bx, by, bz));
   }
 
   /**
@@ -355,10 +392,8 @@ export class Core {
    * that isn't known or that no open side shows. Its server tells of it all the same.
    */
   private isSeen({ spot, height }: Entity): boolean {
-    const viewer = this.pictures.shown;
     return [spot.y, spot.y + height / 2].some((y) => {
-      const at = [spot.x, y, spot.z].map((part) => Math.floor(part / SPOT_PARTS));
-      const look = this.looks.of(viewer.code(at[0] ?? 0, at[1] ?? 0, at[2] ?? 0));
+      const look = this.lookAt(spot.x / SPOT_PARTS, y / SPOT_PARTS, spot.z / SPOT_PARTS);
       return look.kind === "nothing" || look.kind === "block";
     });
   }

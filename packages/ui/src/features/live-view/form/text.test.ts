@@ -25,7 +25,7 @@ describe("cleaned", () => {
   });
 
   it("leaves no character of the two tables, and is done after once", () => {
-    const all = [...BIDI_CONTROLS, ...INVISIBLE.flatMap(([first, last]) => [first, last])];
+    const all = [...BIDI_CONTROLS, ...INVISIBLE.flat()];
     const text = all.map((code) => `x${String.fromCodePoint(code)}`).join("");
     expect(cleaned(text, 1000)).toBe("x".repeat(all.length));
   });

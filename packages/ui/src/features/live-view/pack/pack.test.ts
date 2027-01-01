@@ -47,7 +47,9 @@ function describePack(pack: Pack, bytes: Uint8Array, names: readonly string[]): 
     for (let face = look.first; face < look.first + look.count; face += 1) {
       const numbers = [...pack.corners(face)];
       const pairs = (from: number, size: number) =>
-        [0, 1, 2, 3].map((c) => `[${numbers.slice(from + c * size, from + (c + 1) * size).join(", ")}]`);
+        [0, 1, 2, 3].map(
+          (c) => `[${numbers.slice(from + c * size, from + (c + 1) * size).join(", ")}]`,
+        );
       const tint = tints[colours.findIndex((one) => one.join() === pack.tint(face).join())];
       const cull = pack.cull(face);
       lines.push(

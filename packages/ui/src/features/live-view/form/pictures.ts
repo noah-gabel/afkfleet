@@ -1,7 +1,7 @@
 // Which picture is shown while the next one comes: the old one stays until the new one is whole
 // (Plan.md P18.9). It holds two at most, each within one picture's bounds.
 import { WHOLE_WITHIN } from "./caps";
-import { type Packet, decode } from "./message";
+import { decode, type Packet } from "./message";
 import { Viewer } from "./viewer";
 
 /** How far the picture is. */
