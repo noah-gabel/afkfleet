@@ -161,6 +161,8 @@ describe("the build context", () => {
       "!apps/desktop/src/",
       "!apps/desktop/e2e/",
       "!apps/desktop/src-tauri/tauri.conf.json",
+      "!crates/fleet-core/src/live_view/golden/",
+      "!crates/fleet-textures/golden/",
       "apps/desktop/e2e/baselines",
       "**/node_modules",
       "**/dist",
@@ -191,6 +193,9 @@ describe("the build context", () => {
     "apps/desktop/src-tauri/src/lib.rs",
     "apps/desktop/src-tauri/tauri.check.conf.json",
     "crates/fleet-server/src/lib.rs",
+    "crates/fleet-core/src/live_view/caps.rs",
+    "crates/fleet-textures/src/lib.rs",
+    "crates/fleet-textures/Cargo.toml",
     "Cargo.toml",
   ]) {
     it(`keeps out ${file}`, () => assert.equal(ignored(ignore, file), true));
@@ -204,6 +209,8 @@ describe("the build context", () => {
     "apps/desktop/e2e/specs/theme-sweep.spec.ts",
     "apps/desktop/src-tauri/tauri.conf.json",
     "packages/ui/src/App.tsx",
+    "crates/fleet-core/src/live_view/golden/01-begin.hex",
+    "crates/fleet-textures/golden/made-up-blocks.bin",
   ]) {
     it(`lets in ${file}`, () => assert.equal(ignored(ignore, file), false));
   }
@@ -212,6 +219,28 @@ describe("the build context", () => {
     for (const rule of rules(ignore).filter((one) => one.startsWith("!"))) {
       assert.doesNotMatch(rule, /^!(?:target|secrets|\*\*)/, rule);
     }
+  });
+
+  it("copies each folder of a crate that the e2e page reads, and no other", () => {
+    const folders = rules(ignore)
+      .filter((rule) => rule.startsWith("!crates/"))
+      .map((rule) => rule.slice(1, -1));
+    for (const folder of folders) {
+      assert.ok(dockerfile.includes(`\nCOPY ${folder} ./${folder}\n`), folder);
+    }
+    // What the bundle's sources import: a module's address, or a glob's. Tests aren't in it.
+    const sources = ["apps/desktop/src", "apps/desktop/e2e", "packages/ui/src"].flatMap((folder) =>
+      readdirSync(path.join(ROOT, folder), { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile() && /(?<!\.test)\.tsx?$/.test(entry.name))
+        .map((entry) => path.join(entry.parentPath, entry.name))
+        .filter((file) => !file.startsWith(path.join(ROOT, "packages/ui/src/test"))),
+    );
+    const imported = sources.flatMap((file) =>
+      [...readFileSync(file, "utf8").matchAll(/"[./]+\/(crates\/[^"]+)\//g)].map(
+        (match) => match[1],
+      ),
+    );
+    assert.deepEqual([...new Set(imported)].sort(), folders);
   });
 
   it("copies nothing the context keeps out", () => {
@@ -640,6 +669,8 @@ describe("the workflow", () => {
     assert.deepEqual(paths, [
       "packages/**",
       "apps/desktop/**",
+      "crates/fleet-core/src/live_view/golden/**",
+      "crates/fleet-textures/golden/**",
       "deploy/docker/shots.Dockerfile",
       "deploy/docker/shots.Dockerfile.dockerignore",
       "scripts/shots.mjs",

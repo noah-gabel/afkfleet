@@ -33,6 +33,7 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **PlayFab's login never asks for a new player** (`CreateAccount: false`, the user's decision).
 - **A private number is drawn through `SecureRandom`,** never by `aws-lc-rs`'s own `generate`.
 - **A multiplayer token becomes a login only through `SignedToken::into_login`,** and its signature isn't checked there: whoever calls it compares the Xbox ID it hands out with the account's.
+- **A bot's login leaves only through `SessionTokenService::bedrock_login`,** which makes that comparison each time, also with a kept session. A new refusal of Xbox Live's or PlayFab's gets its fate in `SessionStart`, which linking an account reads too, and a row in ADR-0072's L13.
 
 ## The gate to a Bedrock server (ADR-0073)
 - **What a gate reads, decides and dials is `fleet_agent::gate`,** over fleet-core alone: nothing of azalea, fleet-mc or fleet-runtime. `client.rs` asks the server, `relay.rs` carries the game, `serving.rs` runs one gate.

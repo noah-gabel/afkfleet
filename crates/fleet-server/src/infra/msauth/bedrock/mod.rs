@@ -70,7 +70,11 @@ use crate::ports::msauth::{
 /// The game version the session's request names: the one spike S7 measured.
 /// `docs/releasing.md` says when it's raised.
 const GAME_VERSION: &str = "1.26.70";
-/// The game's title at `PlayFab`.
+/// The game's title at `PlayFab`. Every linked account's record holds the
+/// fingerprint of its player there. Under another title it may have another
+/// one, and every account would be refused as one without a player. So whoever
+/// changes this says in the same change what becomes of the stored
+/// fingerprints (ADR-0072, L17).
 const PLAYFAB_TITLE: &str = "20CA2";
 /// The memory the session's request says its device has: 32 GiB, as measured.
 const MEMORY: u64 = 32 * 1024 * 1024 * 1024;
@@ -417,6 +421,7 @@ const fn ended(endpoint: Endpoint, error: BedrockSessionError) -> BedrockSession
         endpoint,
         error,
         new_player: None,
+        player: None,
     }
 }
 
@@ -467,16 +472,21 @@ impl BedrockAuthProvider for ReqwestBedrockAuth {
         let step = self.authorized_for_playfab(&device_token, &sign_in);
         let xbox = one_of(Endpoint::XstsPlayFab, ends, step).await?;
         let step = self.playfab_login(&xbox);
-        let PlayFabLogin { ticket, new_player } =
-            one_of(Endpoint::PlayFabLogin, ends, step).await?;
+        let PlayFabLogin {
+            ticket,
+            new_player,
+            player,
+        } = one_of(Endpoint::PlayFabLogin, ends, step).await?;
         let step = async { Ok(self.start_session(&ticket, device.id).await?) };
         match one_of(Endpoint::BedrockSession, ends, step).await {
             Ok(session) => Ok(BedrockSession {
                 new_player,
+                player: Some(player),
                 ..session
             }),
             Err(failure) => Err(BedrockSessionFailure {
                 new_player,
+                player: Some(player),
                 ..failure
             }),
         }

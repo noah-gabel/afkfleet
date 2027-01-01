@@ -151,7 +151,10 @@ impl SignedToken {
         let exp = claims.exp.ok_or(LoginTokenError::Missing("exp"))?;
         let exp = DateTime::from_timestamp(exp, 0).ok_or(LoginTokenError::Malformed("exp"))?;
         let expires_at = exp.min(self.valid_until);
-        if !(add(now, LEAST_LEFT)..=add(now, MOST_LEFT)).contains(&expires_at) {
+        // The token's own end is bounded whatever the service says beside it:
+        // a Bedrock server goes by that one, so it's how long a login that got
+        // into wrong hands works.
+        if expires_at < add(now, LEAST_LEFT) || exp > add(now, MOST_LEFT) {
             return Err(LoginTokenError::End);
         }
 
@@ -359,6 +362,7 @@ mod tests {
     #[case::too_soon_by_the_service(json!(1_700_014_400), 59)]
     #[case::before_1970(json!(-1), FOUR_HOURS)]
     #[case::too_far(json!(1_700_000_000 + 31 * 86_400), 31 * 86_400)]
+    #[case::too_far_whatever_the_service_says(json!(1_700_000_000 + 30 * 86_400 + 1), FOUR_HOURS)]
     fn an_end_that_isnt_believable_is_refused(#[case] exp: Value, #[case] valid_until: u64) {
         assert_eq!(
             read_until(&text(&with("exp", exp)), after(valid_until)).err(),
