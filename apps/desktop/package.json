@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:next": "vite --config vite.next.config.ts",
     "build": "vite build",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.e2e.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.e2e.json && tsc --noEmit -p tsconfig.next.json",
     "test": "vitest run",
-    "e2e:build": "vite build --config vite.e2e.config.ts",
+    "e2e:build": "vite build --config vite.e2e.config.ts && vite build --config vite.e2e.next.config.ts",
     "tauri": "tauri"
   },
   "dependencies": {

@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 
 import { check, LIVE_VIEW_HOOK, MARKER, NEEDLES, PUSH_HOOK, ROOT } from "./e2e-bundle-guard.mjs";
+import { NEXT_MARK } from "./next-guard.mjs";
 
 /** Bundles in a temporary folder, each `name: { path: text }`, removed after `use`. */
 function withBundles(bundles, use) {
@@ -40,6 +41,14 @@ const E2E = {
   ...FONTS,
 };
 
+/** The new interface's own e2e bundle, with its mark in the code and in the styles. */
+const NEXT = {
+  "index.html": "<div>",
+  "assets/app.js": `dataset.build="${MARKER}";fetch("/e2e/ipc/"+c);window["${PUSH_HOOK}"]=p;c="[--${NEXT_MARK}:1]"`,
+  ...FONTS,
+  "assets/app.css": `${FONTS["assets/app.css"]}:root{--${NEXT_MARK}:1}`,
+};
+
 /** The e2e bundle without `needle`. */
 function without(needle) {
   return { ...E2E, "assets/app.js": E2E["assets/app.js"].replace(needle, "x") };
@@ -54,8 +63,8 @@ function exported(path, name) {
 describe("check's fonts (ADR-0020, S111)", () => {
   const problemsOf = (changes) => {
     let found = [];
-    withBundles({ desktop: { ...CLEAN, ...changes }, ui: CLEAN, e2e: E2E }, (at) => {
-      found = check({ shipped: [at("desktop"), at("ui")], e2e: at("e2e") });
+    withBundles({ desktop: { ...CLEAN, ...changes }, ui: CLEAN, e2e: E2E, next: NEXT }, (at) => {
+      found = check({ shipped: [at("desktop"), at("ui")], e2e: at("e2e"), next: at("next") });
     });
     return found;
   };
@@ -78,8 +87,8 @@ describe("check's fonts (ADR-0020, S111)", () => {
       const desktop = Object.fromEntries(
         Object.entries(CLEAN).filter(([path]) => !path.includes(face)),
       );
-      withBundles({ desktop, ui: CLEAN, e2e: E2E }, (at) => {
-        found = check({ shipped: [at("desktop"), at("ui")], e2e: at("e2e") });
+      withBundles({ desktop, ui: CLEAN, e2e: E2E, next: NEXT }, (at) => {
+        found = check({ shipped: [at("desktop"), at("ui")], e2e: at("e2e"), next: at("next") });
       });
       assert.ok(
         found.some((problem) => problem.includes(`no ${face} font`)),
@@ -104,15 +113,22 @@ describe("check's fonts (ADR-0020, S111)", () => {
         desktop: CLEAN,
         ui: CLEAN,
         e2e: { ...E2E, "assets/geist-latin-wght-normal-abc123.woff2": "" },
+        next: NEXT,
       },
       (at) => {
-        assert.deepEqual(check({ shipped: [at("desktop"), at("ui")], e2e: at("e2e") }), []);
+        assert.deepEqual(
+          check({ shipped: [at("desktop"), at("ui")], e2e: at("e2e"), next: at("next") }),
+          [],
+        );
       },
     );
     withBundles(
-      { desktop: CLEAN, ui: CLEAN, e2e: { "assets/app.js": E2E["assets/app.js"] } },
+      { desktop: CLEAN, ui: CLEAN, e2e: { "assets/app.js": E2E["assets/app.js"] }, next: NEXT },
       (at) => {
-        assert.ok(check({ shipped: [at("desktop"), at("ui")], e2e: at("e2e") }).length > 0);
+        assert.ok(
+          check({ shipped: [at("desktop"), at("ui")], e2e: at("e2e"), next: at("next") }).length >
+            0,
+        );
       },
     );
   });
@@ -134,8 +150,11 @@ describe("the fonts' notices and three.js's (ADR-0020, S110; ADR-0078)", () => {
 
 describe("check", () => {
   it("passes clean shipped bundles and an e2e bundle with its marker", () => {
-    withBundles({ desktop: CLEAN, ui: CLEAN, e2e: E2E }, (at) => {
-      assert.deepEqual(check({ shipped: [at("desktop"), at("ui")], e2e: at("e2e") }), []);
+    withBundles({ desktop: CLEAN, ui: CLEAN, e2e: E2E, next: NEXT }, (at) => {
+      assert.deepEqual(
+        check({ shipped: [at("desktop"), at("ui")], e2e: at("e2e"), next: at("next") }),
+        [],
+      );
     });
   });
 
@@ -145,12 +164,16 @@ describe("check", () => {
         desktop: { ...FONTS, "assets/app.js": `x="${MARKER}"` },
         ui: { ...FONTS, "assets/web.js": 'fetch("/e2e/ipc/me")' },
         e2e: E2E,
+        next: NEXT,
       },
       (at) => {
-        assert.deepEqual(check({ shipped: [at("desktop"), at("ui")], e2e: at("e2e") }), [
-          `${at("desktop")}/assets/app.js holds "${MARKER}": the e2e build reached a shipped bundle`,
-          `${at("ui")}/assets/web.js holds "/e2e/ipc/": the e2e build reached a shipped bundle`,
-        ]);
+        assert.deepEqual(
+          check({ shipped: [at("desktop"), at("ui")], e2e: at("e2e"), next: at("next") }),
+          [
+            `${at("desktop")}/assets/app.js holds "${MARKER}": the e2e build reached a shipped bundle`,
+            `${at("ui")}/assets/web.js holds "/e2e/ipc/": the e2e build reached a shipped bundle`,
+          ],
+        );
       },
     );
   });
@@ -160,9 +183,10 @@ describe("check", () => {
       {
         desktop: { ...FONTS, "assets/app.js": 'window["__afkfleetE2ePush"]=p' },
         e2e: E2E,
+        next: NEXT,
       },
       (at) => {
-        assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e") }), [
+        assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e"), next: at("next") }), [
           `${at("desktop")}/assets/app.js holds "__afkfleetE2ePush": the e2e build reached a shipped bundle`,
         ]);
       },
@@ -171,9 +195,13 @@ describe("check", () => {
 
   it("names a shipped file that holds the live view's page with made-up messages", () => {
     withBundles(
-      { desktop: { ...FONTS, "assets/live.js": 'window["__afkfleetE2eLiveView"]=v' }, e2e: E2E },
+      {
+        desktop: { ...FONTS, "assets/live.js": 'window["__afkfleetE2eLiveView"]=v' },
+        e2e: E2E,
+        next: NEXT,
+      },
       (at) => {
-        assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e") }), [
+        assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e"), next: at("next") }), [
           `${at("desktop")}/assets/live.js holds "__afkfleetE2eLiveView": the e2e build reached a shipped bundle`,
         ]);
       },
@@ -181,32 +209,32 @@ describe("check", () => {
   });
 
   it("fails an e2e bundle without the live view's page: the search would prove nothing", () => {
-    withBundles({ desktop: CLEAN, e2e: without(LIVE_VIEW_HOOK) }, (at) => {
-      assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e") }), [
+    withBundles({ desktop: CLEAN, e2e: without(LIVE_VIEW_HOOK), next: NEXT }, (at) => {
+      assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e"), next: at("next") }), [
         `${at("e2e")} doesn't hold "${LIVE_VIEW_HOOK}", so the check proves nothing`,
       ]);
     });
   });
 
   it("fails an e2e bundle without the marker: the search would prove nothing", () => {
-    withBundles({ desktop: CLEAN, e2e: without(MARKER) }, (at) => {
-      assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e") }), [
+    withBundles({ desktop: CLEAN, e2e: without(MARKER), next: NEXT }, (at) => {
+      assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e"), next: at("next") }), [
         `${at("e2e")} doesn't hold "${MARKER}", so the check proves nothing`,
       ]);
     });
   });
 
   it("fails an e2e bundle without fetchInvoke's path: the search would prove nothing", () => {
-    withBundles({ desktop: CLEAN, e2e: without("/e2e/ipc/") }, (at) => {
-      assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e") }), [
+    withBundles({ desktop: CLEAN, e2e: without("/e2e/ipc/"), next: NEXT }, (at) => {
+      assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e"), next: at("next") }), [
         `${at("e2e")} doesn't hold "/e2e/ipc/", so the check proves nothing`,
       ]);
     });
   });
 
   it("fails an e2e bundle without the live events hook: the search would prove nothing", () => {
-    withBundles({ desktop: CLEAN, e2e: without(PUSH_HOOK) }, (at) => {
-      assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e") }), [
+    withBundles({ desktop: CLEAN, e2e: without(PUSH_HOOK), next: NEXT }, (at) => {
+      assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e"), next: at("next") }), [
         `${at("e2e")} doesn't hold "${PUSH_HOOK}", so the check proves nothing`,
       ]);
     });
@@ -220,10 +248,56 @@ describe("check", () => {
   });
 
   it("fails a bundle that wasn't built", () => {
-    withBundles({ empty: {}, e2e: E2E }, (at) => {
-      assert.deepEqual(check({ shipped: [at("missing"), at("empty")], e2e: at("e2e") }), [
-        `${at("missing")} doesn't exist: build it first (just e2e)`,
-        `${at("empty")} holds no files: build it first (just e2e)`,
+    withBundles({ empty: {}, e2e: E2E, next: NEXT }, (at) => {
+      assert.deepEqual(
+        check({ shipped: [at("missing"), at("empty")], e2e: at("e2e"), next: at("next") }),
+        [
+          `${at("missing")} doesn't exist: build it first (just e2e)`,
+          `${at("empty")} holds no files: build it first (just e2e)`,
+        ],
+      );
+    });
+  });
+
+  it("names a shipped file, or one of today's e2e bundle, that holds the new interface's mark", () => {
+    withBundles(
+      {
+        desktop: { ...CLEAN, "assets/app.js": `c="[--${NEXT_MARK}:1]"` },
+        ui: { ...CLEAN, "assets/app.css": `${FONTS["assets/app.css"]}:root{--${NEXT_MARK}:1}` },
+        e2e: { ...E2E, "assets/more.js": `"${NEXT_MARK}"` },
+        next: NEXT,
+      },
+      (at) => {
+        const reached = `holds "${NEXT_MARK}": the new interface reached today's page`;
+        assert.deepEqual(
+          check({ shipped: [at("desktop"), at("ui")], e2e: at("e2e"), next: at("next") }),
+          [
+            `${at("desktop")}/assets/app.js ${reached}`,
+            `${at("ui")}/assets/app.css ${reached}`,
+            `${at("e2e")}/assets/more.js ${reached}`,
+          ],
+        );
+      },
+    );
+  });
+
+  for (const [kind, next] of [
+    [".js", { ...NEXT, "assets/app.js": NEXT["assets/app.js"].replace(NEXT_MARK, "x") }],
+    [".css", { ...NEXT, "assets/app.css": FONTS["assets/app.css"] }],
+  ]) {
+    it(`fails the new interface's bundle without its mark in a ${kind}: the search would prove nothing`, () => {
+      withBundles({ desktop: CLEAN, e2e: E2E, next }, (at) => {
+        assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e"), next: at("next") }), [
+          `${at("next")} holds "${NEXT_MARK}" in no ${kind} file, so the check proves nothing`,
+        ]);
+      });
+    });
+  }
+
+  it("fails when the new interface's bundle wasn't built", () => {
+    withBundles({ desktop: CLEAN, e2e: E2E }, (at) => {
+      assert.deepEqual(check({ shipped: [at("desktop")], e2e: at("e2e"), next: at("next") }), [
+        `${at("next")} doesn't exist: build it first (just e2e)`,
       ]);
     });
   });

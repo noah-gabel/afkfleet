@@ -1,10 +1,13 @@
 // Linking a Microsoft account, or an account again (Plan.md P9.8, ADR-0018), on a route of
 // its own (the user's U9 at group F's plan review), in two steps:
-// 1. the warning, in the user's words, and "Get a code": nothing starts before that click. Who may
-//    link a Bedrock account (`/me`, ADR-0074) chooses the edition here, Java first; nobody else
-//    learns that there is such a thing;
+// 1. "Get a code": nothing starts before that click. Who may link a Bedrock account (`/me`,
+//    ADR-0074) chooses the edition here, Java first; nobody else learns that there is such a thing;
 // 2. the code with "Copy code", Microsoft's page, which opens by itself once (U10) and again
-//    on "Open Microsoft's page", and the flow's live status (useLinkFlowStatus).
+//    on "Open Microsoft's page", and the flow's live status (useLinkFlowStatus). A link that worked
+//    says whose account is connected now, with its head and its edition.
+//
+// What Microsoft's page will call us, and the warning about codes, stand over every button that leads
+// there: also over "Get a code", as the page opens by itself then.
 //
 // The start answers the user code, a secret, so it's a direct call, never a query or a
 // mutation; the code lives only in this screen's state, and goes when the flow ends or the
@@ -19,6 +22,7 @@ import { toApiError } from "../../../api/ApiError";
 import { useApiClient } from "../../../api/context";
 import { describeError } from "../../../api/describeError";
 import { accountQuery, meQuery, useMe } from "../../../api/queries";
+import { DrawnHead } from "../../../components/DrawnHead";
 import { RetryWaitMessage } from "../../../components/RetryWaitMessage";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
@@ -39,6 +43,7 @@ import {
   BEDROCK_OFF,
   BEDROCK_SAME_PLAYER,
   bedrockRefused,
+  beforeMicrosoft,
   CODE_COPIED,
   COPY_FAILED,
   couldntOpen,
@@ -49,6 +54,7 @@ import {
   LINK_WARNING,
   linkAgainIntro,
   NOTHING_TO_OPEN,
+  pendingNote,
   START_BUSY,
   START_LIMITED,
   START_OFFLINE,
@@ -139,6 +145,8 @@ export function LinkScreen({ again }: { again?: string }) {
   // What "Get a code" starts is what the screen shows: Java wherever there's no choice.
   const offered = again === undefined ? (choice ? chosen : "java") : (relinked?.edition ?? "java");
   const edition = started?.edition ?? offered;
+  // Which of its names Microsoft's page will show: unknown until the account that's linked again is read.
+  const shownAs = again === undefined ? edition : relinked?.edition;
   const refused =
     relinked !== undefined && user !== undefined && bedrockOutOfReach(relinked, user)
       ? bedrockRefused(user.role)
@@ -235,9 +243,6 @@ export function LinkScreen({ again }: { again?: string }) {
 
   return (
     <AuthCard title={title} intro={intro}>
-      <Alert>
-        <AlertDescription className="text-foreground">{LINK_WARNING}</AlertDescription>
-      </Alert>
       {started === null ? (
         <>
           {choice ? (
@@ -250,6 +255,7 @@ export function LinkScreen({ again }: { again?: string }) {
           )}
           {refused === undefined ? null : <p className="text-sm">{refused}</p>}
           <RetryWaitMessage wait={wait} />
+          {refused === undefined ? <BeforeMicrosoft edition={shownAs} /> : null}
           <div className="flex flex-wrap gap-2">
             {refused === undefined ? (
               <Button
@@ -270,7 +276,7 @@ export function LinkScreen({ again }: { again?: string }) {
       ) : (
         <>
           {started.code === null ? null : (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-3">
               <p className="text-sm text-muted-foreground">Your code</p>
               <div className="flex flex-wrap items-center gap-3">
                 <code className="rounded-md bg-muted px-3 py-2 font-mono text-2xl tracking-widest select-all">
@@ -288,6 +294,7 @@ export function LinkScreen({ again }: { again?: string }) {
                   Copy code
                 </Button>
               </div>
+              <BeforeMicrosoft edition={shownAs} />
               <Button type="button" className="self-start" onClick={() => void open(started.link)}>
                 Open Microsoft's page
               </Button>
@@ -305,6 +312,7 @@ export function LinkScreen({ again }: { again?: string }) {
             status={status}
             onTryAgain={status.refetch}
           />
+          {canRetry ? <BeforeMicrosoft edition={shownAs} /> : null}
           <div className="flex flex-wrap gap-2">
             {canRetry ? (
               <Button
@@ -334,6 +342,18 @@ export function LinkScreen({ again }: { again?: string }) {
         </>
       )}
     </AuthCard>
+  );
+}
+
+/** What Microsoft's page will call us, and the warning about codes: over what leads there. */
+function BeforeMicrosoft({ edition }: { edition: Edition | undefined }) {
+  return (
+    <Alert>
+      <AlertDescription className="text-foreground">
+        <p>{beforeMicrosoft(edition)}</p>
+        <p>{LINK_WARNING}</p>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -415,16 +435,33 @@ function FlowLine({
   if (data === undefined) {
     return null;
   }
+  const shown = data.name ?? name;
+  const text = flowText(data.status, {
+    again,
+    edition,
+    name: shown,
+    reason: data.reason,
+    until: data.expires_at === undefined ? undefined : formatClock(data.expires_at),
+  });
+  // One element for every state, so that a screen reader reads each new one out.
   return (
-    <p role="status">
-      {flowText(data.status, {
-        again,
-        edition,
-        name: data.name ?? name,
-        accountStatus: data.account_status,
-        reason: data.reason,
-        until: data.expires_at === undefined ? undefined : formatClock(data.expires_at),
-      })}
-    </p>
+    <div role="status">
+      {data.status === "linked" ? (
+        <div className="flex items-center gap-3">
+          <DrawnHead name={shown ?? ""} className="size-12 rounded-md" />
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <p className="text-base font-semibold break-words">{text}</p>
+            <p className="text-sm text-muted-foreground">
+              {EDITION}: {editionLabel(data.edition ?? edition)}
+            </p>
+            {data.account_status === "pending" ? (
+              <p className="text-sm">{pendingNote(data.edition ?? edition)}</p>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <p>{text}</p>
+      )}
+    </div>
   );
 }
