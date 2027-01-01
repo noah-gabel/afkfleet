@@ -23,10 +23,10 @@
 //! - `Stop` tears a session down through `Stopping`; `Start` during `Stopping`
 //!   restarts the bot once the teardown has finished.
 //!
-//! [`BotRules`] carry what `transition` needs to know about one bot: the retry
-//! policy, and the kick texts that count as a duplicate login. A bot's
-//! [`BotSpec`] says what it should be doing, and its [`BotSnapshot`] what it's
-//! doing now (ADR-0013).
+//! [`BotRules`] carry what `transition` needs to know about one bot: its
+//! edition, the retry policy, and the kick texts that count as a duplicate
+//! login. A bot's [`BotSpec`] says what it should be doing, and its
+//! [`BotSnapshot`] what it's doing now (ADR-0013).
 //!
 //! [`judge_command`] decides what a user's restart, reset or resume does
 //! before the server acts on it: sent to the stream that holds the bot,

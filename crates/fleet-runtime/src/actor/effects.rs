@@ -322,7 +322,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
     /// Waits `RetryPolicy::delay(attempt)`, or until the breaker's cool-down
     /// ends if that's later, then sends `RetryDue` (ADR-0010).
     fn schedule_retry(&mut self, attempt: NonZeroU32, now: DateTime<Utc>) {
-        let delay = self.rules.retry.delay(attempt, &mut self.rng);
+        let delay = self.rules.retry().delay(attempt, &mut self.rng);
         self.retry_in(delay, now);
     }
 

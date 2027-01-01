@@ -721,10 +721,11 @@ fn update(
 
 /// The rules `transition()` and `restore()` apply to `entry`'s bot.
 fn rules(retry: RetryPolicy, entry: &Entry) -> BotRules {
-    BotRules {
+    BotRules::new(
+        entry.spec.account.edition(),
         retry,
-        conflict_texts: entry.spec.conflict_texts.clone(),
-    }
+        entry.spec.conflict_texts.clone(),
+    )
 }
 
 /// `Failed(CrashLoop)`.

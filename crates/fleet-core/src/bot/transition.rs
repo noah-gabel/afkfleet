@@ -24,9 +24,9 @@ pub struct Transition {
 
 /// Applies `event` to `state` at `now`.
 ///
-/// `rules.retry` decides when a bot has been online long enough to count as
+/// `rules.retry()` decides when a bot has been online long enough to count as
 /// stable: its attempt counter then starts over, and the circuit breaker
-/// records a success. `rules.conflict_texts` decides which plain-text kicks
+/// records a success. `rules.conflict_texts()` decides which plain-text kicks
 /// count as a duplicate login. An event that doesn't fit the state changes
 /// nothing.
 pub fn transition(
@@ -36,7 +36,7 @@ pub fn transition(
     rules: &BotRules,
 ) -> Transition {
     let state = *state;
-    let policy = &rules.retry;
+    let policy = rules.retry();
     match event {
         BotEvent::Start => start(state),
         BotEvent::Stop => stop(state, now, policy),
@@ -58,7 +58,7 @@ pub fn transition(
             policy,
         ),
         BotEvent::Disconnected(reason) => {
-            session_ended(state, rules.conflict_texts.classify(&reason), now, policy)
+            session_ended(state, rules.conflict_texts().classify(&reason), now, policy)
         }
         BotEvent::RetryDue => retry_due(state),
         BotEvent::WatchdogTimeout => session_ended(
@@ -471,6 +471,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::account::Edition;
     use crate::bot::hangs::{hangs_at, hangs_strategy};
     use crate::bot::{BotNotification, FailReason, PauseReason};
     use crate::disconnect::{
@@ -525,18 +526,16 @@ mod tests {
 
     /// The default policy and no conflict texts.
     fn rules() -> BotRules {
-        BotRules {
-            retry: policy(),
-            conflict_texts: ConflictTexts::default(),
-        }
+        BotRules::new(Edition::Java, policy(), ConflictTexts::default())
     }
 
     /// The default policy and the given conflict texts.
     fn rules_with(conflict_texts: &[&str]) -> BotRules {
-        BotRules {
-            retry: policy(),
-            conflict_texts: ConflictTexts::try_new(conflict_texts).unwrap(),
-        }
+        BotRules::new(
+            Edition::Java,
+            policy(),
+            ConflictTexts::try_new(conflict_texts).unwrap(),
+        )
     }
 
     fn apply(state: BotState, event: BotEvent) -> Transition {
@@ -2114,10 +2113,8 @@ mod tests {
                 DisconnectClass::Transient | DisconnectClass::AuthInvalid | DisconnectClass::Hung
             ));
             let hung = reason == DisconnectReason::WatchdogTimeout;
-            let rules = BotRules {
-                retry: RetryPolicy::try_new(secs(5), secs(300), secs(stable_after)).unwrap(),
-                conflict_texts: ConflictTexts::default(),
-            };
+            let retry = RetryPolicy::try_new(secs(5), secs(300), secs(stable_after)).unwrap();
+            let rules = BotRules::new(Edition::Java, retry, ConflictTexts::default());
             let state = BotState::Online { since: at(since), attempt, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE };
 
             let next = transition(

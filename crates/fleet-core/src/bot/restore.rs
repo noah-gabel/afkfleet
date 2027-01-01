@@ -29,7 +29,7 @@ use super::{BotRules, BotState, Effect, Transition, UnreadKicks};
 /// then applies the spec's desired state.
 pub fn restore(state: &BotState, now: DateTime<Utc>, rules: &BotRules) -> Transition {
     match *state {
-        BotState::Online { since, hangs, .. } if rules.retry.is_stable(since, now) => back_off(
+        BotState::Online { since, hangs, .. } if rules.retry().is_stable(since, now) => back_off(
             NonZeroU32::MIN,
             false,
             UnreadKicks::NONE,
@@ -80,6 +80,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::account::Edition;
     use crate::bot::hangs::{hangs_at, hangs_strategy};
     use crate::bot::{Effect, FailReason, Hangs, PauseReason};
     use crate::disconnect::{ConflictKind, ConflictTexts, PermanentKind};
@@ -98,15 +99,12 @@ mod tests {
 
     /// The defaults of Appendix A: 5 s base, 300 s maximum, stable after 300 s.
     fn rules() -> BotRules {
-        BotRules {
-            retry: RetryPolicy::try_new(
-                Duration::from_secs(5),
-                Duration::from_secs(300),
-                Duration::from_secs(300),
-            )
-            .unwrap(),
-            conflict_texts: ConflictTexts::default(),
-        }
+        let retry = RetryPolicy::try_new(
+            Duration::from_secs(5),
+            Duration::from_secs(300),
+            Duration::from_secs(300),
+        );
+        BotRules::new(Edition::Java, retry.unwrap(), ConflictTexts::default())
     }
 
     fn backoff(attempt: u32) -> BotState {

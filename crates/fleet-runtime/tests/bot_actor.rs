@@ -13,6 +13,7 @@ use core::time::Duration;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
+use fleet_core::account::Edition;
 use fleet_core::bot::{
     BotAccount, BotNotification, BotSnapshot, BotSpec, BotState, DesiredRunState, Effect,
     FailReason, Hangs, PauseReason, Transition, UnreadKicks,
@@ -23,8 +24,8 @@ use fleet_core::disconnect::{
 };
 use fleet_core::id::BotId;
 use fleet_core::mc::{
-    ConnectError, ConnectParams, CredentialError, Liveness, MinecraftConnector, SessionError,
-    SessionEvent, SessionHandle,
+    ConnectError, ConnectParams, CredentialError, Liveness, MinecraftConnector, SessionCredentials,
+    SessionError, SessionEvent, SessionHandle,
 };
 use fleet_core::mode::{Action, GameAction, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
 use fleet_core::resilience::{CircuitBreaker, CircuitPolicy, RetryPolicy};
@@ -112,6 +113,14 @@ fn running() -> BotSpec {
 
 fn stopped() -> BotSpec {
     spec(DesiredRunState::Stopped)
+}
+
+/// A Bedrock bot that should run.
+fn bedrock() -> BotSpec {
+    BotSpec {
+        account: BotAccount::Bedrock("018bcfe5-6800-7ddd-8ddd-dddddddddddd".parse().unwrap()),
+        ..running()
+    }
 }
 
 /// The defaults of Appendix A: 5 s to 300 s, stable after 300 s.
@@ -526,6 +535,34 @@ async fn a_kick_text_on_the_conflict_list_pauses_the_bot() {
     assert_eq!(bot.state(), DUPLICATE_LOGIN);
 }
 
+// --- A Bedrock bot (ADR-0082) ---
+
+/// The same policy has a Java bot back within 10 s.
+#[tokio::test(start_paused = true)]
+async fn a_bedrock_bot_waits_45_seconds_after_a_lost_connection() {
+    let setup = Setup::new(bedrock());
+    for _ in 0..2 {
+        setup
+            .credentials
+            .push_answer(Ok(SessionCredentials::Offline {
+                username: "AfkBot1".parse().unwrap(),
+            }));
+    }
+    let (bot, controller) = Bot::online(setup).await;
+
+    emit(
+        &controller,
+        SessionEvent::Disconnected(DisconnectReason::ConnectionClosed),
+    );
+    settle().await;
+
+    assert_eq!(bot.state(), backoff(n(1)));
+    advance(secs(45).checked_sub(ms(1)).unwrap()).await;
+    assert_eq!(bot.connects(), 1);
+    advance(secs(45) + ms(1)).await;
+    assert_eq!(bot.connects(), 2);
+}
+
 // --- Kicks that couldn't be read (ADR-0062) ---
 
 fn kick_unread() -> SessionEvent {
@@ -609,10 +646,7 @@ async fn a_restarted_actor_still_knows_the_unread_kicks_and_waits_as_long() {
     setup.start = fleet_core::bot::restore(
         &last.state,
         anchor(),
-        &fleet_core::bot::BotRules {
-            retry: setup.retry,
-            conflict_texts: ConflictTexts::default(),
-        },
+        &fleet_core::bot::BotRules::new(Edition::Java, setup.retry, ConflictTexts::default()),
     );
     setup.previous = last;
 
@@ -870,10 +904,7 @@ async fn a_restarted_actor_still_knows_the_hangs() {
     setup.start = fleet_core::bot::restore(
         &last.state,
         anchor(),
-        &fleet_core::bot::BotRules {
-            retry: setup.retry,
-            conflict_texts: ConflictTexts::default(),
-        },
+        &fleet_core::bot::BotRules::new(Edition::Java, setup.retry, ConflictTexts::default()),
     );
     setup.previous = last;
     let mut bot = setup.start().await;

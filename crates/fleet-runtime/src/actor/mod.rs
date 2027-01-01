@@ -311,10 +311,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         };
         let breaker_start = breaker.borrow().clone();
         let actor = Self {
-            rules: BotRules {
-                retry,
-                conflict_texts: spec.conflict_texts.clone(),
-            },
+            rules: BotRules::new(spec.account.edition(), retry, spec.conflict_texts.clone()),
             connector,
             credentials,
             config,
@@ -589,7 +586,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
                 true
             }
         });
-        self.rules.conflict_texts.clone_from(&spec.conflict_texts);
+        self.rules.set_conflict_texts(&spec.conflict_texts);
         self.spec = spec;
         if self.spec.desired == DesiredRunState::Running && server_changed && has_run(self.state) {
             self.restart().await;
