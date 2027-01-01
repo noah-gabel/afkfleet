@@ -1,9 +1,9 @@
 # D7: the live view, and playing as a bot
 
-- **Status:** draft, 2026-12-31. Nothing here is decided. The options are built and reviewed, and the mending round is built. The user tries B and C with one task before the questions are answered (T-3, T-10).
+- **Status:** decided, 2027-01-01 (D7-1, D7-2): option C with the bot's eyes large and the map small, and playing as a state of the bot's page. The user can still object to what the design track settled itself (the list in "The decision").
 - **Date:** 2026-12-29
 - **Builds on:** [D4](D4-bot-page.md) (the page is a band and four rooms; the live view has a room of its own, starts when the room is opened and needs Manage: D4-1, D4-2, D4-8, D4-10), [D6](D6-setup.md) ("Play as this bot", your Minecraft, the saved entry, who plays and "Take it back": D6-3, D6-4, D6-7, D6-27, D6-28), [D3](D3-modes.md) (a job has a spot and waits while the bot isn't on it), [D2](D2-look-and-motion.md), and the build track's spikes [S1](../spikes/S1.md) (the takeover), [S3](../spikes/S3.md) (the live view) and [S7](../spikes/S7.md) (a Bedrock bot).
-- **Prototype:** `prototypes/`, "D7 · Live view and playing": options A, B and C for the view, and "On the page" or "A screen of its own" for playing.
+- **Prototype:** `prototypes/`, "D7 · Live view and playing": the decided room alone. Options A and B and the screen of its own were tried and aren't offered any more.
 
 ## The problem
 Two things let a person see a bot's world, and they answer different questions.
@@ -345,8 +345,57 @@ A switch in the tuning panel's part "View": "A Bedrock bot's view and playing": 
 - **By the design track, on 2026-12-31, on the merged source:** `pnpm typecheck` (exit 0), `pnpm mine` and `pnpm single` (exit 0, "Nothing of Mojang's in it"; both files are byte for byte the coder's), `task-d7.mjs mine` (exit 0, "Nothing failed."), `check-d7.mjs bedrock not-yet` (exit 0, 3 done), and five pictures at 800×600 looked at: B and C as they open, B while somebody plays, B after the hand-back, and a Bedrock bot's room.
 - **Not run again after the Bedrock switch** (T-10): the contrast and the focus of the new Bedrock screens, and D4's, D5's and D6's checks, though the switch touched the bot's page and the job's card that they share.
 
-## Open questions for the user
-Asked one at a time, after the options were tried. D4-2 is asked again here.
+## The decision
+On 2027-01-01, after the user had tried the mended build. The words are in [decisions.md](decisions.md).
+
+- **D7-1. Option C, with one change:** "the bot's eyes are the big picture and the map is the small one, by default. A click on the small one swaps them, and the app remembers my choice. If a PC can't draw the eyes view, the map is big."
+- **D7-2. What the map may show:** "The map shows only what's open to the sky or to the bot, never ores or caves inside rock, because servers send fake blocks there."
+- **Everything else** was left to the design track: "For D7's other questions, take your own recommendation and list them, so I can object."
+
+### The room, as decided
+- **Two pictures, always.** What the bot sees is the large one at first, about two thirds of the room. The map is the small one beside it.
+- **The large picture is moved by hand:** the eyes look around from the bot's head, the map is moved and zoomed. The small one is a single button; a press makes it the large one. The choice is kept on the PC, for every bot.
+- **A PC that can't draw in 3D** has the map in the whole room, with one line that says why. A PC that draws slowly keeps the eyes large and shows less of them.
+- **The map** draws, in each place, the highest block under open sky, and the space the bot stands in where it's under a roof or underground. Nothing else the server sent. The bot is an arrow, everybody else a dot with a name, the job's spot a frame.
+- **Nothing of the game's own screen lies over a picture** (this closes D4-2).
+- **Under the pictures, in words:** who's near, and how the view is drawn.
+
+### What the design track settled itself
+Each is the recommendation the user was given with the build on 2026-12-31. The numbers are the questions below.
+
+| Question | Settled |
+|---|---|
+| 2 | The picture alone: no hearts, hotbar or chat over it |
+| 3, 14 | Playing is a state of the page; whoever's game ends by itself comes back to a notice there |
+| 4 | Away from its spot the job waits, with "Play again" and "Use where it stands now". The bot doesn't walk back (D3-10) |
+| 5, 26 | While somebody plays, nobody watches the bot's live view, its owner included |
+| 6 | "Try again in a moment", no waiting line |
+| 7 | "Play as this bot" on a bot that waits for a free place is offered and says why not |
+| 8 | Without Minecraft: Java Edition on the PC the button stays and says what's missing |
+| 9, 25 | The view pauses after a minute in the background, and asks "Are you still watching?" after 10 minutes |
+| 10 | Who's near stands in words under the pictures |
+| 11 | A bot left away from its spot counts among those that need somebody; nothing reminds later |
+| 12, 29 | "Use where it stands now" is one press with "Undo" for 2 minutes; Undo gives the old spot back, and the page says again that the bot is away from it |
+| 13 | Control can stop a bot somebody plays as, and can't take it back |
+| 15 | Others with Manage keep "Show where it stands" |
+| 16 | The sentence about the game's chat notice stands there every time |
+| 18 | Answered by D7-1: the map is large on such a PC |
+| 19 | At 800×600 the room opens as it is; "Fill the window" is one press |
+| 20 | Restart while somebody plays needs Manage |
+| 21 | Below Manage the chat of a time somebody played is one line: "sam played from 14:02 to 14:20" |
+| 22, 35 | Invisible players are left out, and no setting shows them |
+| 23, 31 | A payout that falls due during a game waits for its end; it's then paid if the bot is in its world, and waits while it's in another |
+| 24 | After somebody else played, one line says what changed in the balance and the items |
+| 27, 28 | The notice keeps one height, also over the pictures at 800×600 |
+| 30 | Players first among the names, twelve at most |
+| 32 | Gone with D7-1: both pictures are always there |
+| 33 | "Give it back" stands in the page's head |
+| 34 | Whoever lost the right to play still reads how the bot is doing, if they still see it |
+| 17, 36 | Not in the first version on a Bedrock bot (T-9) |
+| 37 | "Choose an instance" stays: it's the launchers' own word |
+
+## The questions, as they were asked
+Written before the decision, and kept for the table above. D4-2 was asked again here.
 
 1. **Which picture the room shows:** A, B, C, or a main one with another a press away.
 2. **Hearts, hotbar and chat over the picture** (D4-2), or the picture alone.
@@ -398,7 +447,7 @@ From the mending round:
 **Settled since the list was written:** question 17 for the first version (T-9: a Bedrock bot offers no playing and no view), and question 10 is built in every option, so it's only asked if the user wants the words gone.
 
 ## What the build track would have to deliver
-A first list, to be made exact after the reviews and written into [needs.md](needs.md) once the questions are answered.
+The list as it stood before the decision. What the decided room and playing need is in [needs.md](needs.md), "D7: the live view, and playing as a bot"; where the two differ, that file counts. The build track's [ADR-0076](../adr/0076-the-live-views-form.md) has since given the stream its form, with the bot's own entity in it.
 
 - **The view's socket** with its right (Manage on the bot, judged again while it's open), a place among a person's connections, and its ends as reasons the app can tell apart: not online, somebody plays, the machine's limit (with how many watch), the person's limit, the agent too old, a change of worlds.
 - **"Behind"** as a state the stream itself tells, and "missing" told apart from air (S3's own list).
@@ -424,6 +473,24 @@ A first list, to be made exact after the reviews and written into [needs.md](nee
 - **Asking before the app closes:** the window's close has to be stopped. Task Manager or a crash asks nothing.
 
 ## How this will be tested
-After the decision: acceptance criteria, and one task a friend must manage without help.
+**Acceptance criteria**
+1. The room "Live view" has two pictures at once: what the bot sees, and a map from straight above. On a PC that has never chosen, the bot's eyes are the large one.
+2. A press on the small picture makes it the large one. The choice is the same in another room, on another bot and after the app was closed.
+3. On a PC that can't draw in 3D the map has the room and one line says why. Nothing is asked of the PC that it can't draw, and its kept choice is untouched.
+4. The map never shows a block that neither the open sky nor the bot's own space reaches. In a test world with a closed cave of ores under the bot's field, the map shows the field and nothing of the cave.
+5. Who's near stands in words under the pictures, with name, distance and side. With nobody near it reads "… sees nobody within 32 blocks." A player hidden by invisibility is in neither picture and not in the words.
+6. Below Manage there's no picture, no map, no word about who's near and nothing about where the bot stands. The room says who can give the right.
+7. Nothing is drawn, and nothing is asked of the bot's machine, before the room is opened or after it's left.
+8. Every state without a picture says why and what helps: the bot isn't online, it's changing worlds, somebody plays as it, its machine can't send another view, the view is open on another PC, its machine is too old.
+9. Nothing of the game's own screen lies over a picture.
+10. While somebody plays as a bot, its page, card and row say who and since when, to everyone who sees it. Both pictures are off for everybody. No quick action, move of an item or chat from the app goes through, and each says why.
+11. "Give it back" stands where "Play as this bot" was. A button that changed takes no press for 0.7 seconds.
+12. Each way a game ends has its own sentence, which says what the bot does next. A bot left away from its spot never goes on by itself.
+13. "Use where it stands now" is never offered after a death or in another world, and can be undone for 2 minutes.
+14. With Control, Stop works and says whose game it ends. "Take it back" and Restart need Manage while somebody plays.
+15. A payout that falls due during a game is never sent during it, and never while the bot is in another world.
+16. Below Manage the chat of a time somebody played is one line with who played, from when to when.
+17. On a Bedrock bot the room and the button's place each say in one sentence that this isn't in this version. Nothing is offered, and no picture is asked for.
+18. Nothing that arrives moves what's under the pointer. The notice about a game keeps its height from "on its way" to its end.
 
-**The task the user tries every option with:** "BerryBot stands in its farm. Is anybody near it? Then play as it for a moment, leave it somewhere else, and give it back. Does it go on selling?"
+**The task a friend must manage without help:** "BerryBot stands in its farm. Is anybody near it? Then play as it for a moment, leave it somewhere else, and give it back. Does it go on selling?"

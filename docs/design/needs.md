@@ -195,7 +195,7 @@ One form for a shipped preset, a person's own and a copy (D9-1). It holds values
 | A command | A bare name for one of a closed set of uses (sell, balance, pay, …) | No player, no amount, no other word in a person's own preset or a suggestion; further fixed words only in a shipped one. Judged by what its use does (D3-15), never by putting it on the chat's allowlist |
 | A menu | Its title and the name of the button to press | Compared exactly; when they don't fit, the job holds and never clicks something else |
 | A reply | A sentence with typed blanks (`{count}`, `{amount}`, `{player}`) | Read only as the reply to what was just sent, never at any other time. A payout needs two: the balance's answer and the server's word that it paid, and may know several sentences for each (D9-7). A blank can't be free text today, so a sentence that names the item needs a blank of its own kind |
-| Chat classes | From D5 | They also say which lines are the server's own (D9-7) |
+| Chat classes | From D5: the kinds of line, their rules and their looks (below, "D5: the chat") | They're looks alone (D5-7). Which line is a payout's reply is a declared pattern of the payout itself |
 | Texts that mean "someone else logged in" | A list | Shipped presets only (D9-12). The fleet's own per-server texts count beside them; nothing can take one away |
 | The note on the server's rules | Plain text | Shown where a job is set on a bot (D9-3) |
 
@@ -394,13 +394,13 @@ Decided on 2026-12-28 (D4-1 to D4-13): option C, a band that never scrolls away 
 ### The edition (new, D4-7 and T-7)
 | What | Needs | Today |
 |---|---|---|
-| "Java" or "Bedrock" on every bot, its page and its card | A bot's and an account's edition, for everyone who may see the bot | **New.** Nothing carries an edition yet |
+| "Java" or "Bedrock" on every bot, its page and its card | A bot's and an account's edition, for everyone who may see the bot | **Contract** since 2026-12-31 (`edition`). More under "D8: Bedrock accounts" |
 
 ### The live view's room (D4-8, D4-10)
 | What | Needs | Today |
 |---|---|---|
 | Who may open it | Manage on the bot, the same right as for where it stands | **New:** no right is named for the view yet. Below Manage the room says who can give it |
-| When it runs | It starts when the room is opened and stops when it's left; changing bots in the room starts the next bot's view. One view a person from this page | P18.9. What the room holds, and what it says when a view is refused, are D7's (D4-2) |
+| When it runs | It starts when the room is opened and stops when it's left; changing bots in the room starts the next bot's view. One view a person from this page | P18.9. What the room holds, and what it says when a view is refused: "D7: the live view, and playing as a bot", below |
 
 ### What the screens show
 - **A bot that isn't online** (D4-11): "It isn't online. Its health and what it carries show once it's back." Nothing it had is shown, so the server stores no last snapshot. **Needed:** whether a bot was ever online, so "Not started yet" and "Stopped" can be told apart.
@@ -413,3 +413,149 @@ Decided on 2026-12-28 (D4-1 to D4-13): option C, a band that never scrolls away 
 - The band, the four rooms, a room's mark (something new of a kind not seen before), and the open room kept from one bot to the next while the app runs.
 - The place hidden until asked for and again when the page is left; "Copy" puts it into the clipboard on a press.
 - The keys: one Tab stop for the grid, arrows over the 41 slots, Space pins, Enter lifts.
+
+## D5: the chat
+Decided from 2026-12-30 to 2027-01-01 (D5-1 to D5-18): one stream under a row of chips, a chip for each kind of line. What the two rounds of reviews found is in [D5](D5-chat.md). **Three things come first:**
+
+- **A kind never acts** (D5-7). No job, script or payout asks what kind a line is. The guard for a payout's reply is therefore the build track's own: a declared whole line inside the payout's own window. This replaces D9-7's "a line the server's chat formats class as the server's own", and is the design track's reading, not asked.
+- **"What is this line" is one function in fleet-core,** which scripts and the chat both use: a player's because the server says so, a player's by its form, or of unknown writer. The first round's guard broke because two places answered differently.
+- **Nothing ever says that the server wrote a line.** What's known is that a whole line fits a form the server's preset declares (D5-17).
+
+### A kind, a rule and a look (new)
+| What | Needs | Notes |
+|---|---|---|
+| A kind of line | An id, a name, a colour from a closed palette of twelve, an icon from a closed list of sixteen, and a look: stands out, normal, quiet or put away. A meaning from a closed list (payment, sale, the server's answer, private message, players' chat, warning, none) | The chip shows 16 characters of the name. Names are cleaned as received text is. Private messages and players' chat are known on every server, with or without a preset |
+| A preset's rules | Whole-line forms with typed blanks, and loose starts ("begins with `[Vote]`"), each giving a kind. A blank for a player's name is compared and shown, and never handed on | The review's caps: 32 rules and 12 kinds a server, 128 characters for a whole-line form, 64 for a loose start |
+| Filled or outlined (D5-17) | For each line: whether a whole-line form of the preset sorted it and no player wrote it | Worked out where the kind is. A line sorted by its start is outlined, a server's message too |
+| A player's line | Today's chat formats are the rules for it, without anybody typing them again. They're changed by an admin alone, under Servers, "How a player's line looks", which first shows which stored lines would change (D5-7) | **Exists:** the chat formats. **New:** the look at what would change |
+| Three layers of look (D5-3, D5-13) | The preset's, the fleet's over it (an admin's), a person's own over that, kept with their account for each server. A person's own look of a kind covers the fleet's whole, until "Back to the fleet's look" | **New,** stored on the server and bounded |
+| What a person sorts themself | Lines no player wrote and the preset has no whole-line form for, by how they begin. A player's line, a payment that fits whole and a warning are never sorted anew | **New** |
+| What can't be set (D5-8) | A warning is never quiet or put away. A private message is never put away | Refused where a look is saved, not only in the app |
+
+### The fleet's server
+- **The kind in each chat line and in the live event,** worked out when the line is read, with the rules' version in every page, and an event when rules or looks change.
+- **Routes:** a server's kinds with all three layers; a person's own look and sorting; the fleet's, for admins; deleting either; "Back to the fleet's look". Each with its limit class, its rows in the authorization matrix and its tests, and an audit entry for what changes the fleet's. Whether that entry holds a pattern's text still needs settling (D9-1's rule 7 against today's rule that formats never enter it).
+- **A chip that looks further back** (D5-4, D5-10): a look-back that reads a bounded number of lines a call and says how far it got.
+- **Everyone who sees a bot reads every line whole,** payments and private messages included (D5-11, D5-12). Nothing is held back by right. The share sheet says so before a bot is shared.
+- **A private preset's kinds** show their names and colours to everyone who sees the bot; its rules stay for Manage (D5-15). As with D4-12, this widens D9-9.
+- **A person's limit is changed in a sheet for the person** (D5-16), with their role and their accounts. The routes are D6-23's.
+
+### The agent, fleet-mc and the Bedrock translator
+- **A bot's forms for a player's line** are the union of the fleet's, the shipped preset's and a person's own. A preset never takes one away.
+- **No kind goes to the agent.** A payout's reply stays a declared pattern in its window.
+- **`{sender}` takes Bedrock names** (the prefix a server gives them) and nicknames, and a player's form fits at any place in its window. This changes what scripts may read: a change to ADR-0037 with its tests and the threat model's rows.
+- **The Bedrock translator's plugin** hands on whether a text came as chat or as system text, so that a plain player's line is known as one. Until it does, a Bedrock bot's chips are outlined wherever a player could have written the line, which D5-17's sentence covers.
+
+### What the screens show
+- **A payment line leads to the Job room** (D5-9): the line's meaning is enough; it needn't name the payout.
+- **"To the bot"** is private messages and the lines that name the bot. The name compared is the account's, until the name a server shows is known (D8-5).
+- **A server without a preset** has two kinds. Every other line has no chip and is under "All" alone.
+- **While the rules aren't loaded,** lines stand without a chip, never with a wrong one.
+- **At 800×600** the chat shows at least ten lines, with the band as one row (the balance and the stars).
+
+### In the app alone
+- The chosen chip and the open folds, kept while the app is open (D5-14).
+- The sentence about filled chips until it's closed once; which chips fit the row and which are under "More"; the folds and their counts.
+- One line's number for each bot, for "new since you looked", kept on the PC.
+
+## D7: the live view, and playing as a bot
+Decided on 2027-01-01 (D7-1, D7-2, and the list the design track settled by its own recommendation): the room has two pictures, what the bot sees and a map, and playing as a bot is a state of its page. The stream's form is the build track's [ADR-0076](../adr/0076-the-live-views-form.md), the textures [ADR-0077](../adr/0077-the-live-views-textures.md). What the reviews found is in [D7](D7-view-and-takeover.md). **Three things come first:**
+
+- **Watching and playing need Manage** (D4-10, D6-3), judged again while a view is open or a game runs.
+- **None of it exists for a Bedrock bot in the first version** (T-9). The room and the button's place each say so in one sentence.
+- **The map's rule (D7-2) is part of drawing it,** and wants a test with a made-up world that has a closed cave with ores beside the bot's own.
+
+### The two pictures (D7-1, D7-2)
+| What | Needs | Today |
+|---|---|---|
+| What the bot sees, large at first | The view's stream, with the bot's own entity and where it looks. The camera stays in the bot's head; the person looks around from there | The form: ADR-0076 (the bot's own entity is always sent, and its head turns apart from its body). The reader, the way to the app and the renderer: P18.9 |
+| The map, small at first | The same stream, read from above. In each place the highest block with open sky over it; where the bot stands under a roof or underground, also the space that air joins to the bot, inside the roof's outline. Nothing else that was sent. The bot as an arrow, players, mobs that hurt, animals and armour stands as dots, the job's spot as a frame | **New,** in the app: the rule. The job's spot under the same right as the bot's place |
+| Which one is large | The person's choice, kept on the PC, for every bot | App only |
+| A PC that can't draw in 3D | Found out once by the app. The map then has the whole room and one line says why. A slow PC gets fewer pictures a second and a smaller reach | App only |
+| The textures | From the person's own Minecraft; without them plain colours and one line with the way to "This PC" | ADR-0077 (the crate); the desktop's part to come |
+| Who's near, in words | From the stream's entities: what each is, how far, and on which side of where the bot looks. "BerryBot sees nobody within 32 blocks" is the reach | App only |
+| Names | At most twelve in a picture, players first, each cut at 32 characters, in a look of their own. Every reader cleans a name itself (ADR-0076, F9) | ADR-0076 |
+| Players the game hides by invisibility | Left out where the stream is made, so that no app can show them | **New,** in the reader |
+
+### The view's states
+Each needs a reason the app can tell from the others.
+
+| State | Needs |
+|---|---|
+| Starting, live, behind | The first whole picture; a sign of life (ADR-0076 tells the bot's place at least every 5 s, so "Live" goes when nothing came for longer); that the viewer is behind (F1) |
+| The bot isn't online; it's changing worlds | The bot's state; the form's own message for another world |
+| Somebody plays as it | The view is refused for everybody then, its owner included, with who plays and since when |
+| Its machine can't send another view | A refusal of its own. No waiting line, and no count of who watches |
+| The person's view is open on another PC | One view a person, known to the server, with "Use it here instead" |
+| Its machine is too old | The agent's level |
+| The right was lowered while watching | The stream ends, and the room says who can give the right. Nothing about the place |
+| Paused in the background after a minute; "Are you still watching?" after 10 minutes, ended 30 seconds later | App only; the view's place on the machine is given back |
+
+### Playing as a bot
+| What | Needs |
+|---|---|
+| Who plays, and since when | For everyone who sees the bot (D6-28) |
+| "Give it back", "Take it back", Stop, Restart | "Take it back" and Restart need Manage while somebody plays; Stop needs Control and says whose game it ends (D6-4, D6-27 and D7's list). Each has its audit entry, limit class and rows in the matrix (already in D6's part) |
+| A game begins at the job's safe point | "Waiting for the sale to finish…", with an upper limit, so a stuck sale never holds a game for ever. A payout is never cut |
+| The game's end, as an event with its reason | Left; given back; taken back or stopped, and by whom; the connection stalled; the bot was kicked, with the server's text and what the bot does next as `transition()` decides it (joins again, waits for somebody, refused); the right was lowered or taken; the person was disabled; the fleet's server or the agent restarted; the app closed |
+| The hand-back's result, one answer with the end | Where the bot is against its job's spot: on it, so many blocks away (height counts), in another world, or the job has no spot; whether the job's item is where the job needs it; and whether the job goes on. Nothing about the place for somebody who lost Manage meanwhile |
+| "Use where it stands now" | Takes the place at the press and makes it the job's spot; the old spot is kept for 2 minutes for "Undo". Not offered after a death or in another world. The spot is Control's to change (D3-11) |
+| A payout that falls due during a game | Held until the game's end; then paid if the bot is in its world, and held while it's in another: "A payout is waiting" |
+| What changed while somebody else played | The balance and the items at a game's start and end, for Manage |
+| The chat of a time somebody played | Each line knows that it was sent or read during a game. Below Manage that time is one line with who played, from when to when |
+| What's locked meanwhile | Quick actions, moving items and chat from the app are refused while somebody plays, each with that reason |
+| "Your Minecraft joined as …", "That wasn't me" | The name the game gave at its login, and an action that ends that game |
+| A death | The agent respawns the bot once the person has left the game at the death screen |
+| The fleet's server is away | The agent gives the bot back by a rule of its own and keeps the result until the server is back |
+| A bot that waits for a free place; no Minecraft: Java Edition on this PC | The reason, told at the button |
+
+### In the app alone
+- Which picture is large; "Fill the window"; the notice about a game, which keeps one height while a game is on its way, is played and is ended by somebody else.
+- A button that changed under the finger takes no press for 0.7 seconds, so a press meant for "Give it back" never starts a new game.
+- Asking before the app's window closes while the person plays. Task Manager or a crash asks nothing.
+
+## D8: Bedrock accounts
+Decided from 2026-12-30 to 2027-01-01 (D8-1 to D8-9): option C, "What works here". The build track's plan is [ADR-0067](../adr/0067-bedrock-accounts-through-a-translator.md); this is what the screens need from it. The options and what building them showed are in [D8](D8-bedrock.md). **Two things come first, for later** (D8-9, the user's words):
+
+- **"What a job needs (anvil, sign, a window with buttons) is found in the script itself where possible, otherwise \"not known\"."** Nobody declares it by hand.
+- **"A preset in the repository says only whether Bedrock players can join. When it was last tried stays in the own fleet's data."**
+
+### What "What works here" is made of (D8-7 to D8-9)
+| Line | Needs | Today |
+|---|---|---|
+| Whether the bot can join | From the preset: whether Bedrock players can join, with the address they join at where it differs. From the translator: its list of servers that ban, which refuses before any join. From the join itself: that the server runs a newer Bedrock version than afkfleet speaks | **New** in a preset. The list and the version: ADR-0067 |
+| "Tried" or "not tried" | The fleet's own record: when a Bedrock bot of this fleet last joined this server. Never a fact of the preset | **New,** in the fleet's data |
+| A job: works, doesn't, or "not known" | Read from the job's script where that can be told: whether it opens an anvil, a sign or a window that isn't a chest. "Doesn't" names the window. Whatever can't be told is "not known" | **New.** The script's check would have to report it |
+| What does the same | For a job that doesn't work, another job of the same preset that gets there without that window | **New,** and optional: without it the line says only why |
+| A full inventory sells slower | Nothing: one fixed sentence | |
+| Whether the sell menu keeps its items (D8-4) | A live fact with three states, "not known yet" until the first sale or the plugin's answer | **New** |
+| The owner on this account; playing and the live view | Nothing: fixed sentences (T-9) | |
+
+### Linking
+| What | Needs | Today |
+|---|---|---|
+| The edition is chosen on two cards | Choosing the edition when an account is linked | The contract's "An account's edition": built for reading; choosing comes with part E1 |
+| The early version, for admins alone (D8-8) | Whether this person may link a Bedrock account at all. A Member's "Add a bot" then has no Bedrock card | **New** as a fact the app reads |
+| Linking's ends for Bedrock | Each told apart: the account has no Xbox profile; the sign-in for Bedrock was refused; and today's ends | **New** |
+| The second edition of one Microsoft account (D8-1) | That two of a person's accounts are the same Microsoft account, told to their owner alone, so linking can say its one sentence | **New** |
+| The warning before the second bot starts | That the other bot of the same Microsoft account is online on the same server. The app works it out from the line above and the bots it has | App only |
+| The limit (D6-23) | One limit for both editions; each account counts | D6's part |
+
+### A Bedrock bot, in the same screens as a Java bot
+| What | Needs | Today |
+|---|---|---|
+| "Java" or "Bedrock" beside every bot's name (D4-7) | The account's edition | **Contract** (`edition`), with a fallback for a value the app doesn't know |
+| The name | Up to 32 characters, with spaces and a `#` | **Contract** |
+| The head (D8-3) | None is fetched for a Bedrock account; the app draws one | App only |
+| Why it doesn't start, or stopped | Each told apart: no machine with a translator (the contract's `unplaced` with `no_translator`); the server is on the translator's list; a newer Bedrock version; an address that isn't allowed; a kick in words afkfleet doesn't know, with those words; "already logged in"; its machine's translator restarted | The first: **Contract.** The rest: ADR-0067's parts F and G |
+| A kick's words | Cleaned and bounded as every text from a server. The app shows 140 characters and the rest on a press, always as the server's, never in the app's own look. After such a kick the bot never starts again by itself | ADR-0067, part F |
+| A job's end "it waited for a window a Bedrock bot can't open" | That end told apart from any other wait that ran out, if the engine can | **New** |
+
+### For admins
+- **A machine's page** says whether it can run Bedrock bots, what that costs in memory, and where the guide for setting it up is (D8-8): the agent's hello, the translator's state (running, restarting, how many bots it carries), and a link into the runbook.
+- **A Member is never shown a machine's name.**
+
+### Still waiting for the build track's answers
+- Whether the sign-in can tell that an account doesn't own Bedrock Edition. Until then the app never says that an account owns it.
+- Whether the name a server shows for the bot can be read (D8-5).
+- Whether dropping items and riding minecarts work on a Bedrock bot.

@@ -1,9 +1,9 @@
 # D8: Bedrock accounts
 
-- **Status:** draft, 2026-12-31. D8-1 to D8-6 are decided. Options A and C are built by the design track itself (T-10); the user tries both with one task, and then answers the questions below, all at once.
+- **Status:** decided, 2027-01-01 (D8-1 to D8-9): option C, "What works here". **Its look isn't approved yet:** the user judges it once it's built into the app's own screens, with Java and Bedrock bots in one fleet (D8-7, T-11).
 - **Date:** 2026-12-29
 - **Builds on:** T-7, T-8 and T-9 (Bedrock is in the big release; its first version has no anvils, no signs and no windows with buttons, and no playing and no live view), the build track's plan [ADR-0067](../adr/0067-bedrock-accounts-through-a-translator.md), [D1](D1-structure.md) ("Add a bot", a bot's picture: D1-5), [D6](D6-setup.md) (linking an account at Microsoft, the account's sentence, a Member's limit: D6-21, D6-23, D6-29), [D9](D9-presets.md) (a preset holds a server's address and its texts), [D3](D3-modes.md) (jobs), [D4](D4-bot-page.md) (the edition stands on every bot: D4-7), [D5](D5-chat.md) and [D7](D7-view-and-takeover.md) (what chat, the view and playing lose on a Bedrock bot), and the build track's spike [S7](../spikes/S7.md).
-- **Prototype:** `prototypes/`, "D8 · Bedrock accounts", to be built.
+- **Prototype:** `prototypes/`, "D8 · Bedrock accounts": option C inside the decided screens. Option A is taken out.
 
 ## The problem
 The wish is that a Bedrock account is added and used like any Java account: the same page, jobs and presets. Mostly that holds, because to the app a Bedrock bot is the same bot behind a translator. **But it differs in ways a person has to know before they're bitten,** and nearly none of them is visible on a bot that works:
@@ -165,8 +165,22 @@ Told to the user before they choose.
 ### Not built
 The machine's page for an admin; the list of servers the host's owner entered, for the early version; changing a bot's job afterwards; and the app's real screens around it (the rail, the bot's page with its rooms).
 
-## Open questions for the user
-All at once, after both options were tried, each with the design track's recommendation.
+## The decision
+On 2027-01-01, after the user had tried A and C. The words are in [decisions.md](decisions.md).
+
+- **D8-7. Option C,** and A is deleted: "I couldn't judge its look, because it isn't the redesign. Build C into the real redesign, with Java and Bedrock bots side by side. I'll look at it once there."
+- **D8-8. The recommendation on questions 2 to 9** below, each as written.
+- **D8-9. Where the list gets its knowledge:**
+  - "What a job needs (anvil, sign, a window with buttons) is found in the script itself where possible, otherwise \"not known\"."
+  - "A preset in the repository says only whether Bedrock players can join. When it was last tried stays in the own fleet's data."
+
+**What D8-9 changes in C as it was built:**
+- **A job has three states for a Bedrock bot:** it works, it doesn't (with the window it needs), or "not known". Only "doesn't" dims it. "Not known" can be chosen and says that nobody can tell before it runs.
+- **"Tried with a Bedrock bot on …" is the fleet's own record,** and says so: "A Bedrock bot of this fleet last joined on 2026-12-29." A server no bot of the fleet has joined is "not tried in this fleet", whatever its preset says.
+- **A preset says one thing about Bedrock:** whether Bedrock players can join.
+
+## The questions, as they were asked
+All at once, after both options were tried, each with the design track's recommendation. The user took each recommendation.
 
 1. **Which option.** Recommended: **C.** Nobody has to remember a page: each limit stands where it bites, and the list is about this bot alone. It costs the build track the two things named above; without them C can only say what's true of every Bedrock bot.
 2. **A job a Bedrock bot can't do:** dimmed with why, and what helps (recommended); or shown like every job; or not shown.
@@ -181,7 +195,7 @@ All at once, after both options were tried, each with the design track's recomme
 Settled without asking: the limit of 10 accounts is one for both editions, since D8-1 says each bot counts; a job that drops items or rides a minecart waits for the build track's measuring.
 
 ## What the build track would have to deliver
-A first list, to be made exact after the reviews and written into [needs.md](needs.md) once the questions are answered.
+The list as it stood before the decision. What option C needs is in [needs.md](needs.md), "D8: Bedrock accounts"; where the two differ, that file counts. There a preset carries no date and no list of a job's windows (D8-9).
 
 - **An account's edition.** The name a server shows for the bot only once the build track has measured that it can be read (D8-5).
 - **Answers the design still waits for:** whether the sign-in can tell that an account doesn't own Bedrock Edition (the user's own check after the plan's part D), and whether the name a server shows for the bot can be read (the rig).
@@ -195,7 +209,7 @@ A first list, to be made exact after the reviews and written into [needs.md](nee
 - **"Stop the bot first" as a fact, not a guess:** that this account can't be joined beside the bot.
 
 ## How this will be tested
-Acceptance criteria follow the user's choice. The same for both options:
+**Acceptance criteria**
 
 1. The edition is chosen when an account is linked, and stands on every bot as "Java" or "Bedrock".
 2. The user's sentence at the code is there whole, and for a Bedrock account "A Bedrock account is only for servers that allow bots." Nothing in the app says that a bot is hidden, or that it isn't.
@@ -207,5 +221,15 @@ Acceptance criteria follow the user's choice. The same for both options:
 8. Whether a menu keeps its items stands at the sell job alone, as "not known yet", "yes" or "no".
 9. A Java account's way through "Add a bot" has the word "Bedrock" on the one card and nowhere else.
 10. No machine's name is shown to a Member.
+11. Java and Bedrock bots stand in the same column, on the same overview and on the same page with the same rooms. Until a limit bites, only the word beside the name and the drawn head tell them apart.
+12. "Add a bot" has no page about what a Bedrock bot can't do.
+13. Where a server is chosen, one a Bedrock bot can't join is dimmed and says which of three reasons it is: no way in for Bedrock players, on the list of servers that ban, or a newer Bedrock version. A server no Bedrock bot of this fleet has joined can be chosen and says "not tried".
+14. Where a job is chosen, one that's known not to work is dimmed, names the window it needs, and names a job that does the same where one is known. A job that's "not known" can be chosen and says so.
+15. Before the bot is added, "What works here" lists what's known for exactly this account, server and job. The same list opens from the word "Bedrock" on the bot's page, and changes when the server or the job does.
+16. The list never says "safe", "guaranteed" or "always". A line about trying names this fleet and a date, never the preset.
+17. A running job that meets a window a Bedrock bot can't open stops after its wait and says so.
+18. That a full inventory sells slower is said once, in the list.
+19. While Bedrock is for admins alone, a Member's "Add a bot" has no Bedrock card.
+20. An admin's page of a machine says whether it can run Bedrock bots, what that costs in memory, and where the guide is.
 
 **The task a friend must manage without help:** "Your friend plays Bedrock. Add their account as a bot on HugoSMP and let it sell sweet berries. Then find out: can it also put items into the auction house, and what must your friend do before they play on that account themselves?"

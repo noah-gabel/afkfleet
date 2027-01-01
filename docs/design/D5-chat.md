@@ -1,6 +1,6 @@
 # D5: chat, its classes and their styles
 
-- **Status:** decided, 2026-12-31; the user can still object to what the design track settled itself (the list near the end). Earlier: decided in its main lines, 2026-12-30. Three options were built and seen by two reviewers. **The architecture review broke the draft's guard against forged lines,** so a second round rebuilt them with another rule and added a fourth option, and two more reviewers saw that. **The user chose option B (D5-10) and said what the chat does in it (D5-1 to D5-17).** The third round built that once, by the design track itself (T-10).
+- **Status:** decided and done, 2027-01-01 (D5-18): the user tried the mended build and called it "perfect the way it is". Earlier: decided in its main lines, 2026-12-30. Three options were built and seen by two reviewers. **The architecture review broke the draft's guard against forged lines,** so a second round rebuilt them with another rule and added a fourth option, and two more reviewers saw that. **The user chose option B (D5-10) and said what the chat does in it (D5-1 to D5-17).** The third round built that once, by the design track itself (T-10).
 - **Date:** 2026-12-29
 - **Builds on:** [D1](D1-structure.md) ("Servers" is two screens by role; Admin), [D2](D2-look-and-motion.md) (look 2, motion 2, "Pause updates", the moment "a line is added"), [D3](D3-modes.md) (lines of one kind in a row are grouped; "What it sent and read"), [D9](D9-presets.md) (a preset holds the chat classes; shipped, corrected by an admin, or a person's own), [D4](D4-bot-page.md) (the chat is a room of the bot's page), the build track's spikes [S2](../spikes/S2.md) and [S7](../spikes/S7.md) (what a Bedrock bot's chat looks like).
 - **Prototype:** `prototypes/`, "D5 · Chat": the one decided chat. The build with options A, B, C and D is kept as a file of its own, outside git.
@@ -390,7 +390,7 @@ Built on 2026-12-31 by the design track itself, without a coder or reviewers (T-
 `pnpm typecheck`, `npx biome ci prototypes`, `pnpm mine` and `pnpm single` ("Nothing of Mojang's in it"), each exit 0. `node scripts/look-d5.mjs` in the user's own file at 800×600 in dark, and in the friends' file at 1100×720 in light: 18 steps, "Nothing failed.", among them that none of nine forged payment lines has a filled chip of payments or stands out. `node scripts/look-all.mjs mine`: every topic opens in both windows. No contrast run, no run by the keys alone and no reviewer (T-10).
 
 ### Settled by the design track's own recommendation
-"For D5's other questions, take your own recommendation and list them for me, so I can object." Each line is the design track's, not the user's, until they've seen it.
+"For D5's other questions, take your own recommendation and list them for me, so I can object." The user tried the build with this list in hand and objected to none of it (D5-18, 2027-01-01), so each line stands as decided.
 
 1. **Many chips at 800×600:** one row, the rest under "More".
 2. **The band in the chat's room:** one row with the balance and the stars; the rest one press away.
@@ -411,7 +411,7 @@ Built on 2026-12-31 by the design track itself, without a coder or reviewers (T-
 - **A paid broadcast that prints a player's text alone:** it would be filled, and D5-17's sentence is true of it, since it does look exactly like the server's message.
 
 ## What the build track would have to deliver
-The architecture review's list, to be made exact in [needs.md](needs.md) once the questions are answered.
+The architecture review's list. What the decided chat needs of it is in [needs.md](needs.md), "D5: the chat"; where the two differ, that file counts.
 
 **fleet-core (pure)**
 - A rule and a class as types, in the presets' format, with caps (the review proposes 8 players' forms as today, 32 rules and 12 classes a server, 64 characters for a loose start and 128 for a whole-line pattern, two `{any}` of 32 characters, a name of 24 and a badge of 10). Meanings from a closed list; names, badges and patterns cleaned as received text is.
