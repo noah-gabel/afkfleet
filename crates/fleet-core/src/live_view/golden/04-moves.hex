@@ -13,14 +13,14 @@ ac 02                                            # 300 entities left out
 00                                               # none gone
 02                                               # 2 entities seen
 a4 13                                            # number 1234
-05                                               # kind: cow
+06                                               # kind: cow
 0a 42 65 73 73 69 65 20 e2 9d a4                 # its name "Bessie ❤"
 39 59                                            # 0.890625 wide, 1.390625 high (in 1/64)
 c0 02 80 40 bf 01                                # at 2.5, 64, -1.5 (in 1/64)
 40 80 fa                                         # body 64, head 128, pitch 250 (in 1/256 of a turn)
 00                                               # nothing in its open place
 0d                                               # number -7
-06                                               # kind: player
+07                                               # kind: player
 00                                               # no name
 26 73                                            # 0.59375 wide, 1.796875 high
 c0 08 80 40 a0 08                                # at 8.5, 64, 8.25 (in 1/64)
