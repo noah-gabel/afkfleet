@@ -170,8 +170,8 @@ final class Clicks {
         for (final Move move : moves) {
             final BedrockItem source = move.from().item();
             final int before = move.to().item().isEmpty() ? 0 : move.to().item().amount();
-            move.to().container().setItem(move.to().slot(), with(source, before + move.count(), session.request));
-            move.from().container().setItem(move.from().slot(), with(source, source.amount() - move.count(), session.request));
+            session.undo.set(move.to().container(), move.to().slot(), with(source, before + move.count(), session.request));
+            session.undo.set(move.from().container(), move.from().slot(), with(source, source.amount() - move.count(), session.request));
         }
     }
 
@@ -182,8 +182,8 @@ final class Clicks {
         slot(out, other);
         send(session, out, 1, one.name() != ContainerEnumName.CursorContainer);
         final BedrockItem first = one.item();
-        one.container().setItem(one.slot(), with(other.item(), other.item().amount(), session.request));
-        other.container().setItem(other.slot(), with(first, first.amount(), session.request));
+        session.undo.set(one.container(), one.slot(), with(other.item(), other.item().amount(), session.request));
+        session.undo.set(other.container(), other.slot(), with(first, first.amount(), session.request));
         return true;
     }
 
@@ -194,7 +194,7 @@ final class Clicks {
         slot(out, from);
         out.write(Types.BOOLEAN, false); // randomly
         send(session, out, 1, from.name() != ContainerEnumName.CursorContainer);
-        from.container().setItem(from.slot(), with(from.item(), from.item().amount() - count, session.request));
+        session.undo.set(from.container(), from.slot(), with(from.item(), from.item().amount() - count, session.request));
         return true;
     }
 
@@ -220,7 +220,9 @@ final class Clicks {
     }
 
     private static void send(final Session session, final PacketWrapper out, final int clicks, final boolean pastCursor) {
+        final int first = session.answers.sent() + 1;
         session.answers.clicked(clicks, pastCursor);
+        session.undo.goes(session.request, first, session.answers.sent());
         out.write(BedrockTypes.UNSIGNED_VAR_INT, 0); // texts to filter
         out.write(BedrockTypes.INT_LE, -1); // and what they're for
         out.sendToServer(BedrockProtocol.class);
@@ -248,9 +250,8 @@ final class Clicks {
                 answer.read(BedrockTypes.STRING); // its name, and that once more without foul words
                 answer.read(BedrockTypes.OPTIONAL_STRING);
                 answer.read(BedrockTypes.VAR_INT); // how worn it is
-                final BedrockItem item = container == null || slot >= container.size() ? BedrockItem.empty() : container.getItem(slot);
-                if (!item.isEmpty() && item.netId() != null && item.netId() == request) {
-                    container.setItem(slot, with(item, count, number));
+                if (container != null && slot < container.size()) {
+                    session.undo.named(container, slot, request, count, number);
                 }
             }
         }
@@ -261,16 +262,27 @@ final class Clicks {
                 item.tag(), item.canPlace(), item.canBreak(), item.blockingTicks(), item.blockRuntimeId(), netId);
     }
 
-    /** One answer a packet, as one request went out in each. Of a refused one the bot hears no "ok". */
+    /** Geyser's answers to requests. What a refused one has changed here is put back, and the bot hears no "ok". */
     static void answered(final PacketWrapper wrapper) {
         wrapper.cancel();
-        wrapper.read(BedrockTypes.UNSIGNED_VAR_INT); // answers
-        final int result = wrapper.read(Types.BYTE);
         final Session session = Session.of(wrapper.user());
-        final int request = wrapper.read(BedrockTypes.VAR_INT);
-        if (wrapper.read(Types.BOOLEAN)) {
-            named(session, wrapper, request);
+        for (int answers = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT); answers > 0; answers--) {
+            final boolean refused = wrapper.read(Types.BYTE) != 0;
+            final int number = wrapper.read(BedrockTypes.VAR_INT);
+            final Undo.Request request = session.undo.answered(number);
+            if (wrapper.read(Types.BOOLEAN)) {
+                named(session, wrapper, number);
+            }
+            if (refused) {
+                // One that isn't known any more: then any act may be the one.
+                session.refuse(request == null ? session.answers.sent() : request.last);
+            }
+            if (refused && request != null) {
+                session.undo.back(request);
+            }
+            if (request != null) {
+                session.answers.taken(request, refused);
+            }
         }
-        session.answers.taken(result != 0);
     }
 }

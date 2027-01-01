@@ -30,10 +30,12 @@ import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.ServerboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.enums.Dimension;
+import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerEnumName;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerType;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.GameType;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ItemVersion;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.PlayerActionAction;
+import net.raphimc.viabedrock.protocol.model.BedrockItem;
 import net.raphimc.viabedrock.protocol.model.FullContainerName;
 import net.raphimc.viabedrock.protocol.model.ItemEntry;
 import net.raphimc.viabedrock.protocol.model.PlayerAbilities;
@@ -218,6 +220,24 @@ final class Play {
         this.closes(ContainerType.CONTAINER);
     }
 
+    /** Its yes to a request, with the new number of one stack that the request touched. */
+    void names(final int request, final ContainerEnumName container, final int slot, final int count, final int number) throws Exception {
+        this.from(ClientboundBedrockPackets.ITEM_STACK_RESPONSE, packet -> {
+            BedrockTypes.UNSIGNED_VAR_INT.write(packet, 1);
+            packet.writeByte(0);
+            BedrockTypes.VAR_INT.write(packet, request);
+            packet.writeBoolean(true);
+            BedrockTypes.UNSIGNED_VAR_INT.write(packet, 1);
+            BedrockTypes.FULL_CONTAINER_NAME.write(packet, new FullContainerName(container, null));
+            BedrockTypes.UNSIGNED_VAR_INT.write(packet, 1);
+            packet.writeByte(slot).writeByte(slot).writeByte(count).writeBoolean(true);
+            BedrockTypes.VAR_INT.write(packet, number);
+            Game.string(packet, "");
+            packet.writeBoolean(false);
+            BedrockTypes.VAR_INT.write(packet, 0);
+        });
+    }
+
     /** It closes a window of a kind that isn't open. */
     void closesAnother() throws Exception {
         this.closes(ContainerType.ANVIL);
@@ -379,6 +399,23 @@ final class Play {
         final List<String> told = List.copyOf(this.told);
         this.told.clear();
         return told;
+    }
+
+    /** What the plugin takes the open menu to hold: "0:64#100 30:5#101 cursor:1#102", with each stack's number. */
+    String held() {
+        final Menu menu = this.session.menu();
+        final List<String> held = new ArrayList<>();
+        for (int slot = 0; slot < menu.slots() + Screens.OWN; slot++) {
+            held(held, String.valueOf(slot), Screens.place(this.session.inventory(), menu, slot).item());
+        }
+        held(held, "cursor", menu.cursor.getItem(0));
+        return String.join(" ", held);
+    }
+
+    private static void held(final List<String> held, final String name, final BedrockItem item) {
+        if (!item.isEmpty()) {
+            held.add(name + ":" + item.amount() + "#" + item.netId());
+        }
     }
 
     /** How many of the bot's questions were answered since the last look. */

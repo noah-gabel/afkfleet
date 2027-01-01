@@ -70,10 +70,6 @@ final class Answers {
         private int acts;
     }
 
-    /** A request that Geyser hasn't answered yet: the numbers of its first and its last act. */
-    private record Request(int first, int last) {
-    }
-
     private final Session session;
     /** How many acts went out, and for how many of them the server has answered. */
     private int sent;
@@ -102,8 +98,7 @@ final class Answers {
     /** The acts for which the server has a second to say something by itself. */
     private int silent;
 
-    /** For the statistics alone: Geyser's own word on each request, and how far the server's corrections count. */
-    private final Deque<Request> requests = new ArrayDeque<>();
+    /** For the statistics alone: what Geyser has given its own word on, and how far the server's corrections count. */
     private int handed;
     private int corrected;
     /** The last click went past the cursor (Q, a number key): the menu alone is its answer. */
@@ -201,7 +196,6 @@ final class Answers {
     /** A request with so many clicks goes out. */
     void clicked(final int clicks, final boolean pastCursor) {
         this.pastCursor = pastCursor;
-        this.requests.add(new Request(this.sent + 1, this.sent + clicks));
         this.sent += clicks;
     }
 
@@ -251,18 +245,13 @@ final class Answers {
     // --- What the server says by itself, which counts only where the distance doesn't answer -------
 
     /** Geyser took a request, or refused it: then the server never hears of its clicks. */
-    void taken(final boolean refused) {
-        final Request request = this.requests.poll();
-        if (request == null) {
-            return;
-        }
-        this.handed = request.last();
+    void taken(final Undo.Request request, final boolean refused) {
+        this.handed = Math.max(this.handed, request.last);
         if (refused) {
-            this.session.refuse(request.last());
             this.echoedCursor = true;
             this.echoedMenu = true;
-            if (this.byItself() && this.corrected() == request.first() - 1) {
-                this.later(request.last());
+            if (this.byItself() && this.corrected() == request.first - 1) {
+                this.later(request.last);
             }
         }
     }

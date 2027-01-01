@@ -53,6 +53,7 @@ final class Session implements StorableObject {
     long shiftCame;
     private boolean busy;
     final Answers answers = new Answers(this);
+    final Undo undo = new Undo();
 
     private Session(final UserConnection user) {
         this.user = user;
