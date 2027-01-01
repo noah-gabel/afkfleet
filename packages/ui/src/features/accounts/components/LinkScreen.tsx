@@ -28,7 +28,7 @@ import type { Edition } from "../../../generated/Edition";
 import { retryRequest, useRetryWait } from "../../../hooks/useRetryWait";
 import { useAlive } from "../../../hooks/useStepGuard";
 import { copyWithToast } from "../../../lib/clipboard";
-import { BEDROCK_SERVERS, EDITION, editionLabel } from "../../../lib/edition";
+import { BEDROCK_NOT_YET, BEDROCK_SERVERS, EDITION, editionLabel } from "../../../lib/edition";
 import { formatClock } from "../../../lib/time";
 import { AuthCard } from "../../auth/components/AuthCard";
 import { useLinkFlowStatus } from "../hooks/useLinkFlowStatus";
@@ -366,7 +366,7 @@ function EditionChoice({
         </label>
       ))}
       <p id={hintId} className="ml-5 text-xs text-muted-foreground">
-        {BEDROCK_SERVERS} {BEDROCK_SAME_PLAYER}
+        {BEDROCK_NOT_YET} {BEDROCK_SERVERS} {BEDROCK_SAME_PLAYER}
       </p>
     </fieldset>
   );

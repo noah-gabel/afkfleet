@@ -21,7 +21,7 @@ import {
   NOBODY_ELSE,
   NOT_FOUND,
   PENDING_NOT_SHARED,
-  PENDING_NOTE,
+  pendingNote,
   reasonText,
   THEN_LINK_AGAIN,
 } from "./texts";
@@ -191,7 +191,7 @@ describe("an account's screen", () => {
   it("notes that a pending link waits for approval", async () => {
     await accountScreen({ account: account(1, { status: "pending" }) });
 
-    expect(screen.getByText(PENDING_NOTE)).toBeDefined();
+    expect(screen.getByText(pendingNote("java"))).toBeDefined();
     expect(screen.queryByRole("link", { name: "Link again" })).toBeNull();
   });
 
@@ -210,7 +210,7 @@ describe("an account's screen", () => {
     await app.user.click(screen.getByRole("button", { name: "Approve" }));
 
     expect(await screen.findByText("AfkBot1 approved.")).toBeDefined();
-    expect(screen.queryByText(PENDING_NOTE)).toBeNull();
+    expect(screen.queryByText(pendingNote("java"))).toBeNull();
   });
 
   it("prompts a manager to link again an account Microsoft no longer accepts", async () => {

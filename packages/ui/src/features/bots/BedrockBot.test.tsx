@@ -11,9 +11,9 @@ import { bot } from "../../test/live";
 import { atBot } from "../../test/signedIn";
 import { refusal } from "../../test/signIn";
 
-/** What only an Admin or the Owner can act on. */
-const SET_UP =
-  "A Bedrock bot needs an agent online with the translator beside it. Turn the translator on, or check that it runs. The runbook says how, under “The translator to Bedrock Edition”.";
+/** What's true of every Bedrock bot until an agent can run one (ADR-0067, part G1). */
+const NOT_YET =
+  "No bot can play on a Bedrock account yet. That comes with a later version of afkfleet. There's nothing to do until then.";
 
 /** A Bedrock bot that should run and waits for `why`. */
 function waiting(why: UnplacedReason) {
@@ -37,28 +37,35 @@ async function botScreen(
 }
 
 describe("a Bedrock bot's page", () => {
-  it.each<[string, MeResponse]>([
-    ["an Admin", LINKS_BEDROCK],
-    ["the Owner", me("owner")],
-  ])("tells %s what to do while no agent has a translator", async (_who, user) => {
-    await botScreen(waiting("no_translator"), user);
+  it.each<[UnplacedReason, string | undefined]>([
+    ["stopped", undefined],
+    ["awaiting_agent", "No agent with room yet"],
+    ["no_translator", "No agent with a Bedrock translator"],
+    ["server_not_listed", "Server not on the host's Bedrock list"],
+  ])("says that no bot can play on it yet, whatever it waits for: %s", async (why, reason) => {
+    for (const user of [LINKS_BEDROCK, me("owner"), me("member")]) {
+      await botScreen(waiting(why), user);
 
-    expect(screen.getByText("No agent with a Bedrock translator")).toBeDefined();
-    expect(screen.getByText(SET_UP)).toBeDefined();
+      expect(screen.getByText(NOT_YET)).toBeDefined();
+      expect(screen.queryAllByText(reason ?? "none")).toHaveLength(reason === undefined ? 0 : 1);
+      cleanup();
+    }
   });
 
-  it("tells a Member the reason alone", async () => {
-    await botScreen(waiting("no_translator"), me("member"));
+  it("says nothing of it for a Java bot, nor for a Bedrock one that an agent runs after all", async () => {
+    for (const shown of [
+      bot(1, { account: account(1), status: { kind: "unplaced", why: "awaiting_agent" } }),
+      bot(1, {
+        account: bedrockAccount(1),
+        desired_state: "running",
+        status: { kind: "reported", state: "online" },
+      }),
+    ]) {
+      await botScreen(shown);
 
-    expect(screen.getByText("No agent with a Bedrock translator")).toBeDefined();
-    expect(screen.queryByText(SET_UP)).toBeNull();
-  });
-
-  it("says nothing of a translator while it waits for something else", async () => {
-    await botScreen(waiting("server_not_listed"));
-
-    expect(screen.getByText("Server not on the host's Bedrock list")).toBeDefined();
-    expect(screen.queryByText(SET_UP)).toBeNull();
+      expect(screen.queryByText(NOT_YET)).toBeNull();
+      cleanup();
+    }
   });
 
   it("shows a server that isn't on the host's list at its field, and keeps what was typed", async () => {

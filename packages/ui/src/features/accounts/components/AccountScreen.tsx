@@ -40,7 +40,7 @@ import {
   leaveQuestion,
   left,
   NOT_FOUND,
-  PENDING_NOTE,
+  pendingNote,
 } from "../texts";
 import { AccessSection } from "./AccessSection";
 import { linkedByName } from "./AccountCard";
@@ -112,7 +112,7 @@ export function AccountScreen({ id }: { id: string }) {
               <p className="text-sm text-muted-foreground">{BEDROCK_SERVERS}</p>
             ) : null}
             {data.status === "pending" && !reviewable ? (
-              <p className="text-sm">{PENDING_NOTE}</p>
+              <p className="text-sm">{pendingNote(data.edition)}</p>
             ) : null}
             {reviewable ? (
               <ReviewActions

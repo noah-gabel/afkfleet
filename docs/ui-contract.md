@@ -136,6 +136,8 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 | `server_not_listed` | The bot's server isn't on the host's list (any more) | "Server not on the host's Bedrock list" |
 | `owner_not_admin` | The account's owner isn't an Admin or the Owner any more | "Its owner isn't an Admin any more" |
 
+- **No agent can run such a bot yet** ([ADR-0067](adr/0067-bedrock-accounts-through-a-translator.md), part G1), so none of these can be helped. Beside them the app says that no bot can play on a Bedrock account yet and that there's nothing to do; at linking and at approving one, too.
+
 ## The textures on this PC
 *Built: app (P18.9, [ADR-0079](adr/0079-the-textures-on-the-persons-pc.md)). Three commands of the app's own; none asks the fleet's server, and none needs a login.*
 

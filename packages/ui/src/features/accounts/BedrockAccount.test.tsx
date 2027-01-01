@@ -127,6 +127,30 @@ describe("a Bedrock account", () => {
     expect(screen.queryByText(sentence)).toBeNull();
   });
 
+  it("waits for its approval without the promise of a bot", async () => {
+    await accountScreen(bedrockAccount(1, { status: "pending" }));
+
+    expect(screen.getByText("Waits for an Admin's or the Owner's approval.")).toBeDefined();
+  });
+
+  it("is approved knowing that no bot can play on it yet", async () => {
+    const waiting = bedrockAccount(1, {
+      status: "pending",
+      owner: { id: BOB_ID, username: "bob" },
+    });
+    const app = await accountScreen(waiting, me("owner"), [], {
+      accountsAwaitingApproval: async () => ({ items: [waiting] }),
+    });
+
+    await app.user.click(await screen.findByRole("button", { name: `Approve ${BEDROCK_NAME}` }));
+
+    expect(
+      screen.getByText(
+        `Approve ${BEDROCK_NAME}, linked by bob? No bot can play on a Bedrock account yet. That comes with a later version of afkfleet.`,
+      ),
+    ).toBeDefined();
+  });
+
   describe("and who has access", () => {
     it("has nobody new to share it with, whoever looks", async () => {
       for (const user of [LINKS_BEDROCK, me("owner"), me("member")]) {

@@ -1034,7 +1034,7 @@ test("Bedrock accounts: beside Java's, one alone, and its bot while no agent can
 
   await nav(page, "Home");
   await page.getByRole("link", { name: `Open ${BEDROCK_NAME}` }).click();
-  await expect(main.getByText(/^A Bedrock bot needs an agent online/)).toBeVisible();
+  await expect(main.getByText(/^No bot can play on a Bedrock account yet/)).toBeVisible();
   await bothThemes(page, "a Bedrock bot without a translator");
   await main.getByRole("button", { name: "Change" }).click();
   await main.getByLabel("Server address").fill("mc.example.com");

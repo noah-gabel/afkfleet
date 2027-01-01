@@ -9,6 +9,7 @@ import type { GrantLevel } from "../../generated/GrantLevel";
 import type { LinkFlowState } from "../../generated/LinkFlowState";
 import type { RefusalReason } from "../../generated/RefusalReason";
 import type { UserRole } from "../../generated/UserRole";
+import { BEDROCK_NOT_YET } from "../../lib/edition";
 
 /** The link screen's warning, in the user's own words (ADR-0018). */
 export const LINK_WARNING =
@@ -254,9 +255,12 @@ export function flowText(
       if (details.again) {
         return `${name} linked again.`;
       }
-      return details.accountStatus === "pending"
-        ? `${name} linked. Waits for an Admin's or the Owner's approval before a bot can use it.`
-        : `${name} linked.`;
+      if (details.accountStatus !== "pending") {
+        return `${name} linked.`;
+      }
+      return details.edition === "bedrock"
+        ? `${name} linked. ${WAITS_FOR_APPROVAL}`
+        : `${name} linked. Waits for an Admin's or the Owner's approval before a bot can use it.`;
     default:
       return `The server reports "${state}".`;
   }
@@ -280,8 +284,9 @@ export function waitingFailed(detail: string): string {
 }
 
 /** The review's questions and toasts. */
-export function approveQuestion(name: string, owner: string): string {
-  return `Approve ${name}, linked by ${owner}? Bots can use it from then on.`;
+export function approveQuestion(name: string, owner: string, edition: Edition): string {
+  const then = edition === "bedrock" ? BEDROCK_NOT_YET : "Bots can use it from then on.";
+  return `Approve ${name}, linked by ${owner}? ${then}`;
 }
 export function refuseQuestion(name: string, owner: string): string {
   return `Refuse ${name}? The link is deleted, and ${owner} can link it again.`;
@@ -294,9 +299,14 @@ export function refused(name: string): string {
 }
 export const NOT_WAITING = "No longer waiting for approval.";
 
-/** The account screen's notes and answers. */
-export const PENDING_NOTE =
-  "Waits for an Admin's or the Owner's approval. No bot can use it until then.";
+const WAITS_FOR_APPROVAL = "Waits for an Admin's or the Owner's approval.";
+
+/** The account screen's notes and answers. No bot is promised to a Bedrock account (ADR-0067, G1). */
+export function pendingNote(edition: Edition): string {
+  return edition === "bedrock"
+    ? WAITS_FOR_APPROVAL
+    : `${WAITS_FOR_APPROVAL} No bot can use it until then.`;
+}
 export const NOT_FOUND = "Account not found or not available to you.";
 /** What asking before deleting says; `gone` for an account the viewer couldn't link again. */
 export function deleteQuestion(name: string, gone: boolean): string {

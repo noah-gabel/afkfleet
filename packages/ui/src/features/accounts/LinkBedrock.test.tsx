@@ -28,6 +28,8 @@ import { LINK_INTRO, LINK_WARNING, START_LIMITED, START_OVER_QUOTA, START_PENDIN
 
 const BEDROCK_INTRO =
   "Get a code, enter it on Microsoft's page, and sign in with the account you play Minecraft Bedrock with.";
+const NOT_YET =
+  "No bot can play on a Bedrock account yet. That comes with a later version of afkfleet.";
 const ONLY_WHERE_ALLOWED = "A Bedrock account is only for servers that allow bots.";
 const SAME_PLAYER =
   "On some servers your Java bot and your Bedrock bot may be the same player, so only one of them can be online there.";
@@ -138,12 +140,12 @@ describe("linking a Bedrock account", () => {
       expect(cacheText(app)).not.toContain(USER_CODE);
     });
 
-    it("says what a Bedrock account is for, and that it may be the Java bot's player", async () => {
+    it("says before the press that no bot can play on one yet, what it's for and who it may be", async () => {
       await linkScreen();
 
       const bedrock = screen.getByRole("radio", { name: "Bedrock" });
       const hint = document.getElementById(bedrock.getAttribute("aria-describedby") ?? "");
-      expect(hint?.textContent).toBe(`${ONLY_WHERE_ALLOWED} ${SAME_PLAYER}`);
+      expect(hint?.textContent).toBe(`${NOT_YET} ${ONLY_WHERE_ALLOWED} ${SAME_PLAYER}`);
     });
 
     it("keeps the edition for a new code, and never starts a Java link in its place", async () => {
@@ -278,6 +280,24 @@ describe("linking a Bedrock account", () => {
     await getBedrockCode(app);
 
     expect(await screen.findByText(`${BEDROCK_NAME} linked.`)).toBeDefined();
+  });
+
+  it("doesn't promise a bot to an account that waits for its approval", async () => {
+    const { app } = await linkScreen({
+      linkStatus: async () => ({
+        ...linked(5, "pending"),
+        name: BEDROCK_NAME,
+        edition: "bedrock",
+      }),
+    });
+
+    await getBedrockCode(app);
+
+    expect(
+      await screen.findByText(
+        `${BEDROCK_NAME} linked. Waits for an Admin's or the Owner's approval.`,
+      ),
+    ).toBeDefined();
   });
 
   describe("again", () => {
