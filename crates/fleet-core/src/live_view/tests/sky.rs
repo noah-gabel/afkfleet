@@ -1,6 +1,8 @@
 //! What has open sky straight above it is told wherever the bot is, for the app's map; and what
 //! lies under it isn't (ADR-0076, F10).
 
+use std::collections::BTreeSet;
+
 use super::super::*;
 use super::hidden::{HALL, all, blocks_told, cow_at, cuboid, dig, ids, in_rock, names};
 use super::world::{
@@ -210,22 +212,11 @@ fn a_sky_that_isnt_looked_at_to_its_end_is_closed() {
     world.walk_to(1.5, 300.0, 1.5);
     // Right above the picture, where it's looked at last.
     dig(&mut world, ((-32, 481, -32), (47, 481, 47)), rock(4));
-    // One in every chunk, which is told as soon as its place is open.
-    for (id, at) in (10..).zip(cuboid((-2, 0, -2), (2, 0, 2))) {
-        let spot = spot(
-            f64::from(at.x) * 16.0 + 8.5,
-            400.0,
-            f64::from(at.z) * 16.0 + 8.5,
-        );
-        let cow = Entity::new(id, kind("cow"), [0.9, 1.4], spot);
-        world.entities.insert(id, cow);
-    }
     let mut rig = Rig::new(world, Radius::Two);
     let mut ticks = 0;
     while !rig.viewer.is_whole() {
         rig.tell();
         assert_eq!(rig.viewer.area().map(|area| area.top()), Some(30));
-        assert_eq!(ids(&rig), [0; 0], "after {ticks} ticks");
         assert!(!lit(&rig, 5, 5).contains(&Block::Air), "{ticks} ticks");
         rig.pass(50);
         ticks += 1;
@@ -237,6 +228,47 @@ fn a_sky_that_isnt_looked_at_to_its_end_is_closed() {
     rig.tell();
     assert_eq!(rig.sees(block(5, 450, 5)), Block::Air);
     assert_eq!(rig.sees(block(9, 450, 9)), HIDDEN);
+}
+
+/// A roof closes far above a picture that's known, and with it so much changes there that all of
+/// it has to be looked at anew. Until that's done nothing is told of what may be under the roof.
+#[test]
+fn a_sky_thats_looked_at_anew_shows_nothing_until_it_is_known() {
+    let mut world = World::of_air(2);
+    world.dimension = Dimension::new(kind("test:highest"), 0, 126).unwrap();
+    dig(&mut world, ((0, 299, 0), (2, 302, 2)), rock(1));
+    dig(&mut world, ((1, 300, 1), (1, 301, 1)), Block::Air);
+    world.walk_to(1.5, 300.0, 1.5);
+    let chunks = || cuboid((-2, 0, -2), (2, 0, 2)).map(|at| (at.x * 16, at.z * 16));
+    let cow_in = |(x, z): (i32, i32), y| {
+        let spot = spot(f64::from(x) + 8.5, y, f64::from(z) + 8.5);
+        let id = x / 16 * 10 + z / 16 + 100;
+        (id, Entity::new(id, kind("cow"), [0.9, 1.4], spot))
+    };
+    world.entities.extend(chunks().map(|at| cow_in(at, 400.0)));
+    let mut rig = Rig::told(world, Radius::Two);
+    rig.pass(10_000);
+    assert_eq!(ids(&rig).len(), 25);
+
+    // The roof is the first thing that changes, and not among what was marked last.
+    cuboid((-32, 481, -32), (47, 481, 47)).for_each(|at| rig.change(at, rock(4)));
+    for at in cuboid((-32, 482, -32), (47, 486, 47)) {
+        rig.encoder.mark_block(at);
+    }
+    rig.encoder.settle();
+    rig.world
+        .entities
+        .extend(chunks().map(|at| cow_in(at, 420.0)));
+    for tick in 0..60 {
+        rig.tell();
+        let heights: BTreeSet<_> = rig.viewer.entities().map(|cow| cow.spot().at[1]).collect();
+        assert_eq!(heights, BTreeSet::from([400 * 64]), "{tick}");
+        rig.pass(50);
+    }
+
+    rig.tell_all();
+    assert_eq!(ids(&rig), [0; 0]);
+    assert_eq!(rig.sees(block(8, 420, 8)), HIDDEN);
 }
 
 /// So much changes at once that there's no time to look at all of it: light ends at the first
