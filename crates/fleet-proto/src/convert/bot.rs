@@ -4,7 +4,7 @@ use core::num::NonZeroU32;
 
 use fleet_core::bot::{
     BotAccount, BotNotification, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason,
-    Hangs, PauseReason, StickyState, UnreadKicks,
+    Hangs, PauseReason, Restarts, StickyState, UnreadKicks,
 };
 use fleet_core::chat::{ChatFormats, ChatRate, ChatRateError};
 use fleet_core::disconnect::{ConflictKind, ConflictTexts, PermanentKind};
@@ -274,24 +274,28 @@ impl TryFrom<wire::BotState> for BotState {
                 attempt: attempt_from_wire("BotState.AwaitingSession.attempt", awaiting.attempt)?,
                 fresh: awaiting.fresh,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs: Hangs::NONE,
             },
             State::Connecting(connecting) => Self::Connecting {
                 attempt: attempt_from_wire("BotState.Connecting.attempt", connecting.attempt)?,
                 auth_retried: connecting.auth_retried,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs: Hangs::NONE,
             },
             State::Online(online) => Self::Online {
                 since: time_from_wire("BotState.Online.since_unix_ms", online.since_unix_ms)?,
                 attempt: attempt_from_wire("BotState.Online.attempt", online.attempt)?,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs: Hangs::NONE,
             },
             State::Backoff(backoff) => Self::Backoff {
                 attempt: attempt_from_wire("BotState.Backoff.attempt", backoff.attempt)?,
                 fresh: backoff.fresh,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs: Hangs::NONE,
             },
             State::Paused(reason) => Self::Paused {

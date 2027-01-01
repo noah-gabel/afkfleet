@@ -14,7 +14,8 @@ use chrono::DateTime;
 use fleet_core::audit::AuditAction;
 use fleet_core::authz::Role;
 use fleet_core::bot::{
-    BotAccount, BotSnapshot, BotState, DesiredRunState, Hangs, ShownState, UnplacedWhy, UnreadKicks,
+    BotAccount, BotSnapshot, BotState, DesiredRunState, Hangs, Restarts, ShownState, UnplacedWhy,
+    UnreadKicks,
 };
 use fleet_core::id::BotId;
 use fleet_core::mc::GrantedSession;
@@ -51,6 +52,7 @@ fn online(bot: BotId) -> BotSnapshot {
         since: DateTime::from_timestamp_millis(1_790_000_000_000).unwrap(),
         attempt: NonZeroU32::MIN,
         unread_kicks: UnreadKicks::NONE,
+        restarts: Restarts::NONE,
         hangs: Hangs::NONE,
     };
     snapshot(bot, state)

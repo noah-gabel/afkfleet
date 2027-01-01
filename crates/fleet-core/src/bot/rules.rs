@@ -4,7 +4,7 @@
 use core::time::Duration;
 
 use crate::account::Edition;
-use crate::disconnect::ConflictTexts;
+use crate::disconnect::{ConflictTexts, DisconnectClass, DisconnectReason};
 use crate::resilience::RetryPolicy;
 
 /// The rules [`transition`](super::transition) applies to one bot (ADR-0013).
@@ -60,10 +60,56 @@ impl BotRules {
         &self.conflict_texts
     }
 
+    /// What `reason` means for the bot.
+    ///
+    /// A Java bot's rules are [`ConflictTexts::classify`]'s, unchanged. For a
+    /// Bedrock bot (ADR-0082; the user's decisions in ADR-0067, part F):
+    /// - what stops or pauses a Java bot, and a session that hung, mean the
+    ///   same;
+    /// - any other kick stops it at the first, one that couldn't be read too:
+    ///   the server said no, and asking again isn't the bot's to decide;
+    /// - a server that sent it to another address stops it as well, and nothing
+    ///   follows the address;
+    /// - only a server that shuts down gets it back ([`Restarts`]);
+    /// - what nobody at the server decided is retried as ever: a lost
+    ///   connection, and a login that never got as far as the server.
+    ///
+    /// [`Restarts`]: super::Restarts
+    #[must_use]
+    pub fn classify(&self, reason: &DisconnectReason) -> DisconnectClass {
+        let class = self.conflict_texts.classify(reason);
+        match self.edition {
+            Edition::Java => class,
+            Edition::Bedrock => bedrock_class(reason, class),
+        }
+    }
+
     /// Takes on the conflict texts of the bot's new spec. Nothing else of the
     /// rules can change while the bot exists.
     pub fn set_conflict_texts(&mut self, conflict_texts: &ConflictTexts) {
         self.conflict_texts.clone_from(conflict_texts);
+    }
+}
+
+/// What `reason` means for a Bedrock bot, when it's `class` to a Java one.
+fn bedrock_class(reason: &DisconnectReason, class: DisconnectClass) -> DisconnectClass {
+    // Every reason is named here, so a new one has to be placed.
+    match reason {
+        DisconnectReason::Kicked(kick) => match class {
+            DisconnectClass::Permanent { .. } | DisconnectClass::Conflict { .. } => class,
+            _ if kick.is_a_shutdown() => DisconnectClass::Restarting,
+            _ => DisconnectClass::Kicked,
+        },
+        DisconnectReason::KickUnread | DisconnectReason::Transferred(_) => DisconnectClass::Kicked,
+        DisconnectReason::ConnectionClosed
+        | DisconnectReason::ConnectFailed { .. }
+        | DisconnectReason::AuthRejected
+        | DisconnectReason::AccountRestricted { .. }
+        | DisconnectReason::SessionServerFailed { .. }
+        | DisconnectReason::SessionCrashed
+        | DisconnectReason::WatchdogTimeout
+        | DisconnectReason::LivenessTimeout
+        | DisconnectReason::RespawnFailed => class,
     }
 }
 
@@ -75,6 +121,10 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::disconnect::{
+        AccountRestriction, ConflictKind, ConnectFailure, PermanentKind, SessionServerFailure,
+        Transfer,
+    };
 
     const fn secs(secs: u64) -> Duration {
         Duration::from_secs(secs)
@@ -118,7 +168,175 @@ mod tests {
         assert_eq!(rules.edition(), Edition::Bedrock);
     }
 
+    /// A text this bot's owner listed as somebody else's login.
+    const LISTED: &str = "Somebody else is here";
+
+    fn kick(key: &str) -> DisconnectReason {
+        DisconnectReason::kicked(Some(key), "bye")
+    }
+
+    const fn permanent(kind: PermanentKind) -> DisconnectClass {
+        DisconnectClass::Permanent { kind }
+    }
+
+    const DUPLICATE_LOGIN: DisconnectClass = DisconnectClass::Conflict {
+        kind: ConflictKind::DuplicateLogin,
+    };
+
+    /// What each reason means to a bot of either edition. The first column is
+    /// what it has always meant.
+    #[rstest]
+    #[case::banned(
+        kick("multiplayer.disconnect.banned"),
+        permanent(PermanentKind::Banned),
+        permanent(PermanentKind::Banned)
+    )]
+    #[case::not_whitelisted(
+        kick("multiplayer.disconnect.not_whitelisted"),
+        permanent(PermanentKind::NotWhitelisted),
+        permanent(PermanentKind::NotWhitelisted)
+    )]
+    #[case::wrong_version(
+        kick("multiplayer.disconnect.incompatible"),
+        permanent(PermanentKind::WrongVersion),
+        permanent(PermanentKind::WrongVersion)
+    )]
+    #[case::duplicate_login(
+        kick("multiplayer.disconnect.duplicate_login"),
+        DUPLICATE_LOGIN,
+        DUPLICATE_LOGIN
+    )]
+    #[case::a_listed_text(
+        DisconnectReason::kicked(None, LISTED),
+        DUPLICATE_LOGIN,
+        DUPLICATE_LOGIN
+    )]
+    #[case::server_shutdown(
+        kick("multiplayer.disconnect.server_shutdown"),
+        DisconnectClass::Transient,
+        DisconnectClass::Restarting
+    )]
+    #[case::not_authenticated(
+        kick("multiplayer.disconnect.unverified_username"),
+        DisconnectClass::AuthInvalid,
+        DisconnectClass::Kicked
+    )]
+    #[case::server_full(
+        kick("multiplayer.disconnect.server_full"),
+        DisconnectClass::Transient,
+        DisconnectClass::Kicked
+    )]
+    #[case::idling(
+        kick("multiplayer.disconnect.idling"),
+        DisconnectClass::Transient,
+        DisconnectClass::Kicked
+    )]
+    #[case::an_unknown_key(
+        kick("multiplayer.disconnect.something_new"),
+        DisconnectClass::Transient,
+        DisconnectClass::Kicked
+    )]
+    #[case::a_plain_text(
+        DisconnectReason::kicked(None, "Server closed"),
+        DisconnectClass::Transient,
+        DisconnectClass::Kicked
+    )]
+    #[case::no_text(
+        DisconnectReason::kicked(None, ""),
+        DisconnectClass::Transient,
+        DisconnectClass::Kicked
+    )]
+    #[case::kick_unread(
+        DisconnectReason::KickUnread,
+        DisconnectClass::KickUnread,
+        DisconnectClass::Kicked
+    )]
+    #[case::transferred(
+        DisconnectReason::Transferred(Transfer::read("mc.example.com", "19132")),
+        DisconnectClass::Transient,
+        DisconnectClass::Kicked
+    )]
+    #[case::auth_rejected(
+        DisconnectReason::AuthRejected,
+        DisconnectClass::AuthInvalid,
+        DisconnectClass::AuthInvalid
+    )]
+    #[case::account_banned(
+        DisconnectReason::AccountRestricted { restriction: AccountRestriction::Banned },
+        permanent(PermanentKind::AccountBanned),
+        permanent(PermanentKind::AccountBanned)
+    )]
+    #[case::session_server_failed(
+        DisconnectReason::SessionServerFailed { failure: SessionServerFailure::Unreachable },
+        DisconnectClass::Transient,
+        DisconnectClass::Transient
+    )]
+    #[case::connection_closed(
+        DisconnectReason::ConnectionClosed,
+        DisconnectClass::Transient,
+        DisconnectClass::Transient
+    )]
+    #[case::refused(
+        DisconnectReason::ConnectFailed { failure: ConnectFailure::Refused },
+        DisconnectClass::Transient,
+        DisconnectClass::Transient
+    )]
+    #[case::session_crashed(
+        DisconnectReason::SessionCrashed,
+        DisconnectClass::Transient,
+        DisconnectClass::Transient
+    )]
+    #[case::liveness_timeout(
+        DisconnectReason::LivenessTimeout,
+        DisconnectClass::Transient,
+        DisconnectClass::Transient
+    )]
+    #[case::respawn_failed(
+        DisconnectReason::RespawnFailed,
+        DisconnectClass::Transient,
+        DisconnectClass::Transient
+    )]
+    #[case::watchdog_timeout(
+        DisconnectReason::WatchdogTimeout,
+        DisconnectClass::Hung,
+        DisconnectClass::Hung
+    )]
+    fn a_reason_means_to_each_edition(
+        #[case] reason: DisconnectReason,
+        #[case] java: DisconnectClass,
+        #[case] bedrock: DisconnectClass,
+    ) {
+        let texts = ConflictTexts::try_new(&[LISTED]).unwrap();
+        let rules = |edition| BotRules::new(edition, policy(5, 300), texts.clone());
+
+        assert_eq!(rules(Edition::Java).classify(&reason), java);
+        assert_eq!(rules(Edition::Bedrock).classify(&reason), bedrock);
+    }
+
     proptest! {
+        /// Whatever a server writes, a Java bot's rules are the ones it always
+        /// had, and a Bedrock bot is never sent back by a kick but for a
+        /// shutdown.
+        #[test]
+        fn a_kick_means_what_it_did_to_a_java_bot_and_never_a_retry_to_a_bedrock_one(
+            key in proptest::option::of("(multiplayer\\.disconnect\\.)?[a-z_]{0,20}"),
+            message in any::<String>(),
+        ) {
+            let reason = DisconnectReason::kicked(key.as_deref(), &message);
+
+            let java = rules(Edition::Java, policy(5, 300)).classify(&reason);
+            let bedrock = rules(Edition::Bedrock, policy(5, 300)).classify(&reason);
+
+            prop_assert_eq!(java, reason.classify());
+            prop_assert!(matches!(
+                bedrock,
+                DisconnectClass::Kicked
+                    | DisconnectClass::Restarting
+                    | DisconnectClass::Permanent { .. }
+                    | DisconnectClass::Conflict { .. }
+            ), "{bedrock:?}");
+        }
+
         /// Whatever a config sets, and however often the bot has tried.
         #[test]
         fn no_wait_of_a_bedrock_bot_is_shorter(

@@ -14,6 +14,10 @@
 //! bot's [`ConflictTexts`] list those texts, and [`ConflictTexts::classify`]
 //! applies them on top of [`DisconnectReason::classify`] (ADR-0013).
 //!
+//! Those two are a Java bot's rules. What a reason means for one bot, of
+//! either edition, is [`BotRules::classify`](crate::bot::BotRules::classify)'s
+//! to say.
+//!
 //! A Bedrock server can send a player on to another address. That ends the
 //! session too, as a [`Transfer`]: nothing here follows it (ADR-0082).
 
@@ -73,6 +77,13 @@ impl Kick {
     #[must_use]
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    /// Whether the server said it's shutting down.
+    pub(crate) fn is_a_shutdown(&self) -> bool {
+        self.key
+            .as_ref()
+            .is_some_and(|key| key.as_str() == "multiplayer.disconnect.server_shutdown")
     }
 }
 
@@ -246,6 +257,13 @@ pub enum DisconnectClass {
     /// logged in to the account. Worth a few retries, each after a long wait
     /// ([`UnreadKicks`](crate::bot::UnreadKicks), ADR-0062).
     KickUnread,
+    /// The server put a Bedrock bot off, and only a person starts it again
+    /// (ADR-0082). No end of a Java bot's session is one.
+    Kicked,
+    /// A Bedrock bot's server is shutting down: worth a few tries, each after
+    /// a long wait ([`Restarts`](crate::bot::Restarts), ADR-0082). No end of a
+    /// Java bot's session is one.
+    Restarting,
 }
 
 /// Why a disconnect is permanent.

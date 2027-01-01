@@ -278,7 +278,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::bot::{Hangs, UnreadKicks};
+    use crate::bot::{Hangs, Restarts, UnreadKicks};
 
     const DUPLICATE_LOGIN: PauseReason = PauseReason::Conflict {
         kind: ConflictKind::DuplicateLogin,
@@ -427,19 +427,19 @@ mod tests {
     #[rstest]
     #[case::stopped(BotState::Stopped, LastState::Stopped)]
     #[case::awaiting_session(
-        BotState::AwaitingSession { attempt: n(3), fresh: true, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
+        BotState::AwaitingSession { attempt: n(3), fresh: true, unread_kicks: UnreadKicks::NONE, restarts: Restarts::NONE, hangs: Hangs::NONE },
         LastState::AwaitingSession
     )]
     #[case::connecting(
-        BotState::Connecting { attempt: n(2), auth_retried: true, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
+        BotState::Connecting { attempt: n(2), auth_retried: true, unread_kicks: UnreadKicks::NONE, restarts: Restarts::NONE, hangs: Hangs::NONE },
         LastState::Connecting
     )]
     #[case::online(
-        BotState::Online { since: DateTime::UNIX_EPOCH, attempt: n(1), unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
+        BotState::Online { since: DateTime::UNIX_EPOCH, attempt: n(1), unread_kicks: UnreadKicks::NONE, restarts: Restarts::NONE, hangs: Hangs::NONE },
         LastState::Online
     )]
-    #[case::backoff(BotState::Backoff { attempt: n(4), fresh: false, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE }, LastState::Backoff)]
-    #[case::fresh_backoff(BotState::Backoff { attempt: n(4), fresh: true, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE }, LastState::Backoff)]
+    #[case::backoff(BotState::Backoff { attempt: n(4), fresh: false, unread_kicks: UnreadKicks::NONE, restarts: Restarts::NONE, hangs: Hangs::NONE }, LastState::Backoff)]
+    #[case::fresh_backoff(BotState::Backoff { attempt: n(4), fresh: true, unread_kicks: UnreadKicks::NONE, restarts: Restarts::NONE, hangs: Hangs::NONE }, LastState::Backoff)]
     #[case::paused(BotState::Paused { reason: DUPLICATE_LOGIN }, LastState::Paused(DUPLICATE_LOGIN))]
     #[case::failed(
         BotState::Failed { reason: FailReason::CrashLoop },
@@ -475,6 +475,7 @@ mod tests {
                     attempt,
                     fresh,
                     unread_kicks: UnreadKicks::NONE,
+                    restarts: Restarts::NONE,
                     hangs: Hangs::NONE,
                 }
             }),
@@ -483,6 +484,7 @@ mod tests {
                     attempt,
                     auth_retried,
                     unread_kicks: UnreadKicks::NONE,
+                    restarts: Restarts::NONE,
                     hangs: Hangs::NONE,
                 }
             }),
@@ -491,6 +493,7 @@ mod tests {
                     since: DateTime::from_timestamp_millis(ms).unwrap(),
                     attempt,
                     unread_kicks: UnreadKicks::NONE,
+                    restarts: Restarts::NONE,
                     hangs: Hangs::NONE,
                 }
             }),
@@ -498,6 +501,7 @@ mod tests {
                 attempt,
                 fresh,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs: Hangs::NONE,
             }),
             Just(BotState::Paused {

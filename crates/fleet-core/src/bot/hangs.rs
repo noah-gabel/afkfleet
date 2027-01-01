@@ -8,7 +8,8 @@ use core::time::Duration;
 use chrono::{DateTime, Utc};
 
 use super::{
-    BotNotification, BotState, DesiredRunState, Effect, FailReason, Transition, UnreadKicks,
+    BotNotification, BotState, DesiredRunState, Effect, FailReason, Restarts, Transition,
+    UnreadKicks,
 };
 use crate::time;
 
@@ -180,6 +181,7 @@ impl HangNote {
                 attempt: NonZeroU32::MIN,
                 fresh: false,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs: Hangs::at(note.times()),
             },
             effects: vec![Effect::RequestSession { fresh: false }],
@@ -360,24 +362,28 @@ mod tests {
                 attempt: N1,
                 fresh: false,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs,
             },
             BotState::Connecting {
                 attempt: N1,
                 auth_retried: false,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs,
             },
             BotState::Online {
                 since: at(0),
                 attempt: N1,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs,
             },
             BotState::Backoff {
                 attempt: N1,
                 fresh: false,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs,
             },
         ]

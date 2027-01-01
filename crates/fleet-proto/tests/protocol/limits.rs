@@ -9,8 +9,8 @@ use core::num::{NonZeroU32, NonZeroU64};
 
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{
-    BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason, Hangs, StickyState,
-    UnreadKicks,
+    BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason, Hangs, Restarts,
+    StickyState, UnreadKicks,
 };
 use fleet_core::chat::{
     ChatFormats, ChatMessage, ChatSender, IncomingChat, MAX_CHAT_FORMATS, PlayerChatKind,
@@ -70,6 +70,7 @@ fn largest_snapshot(n: usize) -> BotSnapshot {
             since: earliest(),
             attempt: NonZeroU32::MAX,
             unread_kicks: UnreadKicks::NONE,
+            restarts: Restarts::NONE,
             hangs: Hangs::NONE,
         },
         since: earliest(),

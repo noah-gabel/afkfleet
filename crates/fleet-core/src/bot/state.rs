@@ -4,7 +4,7 @@ use core::num::NonZeroU32;
 
 use chrono::{DateTime, Utc};
 
-use super::{Hangs, UnreadKicks};
+use super::{Hangs, Restarts, UnreadKicks};
 use crate::disconnect::{ConflictKind, PermanentKind};
 
 /// Where a bot is in its lifecycle (Plan.md Appendix E; ADR-0010).
@@ -26,6 +26,8 @@ pub enum BotState {
         fresh: bool,
         /// How many kicks in a row couldn't be read, up to now.
         unread_kicks: UnreadKicks,
+        /// Which try this is to get back to a server that shut down.
+        restarts: Restarts,
         /// When the bot's sessions hung, up to now.
         hangs: Hangs,
     },
@@ -38,6 +40,8 @@ pub enum BotState {
         auth_retried: bool,
         /// How many kicks in a row couldn't be read, up to now.
         unread_kicks: UnreadKicks,
+        /// Which try this is to get back to a server that shut down.
+        restarts: Restarts,
         /// When the bot's sessions hung, up to now.
         hangs: Hangs,
     },
@@ -49,6 +53,8 @@ pub enum BotState {
         attempt: NonZeroU32,
         /// How many kicks in a row couldn't be read, up to now.
         unread_kicks: UnreadKicks,
+        /// Which try this is to get back to a server that shut down.
+        restarts: Restarts,
         /// When the bot's sessions hung, up to now.
         hangs: Hangs,
     },
@@ -62,6 +68,8 @@ pub enum BotState {
         fresh: bool,
         /// How many kicks in a row couldn't be read, up to now.
         unread_kicks: UnreadKicks,
+        /// Which try this is to get back to a server that shut down.
+        restarts: Restarts,
         /// When the bot's sessions hung, up to now.
         hangs: Hangs,
     },
