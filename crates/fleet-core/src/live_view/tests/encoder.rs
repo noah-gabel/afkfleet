@@ -346,17 +346,21 @@ fn a_section_with_many_changes_is_told_whole() {
         for at in &cells[..count] {
             rig.change(*at, state(7));
         }
+        rig.world.read.borrow_mut().clear();
         let told = rig.tell_all();
         let change = told.into_iter().find_map(|message| match message {
             Message::Changes(changes) => Some(changes),
             _ => None,
         });
         assert_eq!(rig.sees(cells[count - 1]), state(7));
-        change.unwrap()
+        (change.unwrap(), rig.world.read.borrow().len())
     };
 
-    let few = changes_after(WHOLE_SECTION - 1);
-    let many = changes_after(WHOLE_SECTION);
+    let (few, read) = changes_after(WHOLE_SECTION - 1);
+    assert_eq!(read, 0);
+    // Once to see what's open now, and once to tell it.
+    let (many, read) = changes_after(WHOLE_SECTION);
+    assert_eq!(read, 2);
 
     let kept = WHOLE_SECTION - 1;
     assert!(matches!(&few[..], [Change { now: Changed::Cells(cells), .. }] if cells.len() == kept));
