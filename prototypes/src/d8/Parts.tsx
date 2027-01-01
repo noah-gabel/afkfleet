@@ -26,12 +26,13 @@ import {
   cannotJoin,
   fitOf,
   jobOfBot,
-  KNOWN,
   ONLY_FOR,
   otherOnline,
   SAME_PLAYER,
+  SIGN_JOB,
   WINDOW,
 } from "../shared/world/bedrock";
+import { KNOWN, knownAt, LANTERN, presetIdOf } from "../shared/world/madeUp";
 import type { Bot, Edition } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { type Line, placeOf, triedWords, type Verdict, worksFor } from "./works";
@@ -134,21 +135,30 @@ function Signed({ bot }: { bot: Bot }) {
   ) : null;
 }
 
-/** Where a Bedrock bot plays: HugoSMP, a server the fleet knows, or any other by its address. */
+/**
+ * Where a Bedrock bot plays. Every server here is made up: the one with a preset that has everything set up,
+ * the others the fleet knows, or any other by its address.
+ */
 function Server({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
-  const [other, setOther] = useState(bot.server !== "hugo");
-  const [typed, setTyped] = useState(bot.server === "hugo" ? "" : (bot.address ?? ""));
+  const [other, setOther] = useState(bot.address !== undefined && bot.address !== LANTERN.address);
+  const [typed, setTyped] = useState(bot.address === LANTERN.address ? "" : (bot.address ?? ""));
   const [wrong, setWrong] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
-  const playsAt = (address: string) =>
+  const playsAt = (address: string) => {
     act({
       type: "setup",
       step: { do: "plays-on", bot: bot.name, server: "other", address },
     });
+    // One whose preset somebody made goes by it: selling needs a preset.
+    const known = knownAt(address);
+    if (known !== undefined && cannotJoin(known) === null) {
+      act({ type: "pick-preset", bot: bot.name, id: presetIdOf(address) });
+    }
+  };
   const take = () => {
     const address = typed.trim().toLowerCase();
-    const known = KNOWN.find((one) => one.address === address);
+    const known = knownAt(address);
     const problem = wrongAddress(address) ?? (known === undefined ? null : cannotJoin(known));
     setWrong(problem);
     field.current?.focus();
@@ -166,23 +176,18 @@ function Server({ bot }: { bot: Bot }) {
       <div className="flex flex-col gap-2">
         <button
           type="button"
-          data-name="plays-on-hugo"
-          onClick={() =>
-            act({
-              type: "setup",
-              step: { do: "plays-on", bot: bot.name, server: "hugo", address: null },
-            })
-          }
+          data-name="plays-on-lantern"
+          onClick={() => playsAt(LANTERN.address)}
           className="flex w-full items-center gap-3 surface-choice p-3 text-left"
         >
-          <ServerMark id="hugo" />
+          <ServerMark id="other" />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="font-semibold">HugoSMP</span>
+            <span className="font-semibold">{LANTERN.name}</span>
             <span className="text-note text-muted-foreground">
-              Everything is set up for it, and Bedrock players can join
+              A preset has everything set up for it, and says that Bedrock players can join
             </span>
             <span data-name="tried" className="text-note text-muted-foreground">
-              {triedWords(world, { server: "hugo" })}
+              {triedWords(world, { server: "other", address: LANTERN.address })}
             </span>
           </span>
         </button>
@@ -206,7 +211,7 @@ function Server({ bot }: { bot: Bot }) {
       {other ? (
         <>
           <ul data-name="known-servers" className="flex flex-col gap-1.5">
-            {KNOWN.map((server) => {
+            {KNOWN.filter((server) => server !== LANTERN).map((server) => {
               const cannot = cannotJoin(server);
               return (
                 <li key={server.address}>
@@ -534,7 +539,16 @@ function Keeps({ bot }: { bot: Bot }) {
 
 /** What D8 has in the places of D7's and D6's parts. */
 export const BEDROCK_ACTIVITY: Partial<Activity> = {
-  bedrock: { AtCode, Signed, Server, Works, unfit, Edition: EditionOf },
+  bedrock: {
+    AtCode,
+    Signed,
+    Server,
+    Works,
+    unfit,
+    alsoHas: (bot) =>
+      bot.edition === "bedrock" && knownAt(bot.address) !== undefined ? [SIGN_JOB] : [],
+    Edition: EditionOf,
+  },
   ...(shared === undefined
     ? {}
     : {

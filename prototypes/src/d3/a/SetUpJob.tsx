@@ -30,7 +30,7 @@ import {
   shownOf,
   withSetting,
 } from "./declared";
-import { JobSlot } from "./JobSlot";
+import { JobSlot, PictureSlot } from "./JobSlot";
 import { besideOf, besideWords, settingsLine } from "./jobs";
 
 /** Where the sheet is: the catalogue, a job's saved settings, one of its steps, or all at once. */
@@ -90,6 +90,7 @@ export function SetUpJob({
   const presets = activity?.presets;
   // D8: what a Bedrock bot can't do is said where the job is chosen.
   const unfit = activity?.bedrock?.unfit;
+  const alsoHas = activity?.bedrock?.alsoHas(bot) ?? [];
   const manages = useManages()(bot);
   // A new bot has never had a job, whatever its setup begins with.
   const [draft, setDraft] = useState<JobSetup>(() =>
@@ -218,6 +219,27 @@ export function SetUpJob({
               </li>
             );
           })}
+          {alsoHas.map((job) => (
+            <li key={job.name}>
+              <button
+                type="button"
+                data-name="job-choice"
+                data-fit="not"
+                disabled
+                className="flex w-full items-center gap-3 surface-choice p-2.5 text-left disabled:opacity-60"
+              >
+                <PictureSlot item={job.item} />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="font-semibold">{job.name}</span>
+                  <span className="text-muted-foreground">{job.line}</span>
+                  <span data-name="job-fit" className="text-note">
+                    <span className="font-semibold">Not for a Bedrock bot here. </span>
+                    {job.needs}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
         </ul>
         {preset === "off" ? <PresetOff bot={bot} why="to sell and to auction" /> : null}
         {preset === "none" ? <NoPreset bot={bot} what="Sell and Auction" /> : null}

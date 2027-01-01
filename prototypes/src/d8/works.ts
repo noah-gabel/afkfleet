@@ -6,13 +6,13 @@ import {
   cannotJoin,
   fitOf,
   jobOfBot,
-  KNOWN,
   ONLY_FOR,
   SLOWER,
   STOP_FIRST,
   serverKey,
 } from "../shared/world/bedrock";
 import { serverNameOf } from "../shared/world/jobs";
+import { knownAt } from "../shared/world/madeUp";
 import type { Bot, World } from "../shared/world/types";
 import { NOT_PLAYED } from "../shared/world/viewing";
 
@@ -29,28 +29,17 @@ export function triedWords(world: World, bot: Pick<Bot, "server" | "address">): 
   const on = world.bedrock?.joined[serverKey(bot)];
   return on === undefined
     ? "No Bedrock bot of this fleet has joined it yet: not tried."
-    : `A Bedrock bot of this fleet last joined on ${on}.`;
+    : `A Bedrock bot of this fleet last joined ${on}.`;
 }
 
 /** The name of where `bot` plays: a server the fleet knows, or the typed address. */
-export const placeOf = (bot: Bot): string =>
-  bot.server === "other"
-    ? (KNOWN.find((one) => one.address === bot.address)?.name ?? bot.address ?? "that server")
-    : serverNameOf(bot);
+export const placeOf = (bot: Bot): string => serverNameOf(bot);
 
 function joining(world: World, bot: Bot): Line {
   const title = `Joining ${placeOf(bot)}`;
   const tried = triedWords(world, bot);
   const isTried = world.bedrock?.joined[serverKey(bot)] !== undefined;
-  if (bot.server === "hugo") {
-    return {
-      id: "join",
-      is: isTried ? "yes" : "open",
-      title,
-      words: `Its preset says that Bedrock players can join. ${tried}`,
-    };
-  }
-  const known = KNOWN.find((one) => one.address === bot.address);
+  const known = knownAt(bot.address);
   const cannot = known === undefined ? null : cannotJoin(known);
   return cannot !== null
     ? { id: "join", is: "no", title, words: cannot }

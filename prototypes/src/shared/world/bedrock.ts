@@ -1,8 +1,9 @@
 // D8: Bedrock accounts in the fake fleet. An account's edition is chosen when it's linked (D8-2), one Microsoft
 // account can be linked once for each (D8-1), and a Bedrock bot stands still for reasons a Java bot doesn't
-// have. Every name, server and sentence of a server is made up but HugoSMP's public name. What a Bedrock bot
+// have. Every name, every server and every sentence of a server here is made up. What a Bedrock bot
 // can't do in its first version is the build track's (ADR-0067, T-8, T-9).
 import { happened, withBot } from "./change";
+import { type KnownServer, LANTERN } from "./madeUp";
 import type { Bot, Edition, JobId, World } from "./types";
 
 /** Who signs in at Microsoft with the next code for a Bedrock account. */
@@ -45,7 +46,8 @@ export const OWN_BEDROCK = "MossyFox7";
 /** A Java account of the person's that isn't linked as Bedrock yet, and the name that one would have. */
 export const NEXT_JAVA = "SpareAlt";
 export const NEXT_BEDROCK = "SpareAlt42";
-const TODAY = "2027-01-01";
+/** When a join was: in words, since no Bedrock example has a real date. */
+const TODAY = "today";
 
 export const freshBedrock = (): BedrockWorld => ({
   isEarly: false,
@@ -61,22 +63,9 @@ export const freshBedrock = (): BedrockWorld => ({
   sure: null,
   ended: {},
   keeps: {},
-  joined: { hugo: "2026-12-29" },
+  joined: { [LANTERN.address]: "12 days ago" },
 });
 
-/** A server the fleet knows of, for a Bedrock account's choice. None of them is real. */
-export interface KnownServer {
-  name: string;
-  address: string;
-  /** What's known for Bedrock players: from its preset, from the list of servers that ban, or from a join. */
-  bedrock: "joins" | "no-door" | "listed" | "newer";
-}
-export const KNOWN: readonly KnownServer[] = [
-  { name: "Lantern Vale", address: "lantern.example.net", bedrock: "joins" },
-  { name: "Pebble Realm", address: "pebble.example.org", bedrock: "no-door" },
-  { name: "Gravel Kingdom", address: "gravel.example.net", bedrock: "listed" },
-  { name: "Northwind", address: "northwind.example.org", bedrock: "newer" },
-];
 /** Why a Bedrock bot can't join `server`; null where it can, as far as anybody knows. */
 export function cannotJoin({ bedrock }: KnownServer): string | null {
   switch (bedrock) {
@@ -107,9 +96,8 @@ const FITS: Readonly<Record<JobId, JobFit>> = {
     how: "It opens a chest menu and presses an item in it. A Bedrock bot can do that.",
   },
   auction: {
-    is: "not",
-    needs:
-      "Its script types the price into an anvil, and a Bedrock bot can't open anvils in this version.",
+    is: "unknown",
+    why: "Its script types a command, /ah sell with the price, and opens no window. But nobody has tried it with a Bedrock bot yet.",
   },
   click: {
     is: "unknown",
@@ -119,6 +107,17 @@ const FITS: Readonly<Record<JobId, JobFit>> = {
   place: { is: "works", how: "It opens nothing." },
 };
 export const fitOf = (job: JobId): JobFit => FITS[job];
+
+/**
+ * A job of the made-up server's preset that the app's catalogue doesn't have: the example of one a Bedrock
+ * bot can't do, since its script writes on a sign.
+ */
+export const SIGN_JOB = {
+  name: "Shop sign",
+  line: "Writes your price on the sign of your shop, again whenever it's sold out.",
+  item: "Oak planks",
+  needs: "Its script writes on a sign, and a Bedrock bot can't write on signs in this version.",
+} as const;
 
 /** The job `bot` has: where D3's setup is there, that one's. */
 export const jobOfBot = (bot: Bot): JobId =>
@@ -136,8 +135,8 @@ export const WINDOW = "It waited for a window that a Bedrock bot can't open. The
 /** A kick in words afkfleet doesn't know: the server's own, as they came. */
 export const KICKS = {
   short: "Kicked by an operator.",
-  long: "You have been removed from HugoSMP because our anti-cheat saw 27 clicks in one second in a shop menu. If you think this is a mistake, open a ticket on our Discord and name the time. Repeated cases lead to a ban of the account and of every account that joined from the same address. Thanks for understanding, the team.",
-  app: "afkfleet: your account is safe. Enter your code at hugosmp.example to go on.",
+  long: "You have been removed from Lantern Vale because our anti-cheat saw 27 clicks in one second in a shop menu. If you think this is a mistake, open a ticket on our Discord and name the time. Repeated cases lead to a ban of the account and of every account that joined from the same address. Thanks for understanding, the team.",
+  app: "afkfleet: your account is safe. Enter your code at lantern-vale.example to go on.",
 } as const;
 
 export type BedrockAction =

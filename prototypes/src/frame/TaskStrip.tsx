@@ -19,10 +19,10 @@ const TASKS = {
   },
   d8: {
     task: [
-      "Your friend plays Bedrock. Add their account as a bot on HugoSMP and let it sell sweet berries.",
+      "Your friend plays Bedrock. Add their account as a bot on Lantern Vale and let it sell sweet berries.",
       "Then find out two things: can it also put items into the auction house, and what must your friend do before they play on that account themselves?",
     ],
-    who: "You're the fleet's Owner. Nobody signs in at Microsoft: the next account is your friend's, unless “Make it happen” says otherwise.",
+    who: "You're the fleet's Owner. Nobody signs in at Microsoft: the next account is your friend's, unless “Make it happen” says otherwise. Lantern Vale and every other server a Bedrock bot plays on here are made up.",
   },
 };
 

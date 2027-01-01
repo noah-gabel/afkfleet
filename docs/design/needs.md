@@ -515,7 +515,7 @@ Each needs a reason the app can tell from the others.
 - Asking before the app's window closes while the person plays. Task Manager or a crash asks nothing.
 
 ## D8: Bedrock accounts
-Decided from 2026-12-30 to 2027-01-01 (D8-1 to D8-9): option C, "What works here". The build track's plan is [ADR-0067](../adr/0067-bedrock-accounts-through-a-translator.md); this is what the screens need from it. The options and what building them showed are in [D8](D8-bedrock.md). **Two things come first, for later** (D8-9, the user's words):
+Decided from 2026-12-30 to 2027-01-01 (D8-1 to D8-10): option C, "What works here". The build track's plan is [ADR-0067](../adr/0067-bedrock-accounts-through-a-translator.md); this is what the screens need from it. The options and what building them showed are in [D8](D8-bedrock.md). **Two things come first, for later** (D8-9, the user's words):
 
 - **"What a job needs (anvil, sign, a window with buttons) is found in the script itself where possible, otherwise \"not known\"."** Nobody declares it by hand.
 - **"A preset in the repository says only whether Bedrock players can join. When it was last tried stays in the own fleet's data."**
@@ -525,7 +525,7 @@ Decided from 2026-12-30 to 2027-01-01 (D8-1 to D8-9): option C, "What works here
 |---|---|---|
 | Whether the bot can join | From the preset: whether Bedrock players can join, with the address they join at where it differs. From the translator: its list of servers that ban, which refuses before any join. From the join itself: that the server runs a newer Bedrock version than afkfleet speaks | **New** in a preset. The list and the version: ADR-0067 |
 | "Tried" or "not tried" | The fleet's own record: when a Bedrock bot of this fleet last joined this server. Never a fact of the preset | **New,** in the fleet's data |
-| A job: works, doesn't, or "not known" | Read from the job's script where that can be told: whether it opens an anvil, a sign or a window that isn't a chest. "Doesn't" names the window. Whatever can't be told is "not known" | **New.** The script's check would have to report it |
+| A job: works, doesn't, or "not known" | Read from the job's script where that can be told: whether it opens an anvil, a sign or a window that isn't a chest. "Doesn't" names the window. Whatever can't be told is "not known". So is a job that opens none of them and that nobody has tried with a Bedrock bot (D8-10): "works" is said only of what was tried | **New.** The script's check would have to report the windows. Who writes down that a job was tried is open |
 | What does the same | For a job that doesn't work, another job of the same preset that gets there without that window | **New,** and optional: without it the line says only why |
 | A full inventory sells slower | Nothing: one fixed sentence | |
 | Whether the sell menu keeps its items (D8-4) | A live fact with three states, "not known yet" until the first sale or the plugin's answer | **New** |
@@ -559,3 +559,4 @@ Decided from 2026-12-30 to 2027-01-01 (D8-1 to D8-9): option C, "What works here
 - Whether the sign-in can tell that an account doesn't own Bedrock Edition. Until then the app never says that an account owns it.
 - Whether the name a server shows for the bot can be read (D8-5).
 - Whether dropping items and riding minecarts work on a Bedrock bot.
+- Who writes down that a job was tried with a Bedrock bot: the build track before a release, or each fleet for itself as for a server (D8-9, D8-10).

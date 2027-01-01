@@ -1,8 +1,10 @@
 // The jobs, the quick actions and the servers: what every person's fake fleet shares. The jobs'
 // list is a placeholder until D3 decides what a job is and how one is set up.
+
 import { machineOf, whenHandedBack } from "../bot/state";
 import { count, money, span } from "../format";
 import { countOf } from "./items";
+import { knownAt } from "./madeUp";
 import type { ActionId, Bot, JobId, Server, ServerId, World } from "./types";
 
 export interface Counter {
@@ -181,7 +183,7 @@ const OTHER: Server = {
 
 /** What the server `bot` plays on is called: its name, or the address somebody typed. */
 export const serverNameOf = (bot: Pick<Bot, "server" | "address">): string =>
-  bot.address ?? serverOf(bot.server).name;
+  knownAt(bot.address)?.name ?? bot.address ?? serverOf(bot.server).name;
 
 /** The server `id`. */
 export function serverOf(id: ServerId): Server {

@@ -37,7 +37,7 @@ What is decided, where it's written, and where it can be tried.
 | D4, the bot's page | Decided | D4-1 to D4-13 | [D4-bot-page.md](D4-bot-page.md) | "D4 · The bot's page", option C |
 | D5, the chat | Decided | D5-1 to D5-18 | [D5-chat.md](D5-chat.md) | "D5 · Chat" |
 | D7, the live view and playing as a bot | Decided | D7-1 to D7-3, and the list between them | [D7-view-and-takeover.md](D7-view-and-takeover.md) | "D7 · Live view and playing" |
-| D8, Bedrock accounts | Decided. Its look isn't approved yet: it's built inside the app's own screens, and the user looks at it there (D8-7, T-11) | D8-1 to D8-9 | [D8-bedrock.md](D8-bedrock.md) | "D8 · Bedrock accounts" |
+| D8, Bedrock accounts | Decided, and its look inside the app's own screens approved (D8-10) | D8-1 to D8-10 | [D8-bedrock.md](D8-bedrock.md) | "D8 · Bedrock accounts" |
 
 What the build track has to deliver for all of it is in [needs.md](needs.md).
 
@@ -63,11 +63,9 @@ An entry stays where it was written. These are the ones that no longer stand as 
 | D8's "tried with a Bedrock bot on …" as a fact of the preset, and each job's windows declared in the preset | D8-9: a preset says only whether Bedrock players can join; when it was tried is the fleet's own data; what a job needs is read from its script, or "not known" |
 
 ### What is still open
-- **D8's look.** Option C is built inside the decided screens, and the user hasn't looked at it there yet (D8-7).
-- **What the design track settled itself in D7 and D8** can still be objected to.
 - **The name of the app on Microsoft's real page,** where an account is linked (D6). Nobody has looked at the real page.
 - **Which servers get a preset that ships, and who looks at a preset somebody proposes** (D9).
-- **With the build track:** whether a sign-in can tell that an account doesn't own Bedrock Edition; whether the name a server shows for a bot can be read (D8-5); whether a Bedrock bot can drop items and ride minecarts.
+- **With the build track:** who writes down that a job was tried with a Bedrock bot (D8-10); whether a sign-in can tell that an account doesn't own Bedrock Edition; whether the name a server shows for a bot can be read (D8-5); whether a Bedrock bot can drop items and ride minecarts.
 - **Still to come in the track itself:** the topics joined into one prototype, its tasks tried by friends, what they got stuck on, and the plan for building the interface once.
 
 ## For the whole track
@@ -1029,7 +1027,7 @@ The user took the design track's recommendation on each ("your recommendation on
 - **Slower selling** is said once, in "What works here": a stack at a time, a full inventory in a few seconds.
 - **For admins, a machine that can't run Bedrock bots:** its page says whether it can, what that costs in memory, and where the guide for setting it up is.
 - **The early version, for admins alone:** a Member's "Add a bot" has no Bedrock card at all.
-- **The second bot of one Microsoft account on the same server** warns in the words as built: "MossyFox is online on HugoSMP. There the two may be the same player. Starting MossyFox7 can put MossyFox off, and it then stays stopped." with "Start it anyway" and "Leave it".
+- **The second bot of one Microsoft account on the same server** warns in the words as built, here with the prototype's made-up server: "MossyFox is online on Lantern Vale. There the two may be the same player. Starting MossyFox7 can put MossyFox off, and it then stays stopped." with "Start it anyway" and "Leave it".
 - **Settled without asking, the design track's:** the limit of 10 accounts is one limit for both editions, since each bot counts (D8-1). A job that drops items or rides a minecart waits for the build track's measuring.
 
 ### D8-9. Where "What works here" gets its knowledge (2027-01-01)
@@ -1037,4 +1035,10 @@ Said because option C needs two things the build track doesn't have, which the u
 - **"What a job needs (anvil, sign, a window with buttons) is found in the script itself where possible, otherwise \"not known\"."**
 - **"A preset in the repository says only whether Bedrock players can join. When it was last tried stays in the own fleet's data."**
 - **What it binds:** for a Bedrock bot a job is in one of three states: it works, it doesn't (with the window it needs), or "not known". Nobody writes that down by hand: it's read from the job's script. Only "doesn't" dims a job. "Not known" can be chosen, and says that nobody can tell before it runs. A shipped preset carries one fact about Bedrock, whether Bedrock players can join its server. "Tried with a Bedrock bot on …" is this fleet's own record of its own bots, and a server is "not tried" until one of them has joined it.
-- **The design track's readings, not asked:** "whether Bedrock players can join" comes with the address they join at, where that differs from the Java one. The line about trying names the fleet ("A Bedrock bot of this fleet last joined on 2026-12-29."), so nobody takes it for a promise of the preset's.
+- **The design track's readings, not asked:** "whether Bedrock players can join" comes with the address they join at, where that differs from the Java one. The line about trying names the fleet ("A Bedrock bot of this fleet last joined 12 days ago."), so nobody takes it for a promise of the preset's.
+
+### D8-10. The look is approved, and the Auction job isn't dimmed (2027-01-01)
+Said after the user had looked at option C inside the app's own screens.
+- **Chosen, in the user's words:** "D8's look is fine." And: "The auction job uses the command \"/ah sell {price}\" and needs no anvil. So it isn't dimmed for a Bedrock bot. It says \"not known\", because nobody has tried it on Bedrock. Use a made-up job that writes a sign as the example of a dimmed one."
+- **What it binds:** D8-7's open point is closed. "Not known" has two grounds: the script can't tell which window a job opens, or the job opens none of the three and nobody has tried it with a Bedrock bot. A job is said to work only once it has been tried.
+- **The design track's reading, not asked:** whose trying counts for a job, the build track's before a release or the fleet's own as for a server (D8-9), is open, and needs.md lists it.

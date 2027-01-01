@@ -83,10 +83,11 @@ try {
     );
   });
   await step("signed-in-where-does-it-play", async () => {
-    await until("plays-on-hugo", 20);
-    const text = await said();
+    await until("plays-on-lantern", 20);
+    const text = await named(page, "add-bot-sheet").first().innerText();
     expect(text.includes("BerryFan"), "the friend's account isn't named");
-    expect(text.includes("last joined on 2026-12-29"), "the fleet's own record isn't said");
+    expect(text.includes("last joined 12 days ago"), "the fleet's own record isn't said");
+    expect(!text.includes("HugoSMP"), "a Bedrock account is offered a real server");
   });
   await step("servers-the-fleet-knows", async () => {
     await press(page, "plays-elsewhere");
@@ -97,14 +98,24 @@ try {
     expect((await said()).includes("not tried"), "a server nobody tried doesn't say so");
   });
   await step("the-jobs", async () => {
-    await press(page, "plays-on-hugo");
+    await press(page, "plays-on-lantern");
     await until("job-choice");
-    const auction = named(page, "job-choice").filter({ hasText: "Auction" }).first();
-    expect(await auction.isDisabled(), "Auction can be chosen");
-    expect((await auction.innerText()).includes("anvil"), "Auction doesn't say what it needs");
+    const auction = named(page, "job-choice")
+      .filter({ hasText: /^Auction/ })
+      .first();
+    expect(!(await auction.isDisabled()), "Auction is dimmed");
     expect(
-      (await page.locator('[data-name="job-choice"][data-fit="unknown"]').count()) === 1,
-      "no job says that it isn't known",
+      (await auction.innerText()).includes("nobody has tried it with a Bedrock bot"),
+      "Auction doesn't say that it isn't known",
+    );
+    const sign = named(page, "job-choice")
+      .filter({ hasText: /^Shop sign/ })
+      .first();
+    expect(await sign.isDisabled(), "the job that writes a sign can be chosen");
+    expect((await sign.innerText()).includes("can't write on signs"), "it doesn't say why");
+    expect(
+      (await page.locator('[data-name="job-choice"][data-fit="unknown"]').count()) === 2,
+      "Auction and Click-farm should both say that it isn't known",
     );
   });
   await step("selling", async () => {
@@ -127,7 +138,9 @@ try {
   });
   await step("what-works-here", async () => {
     const text = await named(page, "what-works").first().innerText();
-    expect(text.includes("Joining HugoSMP"), "the list doesn't say whether it can join");
+    expect(text.includes("Joining Lantern Vale"), "the list doesn't say whether it can join");
+    expect(!text.includes("HugoSMP"), "the list names a real server");
+    expect(!/\b20\d\d-\d\d-\d\d\b/.test(text), "the list has a date in it");
     expect(text.includes("Not known yet"), "the menu's line isn't “not known yet”");
     expect(text.includes("stop the bot first"), "what the owner must do isn't said");
     expect(!/\b(safe|guaranteed|always)\b/i.test(text), "the list promises something");
@@ -144,6 +157,8 @@ try {
     expect(text.includes("can't be played as in this version"), "playing isn't said to be missing");
     expect(await has("edition-bedrock-mark"), "“Bedrock” isn't beside its name");
     expect(await has("menu-keeps"), "the sell job doesn't say whether the menu keeps its items");
+    const main = await page.locator('[data-slot="app-window"] main').first().innerText();
+    expect(!main.includes("HugoSMP"), "a Bedrock bot's page names a real server");
   });
   await step("behind-the-word-bedrock", async () => {
     await press(page, "edition-bedrock-mark");
@@ -201,6 +216,11 @@ try {
     await page.waitForTimeout(900);
     await press(page, "power-button");
     expect(await has("same-account-ask"), "starting the other edition didn't ask first");
+    const ask = await named(page, "same-account-ask").first().innerText();
+    expect(
+      ask.includes("Lantern Vale") && !ask.includes("HugoSMP"),
+      "the question names a real server",
+    );
     await picture("the-question-before-it-starts");
     await press(page, "leave-it");
     expect(!(await has("same-account-ask")), "“Leave it” didn't close the question");

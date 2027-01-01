@@ -346,25 +346,27 @@ Under **Tuning**, the parts **View** and **Playing**. The first value of each is
 ## Trying the Bedrock accounts
 Choose **D8 · Bedrock accounts** in the bar, or open the file with `#topic=d8`. The task stands under the bar.
 
-**The task: “Your friend plays Bedrock. Add their account as a bot on HugoSMP and let it sell sweet berries. Then find out two things: can it also put items into the auction house, and what must your friend do before they play on that account themselves?”**
+**The task: “Your friend plays Bedrock. Add their account as a bot on Lantern Vale and let it sell sweet berries. Then find out two things: can it also put items into the auction house, and what must your friend do before they play on that account themselves?”**
 
 **It's option C, “What works here” (D8-7), inside the decided screens (T-11):** the column and the overview of D1, the look of D2, D4's page with its rooms, D6's “Add a bot” and D7's live view. There's no screen that's only Bedrock's. Option A, a page of limits before linking, is taken out.
 
-- **The fleet** is the other topics', with two more bots: **MossyFox7**, a Bedrock bot that stands AFK on HugoSMP, and **MossyFox**, the Java edition of the same Microsoft account, linked and never started. “Java” or “Bedrock” stands beside every name.
+**Every Bedrock example is on a made-up server.** Lantern Vale, Amber Hollow, Pebble Realm, Gravel Kingdom and Northwind don't exist, and no Bedrock bot here plays on a real server or has a real date. Whoever adds a Bedrock example keeps to that (`src/shared/world/madeUp.ts`).
+
+- **The fleet** is the other topics', with two more bots on Lantern Vale, which kim made a preset for: **MossyFox7**, a Bedrock bot that stands AFK there, and **MossyFox**, the Java edition of the same Microsoft account, linked and never started. “Java” or “Bedrock” stands beside every name.
 - **“Add a bot” begins with two cards,** Java and Bedrock. After the Bedrock card the code's page also says “A Bedrock account is only for servers that allow bots.” Nobody signs in at Microsoft: after a few seconds the account is your friend's, **BerryFan**.
-- **Where it plays:** HugoSMP says that Bedrock players can join and when a Bedrock bot of this fleet last joined. **Another server** lists four that the fleet knows, three of them dimmed with why (no way in for Bedrock players, on the list of servers that ban, a newer Bedrock version), and takes any other address.
-- **Its job:** Auction is dimmed, since its script types the price into an anvil. Click-farm says that it isn't known. The others can be chosen.
+- **Where it plays:** Lantern Vale says that Bedrock players can join and that a Bedrock bot of this fleet last joined 12 days ago. **Another server** lists four more that the fleet knows, three of them dimmed with why (no way in for Bedrock players, on the list of servers that ban, a newer Bedrock version), and takes any other address.
+- **Its job:** Shop sign, a made-up job of that server's preset, is dimmed, since its script writes on a sign. Auction and Click-farm say that it isn't known: the one types a command and nobody has tried it on Bedrock, the other presses whatever is in front of the bot. The others can be chosen.
 - **What works here** stands on the last step, before the bot is started, and behind the word **Bedrock** beside the bot's name.
 - **On its page:** no way to play as it, no live view, and at the Sell job whether the menu keeps its items.
 - **Start MossyFox** to see the question before the second edition of one account joins the same server.
 
 **Make it happen** has “To Bedrock accounts” first: who signs in next (your friend, the Microsoft account that's SpareAlt too, an account without an Xbox profile), three kinds of kick, “online already”, the machine's Bedrock part restarting, a job that meets a window it can't open, and what the first sale shows of the menu. Most of them are for the Bedrock bot whose page is open.
 
-**Early version: admins alone** in the bar is the version in which only the fleet's owner and its admins link a Bedrock account. With **Who: Member** the two cards are gone then.
+**Early version: admins alone** in the bar is the version in which only the fleet's owner and its admins link a Bedrock account. As a Member the two cards are gone then.
 
 What the prototype doesn't have: the machine's page for an admin, and a head that's drawn differently for a Bedrock account (every head here is drawn from the name).
 
-`node scripts/look-d8.mjs [mine] [light] [1100]` does the task once and presses what can happen, with a picture of each step in `target/shots/d8-look/`.
+`node scripts/look-d8.mjs [mine] [light] [1100]` does the task once and presses what can happen, with a picture of each step in `target/shots/d8-look/`. It fails if a Bedrock account's way, its list or its page names a real server or a date.
 
 ## Trying the first run
 Choose **D6 · First run** in the bar, or open the file with `#topic=d6`. It begins as a new friend, before the door.
