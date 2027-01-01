@@ -541,6 +541,12 @@ export function agentTooOld(level: number): string {
   const what = brought === undefined ? "" : ` (${brought})`;
   return `Its mode uses script API level ${level}${what}, and every agent online runs a version from before it. Update an agent.`;
 }
+/**
+ * Under a Bedrock bot that waits because no agent online has a translator, for an Admin or the Owner:
+ * only they can do something about it, and a Member is told no more than the reason.
+ */
+export const NO_TRANSLATOR =
+  "A Bedrock bot needs an agent online with the translator beside it. Turn the translator on, or check that it runs. The runbook says how, under “The translator to Bedrock Edition”.";
 /** The script's card. */
 export const SCRIPT_HEADING = "Script";
 /** Before its script said anything: nothing of it is stored, only the live events carry it. */

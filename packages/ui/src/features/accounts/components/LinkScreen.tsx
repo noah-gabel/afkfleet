@@ -28,7 +28,7 @@ import type { Edition } from "../../../generated/Edition";
 import { retryRequest, useRetryWait } from "../../../hooks/useRetryWait";
 import { useAlive } from "../../../hooks/useStepGuard";
 import { copyWithToast } from "../../../lib/clipboard";
-import { EDITION, editionLabel } from "../../../lib/edition";
+import { BEDROCK_SERVERS, EDITION, editionLabel } from "../../../lib/edition";
 import { formatClock } from "../../../lib/time";
 import { AuthCard } from "../../auth/components/AuthCard";
 import { useLinkFlowStatus } from "../hooks/useLinkFlowStatus";
@@ -38,7 +38,6 @@ import {
   BEDROCK_INTRO,
   BEDROCK_OFF,
   BEDROCK_SAME_PLAYER,
-  BEDROCK_SERVERS,
   bedrockRefused,
   CODE_COPIED,
   COPY_FAILED,

@@ -23,7 +23,7 @@ import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { useAlive } from "../../../hooks/useStepGuard";
-import { EDITION, editionLabel } from "../../../lib/edition";
+import { BEDROCK_SERVERS, EDITION, editionLabel } from "../../../lib/edition";
 import { formatTime } from "../../../lib/time";
 import { useAccountWrites } from "../hooks/useAccountWrites";
 import { useAwaitingApproval } from "../hooks/useAwaitingApproval";
@@ -33,7 +33,6 @@ import {
   accessLabel,
   accountLine,
   alreadyGone,
-  BEDROCK_SERVERS,
   deleted,
   deleteQuestion,
   kindLabel,

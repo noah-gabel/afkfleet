@@ -22,9 +22,6 @@ export const LINK_INTRO =
 export const BEDROCK_INTRO =
   "Get a code, enter it on Microsoft's page, and sign in with the account you play Minecraft Bedrock with.";
 
-/** What a Bedrock account is for (D8-8): where one is linked, on its page and at its bot's server. */
-export const BEDROCK_SERVERS = "A Bedrock account is only for servers that allow bots.";
-
 /** Beside it where one is linked (D8-1): one Microsoft account may have a bot in each edition. */
 export const BEDROCK_SAME_PLAYER =
   "On some servers your Java bot and your Bedrock bot may be the same player, so only one of them can be online there.";

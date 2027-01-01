@@ -13,16 +13,24 @@ import { useEffect, useId } from "react";
 
 import { toApiError } from "../../../api/ApiError";
 import { describeError } from "../../../api/describeError";
-import { useBot, useModes } from "../../../api/queries";
+import { useBot, useMe, useModes } from "../../../api/queries";
 import { useRecord } from "../../../app/context";
 import { Facts } from "../../../components/Facts";
 import { ScreenState } from "../../../components/ScreenState";
 import { Button } from "../../../components/ui/button";
 import { Card } from "../../../components/ui/card";
 import { useNow } from "../../../hooks/useNow";
+import { privilegeOf } from "../../shell/nav";
 import { botFacts, modesOf, uptimeNextChange } from "../facts";
 import { botActions } from "../permissions";
-import { AGENTS_LINK, agentLastSeen, agentTooOld, BOT_NOT_FOUND, LOADING_BOT } from "../texts";
+import {
+  AGENTS_LINK,
+  agentLastSeen,
+  agentTooOld,
+  BOT_NOT_FOUND,
+  LOADING_BOT,
+  NO_TRANSLATOR,
+} from "../texts";
 import { BotChat } from "./BotChat";
 import { BotControls } from "./BotControls";
 import { BotLive } from "./BotLive";
@@ -45,6 +53,8 @@ export function BotScreen({ id }: { id: string }) {
     };
   }, [id, setOpen]);
   const modes = useModes();
+  const { data: user } = useMe();
+  const admin = user !== undefined && privilegeOf(user.role) === "admin";
   const nameId = useId();
   const data = bot.data;
   const now = useNow((at) => (data === undefined ? 60_000 : uptimeNextChange(data, at)));
@@ -92,6 +102,9 @@ export function BotScreen({ id }: { id: string }) {
               <Facts facts={facts} place="screen" />
               {data.status.kind === "unplaced" && data.status.why === "agent_too_old" ? (
                 <p className="text-sm">{agentTooOld(mode?.script?.api ?? 1)}</p>
+              ) : null}
+              {data.status.kind === "unplaced" && data.status.why === "no_translator" && admin ? (
+                <p className="text-sm">{NO_TRANSLATOR}</p>
               ) : null}
               {lastSeen === undefined ? null : (
                 <p className="text-sm text-muted-foreground">{agentLastSeen(lastSeen, now)}</p>
