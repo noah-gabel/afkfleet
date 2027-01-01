@@ -1,6 +1,8 @@
 //! Nothing secret of a Bedrock account, and nothing that says who it is,
 //! reaches a log line on any path, or a `Debug`.
 
+use core::fmt::Write as _;
+
 use fleet_core::account::AccountStatus;
 use fleet_server::ports::bedrock_auth::{BedrockSession, BedrockSessionError, MultiplayerError};
 use fleet_server::ports::msauth::{Endpoint, Failure, RefreshError};
@@ -16,7 +18,10 @@ use crate::support::service::{DAY, Setup, T0, at, xuid};
 
 /// `bytes` as they would show in a log: hex, and a list of numbers.
 fn written(bytes: &[u8]) -> [String; 2] {
-    let hex = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let hex = bytes.iter().fold(String::new(), |mut hex, byte| {
+        write!(hex, "{byte:02x}").unwrap();
+        hex
+    });
     [hex, format!("{bytes:?}")]
 }
 

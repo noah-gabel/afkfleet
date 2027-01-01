@@ -45,7 +45,7 @@ use super::sign_in::{SignIn, open_bedrock};
 use super::slot::{Flight, KeptSession, Slot};
 use super::{Arrived, Inner, LAST_STEP_BOUND, SessionTokenError, Usable, WAIT_BOUND};
 use crate::ports::bedrock_auth::{
-    BedrockDevice, BedrockSession, BedrockSessionError, BedrockSessionFailure, MultiplayerError,
+    BedrockDevice, BedrockSession, BedrockSessionError, MultiplayerError, SessionStart,
 };
 use crate::ports::msauth::MsAccessToken;
 
@@ -156,36 +156,22 @@ impl Login<'_> {
             .bedrock
             .bedrock_session(access, device)
             .await;
-        let (Ok(BedrockSession { new_player, .. }) | Err(BedrockSessionFailure { new_player, .. })) =
-            &started;
-        if *new_player == Some(true) {
-            // The account had no player, so it stands where one without a
-            // player does: its owner decides, never the next request, which
-            // would find the player and play as it.
-            error!(account_id = %self.id, "{NEW_PLAYER}");
-            return Err(self.refused(RefusalReason::NoBedrockPlayer, None).await?);
-        }
-        let failure = match started {
-            Ok(session) => return Ok(session),
-            Err(failure) => failure,
-        };
-        match &failure.error {
-            BedrockSessionError::Xbox(refusal) => {
-                let (reason, xerr) = refusal.reason();
-                Err(self.refused(reason, xerr).await?)
-            }
-            BedrockSessionError::NoPlayer | BedrockSessionError::Deleted => {
+        match SessionStart::from(started) {
+            SessionStart::Session(session) => Ok(session),
+            SessionStart::NewPlayer => {
+                // The account had no player, so it stands where one without a
+                // player does: its owner decides, never the next request,
+                // which would find the player and play as it.
+                error!(account_id = %self.id, "{NEW_PLAYER}");
                 Err(self.refused(RefusalReason::NoBedrockPlayer, None).await?)
             }
-            BedrockSessionError::Banned => {
-                Err(self.refused(RefusalReason::BedrockBanned, None).await?)
-            }
-            BedrockSessionError::Key(_) => {
-                self.inner.back_off(self.slot);
-                Err(SessionTokenError::BedrockSession(failure))
-            }
-            BedrockSessionError::Failed(why) => {
-                self.inner.record_failure(self.slot, why);
+            SessionStart::Refused { reason, xerr } => Err(self.refused(reason, xerr).await?),
+            SessionStart::Failed(failure) => {
+                if let BedrockSessionError::Failed(why) = &failure.error {
+                    self.inner.record_failure(self.slot, why);
+                } else {
+                    self.inner.back_off(self.slot);
+                }
                 Err(SessionTokenError::BedrockSession(failure))
             }
         }

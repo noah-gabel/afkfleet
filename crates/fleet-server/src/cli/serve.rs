@@ -554,11 +554,12 @@ pub fn app_with(
         shared.link_flow_ports(config, &vault, &ports, hints.live()),
     );
     let token_port: Arc<dyn Tokens> = Arc::new(Sha256Tokens::new(Arc::clone(&ports.random)));
+    let sign_ins = SignIns::new(&vault, &ports);
     let auth = auth_services(
         config,
         shared,
         AuthPorts {
-            vault: Arc::clone(&vault),
+            vault,
             tokens: &token_port,
             passwords,
             lockout_key,
@@ -588,10 +589,7 @@ pub fn app_with(
             limits: limits.clone(),
             ids: ids.clone(),
             registry: fleet.registry.clone(),
-            vault,
-            microsoft: ports.microsoft,
-            bedrock: ports.bedrock,
-            bedrock_keys: ports.bedrock_keys,
+            sign_ins,
             shutdown: shutdown.clone(),
             bus: events.clone(),
             reconcile: ports.reconcile,
@@ -1094,8 +1092,8 @@ fn mfa_service(
 
 /// What the control plane's services run on: the app's clock, randomness,
 /// store and tokens, the rate limits and the request IDs; for the session
-/// grants, the vault, Microsoft for both editions, the Bedrock logins' keys
-/// and serve's shutdown token; and the reconciler's timing.
+/// grants, the accounts' sign-ins and serve's shutdown token; and the
+/// reconciler's timing.
 struct EnrollmentPorts {
     clock: Arc<dyn Clock>,
     random: Arc<dyn SecureRandom>,
@@ -1104,32 +1102,56 @@ struct EnrollmentPorts {
     limits: RateLimits,
     ids: RequestIds,
     registry: AgentRegistry,
-    vault: Arc<dyn Vault>,
-    microsoft: Arc<dyn MicrosoftAuthProvider>,
-    bedrock: Arc<dyn BedrockAuthProvider>,
-    bedrock_keys: Arc<dyn BedrockKeys>,
+    sign_ins: SignIns,
     shutdown: CancellationToken,
     bus: EventBus,
     reconcile: ReconcileTimings,
     metrics: ServerMetrics,
 }
 
-/// The session-token service over `ports`' Microsoft and vault, stopping
+/// What signs the bots' accounts in, of both editions.
+struct SignIns {
+    /// Seals how each of them signs in.
+    vault: Arc<dyn Vault>,
+    microsoft: Arc<dyn MicrosoftAuthProvider>,
+    bedrock: Arc<dyn BedrockAuthProvider>,
+    bedrock_keys: Arc<dyn BedrockKeys>,
+}
+
+impl SignIns {
+    /// The ones of `ports`, sealing with `vault`.
+    fn new(vault: &Arc<dyn Vault>, ports: &ServerPorts) -> Self {
+        Self {
+            vault: Arc::clone(vault),
+            microsoft: Arc::clone(&ports.microsoft),
+            bedrock: Arc::clone(&ports.bedrock),
+            bedrock_keys: Arc::clone(&ports.bedrock_keys),
+        }
+    }
+}
+
+/// The session-token service over `ports`' sign-ins, stopping
 /// with a child of serve's shutdown token (ADR-0019, S64), and the session
 /// grants over it, for the bots `config` lets run (S59).
 fn session_grants(
     config: &ServerConfig,
     ports: &EnrollmentPorts,
 ) -> (SessionTokenService, Arc<dyn SessionGrants>) {
+    let SignIns {
+        vault,
+        microsoft,
+        bedrock,
+        bedrock_keys,
+    } = &ports.sign_ins;
     let tokens = SessionTokenService::new(
         SessionTokenPorts {
             clock: Arc::clone(&ports.clock),
             store: Arc::clone(&ports.store),
-            vault: Arc::clone(&ports.vault),
-            microsoft: Arc::clone(&ports.microsoft),
-            bedrock_records: Arc::new(VaultBedrockRecords::new(Arc::clone(&ports.vault))),
-            bedrock: Arc::clone(&ports.bedrock),
-            bedrock_keys: Arc::clone(&ports.bedrock_keys),
+            vault: Arc::clone(vault),
+            microsoft: Arc::clone(microsoft),
+            bedrock_records: Arc::new(VaultBedrockRecords::new(Arc::clone(vault))),
+            bedrock: Arc::clone(bedrock),
+            bedrock_keys: Arc::clone(bedrock_keys),
             live_hints: Arc::new(ports.bus.clone()),
         },
         &ports.shutdown,

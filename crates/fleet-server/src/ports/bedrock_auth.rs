@@ -33,6 +33,7 @@ use core::fmt;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use fleet_core::account::RefusalReason;
 use fleet_core::mc::{DeviceId, LoginKey};
 use fleet_core::system::RandomError;
 use secrecy::{ExposeSecret as _, SecretBox, SecretString};
@@ -335,6 +336,54 @@ pub enum BedrockSessionError {
     Failed(#[from] Failure),
 }
 
+/// What starting a session says about the account (ADR-0072, L13). Linking an
+/// account and logging in with one both act on it, each in its own way.
+#[derive(Debug, Clone)]
+pub enum SessionStart {
+    /// It can play, with this session.
+    Session(BedrockSession),
+    /// `PlayFab` made it a player just then, whatever became of the session.
+    /// Nobody asked for one, so the session is never used.
+    NewPlayer,
+    /// It can't play, and asking again doesn't change that.
+    Refused {
+        /// What its owner sees.
+        reason: RefusalReason,
+        /// Xbox Live's code, if that refused it.
+        xerr: Option<u32>,
+    },
+    /// Nothing: the device's key or a service failed.
+    Failed(BedrockSessionFailure),
+}
+
+impl From<Result<BedrockSession, BedrockSessionFailure>> for SessionStart {
+    fn from(started: Result<BedrockSession, BedrockSessionFailure>) -> Self {
+        let (Ok(BedrockSession { new_player, .. }) | Err(BedrockSessionFailure { new_player, .. })) =
+            &started;
+        // Before anything else the answer says: behind a new player it's all
+        // about that one.
+        if *new_player == Some(true) {
+            return Self::NewPlayer;
+        }
+        let failure = match started {
+            Ok(session) => return Self::Session(session),
+            Err(failure) => failure,
+        };
+        let (reason, xerr) = match &failure.error {
+            BedrockSessionError::Xbox(refusal) => refusal.reason(),
+            // Both have no player to play as.
+            BedrockSessionError::NoPlayer | BedrockSessionError::Deleted => {
+                (RefusalReason::NoBedrockPlayer, None)
+            }
+            BedrockSessionError::Banned => (RefusalReason::BedrockBanned, None),
+            BedrockSessionError::Key(_) | BedrockSessionError::Failed(_) => {
+                return Self::Failed(failure);
+            }
+        };
+        Self::Refused { reason, xerr }
+    }
+}
+
 /// Why a multiplayer token couldn't be had.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MultiplayerError {
@@ -539,6 +588,100 @@ mod tests {
                 "BedrockSession {{ header: SessionHeader(..), expires_at: {at:?}, new_player: Some(false) }}"
             )
         );
+    }
+
+    // --- What a start says of the account ------------------------------------
+
+    fn failure(error: BedrockSessionError, new_player: Option<bool>) -> BedrockSessionFailure {
+        BedrockSessionFailure {
+            endpoint: Endpoint::PlayFabLogin,
+            error,
+            new_player,
+        }
+    }
+
+    #[rstest]
+    #[case::xbox(
+        BedrockSessionError::Xbox(XboxRefusal::ChildAccount),
+        XboxRefusal::ChildAccount.reason()
+    )]
+    #[case::no_player(
+        BedrockSessionError::NoPlayer,
+        (RefusalReason::NoBedrockPlayer, None)
+    )]
+    #[case::deleted(
+        BedrockSessionError::Deleted,
+        (RefusalReason::NoBedrockPlayer, None)
+    )]
+    #[case::banned(
+        BedrockSessionError::Banned,
+        (RefusalReason::BedrockBanned, None)
+    )]
+    fn a_refusal_of_the_account_has_its_reason(
+        #[case] error: BedrockSessionError,
+        #[case] expected: (RefusalReason, Option<u32>),
+        #[values(None, Some(false))] new_player: Option<bool>,
+    ) {
+        let said = SessionStart::from(Err(failure(error, new_player)));
+
+        let SessionStart::Refused { reason, xerr } = said else {
+            panic!("no refusal: {said:?}");
+        };
+        assert_eq!((reason, xerr), expected);
+    }
+
+    #[rstest]
+    #[case::key(BedrockSessionError::Key(KeyError::Refused))]
+    #[case::failed(BedrockSessionError::Failed(Failure::RateLimited))]
+    fn a_fault_says_nothing_of_the_account(
+        #[case] error: BedrockSessionError,
+        #[values(None, Some(false))] new_player: Option<bool>,
+    ) {
+        let fault = failure(error, new_player);
+
+        let said = SessionStart::from(Err(fault.clone()));
+
+        let SessionStart::Failed(kept) = said else {
+            panic!("no fault: {said:?}");
+        };
+        assert_eq!(kept, fault);
+    }
+
+    fn session(new_player: Option<bool>) -> BedrockSession {
+        BedrockSession {
+            header: SessionHeader::try_from(secret("MCToken abc")).unwrap(),
+            expires_at: DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
+            new_player,
+        }
+    }
+
+    #[rstest]
+    fn a_session_without_a_new_player_is_one_to_use(
+        #[values(None, Some(false))] new_player: Option<bool>,
+    ) {
+        let said = SessionStart::from(Ok(session(new_player)));
+
+        assert!(matches!(said, SessionStart::Session(_)), "{said:?}");
+    }
+
+    /// Whatever else was said: a refusal would name a reason that isn't the
+    /// account's, and a passing fault would be asked again and find the player.
+    #[rstest]
+    #[case::with_a_session(Ok(session(Some(true))))]
+    #[case::behind_a_fault(Err(failure(
+        BedrockSessionError::Failed(Failure::TimedOut),
+        Some(true)
+    )))]
+    #[case::behind_a_refusal(Err(failure(
+        BedrockSessionError::Xbox(XboxRefusal::ChildAccount),
+        Some(true)
+    )))]
+    fn a_new_player_counts_before_anything_else(
+        #[case] started: Result<BedrockSession, BedrockSessionFailure>,
+    ) {
+        let said = SessionStart::from(started);
+
+        assert!(matches!(said, SessionStart::NewPlayer), "{said:?}");
     }
 
     // --- Texts -------------------------------------------------------------

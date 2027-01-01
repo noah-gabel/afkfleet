@@ -27,7 +27,7 @@ use super::poller::{Retries, Running, pause};
 use super::sign_in::{Profile, Stopped};
 use super::{BedrockLinks, Inner, LinkFlowStatus};
 use crate::ports::bedrock_auth::{
-    BedrockDevice, BedrockSession, BedrockSessionError, MadeLogin, MultiplayerError,
+    BedrockDevice, BedrockSession, BedrockSessionError, MadeLogin, MultiplayerError, SessionStart,
 };
 use crate::ports::msauth::{Endpoint, MsAccessToken};
 
@@ -119,36 +119,24 @@ impl Steps<'_> {
                 () = self.running.cancel.cancelled() => return Err(Stopped::Cancelled),
                 started = self.links.provider.bedrock_session(self.access, self.device) => started,
             };
-            let new_player = match &started {
-                Ok(session) => session.new_player,
-                Err(failure) => failure.new_player,
-            };
-            if new_player == Some(true) {
-                error!(%flow_id, step = %Endpoint::PlayFabLogin, "{NEW_PLAYER}");
-                return Err(failed());
-            }
-            let failure = match started {
-                Ok(session) => return Ok(session),
-                Err(failure) => failure,
-            };
-            let delay = match &failure.error {
-                // Both are mended the same way: the game makes the account a
-                // player when it's opened.
-                BedrockSessionError::NoPlayer | BedrockSessionError::Deleted => {
-                    return Err(refused(RefusalReason::NoBedrockPlayer));
+            let failure = match SessionStart::from(started) {
+                SessionStart::Session(session) => return Ok(session),
+                SessionStart::NewPlayer => {
+                    error!(%flow_id, step = %Endpoint::PlayFabLogin, "{NEW_PLAYER}");
+                    return Err(failed());
                 }
-                BedrockSessionError::Banned => return Err(refused(RefusalReason::BedrockBanned)),
-                BedrockSessionError::Xbox(refusal) => {
-                    let (reason, xerr) = refusal.reason();
+                SessionStart::Refused { reason, xerr } => {
                     if let Some(xerr) = xerr {
                         info!(%flow_id, xerr, "Xbox Live refused a link flow's account");
                     }
                     return Err(refused(reason));
                 }
-                BedrockSessionError::Key(_) => None,
-                BedrockSessionError::Failed(cause) => {
-                    self.retries.after(cause, self.inner.ports.clock.now())
-                }
+                SessionStart::Failed(failure) => failure,
+            };
+            let delay = if let BedrockSessionError::Failed(cause) = &failure.error {
+                self.retries.after(cause, self.inner.ports.clock.now())
+            } else {
+                None
             };
             let Some(delay) = delay else {
                 error!(%flow_id, step = %failure.endpoint, error = %failure.error, "{FAILED}");

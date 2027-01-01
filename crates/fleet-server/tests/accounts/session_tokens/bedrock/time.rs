@@ -18,6 +18,8 @@ use crate::support::service::{DAY, Setup, T0, at, bounded, ms_tokens, poll_once,
 /// The adapter's bounds: a refresh, and a session.
 const REFRESH: Duration = Duration::from_secs(20);
 const SESSION: Duration = Duration::from_secs(60);
+/// How long after its request a login's last step may still begin.
+const LAST_BEGIN: Duration = WAIT_BOUND.checked_sub(LAST_STEP_BOUND).unwrap();
 
 /// A login whose refresh and session take `refresh` and `session`, and what
 /// it asked for.
@@ -54,7 +56,7 @@ async fn a_login_is_made_while_there_is_time_for_its_last_step(
     options: SqliteConnectOptions,
 ) {
     let setup = Setup::new(options).await;
-    let left = WAIT_BOUND - LAST_STEP_BOUND - REFRESH - SESSION;
+    let left = LAST_BEGIN.checked_sub(REFRESH + SESSION).unwrap();
     script_token(&setup, 1);
 
     let made = slow_login(&setup, REFRESH, SESSION + left).await;
@@ -71,7 +73,7 @@ async fn a_login_too_late_for_its_last_step_leaves_the_session_to_the_next_reque
     options: SqliteConnectOptions,
 ) {
     let setup = Setup::new(options).await;
-    let left = WAIT_BOUND - LAST_STEP_BOUND - REFRESH - SESSION;
+    let left = LAST_BEGIN.checked_sub(REFRESH + SESSION).unwrap();
 
     let late = slow_login(&setup, REFRESH, SESSION + left + Duration::from_millis(1)).await;
     let asked_late = asked(&setup);
@@ -106,9 +108,7 @@ async fn the_wait_for_another_login_counts_too(
             gate.entered().await;
             let mut second = Box::pin(setup.service.bedrock_login(id, false));
             assert!(poll_once(&mut second).await.is_none());
-            setup
-                .clock
-                .advance(WAIT_BOUND - LAST_STEP_BOUND + Duration::from_millis(1));
+            setup.clock.advance(LAST_BEGIN + Duration::from_millis(1));
             gate.release(Ok(Token::of(xuid(1), GAMERTAG, ends())));
             second.await
         })
