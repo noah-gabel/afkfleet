@@ -8,7 +8,6 @@ import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.PlayerActionAction;
 import afkfleet.translator.Play.Stack;
 
-import static afkfleet.translator.Play.NOTHING;
 import static afkfleet.translator.Tests.same;
 import static afkfleet.translator.Tests.test;
 

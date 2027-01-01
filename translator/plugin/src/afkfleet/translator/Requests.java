@@ -196,7 +196,7 @@ final class Requests {
 
     /** What the bot could tell apart. */
     static boolean same(final BedrockItem one, final BedrockItem other) {
-        return one.isEmpty() ? other.isEmpty() : one.amount() == other.amount() && Clicks.stacks(one, other);
+        return one == other || (one.isEmpty() ? other.isEmpty() : one.amount() == other.amount() && Clicks.stacks(one, other));
     }
 
     private Lies word(final Slot at) {

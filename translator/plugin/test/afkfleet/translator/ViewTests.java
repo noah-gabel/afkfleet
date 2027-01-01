@@ -11,7 +11,10 @@ import java.util.Random;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
+import com.viaversion.viaversion.api.minecraft.BlockPosition;
+import com.viaversion.viaversion.exception.InformativeException;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerEnumName;
+import afkfleet.translator.Clicks.Move;
 import afkfleet.translator.Play.Asked;
 import afkfleet.translator.Play.Close;
 import afkfleet.translator.Play.Heard;
@@ -19,6 +22,7 @@ import afkfleet.translator.Play.Named;
 import afkfleet.translator.Play.Spot;
 import afkfleet.translator.Play.Stack;
 import afkfleet.translator.Play.Step;
+import afkfleet.translator.Screens.Place;
 
 import static afkfleet.translator.Play.NOTHING;
 import static afkfleet.translator.Tests.same;
@@ -241,6 +245,41 @@ final class ViewTests {
                 same("all 4:60 5:4 54:3", told.stream().filter(line -> line.startsWith("all")).reduce("", (before, last) -> last));
                 same("4:60 5:4 54:3", play.held().replaceAll("#[0-9]+", ""));
             }
+        });
+        test("in a next menu with fewer slots a click counts where Geyser reads it, or nowhere", () -> {
+            final Play play = Play.answering();
+            play.gives(Map.of(1, play.diamonds(60), 10, play.gold(5), 11, play.diamonds(64), 12, play.diamonds(63)));
+            play.opens(Map.of());
+            play.late = true;
+            play.clicks(10, 1, 2, Map.of(), NOTHING);
+            final var inventory = play.session.inventory();
+            final Menu wide = new Menu(play.user, (byte) 9, null, new BlockPosition(1, 2, 3), 54);
+            play.session.requests.goes(new Requests.Request(-1001, 0, 0, List.of(new Move(Clicks.PUT, 64, Screens.own(inventory, 2), new Place(wide, 11, ContainerEnumName.LevelEntityContainer)))));
+            play.session.requests.goes(new Requests.Request(-1003, 0, 0, List.of(new Move(Clicks.PUT, 63, Screens.own(inventory, 3), new Place(wide, 50, ContainerEnumName.LevelEntityContainer)))));
+            play.closes();
+            play.menu++;
+            final Map<Integer, Stack> row = new HashMap<>();
+            for (int slot = 9; slot < 27; slot++) {
+                row.put(slot, new Stack(8, 1, 0)); // Geyser's filler
+            }
+            play.opens(row);
+            // Nine slots of its own, so the tenth and those behind it are the bot's: a swap of two, a stack onto itself, and one that isn't there.
+            same("10:60 11:64 12:63 37:5", play.held().replaceAll("#-?[0-9]+", ""));
+            same(List.of(7, 8), List.of(Screens.own(inventory, 1).item().identifier(), Screens.own(inventory, 28).item().identifier()));
+        });
+        test("an answer that names an item nobody knows ends the connection", () -> {
+            final Play play = Play.answering();
+            play.gives(Map.of(0, play.diamonds(60)));
+            play.opens(Map.of());
+            play.late = true;
+            play.clicks(4, 0, 2, Map.of(), NOTHING);
+            boolean ended = false;
+            try {
+                play.names(-1, ContainerEnumName.LevelEntityContainer, 9, 5, 900);
+            } catch (final InformativeException unknown) {
+                ended = true;
+            }
+            same(true, ended);
         });
         test("a click that Geyser answers after more than five seconds is no ok, and counts all the same", () -> {
             final Play play = Play.answering();
