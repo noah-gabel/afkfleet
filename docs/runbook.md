@@ -263,6 +263,7 @@ Every setting is a line in `.env`, which an update never replaces; never edit a 
 
 - the proxy path, the domain and the Let's Encrypt email;
 - the backups' folder (`AFKFLEET_BACKUPS_DIR`) and how many backups to keep, how often (`AFKFLEET_SERVER__DATABASE__BACKUP_KEEP`, `AFKFLEET_SERVER__DATABASE__BACKUP_INTERVAL_HOURS`);
+- whether [Bedrock accounts](#bedrock-accounts) may be linked, and for which servers (`AFKFLEET_SERVER__BEDROCK__ENABLED`, `AFKFLEET_SERVER__BEDROCK__SERVERS`);
 - chat's retention (`AFKFLEET_SERVER__CHAT__RETENTION_DAYS`, `AFKFLEET_SERVER__CHAT__MAX_LINES_PER_BOT`);
 - the limits (`AFKFLEET_SERVER_MEMORY`, `AFKFLEET_AGENT_MEMORY`, …; memory never swaps), and the networks' subnets if another network on the host has `172.30.0.0/24` (`AFKFLEET_FLEET_SUBNET`, `AFKFLEET_EDGE_SUBNET`);
 - any key of the server's or the agent's config, as `AFKFLEET_SERVER__<SECTION>__<KEY>` or `AFKFLEET_AGENT__…`: an unknown one stops the start, so a typo shows.
@@ -298,6 +299,23 @@ docker network rm afkfleet_bedrock
 ```
 
 **What it says** is counts and fixed texts, never a name, an address or chat: its log tells that something failed and how often, not for whom. It writes no log file, and its one folder is in memory and empty again at every start.
+
+### Bedrock accounts
+
+Whether an account of Minecraft's Bedrock Edition may be linked here ([ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)). It's off by default, and then nobody sees that there is such a thing. **No bot can play on one yet,** so turning it on gives you accounts that wait.
+
+**To turn it on,** set both lines in `.env`, with the servers a Bedrock bot may join, then apply them ([Settings](#settings)). **List only servers whose owners allow bots.**
+
+```ini
+AFKFLEET_SERVER__BEDROCK__ENABLED=true
+AFKFLEET_SERVER__BEDROCK__SERVERS=["play.example.com"]
+```
+
+- **An entry** is a name or an address, with a port or without: no port means 19132. A server that's reached by its name and by its address needs both entries, and a name doesn't stand for the names under it. At most 64. A wrong entry stops the start and is named.
+- **Who:** the Owner and Admins link one, an Admin's waits for the Owner's approval as ever. Members don't see that the host allows it. Such an account can't be shared yet.
+- **Turning it off, or taking a server off the list,** stops the bots it's about at the server's next start. The accounts stay, and can be deleted; they can't be linked again meanwhile.
+- **Two warnings at the start:** "[bedrock] is on, but servers is empty" means that no Bedrock bot has anywhere to play, and "Bedrock accounts are kept while [bedrock] enabled is off" says how many wait.
+- **An Admin you make a Member** keeps their Bedrock account, but its bot stops at once.
 
 **If it runs out of its 1 GiB,** nobody else is touched: the agent, its bots on Java Edition, the server and the rest of the host go on. Mostly the kernel then ends the translator, its log says `ERROR the translator was ended by signal 9`, and Docker starts it again within seconds. It can also stand still at its limit instead: compose then lists it as `unhealthy`, and Docker does nothing about that by itself. Start it anew by hand; nothing else restarts:
 
