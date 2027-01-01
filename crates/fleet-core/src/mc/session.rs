@@ -6,6 +6,7 @@ use super::{Game, Guards, Liveness, MenuCommand, MenuError, Observation};
 use crate::chat::ChatMessage;
 use crate::hud::Sidebar;
 use crate::live::{LiveFacts, LiveParts};
+use crate::live_view::{Draft, ViewAsk};
 use crate::mode::{GameAction, HotbarSlot};
 
 /// Why a [`SessionHandle`] call didn't run.
@@ -216,6 +217,26 @@ pub trait SessionHandle: Clone + Send + Sync + 'static {
     /// [`SessionError::TimedOut`].
     fn sidebar(&self) -> impl Future<Output = Result<Sidebar, SessionError>> + Send;
 
+    /// Looks around the bot for whoever watches it, and makes the next message of its live view
+    /// (Plan.md P18.9; ADR-0076): `None` where there's nothing to tell now. So it's asked again
+    /// at the bot's next tick, and a bot that isn't in a world is an answer and not an error.
+    ///
+    /// **Who asks tells what becomes of each message,** with a later ask or none
+    /// ([`ViewAsk::fates`]). A watch that hasn't asked for some seconds has ended: the session
+    /// keeps nothing of it, and the next ask begins a new picture. So does one that names another
+    /// watch, which whoever lost a message on its way here asks with.
+    ///
+    /// A bot nobody watches costs nothing: no mark, no memory, no work.
+    ///
+    /// # Errors
+    /// [`SessionError::Closed`], [`SessionError::QueueFull`] or [`SessionError::TimedOut`].
+    /// After one a message may have been made that never arrives: ask with another
+    /// [`ViewAsk::watch`].
+    fn view(
+        &self,
+        ask: ViewAsk,
+    ) -> impl Future<Output = Result<Option<Draft>, SessionError>> + Send;
+
     /// Sets the leash's radius and the tool guard for this session. A new
     /// session starts with [`Guards::default`]; the leash's anchor stays
     /// where it is (ADR-0036, D10, D11).
@@ -337,6 +358,13 @@ mod tests {
 
         fn sidebar(&self) -> impl Future<Output = Result<Sidebar, SessionError>> + Send {
             ready(Ok(Sidebar::not_known()))
+        }
+
+        fn view(
+            &self,
+            _: ViewAsk,
+        ) -> impl Future<Output = Result<Option<Draft>, SessionError>> + Send {
+            ready(Ok(None))
         }
 
         fn set_guards(&self, _: Guards) -> impl Future<Output = Result<(), SessionError>> + Send {

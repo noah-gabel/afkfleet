@@ -11,6 +11,7 @@ use fleet_core::chat::ChatMessage;
 use fleet_core::hud::Sidebar;
 use fleet_core::id::BotId;
 use fleet_core::live::{LiveFacts, LiveParts};
+use fleet_core::live_view::{Draft, ViewAsk};
 use fleet_core::mc::{
     Game, Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionHandle,
 };
@@ -533,6 +534,11 @@ impl SessionHandle for McSession {
                 answer => answer,
             }
         }
+    }
+
+    /// Nothing yet: the reader of the bot's world comes next.
+    fn view(&self, _: ViewAsk) -> impl Future<Output = Result<Option<Draft>, SessionError>> + Send {
+        core::future::ready(Ok(None))
     }
 
     fn set_guards(&self, guards: Guards) -> impl Future<Output = Result<(), SessionError>> + Send {

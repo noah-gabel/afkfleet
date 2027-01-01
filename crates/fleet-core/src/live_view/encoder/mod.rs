@@ -15,6 +15,7 @@ use self::names::{Key, Names, Naming};
 use self::sight::{Shown, Sight};
 use self::told::{Told, Undo, nearest};
 use super::area::{Area, Cell, ChunkPos, Dimension, Radius, SectionPos};
+use super::ask::{Fate, ViewAsk};
 use super::budget::Effort;
 use super::bytes::Writer;
 use super::caps::{
@@ -423,6 +424,21 @@ impl Encoder {
             block_entities: Told::new(),
             block_entities_left_out: Some(0),
             block_entities_at: None,
+        }
+    }
+
+    /// Does what `ask` says before the next message is made: what became of the last ones, how
+    /// much to show, and whether somebody needs a picture from its beginning.
+    pub fn hear(&mut self, ask: &ViewAsk) {
+        for (ticket, fate) in &ask.fates {
+            match fate {
+                Fate::Sent => self.sent(*ticket),
+                Fate::Lost => self.lost(*ticket),
+            }
+        }
+        self.set_radius(ask.radius);
+        if ask.anew {
+            self.begin_anew();
         }
     }
 
