@@ -1,8 +1,5 @@
 package afkfleet.translator;
 
-import java.util.HashSet;
-import java.util.Set;
-
 import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import com.viaversion.viaversion.libs.mcstructs.text.TextComponent;
@@ -13,6 +10,8 @@ import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerTyp
 final class Menu extends Container {
     /** 0 until the first content tells: Geyser opens a chest of 27 or of 54 for every size. */
     int rows;
+    /** The number of the first content that the bot was told of it: a click by an older one was meant for another menu. */
+    int first;
     /**
      * What the cursor holds while the menu is open, by the server's word. ViaBedrock keeps it with
      * the bot's own inventory, and sends the bot all of that anew each time it's told.
@@ -22,30 +21,10 @@ final class Menu extends Container {
     boolean letsOut;
     boolean letsIn;
 
-    /** The slots where items of the bot's lie, as far as the plugin knows. */
-    private final Set<Integer> bots = new HashSet<>();
-
     Menu(final UserConnection user, final byte id, final TextComponent title, final BlockPosition position, final int size) {
         super(user, id, ContainerType.CONTAINER, title, position, size);
         this.cursor = new Container(user, (byte) 0, ContainerType.HUD, title, position, 1) {
         };
-    }
-
-    /** Whether items of the bot's lie in it: then closing it is an act of its own, and may sell them. */
-    boolean holds() {
-        return !this.bots.isEmpty();
-    }
-
-    boolean holds(final int slot) {
-        return this.bots.contains(slot);
-    }
-
-    void holds(final int slot, final boolean bots) {
-        if (bots) {
-            this.bots.add(slot);
-        } else {
-            this.bots.remove(slot);
-        }
     }
 
     /** The server's own slots, without the rows Geyser filled up. */

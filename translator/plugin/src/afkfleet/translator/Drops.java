@@ -76,11 +76,11 @@ final class Drops {
             if (slot < 0 || slot >= HOTBAR) {
                 return;
             }
-            final BedrockItem meant = own.getItem(slot);
+            final Screens.Saw saw = Screens.saw(session, 27 + slot);
             session.act(done -> {
                 final BedrockItem held = own.getItem(slot);
-                // The bot's clicks before it may have changed what it holds: only what it meant goes.
-                if (!held.isEmpty() && own.getSelectedHotbarSlot() == slot && Requests.same(held, meant) && !session.requests.touches(Screens.own(session.inventory(), 27 + slot))) {
+                // The bot's clicks before it may have changed what it holds, or it may not have heard yet: only what it meant goes.
+                if (!held.isEmpty() && own.getSelectedHotbarSlot() == slot && saw.still(session) && !session.requests.touches(Screens.own(session.inventory(), 27 + slot))) {
                     session.answers.said();
                     send(session, own, slot, held, count(action, held.amount()));
                 } else {

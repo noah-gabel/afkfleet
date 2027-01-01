@@ -13,7 +13,6 @@ import static afkfleet.translator.Tests.test;
 
 /** The bot's question behind each of its acts: one answer for each, in their order, and none before the server has given it. */
 final class AnswersTests {
-    private static final String STATISTICS = "/geyser statistics";
 
     private AnswersTests() {
     }
@@ -21,8 +20,7 @@ final class AnswersTests {
     static void add() {
         byDistance();
         words();
-        byStatistics();
-        held();
+        byItself();
         worlds();
     }
 
@@ -81,7 +79,24 @@ final class AnswersTests {
             play.follows();
             same(List.of("all cursor:64", "answer"), play.told());
         });
-        test("after 30 s without an answer the statistics are asked for", () -> {
+        test("the answer to a line is no \"no\" to the click behind it, whatever the server has changed by then", () -> {
+            final Play play = Play.answering();
+            final Stack stack = play.diamonds(64);
+            play.opens(Map.of(0, stack));
+            play.told();
+            play.line("one");
+            play.asks();
+            play.takes(0, stack);
+            play.asks();
+            play.menuSlot(5, play.gold(3));
+            play.cursor(stack);
+            same(List.of(), play.told());
+            play.follows();
+            same(List.of("answer"), play.told());
+            play.follows();
+            same(List.of("answer", "slot 5:3"), play.told());
+        });
+        test("after 30 s without an answer the server is taken for one that gives none, and the bot is told so", () -> {
             final Play play = Play.answering();
             final Stack stack = play.diamonds(64);
             play.opens(Map.of(0, stack));
@@ -89,12 +104,10 @@ final class AnswersTests {
             play.takes(0, stack);
             play.asks();
             play.passes(31_000);
-            same(List.of("-1: take 64 menu 0 > cursor 0", "asks for 10", "asks for 8", "asks for 7", "asks for 6", STATISTICS), play.sent());
+            same(List.of("-1: take 64 menu 0 > cursor 0", "asks for 10", "asks for 8", "asks for 7", "asks for 6"), play.sent());
             same(List.of("tells 0202"), play.told());
-            play.statistics();
-            same(List.of("answer"), play.told());
         });
-        test("after the fallback the distance is tried again", () -> {
+        test("the distance is tried again all the same", () -> {
             final Play play = Play.silent();
             final int[] waits = {30_000, 60_000, 120_000, 300_000, 300_000};
             for (int time = 0; time < waits.length; time++) {
@@ -126,22 +139,23 @@ final class AnswersTests {
             play.passes(1000);
             same(List.of("asks for 12"), play.sent());
         });
-        test("a server with the smallest distance there is gets the other question", () -> {
+        test("a server with the smallest distance there is has none to answer with", () -> {
             final Play play = new Play();
             play.sees(2);
             play.passes(2000);
             same(List.of("tells 0202"), play.told());
             play.selects(3);
             play.asks();
-            same(List.of("MOB_EQUIPMENT", STATISTICS), play.sent());
+            same(List.of("MOB_EQUIPMENT"), play.sent());
+            same(1, play.answers());
         });
-        test("one whose distance shrinks to it while a question is out gets the other one too", () -> {
+        test("nor has one whose distance shrinks to it while a question is out", () -> {
             final Play play = Play.answering();
             play.selects(3);
             play.asks();
             play.sees(2);
-            same(List.of("MOB_EQUIPMENT", "asks for 10", STATISTICS), play.sent());
-            same(List.of("tells 0202"), play.told());
+            same(List.of("MOB_EQUIPMENT", "asks for 10"), play.sent());
+            same(List.of("tells 0202", "answer"), play.told());
         });
         test("each question gets its answer, also when none came for hours", () -> {
             final Play play = Play.answering();
@@ -150,9 +164,9 @@ final class AnswersTests {
                 play.asks();
             }
             same(Answers.OWED, play.session.answers.waiting());
-            play.passes(3_600_000);
+            play.passes(29_000);
             same(0, play.answers());
-            play.statistics();
+            play.passes(3_600_000);
             same(500, play.answers());
             same(0, play.session.answers.waiting());
         });
@@ -184,56 +198,35 @@ final class AnswersTests {
             play.asks();
             play.cursor(null);
             play.shows(Map.of(4, play.gold(1)));
-            play.passes(999);
+            play.passes(10_000);
             same(List.of("/sell"), play.sent());
             same(0, play.answers());
-            play.passes(1);
-            same(List.of(STATISTICS), play.sent());
-            play.statistics();
+            play.closes();
+            play.passes(10);
             same(1, play.answers());
         });
     }
 
-    private static void byStatistics() {
-        test("without a menu the statistics are asked for at once, one question at a time", () -> {
-            final Play play = Play.silent();
-            play.line("one");
-            play.asks();
-            play.line("two");
-            play.asks();
-            same(List.of("/one", STATISTICS, "/two"), play.sent());
-            play.statistics();
-            same(1, play.answers());
-            same(List.of("closes the form", STATISTICS), play.sent());
-            play.statistics();
-            same(1, play.answers());
-            same(List.of("closes the form"), play.sent());
-        });
-        test("statistics that never came are asked for again", () -> {
-            final Play play = Play.silent();
-            play.line("one");
-            play.asks();
-            play.passes(44_990);
-            same(List.of("/one", STATISTICS), play.sent().stream().filter(line -> line.startsWith("/")).toList());
-            play.passes(10);
-            same(List.of(STATISTICS), play.sent());
-        });
-        test("the server's own correction is the answer to a click", () -> {
-            final Play play = Play.silent();
-            final Stack stack = play.diamonds(64);
-            play.opens(Map.of(0, stack));
-            play.told();
-            play.takes(0, stack);
-            play.asks();
-            play.accepts(-1);
-            play.passes(10);
-            same(List.of(), play.told());
-            play.shows(Map.of(0, stack));
-            play.cursor(null);
-            play.passes(10);
-            same(List.of("all 0:64", "answer"), play.told());
-            play.passes(5000);
-            same(List.of("-1: take 64 menu 0 > cursor 0"), play.sent());
+    private static void byItself() {
+        test("the server's own correction is the answer to a click, and never an \"ok\"", () -> {
+            for (final boolean done : new boolean[] {false, true}) {
+                final Play play = Play.silent();
+                final Stack stack = play.diamonds(64);
+                play.opens(Map.of(0, stack));
+                play.told();
+                play.takes(0, stack);
+                play.asks();
+                play.accepts(-1);
+                play.passes(10);
+                same(List.of(), play.told());
+                play.shows(done ? Map.of() : Map.of(0, stack));
+                play.cursor(done ? stack : null);
+                play.passes(10);
+                final List<String> told = play.told();
+                same(List.of(done ? "all cursor:64" : "all 0:64", "answer"), told.subList(told.size() - 2, told.size()));
+                play.passes(5000);
+                same(List.of("-1: take 64 menu 0 > cursor 0"), play.sent());
+            }
         });
         test("what Geyser sends behind a refusal is no answer of the server's", () -> {
             final Play play = Play.silent();
@@ -248,33 +241,38 @@ final class AnswersTests {
             play.refuses(-3);
             play.cursor(stack);
             play.shows(Map.of());
-            play.passes(999);
+            play.passes(10_000);
             same(0, play.answers());
-            play.passes(1);
-            same(STATISTICS, play.sent().get(2));
-            play.statistics();
-            same(List.of("all cursor:64", "answer", "all cursor:64", "answer"), play.told());
-        });
-        test("another screen is the answer to a click, and never to the bot's own close", () -> {
-            final Play play = Play.silent();
-            final Stack stack = play.diamonds(64);
-            play.opens(Map.of(0, stack));
-            play.takes(0, stack);
-            play.asks();
-            play.told();
             play.closes();
             play.passes(10);
-            same(1, play.answers());
-            play.opens(Map.of());
-            play.sent();
-            play.leaves();
-            play.hasClosed();
-            play.opens(Map.of());
-            play.asks();
-            play.passes(10);
-            same(0, play.answers());
-            play.passes(1000);
-            same(List.of("closes 5", STATISTICS), play.sent());
+            same(2, play.answers());
+        });
+        test("once the menu is closed every question is answered, whoever closed it", () -> {
+            for (final String who : List.of("the server", "the bot", "ViaBedrock")) {
+                final Play play = Play.silent();
+                final Stack stack = play.diamonds(64);
+                play.opens(Map.of(0, stack));
+                play.takes(0, stack);
+                play.asks();
+                play.line("one");
+                play.asks();
+                play.passes(1000);
+                same(0, play.answers());
+                switch (who) {
+                    case "the server" -> play.closes();
+                    case "the bot" -> {
+                        play.leaves();
+                        play.hasClosed();
+                    }
+                    default -> {
+                        play.session.inventory().markPendingClose(play.session.menu()); // and it tells nobody
+                        play.hasClosed();
+                    }
+                }
+                play.passes(10);
+                same(who + " 2", who + " " + play.answers());
+                same(0, play.session.requests.kept());
+            }
         });
         test("a close that ViaBedrock doesn't take is no other screen", () -> {
             final Play play = Play.silent();
@@ -287,97 +285,6 @@ final class AnswersTests {
             play.passes(10);
             same(0, play.answers());
         });
-    }
-
-    private static void held() {
-        test("with items in a menu that keeps them no question goes out", () -> {
-            final Play play = keeps();
-            play.accepts(-1);
-            play.accepts(-3);
-            play.passes(3_600_000);
-            same(List.of(), play.sent());
-            same(List.of(), play.told());
-        });
-        test("closing the menu asks at once, and the answer counts for the click and the close", () -> {
-            final Play play = keeps();
-            play.leaves();
-            play.asks();
-            same(List.of("closes 5", STATISTICS), play.sent());
-            play.hasClosed();
-            play.passes(100);
-            same(0, play.answers());
-            play.statistics();
-            same(2, play.answers());
-        });
-        test("so it's asked whoever closes the menu", () -> {
-            final Play play = keeps();
-            play.closes();
-            same(List.of("closes 5", STATISTICS), play.sent());
-            same(0, play.answers());
-            play.statistics();
-            same(1, play.answers());
-            final Play far = keeps();
-            far.session.inventory().markPendingClose(far.session.menu()); // ViaBedrock does it, and tells nobody
-            far.passes(1000);
-            same(List.of(STATISTICS), far.sent());
-        });
-        test("a held click never reads ok", () -> {
-            final Play play = keeps();
-            play.accepts(-1);
-            play.accepts(-3);
-            play.menuSlot(0, play.diamonds(64)); // just as the bot expects it
-            for (int time = 0; time < 5; time++) {
-                play.cursor(null);
-            }
-            play.passes(10_000);
-            same(List.of("slot 0:64", "cursor:0", "cursor:0", "cursor:0", "cursor:0", "cursor:0"), play.told());
-            play.closes();
-            play.statistics();
-            same(List.of("CONTAINER_CLOSE", "answer", "own"), play.told());
-        });
-        test("once the menu holds nothing of the bot's the question goes out", () -> {
-            for (final boolean taken : new boolean[] {true, false}) {
-                final Play play = keeps(!taken);
-                if (taken) {
-                    play.menuSlot(0, null); // the server took it
-                } else {
-                    play.accepts(-1);
-                    play.refuses(-3);
-                }
-                play.passes(2000);
-                same(List.of(STATISTICS), play.sent());
-            }
-        });
-        test("a server that answers is asked, whatever lies in the menu", () -> {
-            final Play play = Play.answering();
-            final Stack stack = play.diamonds(64);
-            play.gives(Map.of(9, stack));
-            play.opens(Map.of());
-            play.takes(27, stack);
-            play.puts(0, stack);
-            play.asks();
-            same(true, play.sent().contains("asks for 10"));
-        });
-    }
-
-    /** At a silent server: a stack of the bot's lies in the open menu, and the click that put it there has no answer yet. */
-    private static Play keeps() throws Exception {
-        return keeps(false);
-    }
-
-    /** `late`: so has Geyser. */
-    private static Play keeps(final boolean late) throws Exception {
-        final Play play = Play.silent();
-        play.late = late;
-        final Stack stack = play.diamonds(64);
-        play.gives(Map.of(9, stack));
-        play.opens(Map.of());
-        play.shifts(27, 0, stack);
-        play.asks();
-        play.passes(2500);
-        same(List.of("-1: take 64 own 9 > cursor 0", "-3: put 64 cursor 0 > menu 0"), play.sent());
-        play.told();
-        return play;
     }
 
     private static void worlds() {
@@ -394,21 +301,40 @@ final class AnswersTests {
             play.sees(10); // what the proxy told the next server for the bot
             same(0, play.answers());
             play.follows();
-            same(List.of("tells 0201", "answer", "own"), play.told()); // nobody knows whether the old server read the click
+            same(List.of("tells 0201", "answer"), play.told());
         });
-        test("statistics from the old world answer nothing in the new one", () -> {
+        test("what the old world never answered is asked for in the new one", () -> {
             final Play play = Play.silent();
+            play.opens(Map.of());
             play.line("one");
             play.asks();
             play.moves(1);
             play.told();
-            play.statistics();
             play.passes(1000);
             play.follows(); // that may still be what an old question got
             same(0, play.answers());
             play.passes(1000);
             play.follows();
             same(1, play.answers());
+        });
+        test("a click for the old server changes nothing of what the new one shows", () -> {
+            final Play play = Play.answering();
+            final Stack stack = play.diamonds(64);
+            play.gives(Map.of(0, play.gold(2)));
+            play.opens(Map.of(4, stack));
+            play.late = true;
+            play.clicks(4, 0, 2, Map.of(4, play.gold(2), 54, stack), Play.NOTHING);
+            play.asks();
+            play.moves(1);
+            play.told();
+            play.gives(Map.of(0, play.gold(5)));
+            same("5 gold", Play.what(Screens.own(play.session.inventory(), 27).item()));
+            play.menu++;
+            play.opens(Map.of(4, play.gold(1)));
+            same("4:1 54:5", play.held().replaceAll("#-?[0-9]+", ""));
+            same("all 4:1 54:5", play.told().stream().filter(line -> line.startsWith("all")).findFirst().orElse("none"));
+            play.takes(4, play.gold(1)); // and that slot isn't blocked
+            same(true, play.sent().contains("-3: take 1 menu 4 > cursor 0"));
         });
         test("what waits in the queue is thrown away at a move", () -> {
             final Play play = Play.answering();
@@ -517,7 +443,7 @@ final class AnswersTests {
             }
             same("a fault after 20", fault + " after " + moves);
         });
-        test("right after a move no question closes the bot's new menu", () -> {
+        test("right after a move nothing is asked until the new server has the bot", () -> {
             final Play play = Play.silent();
             play.moves(1);
             final Stack stack = play.diamonds(64);
@@ -533,7 +459,6 @@ final class AnswersTests {
             play.passes(1000);
             play.follows();
             same(1, play.answers());
-            same(false, play.sent().contains(STATISTICS));
         });
     }
 }

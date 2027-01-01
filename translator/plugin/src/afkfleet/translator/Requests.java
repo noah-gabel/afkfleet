@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 
 import net.raphimc.viabedrock.api.model.container.Container;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerEnumName;
@@ -20,20 +20,38 @@ import afkfleet.translator.Screens.Place;
  * and answers each before it says anything else. So what it says of a slot before the answer, it said without the
  * request. What lies in a slot is therefore Geyser's last word, and on top of it what every open request does, in their
  * order. One it refuses falls away, and the server never hears of it. One that it reads with no menu open gets no answer
- * at all, and falls away too.
+ * at all, and falls away too: with the menu, or as soon as the server has answered for what came behind it.
  */
 final class Requests {
     /** So many may be open, and then no more go out. Geyser answers each at once. */
     static final int KEPT = 128;
 
-    /** A request, and its first and last act ({@link Answers}). */
-    record Request(int number, int first, int last, List<Move> moves) {
+    /** A request, its first and last act ({@link Answers}), the bot's question behind it, and the stacks' numbers by which it named its slots. */
+    record Request(int number, int first, int last, int ask, List<Move> moves, List<Integer> names) {
+        Request(final int number, final int first, final int last, final int ask, final List<Move> moves) {
+            this(number, first, last, ask, moves, moves.stream().flatMap(move -> move.places().stream()).map(place -> stack(place.item())).toList());
+        }
+
+        /**
+         * Whether Geyser refuses it: a slot holds another stack than the one it was sent for. Of one that an earlier
+         * request has touched it asks nothing.
+         */
+        private boolean late(final Map<Slot, BedrockItem> slots) {
+            final List<Slot> at = touched(this);
+            for (int place = 0; place < at.size(); place++) {
+                if (this.names.get(place) >= 0 && this.names.get(place) != stack(slots.get(at.get(place)))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /** The same, as Geyser reads it in another menu: by the slots' numbers alone. It does nothing if one isn't there. */
         private Request in(final Session session, final Menu menu) {
             final int slots = menu.slots() + Screens.OWN;
             final boolean fits = this.moves.stream().flatMap(move -> move.places().stream()).allMatch(place -> !(place.container() instanceof Menu) || place.slot() < slots);
-            return new Request(this.number, this.first, this.last, !fits ? List.of() : this.moves.stream()
-                    .map(move -> new Move(move.action(), move.count(), in(session, menu, move.from()), move.to() == null ? null : in(session, menu, move.to()))).toList());
+            return new Request(this.number, this.first, this.last, this.ask, !fits ? List.of() : this.moves.stream()
+                    .map(move -> new Move(move.action(), move.count(), in(session, menu, move.from()), move.to() == null ? null : in(session, menu, move.to()))).toList(), this.names);
         }
 
         private static Place in(final Session session, final Menu menu, final Place place) {
@@ -52,19 +70,17 @@ final class Requests {
         }
     }
 
-    /** What lies in a slot, and whether it's an item of the bot's in a menu. */
-    private record Lies(BedrockItem item, boolean bots) {
-        private Lies {
-            bots &= !item.isEmpty();
-        }
-    }
-
     private final Session session;
     private final Map<Integer, Request> open = new LinkedHashMap<>();
-    /** Those of them that should have been answered long ago: they're taken for refused, until Geyser says otherwise. */
-    private final Set<Integer> late = new HashSet<>();
+    /**
+     * Those of a menu that is gone. Most of them never get an answer. They lie on no slot and say no to nothing. But
+     * where Geyser says yes to one after all, it did it in the menu that is open by then.
+     */
+    private final Map<Integer, Request> gone = new LinkedHashMap<>();
+    /** Those of them that Geyser may still answer: by this number and later ones. */
+    private int fresh;
     /** Geyser's last word on each slot that an open request touches. */
-    private final Map<Slot, Lies> words = new HashMap<>();
+    private final Map<Slot, BedrockItem> words = new HashMap<>();
 
     Requests(final Session session) {
         this.session = session;
@@ -76,7 +92,8 @@ final class Requests {
 
     /** Whether Geyser still has to answer for a slot. Until then nobody knows for sure what lies there. */
     boolean touches(final Place place) {
-        return this.words.containsKey(new Slot(place));
+        final Slot at = new Slot(place);
+        return this.words.containsKey(at) || this.gone.values().stream().anyMatch(request -> request.number() < this.fresh && touched(request).contains(at));
     }
 
     /** Whether no more may go out. */
@@ -89,22 +106,25 @@ final class Requests {
         this.open.put(request.number(), request);
         this.touch(request);
         this.lay();
-        this.session.later(Session.PATIENCE_MS, () -> {
-            if (this.open.containsKey(request.number()) && this.late.add(request.number())) {
-                this.session.refuse(request.last());
-                this.relay();
-            }
-        });
     }
 
     /**
-     * The first content of a new menu comes. A request doesn't say which menu it's for: one that Geyser hadn't read
-     * when it opened this one, it reads in this one.
+     * The menu is gone, or the bot is at another server. What is still open was meant for the old one. After five
+     * seconds Geyser won't answer it any more.
      */
-    void opens(final Menu menu) {
-        this.words.keySet().removeIf(at -> at.container() != this.session.inventory().getInventoryContainer());
-        this.open.replaceAll((number, request) -> request.in(this.session, menu));
-        this.open.values().forEach(this::touch);
+    void drop() {
+        if (this.open.isEmpty()) {
+            return;
+        }
+        this.session.own = true; // the bot saw its clicks done
+        this.gone.putAll(this.open);
+        this.open.clear();
+        while (this.gone.size() > KEPT) {
+            this.gone.remove(this.gone.keySet().iterator().next());
+        }
+        this.lay();
+        final int last = this.session.request;
+        this.session.later(Session.PATIENCE_MS, () -> this.fresh = Math.min(this.fresh, last));
     }
 
     private void touch(final Request request) {
@@ -113,82 +133,85 @@ final class Requests {
 
     /** Geyser says what lies in a slot. {@link #lay} puts it there. */
     void says(final Container container, final int slot, final BedrockItem item) {
-        final Slot at = new Slot(container, slot);
-        final Lies before = this.word(at);
-        this.words.put(at, new Lies(item, before.bots() && Clicks.stacks(before.item(), item)));
+        this.words.put(new Slot(container, slot), item);
     }
 
     /**
      * Geyser has answered the request with this number, and names what lies in the slots since, also in one that the
-     * bot didn't think of. Null: no such request is open. Any before it gets no answer any more.
+     * bot didn't think of. Any before it gets no answer any more. Null: it isn't open, so the answer is none to a click
+     * that the bot waits for.
      */
     Request answered(final int number, final boolean refused, final List<Named> named) {
         final Request request = this.open.remove(number);
-        if (request != null) {
-            this.late.remove(number);
-            this.fall(one -> one > number);
+        final Request old = this.gone.remove(number);
+        if (request == null && old == null) {
+            return null;
         }
-        if (request != null && !refused) {
-            final Map<Slot, Lies> before = new HashMap<>(this.words);
-            does(request, this.words);
-            final BedrockItem moved = request.moves().isEmpty() ? BedrockItem.empty() : before.get(new Slot(request.moves().get(0).from())).item();
+        this.fall(one -> one.number() > number);
+        final Request done = request != null ? request : this.now(old);
+        if (done != null && !refused) {
+            this.touch(done);
+            final Map<Slot, BedrockItem> before = new HashMap<>(this.words);
+            does(done, this.words);
+            final BedrockItem moved = done.moves().isEmpty() ? BedrockItem.empty() : before.get(new Slot(done.moves().get(0).from()));
             for (final Named one : named) {
                 final Slot at = new Slot(one.container(), one.slot());
-                final Lies now = this.word(at);
+                final BedrockItem now = this.word(at);
                 // It names no kind: that of what should lie there, of what lay there, or of what was moved.
-                final BedrockItem was = before.getOrDefault(at, now).item();
-                final BedrockItem kind = !now.item().isEmpty() ? now.item() : !was.isEmpty() ? was : moved;
+                final BedrockItem was = before.getOrDefault(at, now);
+                final BedrockItem kind = !now.isEmpty() ? now : !was.isEmpty() ? was : moved;
                 if (kind.isEmpty() && one.count() > 0) {
                     throw new IllegalArgumentException("nobody knows what lies there");
                 }
-                this.words.put(at, new Lies(Clicks.with(kind, one.count(), one.number()), now.bots() || now.item().isEmpty()));
+                this.words.put(at, Clicks.with(kind, one.count(), one.number()));
             }
         }
         this.lay();
         return request;
     }
 
+    /** What an old one is in the menu that is open now. Null: that one's first content is still to come, and tells it all. */
+    private Request now(final Request old) {
+        final Menu menu = this.session.menu();
+        return menu == null ? old : menu.rows == 0 ? null : old.in(this.session, menu);
+    }
+
     /** The server has answered for so many acts, and Geyser read them before it did. */
     void over(final int acts) {
-        if (this.fall(one -> this.open.get(one).last() <= acts)) {
-            this.relay();
+        if (this.fall(one -> one.last() <= acts)) {
+            Screens.changes(this.session, () -> {
+                this.lay();
+                return null;
+            });
         }
     }
 
     /** A request that gets no answer any more counts as refused: what lies in its slots is Geyser's last word. */
-    private boolean fall(final IntPredicate which) {
-        final List<Integer> never = this.open.keySet().stream().filter(which::test).toList();
-        never.forEach(number -> {
-            this.session.refuse(this.open.remove(number).last());
-            this.late.remove(number);
-        });
-        return !never.isEmpty();
-    }
-
-    private void relay() {
-        Screens.changes(this.session, () -> {
-            this.lay();
-            return null;
+    private boolean fall(final Predicate<Request> which) {
+        this.gone.values().removeIf(which);
+        return this.open.values().removeIf(one -> {
+            final boolean never = which.test(one);
+            if (never) {
+                this.session.refuse(one.ask());
+            }
+            return never;
         });
     }
 
     /** Puts into the slots what lies there by now. */
     void lay() {
-        final Map<Slot, Lies> slots = new HashMap<>(this.words);
+        final Map<Slot, BedrockItem> slots = new HashMap<>(this.words);
         final Set<Slot> touched = new HashSet<>();
         for (final Request request : this.open.values()) {
-            if (!this.late.contains(request.number())) {
+            if (!request.late(slots)) {
                 does(request, slots);
             }
             touched.addAll(touched(request));
         }
-        slots.forEach((at, lies) -> {
+        slots.forEach((at, item) -> {
             final BedrockItem there = at.container().getItem(at.slot());
-            if (!same(there, lies.item()) || !Objects.equals(there.netId(), lies.item().netId())) {
-                at.container().setItem(at.slot(), lies.item());
-            }
-            if (at.container() instanceof Menu menu) {
-                menu.holds(at.slot(), lies.bots());
+            if (!same(there, item) || !Objects.equals(there.netId(), item.netId())) {
+                at.container().setItem(at.slot(), item);
             }
         });
         this.words.keySet().retainAll(touched);
@@ -199,12 +222,17 @@ final class Requests {
         return one == other || (one.isEmpty() ? other.isEmpty() : one.amount() == other.amount() && Clicks.stacks(one, other));
     }
 
-    private Lies word(final Slot at) {
+    private BedrockItem word(final Slot at) {
         return this.words.getOrDefault(at, now(at));
     }
 
-    private static Lies now(final Slot at) {
-        return new Lies(at.container().getItem(at.slot()), at.container() instanceof Menu menu && menu.holds(at.slot()));
+    /** The number by which a request names a stack: 0 for none. */
+    static int stack(final BedrockItem item) {
+        return item.isEmpty() || item.netId() == null ? 0 : item.netId();
+    }
+
+    private static BedrockItem now(final Slot at) {
+        return at.container().getItem(at.slot());
     }
 
     private static List<Slot> touched(final Request request) {
@@ -212,28 +240,28 @@ final class Requests {
     }
 
     /** What a request makes of the slots. A stack that it touched goes by its number until Geyser names it. */
-    private static void does(final Request request, final Map<Slot, Lies> slots) {
+    private static void does(final Request request, final Map<Slot, BedrockItem> slots) {
         for (final Move move : request.moves()) {
             final Slot from = new Slot(move.from());
-            final Lies source = slots.get(from);
+            final BedrockItem source = slots.get(from);
             final Slot to = move.to() == null ? null : new Slot(move.to());
-            final BedrockItem there = to == null ? BedrockItem.empty() : slots.get(to).item();
+            final BedrockItem there = to == null ? BedrockItem.empty() : slots.get(to);
             if (from.equals(to)) {
                 continue;
             }
             if (move.action() == Clicks.SWAP) {
-                slots.put(to, new Lies(Clicks.with(source.item(), source.item().amount(), request.number()), true));
-                slots.put(from, new Lies(Clicks.with(there, there.amount(), request.number()), true));
+                slots.put(to, Clicks.with(source, source.amount(), request.number()));
+                slots.put(from, Clicks.with(there, there.amount(), request.number()));
                 continue;
             }
-            final int count = source.item().isEmpty() ? 0 : Math.min(move.count(), source.item().amount());
-            if (count == 0 || !there.isEmpty() && !Clicks.stacks(source.item(), there)) {
+            final int count = source.isEmpty() ? 0 : Math.min(move.count(), source.amount());
+            if (count == 0 || !there.isEmpty() && !Clicks.stacks(source, there)) {
                 continue; // the server changed it meanwhile, and Geyser refuses
             }
             if (to != null) {
-                slots.put(to, new Lies(Clicks.with(source.item(), (there.isEmpty() ? 0 : there.amount()) + count, request.number()), true));
+                slots.put(to, Clicks.with(source, (there.isEmpty() ? 0 : there.amount()) + count, request.number()));
             }
-            slots.put(from, new Lies(Clicks.with(source.item(), source.item().amount() - count, request.number()), source.bots()));
+            slots.put(from, Clicks.with(source, source.amount() - count, request.number()));
         }
     }
 }

@@ -385,7 +385,7 @@ final class EndingTests {
             final PacketMappings down = Handlers.table(Game.protocol(), "clientboundMappings");
             for (final ClientboundBedrockPackets kind : List.of(ClientboundBedrockPackets.CONTAINER_OPEN, ClientboundBedrockPackets.CONTAINER_CLOSE,
                 ClientboundBedrockPackets.INVENTORY_CONTENT, ClientboundBedrockPackets.INVENTORY_SLOT, ClientboundBedrockPackets.ITEM_STACK_RESPONSE,
-                ClientboundBedrockPackets.MODAL_FORM_REQUEST, ClientboundBedrockPackets.CHANGE_DIMENSION, ClientboundBedrockPackets.CHUNK_RADIUS_UPDATED,
+                ClientboundBedrockPackets.CHANGE_DIMENSION, ClientboundBedrockPackets.CHUNK_RADIUS_UPDATED,
                 ClientboundBedrockPackets.DISCONNECT, ClientboundBedrockPackets.PLAY_STATUS, ClientboundBedrockPackets.TRANSFER, ClientboundBedrockPackets.NETWORK_SETTINGS,
                 ClientboundBedrockPackets.SERVER_TO_CLIENT_HANDSHAKE, ClientboundBedrockPackets.ADD_ENTITY, ClientboundBedrockPackets.MOVE_ENTITY_ABSOLUTE, ClientboundBedrockPackets.MOVE_ENTITY_DELTA)) {
                 ours(down, kind);

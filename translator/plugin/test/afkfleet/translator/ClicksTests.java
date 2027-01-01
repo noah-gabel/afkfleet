@@ -102,7 +102,7 @@ final class ClicksTests {
             same(before, play.held());
             play.accepts(-1);
             play.follows();
-            same(List.of("all 1:5 2:1 4:10 55:1 56:2 cursor:64", "answer", "all 1:5 2:1 4:10 55:1 56:2 cursor:64", "answer"), play.told());
+            same(List.of("answer", "all 1:5 2:1 4:10 55:1 56:2 cursor:64", "answer"), play.told());
         });
         test("a stack that is put back has the server's newest name for it", () -> {
             final Play play = with(false);
@@ -111,6 +111,7 @@ final class ClicksTests {
             clicks(play, CLICKS.get(3));
             play.refuses(-3);
             same(true, play.held().endsWith("cursor:64#900"));
+            heard(play);
             clicks(play, CLICKS.get(3));
             play.names(-5, ContainerEnumName.LevelEntityContainer, 3, 64, 901);
             same(true, play.held().contains(" 3:64#901"));
@@ -141,7 +142,7 @@ final class ClicksTests {
         test("to a server that answers no request only so many go out", () -> {
             final Play play = with(false);
             for (int request = 1; request < Requests.KEPT; request++) {
-                play.session.requests.goes(new Requests.Request(-1000 - request, 0, 0, List.of()));
+                play.session.requests.goes(new Requests.Request(-1000 - request, 0, 0, 0, List.of()));
             }
             play.late = true;
             clicks(play, CLICKS.get(0));
@@ -182,12 +183,14 @@ final class ClicksTests {
                 play.asks();
                 play.sent();
                 play.shows(slots);
-                same(List.of("CONTAINER_CLOSE"), play.told());
+                play.passes(10);
+                same(List.of("CONTAINER_CLOSE", "own 37:1 38:2"), play.told());
                 same(List.of("closes 5"), play.sent());
                 clicks(play, CLICKS.get(3));
                 same(List.of(), play.sent());
+                play.asks();
                 play.follows();
-                same(List.of("answer", "own 37:1 38:2"), play.told());
+                same(List.of("answer", "own 37:1 38:2", "answer"), play.told()); // and never an "ok"
                 play.hasClosed();
                 play.opens(Map.of(0, play.diamonds(1)));
                 same("OPEN_SCREEN", play.told().get(0));
@@ -203,7 +206,7 @@ final class ClicksTests {
                 play.passes(between);
                 play.opens(Map.of(4, play.gold(3), 26, play.gold(1)));
                 play.follows();
-                same(List.of("CONTAINER_CLOSE", "OPEN_SCREEN", "all 4:3 26:1 55:1 56:2", "answer"), play.told());
+                same(List.of("CONTAINER_CLOSE", "own 37:1 38:2", "OPEN_SCREEN", "all 4:3 26:1 55:1 56:2", "answer"), play.told());
                 play.sent();
                 play.clicks(4, 0, 0, Map.of(4, Play.NOTHING), play.gold(3));
                 same(List.of("-3: take 3 menu 4 > cursor 0"), play.sent());
@@ -212,6 +215,18 @@ final class ClicksTests {
                 play.follows();
                 same(List.of("answer"), play.told());
             }
+        });
+        test("the same one opened once more stays open", () -> {
+            final Play play = Play.answering();
+            final Stack gold = play.gold(1);
+            play.opens(Map.of(4, gold));
+            play.told();
+            play.window(); // Geyser has read a "not now" that was meant for the one before
+            same(List.of(), play.sent());
+            same(List.of(), play.told());
+            play.shows(Map.of(4, gold));
+            play.takes(4, gold);
+            same(List.of("-1: take 1 menu 4 > cursor 0"), play.sent());
         });
         test("one that never fitted is closed before the bot sees it, and told", () -> {
             final Play play = Play.answering();
@@ -260,9 +275,11 @@ final class ClicksTests {
             play.menuSlot(5, play.diamonds(36));
             clicks(play, new Click("", true, 5, 0, 0, 0, ""));
             same(List.of(), play.sent());
+            heard(play);
             play.menuSlot(5, play.diamonds(99));
             clicks(play, new Click("", true, 5, 1, 0, 63, ""));
             same(List.of(), play.sent());
+            heard(play);
             play.menuSlot(5, play.diamonds(35));
             clicks(play, new Click("", true, 5, 0, 0, 0, ""));
             same(List.of("-3: put 64 cursor 0 > menu 5"), play.sent());
@@ -290,6 +307,14 @@ final class ClicksTests {
             same(0, play.session.expected.size());
             same(0, play.session.changed.size());
         });
+    }
+
+    /** The bot gets its answer, and with it all that it wasn't told of. */
+    private static void heard(final Play play) throws Exception {
+        play.asks();
+        play.follows();
+        play.sent();
+        play.told();
     }
 
     /** An open menu, and the stack of its first slot on the cursor if the click needs one. */

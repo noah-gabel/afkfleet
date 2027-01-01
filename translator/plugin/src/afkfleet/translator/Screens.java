@@ -45,6 +45,8 @@ final class Screens {
     static final int CURSOR = -1;
     /** In the bot's own inventory on Java the armour, the crafting and its result come first. */
     private static final int BEHIND_ARMOUR = 9;
+    /** So many slots are told one by one. */
+    private static final int ALONE = 9;
     /** An item's lines, at most: a Java server sends no more. */
     private static final int LINES = 256;
 
@@ -166,6 +168,9 @@ final class Screens {
                 return;
             }
             wrapper.cancel();
+            if (session.menu() != null && session.menu().containerId() == id) {
+                return; // Geyser took a "not now" for this one that was meant for another, and now sends all of it anew
+            }
             if (inventory.isContainerOpen()) {
                 // As a Bedrock client says it: Geyser takes -1 for "not now" and opens it again.
                 PacketFactory.sendBedrockContainerClose(session.user, (byte) -1, ContainerType.NONE);
@@ -175,8 +180,9 @@ final class Screens {
             final CompoundTag tag = block == null ? null : (CompoundTag) block.tag();
             final boolean pair = tag != null && tag.get("pairx") != null;
             inventory.setCurrentContainer(new Menu(session.user, id, title(tag), position, pair ? 54 : 27));
+            session.requests.drop();
             session.newScreen();
-            session.answers.screenChanged();
+            session.answers.opens();
         };
     }
 
@@ -186,33 +192,35 @@ final class Screens {
         return Words.coloured(name == null ? "" : String.valueOf(name.getValue()));
     }
 
-    /** What Geyser sends back for the bot's own close isn't a close of the server's. */
+    /**
+     * What Geyser sends back for the bot's own close, or for one of ViaBedrock's, isn't a close of the server's. Either
+     * way the menu is over by then, and Geyser has read all that went out before.
+     */
     static PacketHandler close(final PacketHandler before) {
         return wrapper -> {
             wrapper.passthrough(Types.BYTE);
             wrapper.passthrough(Types.BYTE);
             final boolean servers = wrapper.passthrough(Types.BOOLEAN);
-            final Menu menu = Session.of(wrapper.user()).menu();
-            final boolean unseen = menu != null && menu.rows == 0;
-            final boolean held = Session.of(wrapper.user()).answers.held();
+            final Session session = Session.of(wrapper.user());
+            final boolean unseen = session.menu() != null && session.menu().rows == 0;
             wrapper.resetReader();
             before.handle(wrapper);
             if (!servers || unseen) {
                 wrapper.cancel();
             }
-            if (menu != null && Session.of(wrapper.user()).menu() != menu) {
-                over(Session.of(wrapper.user()), held);
+            if (session.menu() == null) {
+                over(session);
             }
         };
     }
 
-    /** The open menu is closed, and not by the bot. */
-    private static void over(final Session session, final boolean held) {
-        session.answers.menuClosed(held);
+    /** No menu is open any more. */
+    private static void over(final Session session) {
+        session.requests.drop();
+        session.own |= !session.expected.isEmpty();
         session.later(0, () -> {
-            if (session.own && session.menu() == null && !session.answers.keepsBack()) {
-                all(session); // or else with the answer that is still to come
-            }
+            session.answers.ask();
+            owed(session);
         });
     }
 
@@ -232,12 +240,7 @@ final class Screens {
             if (own && menu != null) {
                 wrapper.cancel();
                 says(session, inventory.getInventoryContainer(), 0, items);
-                // Geyser sends the menu's own content next; if it doesn't, the bot gets both now.
-                session.later(20, () -> {
-                    if (!session.changed.isEmpty() && session.menu() == menu && !session.answers.keepsBack()) {
-                        whole(session, menu);
-                    }
-                });
+                session.later(20, () -> owed(session)); // Geyser sends the menu's own content next, if it doesn't the bot gets this now
             } else if (menu != null && (byte) id == menu.containerId()) {
                 wrapper.cancel();
                 if (items.length != menu.size()) {
@@ -247,10 +250,13 @@ final class Screens {
                 final boolean first = menu.rows == 0;
                 if (first) {
                     menu.rows = rows(items);
-                    session.requests.opens(menu);
                 }
                 says(session, menu, 0, items);
-                show(session, menu, first);
+                if (first) {
+                    show(session, menu);
+                } else {
+                    owed(session);
+                }
                 session.answers.menuCame();
             } else if (own && session.requests.kept() > 0) {
                 wrapper.cancel(); // the menu is gone, and Geyser still has to answer for clicks in it
@@ -271,7 +277,6 @@ final class Screens {
 
     /** The server's content doesn't fit its window, so nobody knows what is in it: it's closed on both sides. */
     private static void shut(final Session session, final Menu menu) {
-        final boolean held = session.answers.held();
         session.inventory().markPendingClose(menu);
         if (menu.rows > 0) {
             PacketFactory.sendJavaContainerClose(session.user, menu.javaContainerId());
@@ -279,24 +284,19 @@ final class Screens {
             Talk.closed(session.user, menu.type());
         }
         PacketFactory.sendBedrockContainerClose(session.user, menu.containerId(), ContainerType.NONE);
-        over(session, held);
+        over(session);
     }
 
-    /**
-     * While an answer is still to come, what the server shows is kept back and told with it
-     * ({@link #settle}): only then is it known whether it's what the bot expects, or a "no".
-     */
-    private static void show(final Session session, final Menu menu, final boolean first) {
-        if (first) {
-            final PacketWrapper open = PacketWrapper.create(ClientboundPackets26_4.OPEN_SCREEN, session.user);
-            open.write(Types.VAR_INT, (int) menu.javaContainerId());
-            open.write(Types.VAR_INT, menu.rows - 1); // Java's first six menu types: one to six rows
-            open.write(Types.TAG, TextUtil.textComponentToNbt(menu.title()));
-            open.send(BedrockProtocol.class);
-        } else if (session.answers.keepsBack()) {
-            return;
-        }
+    /** The bot's side opens the menu, with its first content. */
+    private static void show(final Session session, final Menu menu) {
+        final PacketWrapper open = PacketWrapper.create(ClientboundPackets26_4.OPEN_SCREEN, session.user);
+        open.write(Types.VAR_INT, (int) menu.javaContainerId());
+        open.write(Types.VAR_INT, menu.rows - 1); // Java's first six menu types: one to six rows
+        open.write(Types.TAG, TextUtil.textComponentToNbt(menu.title()));
+        open.send(BedrockProtocol.class);
         whole(session, menu);
+        menu.first = session.revision;
+        session.slots = menu.slots();
     }
 
     /**
@@ -331,8 +331,8 @@ final class Screens {
                     return;
                 }
                 says(session, container, slot, item);
+                owed(session);
                 if (menu != null && menu.rows > 0 && (own || slot < menu.slots())) {
-                    tell(session, menu, own ? menu.slots() + (slot < 9 ? slot + 27 : slot - 9) : slot);
                     session.answers.menuCame();
                 }
                 return;
@@ -340,9 +340,7 @@ final class Screens {
             if (menu != null && container == inventory.getHudContainer() && slot == 0) {
                 wrapper.cancel();
                 says(session, menu.cursor, 0, item);
-                if (menu.rows > 0) {
-                    tell(session, menu, CURSOR);
-                }
+                owed(session);
                 session.answers.cursorCame();
                 if (session.batch != null) {
                     session.batch.look();
@@ -355,27 +353,57 @@ final class Screens {
     }
 
     /**
-     * Tells the bot of the slot that the server named, if it may hear of it now and doesn't know it. The cursor's own
-     * packet has no number, so nobody could say whether a click was made before it: the whole content goes instead. But
-     * where the bot's question is held no click reads "ok" any more, and everything is told as it comes.
+     * Tells the bot what it doesn't know yet, if it may hear of it now. While it waits for the answer to a click, it
+     * would take that for a "no". So it hears of it with the answer ({@link #settle}), or once it waits no longer. Where
+     * the server doesn't answer, no click reads "ok", and everything is told as it comes. A slot goes alone, as on a Java
+     * server. But the cursor's own packet has no number, so nobody could say whether a click was made before it: the
+     * whole content goes instead, and also where so much has changed that the menu was drawn anew.
      */
-    private static void tell(final Session session, final Menu menu, final int shown) {
-        if (session.answers.held()) {
-            if (shown == CURSOR) {
-                session.tells(CURSOR);
-                final PacketWrapper out = PacketWrapper.create(ClientboundPackets26_4.SET_CURSOR_ITEM, session.user);
-                out.write(VersionedTypes.V26_4.item, item(session.user, menu.cursor, 0));
-                out.send(BedrockProtocol.class);
-            } else {
-                one(session, menu, shown);
+    static void owed(final Session session) {
+        final Menu menu = session.menu();
+        if (menu == null) {
+            if (session.own) {
+                all(session);
             }
-        } else if (!session.changed.isEmpty() && !session.answers.keepsBack()) {
-            if (shown != CURSOR && session.changed.equals(Set.of(shown))) {
-                one(session, menu, shown);
-            } else {
+        } else if (menu.rows > 0 && !(session.waits() && session.answers.byDistance())) {
+            if (session.changed.contains(CURSOR) || session.changed.size() > ALONE) {
                 whole(session, menu);
+            } else {
+                List.copyOf(session.changed).forEach(shown -> one(session, menu, shown));
             }
         }
+    }
+
+    /**
+     * What the bot saw in a slot as it clicked, by the number that it had heard: what it expects of its clicks before, or
+     * else what it was told. With neither of them nobody knows.
+     */
+    record Saw(Place place, int shown, int heard, HashedItem expected, BedrockItem told) {
+        /** Whether that is what lies there now, in the same menu. */
+        boolean still(final Session session) {
+            return this.told != null ? Requests.same(this.told, this.place.item())
+                    : this.expected != null && session.knew(this.shown, this.heard) && same(this.expected, item(session.user, this.place.container(), this.place.slot()));
+        }
+    }
+
+    /** In one of the slots of the bot's menu, or on its cursor. */
+    static Saw saw(final Session session, final Menu menu, final int slot, final int heard) {
+        if (slot < CURSOR || slot >= menu.slots() + OWN) {
+            return new Saw(null, slot, heard, null, null);
+        }
+        return saw(session, slot == CURSOR ? cursor(menu) : place(session.inventory(), menu, slot), slot, heard);
+    }
+
+    /** In one of its own 36, in a menu or right behind one. */
+    static Saw saw(final Session session, final int own) {
+        final Place place = own(session.inventory(), own);
+        return session.menu() == null && !session.own ? new Saw(place, own, session.heard, null, place.item()) : saw(session, place, session.slots + own, session.heard);
+    }
+
+    private static Saw saw(final Session session, final Place place, final int slot, final int heard) {
+        final Session.Expected expected = session.expected.get(slot);
+        final boolean known = session.knew(slot, heard) && (expected == null || !session.crossed(slot, expected));
+        return new Saw(place, slot, heard, known && expected != null ? expected.item() : null, known && expected == null ? place.item() : null);
     }
 
     /** One slot of the hotbar as it is, with a menu open or without. */
@@ -401,15 +429,11 @@ final class Screens {
         out.send(BedrockProtocol.class);
     }
 
-    /** All that the bot may not have heard of: the menu's whole content, or without a menu that of its own inventory. */
-    static void all(final Session session) {
-        final Menu menu = session.menu();
-        if (menu == null) {
-            session.own = false;
-            PacketFactory.sendJavaContainerSetContent(session.user, session.inventory().getInventoryContainer());
-        } else if (menu.rows > 0) {
-            whole(session, menu);
-        }
+    /** Without a menu: all that the bot has. */
+    private static void all(final Session session) {
+        session.own = false;
+        session.newScreen();
+        PacketFactory.sendJavaContainerSetContent(session.user, session.inventory().getInventoryContainer());
     }
 
     /** A menu's own slots, the bot's 36 behind them and the cursor, as a Java server sends them. */
@@ -429,34 +453,62 @@ final class Screens {
     }
 
     /**
-     * Before the answer to the bot's question number `ask`, behind `behind` acts: a click that never
-     * reached the server, that ended otherwise than the bot expects, or that the bot made before it heard what it was
-     * told of the slot, is told by the menu's whole content, which is how a Java server says no. What the bot expects of
-     * a later click waits for that one's own question. Gives whether there is more to tell behind the answer: what else
-     * the server changed, and what the bot has after a click in a menu that is gone.
+     * Before the answer to the bot's question with this number: a click that never reached the server, that ended
+     * otherwise than the bot expects, or that the bot made before it heard what it was told of the slot, is told by the
+     * menu's whole content, which is how a Java server says no. What the bot expects of a later click waits for that
+     * one's own question. Where the server doesn't answer by itself, its correction is the answer, so it's always a "no".
      */
-    static boolean settle(final Session session, final int behind, final int ask) {
+    static void settle(final Session session, final int ask) {
         final Menu menu = session.menu();
-        if (menu == null || menu.rows == 0) {
-            final boolean more = menu == null && (session.own || !session.expected.isEmpty());
-            session.newScreen();
-            return more;
-        }
-        boolean met = !session.refused(behind);
-        for (final var left = session.expected.entrySet().iterator(); left.hasNext();) {
-            final var expected = left.next();
-            if (expected.getValue().ask() <= ask) {
-                final int slot = expected.getKey();
-                final Place place = slot == CURSOR ? cursor(menu) : place(session.inventory(), menu, slot);
-                met &= !session.crossed(slot, expected.getValue()) && same(expected.getValue().item(), item(session.user, place.container(), place.slot()));
-                session.changed.remove(slot);
-                left.remove();
+        final boolean corrected = session.isClick(ask) && !session.answers.byDistance();
+        final boolean refused = session.answers(ask, false);
+        final boolean met = judge(session, ask);
+        if (menu == null) {
+            if (refused) {
+                all(session); // one in the bot's own inventory, for which there is no request
             }
-        }
-        if (!met) {
+        } else if (menu.rows > 0 && (refused || !met || corrected)) {
             whole(session, menu);
         }
-        return !session.changed.isEmpty();
+    }
+
+    /** The bot doesn't wait for the answer to this question any more, and looks at what there is now. */
+    static void late(final Session session, final int ask) {
+        final Menu menu = session.menu();
+        final boolean refused = session.answers(ask, true);
+        if (!(judge(session, ask) && !refused) && menu != null && menu.rows > 0) {
+            whole(session, menu);
+        }
+        owed(session);
+    }
+
+    /**
+     * What the clicks in front of a question made of their slots, as far as anybody knows. Whether all of it is as the
+     * bot expects, and so as it shows it. What isn't is still to be told.
+     */
+    private static boolean judge(final Session session, final int ask) {
+        final Menu menu = session.menu();
+        boolean met = true;
+        for (final var left = session.expected.entrySet().iterator(); left.hasNext();) {
+            final var expected = left.next();
+            if (expected.getValue().ask() > ask) {
+                continue;
+            }
+            left.remove();
+            if (menu == null) {
+                session.own = true;
+                continue;
+            }
+            final int slot = expected.getKey();
+            final Place place = slot == CURSOR ? cursor(menu) : place(session.inventory(), menu, slot);
+            if (!session.crossed(slot, expected.getValue()) && same(expected.getValue().item(), item(session.user, place.container(), place.slot()))) {
+                session.changed.remove(slot);
+            } else {
+                session.changed.add(slot);
+                met = false;
+            }
+        }
+        return met;
     }
 
     private static boolean same(final HashedItem expected, final Item item) {

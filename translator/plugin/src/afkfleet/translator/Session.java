@@ -27,7 +27,6 @@ final class Session implements StorableObject {
      */
     static final long PATIENCE_MS = 5000;
     private static final long TICK_MS = 50;
-    private static final int NONE = -1;
 
     /** What the bot expects in a slot, which of its questions stands behind the click, and the last number it had heard by then. */
     record Expected(HashedItem item, int ask, int heard) {
@@ -39,19 +38,32 @@ final class Session implements StorableObject {
     final UserConnection user;
     /** The number of what the bot was told last of its menu: each content and each slot has a new one, as on a Java server. */
     int revision;
-    /** The one of the last whole content, and of each slot that was told alone since. */
+    /** The one of the last whole content, of each slot that was told alone since, and of each that was told something new. */
     private int whole;
     private final Map<Integer, Integer> alone = new HashMap<>();
+    private final Map<Integer, Integer> differs = new HashMap<>();
     /** Requests are numbered -1, -3, -5…, as a Bedrock client's are. */
     int request = 1;
     /** What the bot expects of its clicks, by slot (-1: the cursor), until the question behind them is answered. */
     final Map<Integer, Expected> expected = new HashMap<>();
-    /** How many questions the bot has asked. */
+    /**
+     * The bot's questions have numbers, in their order: of the last one, of the first and the last one behind a click
+     * that has no answer, of the last one that was answered, and of the last one that the bot doesn't wait for any more,
+     * answered or not.
+     */
     int asks;
-    /** The last act that Geyser refused, or behind which a click couldn't be sent, until the bot is told. */
-    private int refused = NONE;
+    private int firstClick;
+    private int clicked;
+    private int answered;
+    private int expired;
+    /** Those with a click that Geyser refused, or that couldn't be sent, until the bot is told. */
+    private final TreeSet<Integer> refused = new TreeSet<>();
+    /** The one in front of which a batch has stopped: no stack goes before it any more. */
+    private int stopped;
     /** The slots of the open menu that aren't as the bot was told: it hears of them with the next answer, or before. */
     final Set<Integer> changed = new TreeSet<>();
+    /** How many slots of its own the last menu had that the bot saw: behind them come the bot's. */
+    int slots;
     /** Something of the bot's own was told with an open menu or not at all: once there's none it hears of all it has. */
     boolean own;
     /** The number that the bot named with its last click: so much it had heard by then. */
@@ -141,17 +153,25 @@ final class Session implements StorableObject {
 
     /** The bot is told a whole content now, by this number. */
     int tells() {
+        this.whole = ++this.revision;
+        this.changed.forEach(slot -> this.differs.put(slot, this.whole));
         this.changed.clear();
         this.alone.clear();
-        this.whole = ++this.revision;
         return this.whole;
     }
 
     /** It's told of one slot alone, by this number. */
     int tells(final int slot) {
-        this.changed.remove(slot);
         this.alone.put(slot, ++this.revision);
+        if (this.changed.remove(slot)) {
+            this.differs.put(slot, this.revision);
+        }
         return this.revision;
+    }
+
+    /** Whether the bot was told all that is new in a slot of its menu by the time that it had heard so much. */
+    boolean knew(final int slot, final int heard) {
+        return !this.changed.contains(slot) && this.differs.getOrDefault(slot, 0) <= heard;
     }
 
     /**
@@ -162,24 +182,71 @@ final class Session implements StorableObject {
         return Math.max(this.whole, this.alone.getOrDefault(slot, 0)) > expected.heard();
     }
 
-    /** A click of the bot's didn't become what it expects: the act with this number, or what would have come behind it. */
-    void refuse(final int act) {
-        this.refused = Math.max(this.refused, act);
+    /** A click in front of the bot's question with this number didn't become what it expects, or never went out. */
+    void refuse(final int ask) {
+        if (ask > this.expired) {
+            this.refused.add(ask);
+        }
     }
 
-    /** Whether any click was refused that the bot wasn't told of. The answer behind `behind` acts tells it. */
-    boolean refused(final int behind) {
-        final boolean refused = this.refused != NONE;
-        this.refused = this.refused <= behind ? NONE : this.refused;
-        return refused;
+    /** Geyser refused something that nobody has sent. So nobody knows what is meant, and the next answer is a "no". */
+    void refuseAny() {
+        if (this.waits()) {
+            this.refuse(this.expired + 1);
+        }
     }
 
-    /** The bot has another screen: what it expected of the old one is over. */
+    /** The bot gets its answer to this question now, or waits for it no longer. Whether a click in front of it was refused. */
+    boolean answers(final int ask, final boolean late) {
+        this.expired = Math.max(this.expired, ask);
+        if (!late) {
+            this.answered = Math.max(this.answered, ask);
+            this.firstClick = Math.max(this.firstClick, this.answered + 1);
+        }
+        final Set<Integer> mine = this.refused.headSet(ask, true);
+        final boolean any = !mine.isEmpty();
+        mine.clear();
+        return any;
+    }
+
+    /** The bot has clicked, in front of its next question. */
+    int clicks() {
+        final int ask = this.asks + 1;
+        this.firstClick = this.clicked > this.answered ? this.firstClick : ask;
+        this.clicked = ask;
+        return ask;
+    }
+
+    /** Whether this question, or one before it that has no answer either, stands behind a click. */
+    boolean isClick(final int ask) {
+        return this.clicked > this.answered && this.firstClick <= ask;
+    }
+
+    /** Whether the bot waits for the answer to a click. What the server shows meanwhile would be a "no" to it. */
+    boolean waits() {
+        return this.clicked > this.expired;
+    }
+
+    /** Nothing that the bot clicks goes out before this question any more. */
+    void stops(final int ask) {
+        this.stopped = ask;
+        this.refuse(ask);
+    }
+
+    /** So it is, too, where the bot doesn't wait for the answer any more. */
+    boolean hasStopped(final int ask) {
+        return ask == this.stopped || ask <= this.expired;
+    }
+
+    /** The bot has another screen, or none: what it was told of the old one and expected there is over. */
     void newScreen() {
         this.expected.clear();
         this.changed.clear();
         this.alone.clear();
-        this.refused = NONE;
+        this.differs.clear();
+        this.clicked = 0;
+        this.stopped = 0;
+        this.refused.clear();
     }
 
     /** Puts an act at the queue's end. It calls its `done` within {@link #PATIENCE_MS}, once or more often. */
@@ -205,6 +272,8 @@ final class Session implements StorableObject {
         if (this.batch != null) {
             this.batch.leaves();
         }
+        this.own = false; // ViaBedrock has just told the bot all that it has
+        this.newScreen();
     }
 
     private void next() {

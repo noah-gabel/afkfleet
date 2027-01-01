@@ -364,16 +364,6 @@ final class Play {
         this.from(ClientboundBedrockPackets.CONTAINER_CLOSE, packet -> packet.writeByte(window).writeByte(ContainerType.NONE.getValue()).writeBoolean(false));
     }
 
-    void statistics() throws Exception {
-        this.from(ClientboundBedrockPackets.MODAL_FORM_REQUEST, packet -> {
-            BedrockTypes.UNSIGNED_VAR_INT.write(packet, 1);
-            Game.string(packet, "{\"type\":\"form\",\"title\":\"\",\"content\":\"\",\"buttons\":["
-                + "{\"text\":\"\",\"image\":{\"type\":\"path\",\"data\":\"textures/ui/World\"}},"
-                + "{\"text\":\"\",\"image\":{\"type\":\"path\",\"data\":\"textures/items/iron_pickaxe\"}},"
-                + "{\"text\":\"\",\"image\":{\"type\":\"path\",\"data\":\"textures/ui/wither_heart_flash\"}}]}");
-        });
-    }
-
     /** The bot is put into another kind of world: 0, 1 or 2. */
     void moves(final int world) throws Exception {
         this.from(ClientboundBedrockPackets.CHANGE_DIMENSION, packet -> {
@@ -570,6 +560,10 @@ final class Play {
         return String.join(" ", held);
     }
 
+    static String what(final BedrockItem item) {
+        return item.isEmpty() ? "nothing" : item.amount() + (item.identifier() == 7 ? " diamonds" : " gold");
+    }
+
     private static void held(final List<String> held, final String name, final BedrockItem item) {
         if (!item.isEmpty()) {
             held.add(name + ":" + item.amount() + "#" + item.netId());
@@ -606,7 +600,6 @@ final class Play {
                     this.server.accept(request);
                 }
                 case INVENTORY_TRANSACTION -> this.sent.add("drops");
-                case MODAL_FORM_RESPONSE -> this.sent.add("closes the form");
                 case CONTAINER_CLOSE -> {
                     final Close close = new Close(packet.readByte());
                     this.sent.add("closes " + close.window());
@@ -617,9 +610,11 @@ final class Play {
                 }
                 default -> this.sent.add(kind.name());
             }
+            packet.release();
         }
         for (ByteBuf packet; (packet = Game.toBot(this.user)) != null;) {
             final String line = this.hears(ClientboundPackets26_4.values()[Types.VAR_INT.readPrimitive(packet)], packet);
+            packet.release();
             if (!line.isEmpty()) {
                 this.told.add(line);
             }
@@ -661,6 +656,10 @@ final class Play {
                 final byte[] message = new byte[packet.readableBytes()];
                 packet.readBytes(message);
                 return "tells " + HexFormat.of().formatHex(message);
+            }
+            case RESPAWN -> {
+                this.bot.accept(new Heard(kind, 0, 0, 0, new int[0]));
+                return kind.name();
             }
             default -> {
                 return kind.name();

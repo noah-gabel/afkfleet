@@ -10,9 +10,11 @@ import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import com.viaversion.viaversion.exception.InformativeException;
+import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerEnumName;
 import afkfleet.translator.Clicks.Move;
 import afkfleet.translator.Play.Asked;
@@ -32,6 +34,9 @@ import static afkfleet.translator.Tests.test;
  * What the bot sees of a menu, against what lies there. After any word of the server's it's that word, and on top of it
  * only what was clicked later and has no answer yet. Packets are on their way all the time: the bot clicks before it
  * has heard what it was told, and the server says something before it has read the click.
+ *
+ * <p>Every click's fate is judged as the agent does it (`ClickGate` in fleet-core): "ok" only if everything that the bot
+ * saw it do was so at the server as it answered. And no stack goes that isn't the one the bot clicked on.
  */
 final class ViewTests {
     /** So many made-up evenings of each kind: the same ones each time. */
@@ -45,6 +50,12 @@ final class ViewTests {
     private static int steps;
     private static int early;
     private static int late;
+    /** How the clicks ended, and how often a menu ended with something of the bot's still to be read, by a close or a move. */
+    private static int ok;
+    private static int refused;
+    private static int replaced;
+    private static int unanswered;
+    private static int cut;
 
     private ViewTests() {
     }
@@ -58,12 +69,16 @@ final class ViewTests {
                 final boolean waits = kind % 2 == 0;
                 final boolean silent = kind > 1;
                 test("in a menu that " + ways.what + " the bot ends up seeing what lies there, " + (waits ? "one act at a time" : "whenever it clicks")
-                    + (silent ? ", at a server that answers by its statistics alone" : ""), () -> {
-                    steps = early = late = 0;
+                    + (silent ? ", at a server that doesn't answer" : ""), () -> {
+                    steps = early = late = ok = refused = replaced = unanswered = cut = 0;
                     for (int seed = 0; seed < SEEDS; seed++) {
                         new World(ways, waits, false, silent, seed).plays(15);
                     }
-                    same(true, steps > 200 * SEEDS && early > 10 * SEEDS && late > 3 * SEEDS); // or it tries nothing of it
+                    final String tried = steps + " steps, " + early + " early, " + late + " late, " + ok + " ok, " + refused + " rejected, " + replaced + " replaced, "
+                        + unanswered + " unanswered, " + cut + " cut";
+                    final boolean enough = steps > 200 * SEEDS && early > (waits ? 1 : 10) * SEEDS && late > 3 * SEEDS && refused > SEEDS && replaced > SEEDS && cut > SEEDS / 3
+                        && (silent ? ok == 0 && unanswered > SEEDS : ok > SEEDS || ways != Ways.DOES_IT && ways != Ways.TICKS);
+                    same("enough of it", enough ? "enough of it" : tried);
                 });
             }
         }
@@ -145,7 +160,7 @@ final class ViewTests {
                 play.asks();
                 play.follows();
                 final List<String> told = play.told();
-                same(what + (what.equals("another slot") ? " 1 answer" : " 2 answer"), what + " " + told.size() + " " + told.get(told.size() - 1));
+                same(what + (what.equals("another slot") || what.equals("the whole menu") ? " 1 answer" : " 2 answer"), what + " " + told.size() + " " + told.get(told.size() - 1));
             }
         });
     }
@@ -164,7 +179,7 @@ final class ViewTests {
             same(true, play.held().endsWith("cursor:64#-1"));
             play.names(-1, List.of(new Named(ContainerEnumName.LevelEntityContainer, 0, 0, 0), new Named(ContainerEnumName.CursorContainer, 0, 64, stack.number())));
             play.follows();
-            same(List.of("answer", "all 8:1 cursor:64"), play.told());
+            same(List.of("answer", "slot 8:1"), play.told());
             same(true, play.held().endsWith("cursor:64#" + stack.number()));
         });
         test("a click finds as many as the server had put there by then", () -> {
@@ -241,8 +256,8 @@ final class ViewTests {
                 }
                 play.follows();
                 final List<String> told = play.told();
-                same("answer", told.get(told.size() - 1));
-                same("all 4:60 5:4 54:3", told.stream().filter(line -> line.startsWith("all")).reduce("", (before, last) -> last));
+                same(shown ? List.of("all 4:3 5:4 54:60", "slot 4:60", "slot 54:3") : List.of("all 4:60 5:4 54:3"), told.stream().filter(line -> line.startsWith("all") || line.startsWith("slot")).toList());
+                same(1L, told.stream().filter("answer"::equals).count());
                 same("4:60 5:4 54:3", play.held().replaceAll("#[0-9]+", ""));
             }
         });
@@ -254,8 +269,8 @@ final class ViewTests {
             play.clicks(10, 1, 2, Map.of(), NOTHING);
             final var inventory = play.session.inventory();
             final Menu wide = new Menu(play.user, (byte) 9, null, new BlockPosition(1, 2, 3), 54);
-            play.session.requests.goes(new Requests.Request(-1001, 0, 0, List.of(new Move(Clicks.PUT, 64, Screens.own(inventory, 2), new Place(wide, 11, ContainerEnumName.LevelEntityContainer)))));
-            play.session.requests.goes(new Requests.Request(-1003, 0, 0, List.of(new Move(Clicks.PUT, 63, Screens.own(inventory, 3), new Place(wide, 50, ContainerEnumName.LevelEntityContainer)))));
+            play.session.requests.goes(new Requests.Request(-1001, 0, 0, 1, List.of(new Move(Clicks.PUT, 64, Screens.own(inventory, 2), new Place(wide, 11, ContainerEnumName.LevelEntityContainer)))));
+            play.session.requests.goes(new Requests.Request(-1003, 0, 0, 1, List.of(new Move(Clicks.PUT, 63, Screens.own(inventory, 3), new Place(wide, 50, ContainerEnumName.LevelEntityContainer)))));
             play.closes();
             play.menu++;
             final Map<Integer, Stack> row = new HashMap<>();
@@ -263,6 +278,9 @@ final class ViewTests {
                 row.put(slot, new Stack(8, 1, 0)); // Geyser's filler
             }
             play.opens(row);
+            for (final int request : new int[] {-1, -1001, -1003}) {
+                play.accepts(request);
+            }
             // Nine slots of its own, so the tenth and those behind it are the bot's: a swap of two, a stack onto itself, and one that isn't there.
             same("10:60 11:64 12:63 37:5", play.held().replaceAll("#-?[0-9]+", ""));
             same(List.of(7, 8), List.of(Screens.own(inventory, 1).item().identifier(), Screens.own(inventory, 28).item().identifier()));
@@ -281,7 +299,7 @@ final class ViewTests {
             }
             same(true, ended);
         });
-        test("a click that Geyser answers after more than five seconds is no ok, and counts all the same", () -> {
+        test("the bot hears at once what Geyser makes of a click after more than five seconds", () -> {
             final Play play = Play.answering();
             final Stack stack = play.diamonds(64);
             play.opens(Map.of(0, stack));
@@ -290,11 +308,11 @@ final class ViewTests {
             play.takes(0, stack);
             play.asks();
             play.passes(5000);
-            same("0:64#" + stack.number(), play.held());
-            play.accepts(-1);
-            same("cursor:64#-1", play.held());
+            same(List.of(), play.told());
+            play.refuses(-1);
+            same(List.of("all 0:64"), play.told()); // the bot waits no longer, so it hears at once
             play.follows();
-            same(List.of("all cursor:64", "answer"), play.told());
+            same(List.of("answer"), play.told());
         });
         test("a stack goes onto no other item that the server has put there meanwhile", () -> {
             final Play play = Play.answering();
@@ -352,7 +370,59 @@ final class ViewTests {
             play.closes();
             play.follows();
             play.passes(10);
-            same(List.of("CONTAINER_CLOSE", "slot 9:64", "answer", "own 9:64 36:2"), play.told());
+            same(List.of("CONTAINER_CLOSE", "own 9:64 36:2", "answer"), play.told());
+        });
+        test("a \"no\" in the last menu is none to a click in the next one", () -> {
+            final Play play = Play.answering();
+            final Stack next = play.gold(5);
+            play.opens(Map.of(0, play.diamonds(64)));
+            play.told();
+            play.late = true;
+            play.takes(0, play.diamonds(64));
+            play.asks();
+            play.refuses(-1);
+            play.closes();
+            play.menu++;
+            play.opens(Map.of(0, next));
+            play.told();
+            play.takes(0, next);
+            play.asks();
+            play.follows(); // for the first one
+            same(List.of("answer"), play.told());
+        });
+        test("nothing is laid on a stack that Geyser refuses it for", () -> {
+            final Play play = Play.silent();
+            final Stack stack = play.diamonds(58);
+            play.gives(Map.of(9, stack));
+            play.opens(Map.of());
+            play.late = true;
+            play.shifts(27, 0, stack);
+            play.passes(10);
+            play.told();
+            play.cursor(play.diamonds(60)); // the server has put others there meanwhile
+            same(List.of("all 27:58 cursor:60"), play.told());
+        });
+        test("a click goes only if what the bot saw there is so by then, and be it what it expected of an earlier one", () -> {
+            final Play play = Play.answering();
+            final Stack stack = play.diamonds(64);
+            final Stack one = play.diamonds(1);
+            final Stack gold = play.gold(5);
+            play.gives(Map.of(9, stack, 0, one));
+            play.opens(Map.of(3, gold));
+            play.told();
+            play.shifts(27, 0, stack); // it holds up those behind it
+            play.asks();
+            play.passes(10);
+            play.clicks(3, 0, 2, Map.of(3, one, 54, gold), NOTHING);
+            play.asks();
+            play.shifts(54, 5, gold);
+            play.asks();
+            play.menuSlot(3, play.gold(6)); // so the second one doesn't go
+            for (int time = 0; time < 4; time++) {
+                play.follows();
+                play.passes(100);
+            }
+            same(List.of(), play.sent().stream().filter(line -> line.startsWith("-") && line.contains("own 0")).toList());
         });
         test("what was kept back of the bot's own slots is told although the menu is gone", () -> {
             final Play play = Play.answering();
@@ -363,11 +433,10 @@ final class ViewTests {
             play.asks();
             play.ownSlot(3, play.gold(7));
             play.closes();
-            same(List.of("CONTAINER_CLOSE"), play.told());
             play.passes(10);
-            same(List.of(), play.told());
+            same(List.of("CONTAINER_CLOSE", "own 39:7"), play.told());
             play.follows();
-            same(List.of("answer", "own 39:7"), play.told());
+            same(List.of("answer"), play.told());
         });
         test("what the bot was told of a menu that it had closed by then is told again", () -> {
             final Play play = Play.answering();
@@ -378,7 +447,7 @@ final class ViewTests {
             play.asks();
             play.hasClosed();
             play.follows();
-            same(List.of("slot 57:7", "answer", "own 39:7"), play.told());
+            same(List.of("slot 57:7", "own 39:7", "answer"), play.told());
         });
         test("what the bot wears is told once the menu is closed", () -> {
             final Play play = Play.answering();
@@ -418,7 +487,7 @@ final class ViewTests {
         private final boolean waits;
         /** The server changes nothing by itself. */
         private final boolean quiet;
-        /** Its view distance doesn't follow the client's: only the statistics say what it has read, and they close the menu. */
+        /** Its view distance doesn't follow the client's, so it never answers. */
         private final boolean silent;
         private final Random random;
         private final int seed;
@@ -434,16 +503,42 @@ final class ViewTests {
         private boolean shown;
         private boolean closing;
         private int tries;
-        /** The statistics came, which are shown by then too. */
-        private int forms;
+        /** The world that the bot is in, and what every stack's number stands for. */
+        private int dimension;
+        private final Map<Integer, Integer> kinds = new HashMap<>();
+        private int now;
 
         /** What the bot sees, by {@link Play#code}, and what the plugin has told it and it hasn't read yet. */
         private final int[] view = new int[CURSOR + 1];
         private final Deque<Heard> toBot = new ArrayDeque<>();
         private int window;
         private int number;
-        private int asks;
         private int contents;
+        /** The bot's questions without an answer: each with its click, if there's one in front of it. */
+        private final Deque<Question> asks = new ArrayDeque<>();
+        /** What truly lay there as each of the answers that are on their way was given. */
+        private final Deque<int[]> truths = new ArrayDeque<>();
+        /** The click that is still to get its question, and what the bot saw in the slots of its shift-clicks. */
+        private Question click;
+        private final Map<Integer, TreeSet<Integer>> seen = new HashMap<>();
+        /** A click has had no answer for five seconds: the bot's side takes nothing more in this menu. */
+        private boolean stuck;
+
+        /** A click, or with no slots a word: what the bot saw it do, and what came for its window since. */
+        private static final class Question {
+            private final int window;
+            private final boolean batch;
+            private final Map<Integer, Integer> sees = new HashMap<>();
+            private int asked;
+            private boolean corrected;
+            private boolean gone;
+            private boolean over;
+
+            private Question(final int window, final boolean batch) {
+                this.window = window;
+                this.batch = batch;
+            }
+        }
 
         private World(final Ways ways, final boolean waits, final boolean quiet, final boolean silent, final int seed) throws Exception {
             this.play = silent ? Play.silent() : Play.answering();
@@ -454,8 +549,35 @@ final class ViewTests {
             this.seed = seed;
             this.random = new Random(seed * 31L + ways.ordinal());
             this.play.late = true;
-            this.play.server = this.toServer::add;
-            this.play.bot = this.toBot::add;
+            this.play.server = this::goes;
+            this.play.bot = heard -> {
+                this.log.add("plugin: tells " + heard.kind() + " #" + heard.number());
+                this.toBot.add(heard);
+                if (heard.kind() == ClientboundPackets26_4.AWARD_STATS) {
+                    this.truths.add(this.codes());
+                }
+            };
+        }
+
+        /** Something of the plugin's goes to the server: nothing but clicks, closes and questions, and only for a stack that the bot saw as it clicked. */
+        private void goes(final Object sent) {
+            if (sent instanceof String command) {
+                throw new AssertionError("a command: " + command);
+            }
+            if (sent instanceof Asked asked) {
+                final Spot from = asked.steps().get(0).from();
+                final int slot = this.at(from);
+                final TreeSet<Integer> saw = this.seen.get(slot);
+                final Integer kind = this.kinds.get(from.number());
+                final int count = asked.steps().stream().mapToInt(Step::count).sum();
+                if (slot != CURSOR && saw != null && asked.steps().get(0).to() != null && !asked.steps().get(0).action().equals("swap")) {
+                    if (saw.stream().noneMatch(code -> (kind == null || kind == code / 100) && count <= code % 100)) {
+                        throw new AssertionError(asked + " of " + kind + ", but the bot saw " + saw);
+                    }
+                }
+            }
+            this.log.add("plugin: " + sent);
+            this.toServer.add(sent);
         }
 
         private void plays(final int rounds) throws Exception {
@@ -478,10 +600,10 @@ final class ViewTests {
                         same("no content", this.contents == read || !this.open ? "no content" : this.contents - read + " contents");
                     }
                     if (this.open && this.random.nextInt(3) == 0) {
-                        if (this.random.nextBoolean()) {
-                            this.leaves();
-                        } else {
-                            this.closes();
+                        switch (this.random.nextInt(this.quiet ? 2 : 3)) {
+                            case 0 -> this.leaves();
+                            case 1 -> this.closes();
+                            default -> this.moves();
                         }
                         this.rests();
                     }
@@ -507,8 +629,23 @@ final class ViewTests {
 
         /** Until nothing is on its way any more. Then everyone has to know the same. */
         private void rests() throws Exception {
-            for (int quiet = 0, time = 0; quiet < (this.silent ? 120 : 5); time++) { // 6 s, as nobody may say when a request is over
-                final boolean still = this.toServer.isEmpty() && this.toBot.isEmpty() && this.asks == 0;
+            this.settles();
+            this.compares();
+            if (!this.asks.isEmpty()) { // it isn't confirmed, and stays so until the bot leaves
+                same(true, this.silent && this.open);
+                this.leaves();
+                this.settles();
+                this.compares();
+            }
+            same(0, this.asks.size());
+            same(0, this.play.session.requests.kept());
+            this.play.sent();
+            this.play.told();
+        }
+
+        private void settles() throws Exception {
+            for (int quiet = 0, time = 0; quiet < (this.silent ? 120 : 5); time++) { // 6 s: by then the bot doesn't wait any more
+                final boolean still = this.toServer.isEmpty() && this.toBot.isEmpty() && (this.silent || this.asks.isEmpty());
                 quiet = still ? quiet + 1 : 0;
                 while (!this.toServer.isEmpty()) {
                     this.reads();
@@ -517,13 +654,13 @@ final class ViewTests {
                 while (!this.toBot.isEmpty()) {
                     this.hears();
                 }
-                if (this.silent && time == 60 && quiet == 0 && this.window != 0) {
-                    this.leaves(); // while it has items of the bot's in it, the question waits for that
-                }
                 if (time == 1000) {
-                    throw new AssertionError(this.asks + " questions without an answer");
+                    throw new AssertionError(this.asks.size() + " questions without an answer");
                 }
             }
+        }
+
+        private void compares() {
             final int first = this.open ? 0 : MENU;
             final int last = this.open ? CURSOR + 1 : CURSOR;
             final String lies = show(this.codes(), first, last);
@@ -536,10 +673,7 @@ final class ViewTests {
                 plugins[slot] = item.isEmpty() ? 0 : item.identifier() * 100 + item.amount();
             }
             same("the plugin has" + lies, "the plugin has" + show(plugins, first, last));
-            same(0, this.silent ? 0 : this.play.session.requests.kept());
             same(this.open, this.window != 0);
-            this.play.sent();
-            this.play.told();
         }
 
         private int[] codes() {
@@ -556,7 +690,15 @@ final class ViewTests {
 
         private void passes(final int millis) {
             this.log.add(millis + " ms");
+            this.now += millis;
             this.play.passes(millis);
+            this.asks.stream().filter(one -> !one.over && one.asked + Session.PATIENCE_MS < this.now).forEach(one -> {
+                one.over = true;
+                if (!one.sees.isEmpty()) {
+                    unanswered++;
+                    this.stuck |= !one.gone && one.window == this.window;
+                }
+            });
         }
 
         // --- The server -----------------------------------------------------------------------------
@@ -575,6 +717,9 @@ final class ViewTests {
             final Stack old = this.here[slot];
             this.here[slot] = item == null || item.count() == 0 ? null
                 : new Stack(item.kind(), item.count(), old != null && old.kind() == item.kind() ? old.number() : this.stacks++);
+            if (this.here[slot] != null) {
+                this.kinds.put(this.here[slot].number(), item.kind());
+            }
         }
 
         private Map<Integer, Stack> menus() {
@@ -626,8 +771,31 @@ final class ViewTests {
             this.redraws();
         }
 
+        /** To another server behind the same proxy. Geyser closes what was open, and the old server answers nothing any more. */
+        private void moves() throws Exception {
+            this.log.add("server: moves the bot");
+            this.cuts();
+            this.toServer.removeIf(next -> next instanceof Integer && this.random.nextBoolean()); // the proxy drops it, or asks the next one
+            this.open = false;
+            this.shown = false;
+            this.closing = false;
+            for (int slot = 0; slot <= CURSOR; slot++) {
+                this.here[slot] = null;
+                this.put(slot, slot < MENU || slot == CURSOR ? null : this.any());
+            }
+            this.dimension = 1 - this.dimension;
+            this.play.moves(this.dimension);
+            this.play.gives(this.own());
+        }
+
+        /** Whether something of the bot's is still to be read as its menu ends. */
+        private void cuts() {
+            cut += this.toServer.stream().anyMatch(Asked.class::isInstance) ? 1 : 0;
+        }
+
         private void closes() throws Exception {
             this.log.add("server: closes");
+            this.cuts();
             if (this.shown) {
                 this.closing = this.play.session.inventory().getPendingCloseContainer() == null || this.closing;
                 this.play.cursor(null);
@@ -642,27 +810,20 @@ final class ViewTests {
         private void reads(final Close close) throws Exception {
             this.log.add("server: reads the close of " + close.window());
             this.play.hasClosed(close.window());
-            if (close.window() < 0 && this.open) {
+            this.closing = false;
+            if (close.window() < 0 && this.open && this.shown) {
                 if (++this.tries == 7) {
                     this.closed(); // Geyser gives up
                 } else {
+                    this.shown = false;
                     this.toServer.add(NOT_NOW);
                 }
                 return;
             }
-            this.closing = false;
             if (this.open && this.shown && close.window() == this.play.menu) {
                 this.closed();
             } else if (this.open && !this.shown) {
                 this.shows();
-            }
-            this.forms();
-        }
-
-        private void forms() throws Exception {
-            for (; this.forms > 0 && !this.closing; this.forms--) {
-                this.log.add("server: shows the statistics");
-                this.play.statistics();
             }
         }
 
@@ -726,10 +887,14 @@ final class ViewTests {
                     this.tells(slot);
                 }
                 case 3 -> {
-                    if (this.random.nextInt(4) == 0) {
-                        this.closes();
-                        if (this.random.nextBoolean()) {
+                    switch (this.random.nextInt(8)) {
+                        case 0 -> this.closes();
+                        case 1 -> {
+                            this.closes();
                             this.opens();
+                        }
+                        case 2 -> this.moves();
+                        default -> {
                         }
                     }
                 }
@@ -755,14 +920,8 @@ final class ViewTests {
                 this.does(asked);
             } else if (next instanceof Close close) {
                 this.reads(close);
-            } else if (next == NOT_NOW && this.open) {
+            } else if (next == NOT_NOW && this.open && !this.shown) {
                 this.shows();
-            } else if (next instanceof String && next != NOT_NOW) {
-                if (this.open) {
-                    this.closes(); // Geyser does, before it shows a form
-                }
-                this.forms++;
-                this.forms();
             }
         }
 
@@ -916,19 +1075,24 @@ final class ViewTests {
             this.log.add("bot: hears " + heard.kind() + " of " + heard.window() + " #" + heard.number() + " " + heard.slot()
                 + (heard.items().length == 0 ? "" : heard.items().length == 1 ? ":" + heard.items()[0] : show(heard.items(), 0, heard.items().length)));
             switch (heard.kind()) {
-                case AWARD_STATS -> this.asks--;
+                case AWARD_STATS -> this.fate(this.asks.remove(), this.truths.remove());
                 case OPEN_SCREEN -> {
+                    this.ends();
                     this.window = heard.window();
                     this.number = 0;
                 }
-                case CONTAINER_CLOSE -> this.window = 0;
-                case SET_CURSOR_ITEM -> this.view[CURSOR] = heard.items()[0];
+                case CONTAINER_CLOSE, RESPAWN -> this.ends();
+                case SET_CURSOR_ITEM -> {
+                    this.view[CURSOR] = heard.items()[0];
+                    this.corrects(one -> true);
+                }
                 case CONTAINER_SET_SLOT -> {
                     if (heard.window() == 0) {
                         this.view[MENU + heard.slot() - 9] = heard.items()[0];
                     } else if (heard.window() == this.window) {
                         this.view[heard.slot()] = heard.items()[0];
                         this.number = heard.number();
+                        this.corrects(one -> one.batch || one.sees.containsKey(heard.slot()));
                     }
                 }
                 case CONTAINER_SET_CONTENT -> {
@@ -938,6 +1102,7 @@ final class ViewTests {
                         System.arraycopy(heard.items(), 0, this.view, 0, CURSOR + 1);
                         this.number = heard.number();
                         this.contents++;
+                        this.corrects(one -> true);
                     }
                 }
                 default -> {
@@ -945,20 +1110,76 @@ final class ViewTests {
             }
         }
 
+        private void corrects(final Predicate<Question> which) {
+            this.asks.stream().filter(one -> one.window == this.window && which.test(one)).forEach(one -> one.corrected = true);
+            if (this.click != null && which.test(this.click)) {
+                this.click.corrected = true;
+            }
+        }
+
+        /** The bot's menu ends: no click in it can be "ok" any more. */
+        private void ends() {
+            this.window = 0;
+            this.stuck = false;
+            this.asks.forEach(one -> one.gone = true);
+            if (this.click != null) {
+                this.click.gone = true;
+            }
+        }
+
+        /** What the agent makes of a click at its answer. */
+        private void fate(final Question one, final int[] truth) {
+            if (one.sees.isEmpty() || one.over) {
+                return;
+            }
+            final String fate = one.gone ? "replaced" : one.corrected ? "rejected" : "ok";
+            this.log.add("bot: that one is " + fate);
+            if (one.gone) {
+                replaced++;
+            } else if (one.corrected) {
+                refused++;
+            } else {
+                ok++;
+                if (!this.waits) {
+                    return; // later ones may be done by then, too
+                }
+                one.sees.forEach((slot, code) -> same("ok: " + slot + " is " + code, "ok: " + slot + " is " + truth[slot]));
+            }
+        }
+
         private void leaves() throws Exception {
             this.log.add("bot: leaves");
-            this.play.leaves(this.window);
-            this.window = 0;
+            this.cuts();
+            final int left = this.window;
+            this.ends();
+            this.play.leaves(left);
             this.asks();
         }
 
         private void asks() throws Exception {
-            this.asks++;
+            final Question one = this.click == null ? new Question(0, false) : this.click;
+            this.click = null;
+            one.asked = this.now;
+            this.asks.add(one);
             this.play.asks();
         }
 
+        /** A line, or another slot of the hotbar, which has a question of its own. */
+        private void word() throws Exception {
+            this.log.add("bot: says something");
+            if (this.random.nextBoolean()) {
+                this.play.line("one");
+            } else {
+                this.play.selects(this.random.nextInt(9));
+            }
+            this.asks();
+        }
+
         private void clicks() throws Exception {
-            if (this.window == 0 || this.waits && this.asks > 0) {
+            if (!this.quiet && this.random.nextInt(8) == 0) {
+                this.word();
+            }
+            if (this.window == 0 || this.stuck || this.waits && this.asks.stream().anyMatch(one -> !one.sees.isEmpty() && !one.over)) {
                 return;
             }
             final int slot = this.random.nextInt(CURSOR);
@@ -1014,6 +1235,12 @@ final class ViewTests {
                             if (!this.quiet && this.random.nextInt(6) == 0) {
                                 this.reads();
                             }
+                            if (!this.quiet && this.random.nextInt(6) == 0) {
+                                this.says();
+                            }
+                            if (!this.quiet && this.random.nextInt(4) == 0) {
+                                this.hears();
+                            }
                         }
                     }
                     if (any) {
@@ -1066,6 +1293,17 @@ final class ViewTests {
         private void sees(final int slot, final int button, final int mode, final Map<Integer, Integer> sees) throws Exception {
             early += this.toBot.isEmpty() ? 0 : 1;
             this.log.add("bot: clicks " + slot + " " + button + " " + mode + " #" + this.number + " of " + this.window + " " + new TreeMap<>(sees));
+            if (this.click == null) {
+                this.click = new Question(this.window, mode == 1);
+            }
+            if (this.asks.isEmpty() && this.click.sees.isEmpty()) {
+                this.seen.clear();
+            }
+            if (slot >= 0) {
+                this.seen.computeIfAbsent(slot, one -> new TreeSet<>()).add(this.view[slot]);
+            }
+            this.click.sees.putAll(sees);
+            this.click.sees.put(CURSOR, sees.getOrDefault(CURSOR, this.view[CURSOR]));
             sees.forEach((at, code) -> this.view[at] = code);
             final Map<Integer, Stack> expected = new HashMap<>();
             sees.forEach((at, code) -> {

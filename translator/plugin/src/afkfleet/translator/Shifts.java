@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Future;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -12,6 +13,7 @@ import com.viaversion.viaversion.api.minecraft.item.HashedItem;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
 import afkfleet.translator.Clicks.Move;
 import afkfleet.translator.Screens.Place;
+import afkfleet.translator.Screens.Saw;
 
 /**
  * The bot's shift-clicks, one or a batch of them (ADR-0058). Bedrock has none for a menu: its client
@@ -43,7 +45,8 @@ final class Shifts implements Consumer<Runnable> {
     /** How often a stack is put back that turns up on the cursor again. */
     private static final int TRIES = 3;
 
-    private record One(int slot, Map<Integer, HashedItem> expected) {
+    /** A shift-click: the slot, what the bot saw there, and what it expects. */
+    private record One(int slot, Saw saw, Map<Integer, HashedItem> expected) {
     }
 
     /** A slot that a stack was taken from, and the stack. */
@@ -52,6 +55,8 @@ final class Shifts implements Consumer<Runnable> {
 
     private final Session session;
     private final Menu menu;
+    /** The bot's question behind it. */
+    private final int ask;
     private final Deque<One> left = new ArrayDeque<>();
     private final List<Source> sources = new ArrayList<>();
     private Runnable done;
@@ -60,46 +65,66 @@ final class Shifts implements Consumer<Runnable> {
     private boolean waits;
     /** Whatever went out has gone to a slot, as far as the plugin knows: the cursor is empty. */
     private boolean down;
-    /** The server said nothing where it might have said no. */
-    private boolean unsure;
     private int tries;
+    private Future<?> stopping;
+    private Future<?> leaving;
 
-    private Shifts(final Session session, final Menu menu) {
+    private Shifts(final Session session, final Menu menu, final int ask) {
         this.session = session;
         this.menu = menu;
+        this.ask = ask;
     }
 
     /** One more shift-click, behind those that came before it if nothing else came between. */
-    static void add(final Session session, final Menu menu, final int slot, final Map<Integer, HashedItem> expected) {
-        final boolean joins = session.last instanceof Shifts last && !last.over && last.menu == menu;
-        final Shifts shifts = joins ? (Shifts) session.last : new Shifts(session, menu);
-        if (shifts.left.size() == menu.slots() + Screens.OWN) {
-            session.refuse(session.answers.sent()); // more than there are slots
+    static void add(final Session session, final Menu menu, final int slot, final int ask, final int heard, final Map<Integer, HashedItem> expected, final HashedItem carried) {
+        final Saw saw = Screens.saw(session, menu, slot, heard);
+        session.expects(menu, expected, carried, ask, heard);
+        final boolean joins = session.last instanceof Shifts last && !last.over && last.menu == menu && last.ask == ask;
+        final Shifts shifts = joins ? (Shifts) session.last : new Shifts(session, menu, ask);
+        if (session.hasStopped(ask) || shifts.left.size() == menu.slots() + Screens.OWN) { // more than there are slots
+            session.refuse(ask);
             return;
         }
-        shifts.left.add(new One(slot, expected));
+        shifts.left.add(new One(slot, saw, expected));
+        shifts.winds();
         if (!joins) {
             session.act(shifts);
+        }
+    }
+
+    /** The clock starts again with each click. So does the bot's, behind the last one. */
+    private void winds() {
+        this.unwinds();
+        this.stopping = this.session.later(SENDS_MS, () -> {
+            if (!this.left.isEmpty()) {
+                this.stop();
+            }
+        });
+        this.leaving = this.session.later(Session.PATIENCE_MS, this::leaves); // the bot has stopped waiting: nothing goes out behind its back
+    }
+
+    private void unwinds() {
+        if (this.leaving != null) {
+            this.stopping.cancel(false);
+            this.leaving.cancel(false);
         }
     }
 
     @Override
     public void accept(final Runnable done) {
         this.done = done;
+        if (this.over || this.session.hasStopped(this.ask)) {
+            this.end();
+            return;
+        }
         this.session.batch = this;
         this.session.later(2, this::go); // the rest of the tick's clicks is on its way
-        this.session.later(SENDS_MS, () -> {
-            if (!this.over && !this.left.isEmpty()) {
-                this.stop();
-            }
-        });
-        this.session.later(Session.PATIENCE_MS, this::leaves); // the bot has stopped waiting: nothing goes out behind its back
     }
 
     /** It's over, whatever was still to go. */
     void leaves() {
         if (!this.over) {
-            this.session.refuse(this.session.answers.sent());
+            this.session.stops(this.ask);
             this.end();
         }
     }
@@ -112,13 +137,16 @@ final class Shifts implements Consumer<Runnable> {
     private void end() {
         this.left.clear();
         this.over = true;
-        this.session.batch = null;
-        this.done.run();
+        this.unwinds();
+        if (this.done != null) { // or else its turn is still to come
+            this.session.batch = null;
+            this.done.run();
+        }
     }
 
     /** Goes on, if it can. */
     void go() {
-        if (this.over || this.waits) {
+        if (this.over || this.waits || this.done == null) {
             return;
         }
         if (this.session.menu() != this.menu) {
@@ -136,17 +164,28 @@ final class Shifts implements Consumer<Runnable> {
         }
     }
 
-    /** Whether the menu is known to let a stack go from this one's side: out of it, or into it. */
+    /**
+     * Whether the menu is known to let a stack go from this one's side: out of it, or into it. Where the server doesn't
+     * answer, each stack waits for a word of its own.
+     */
     private boolean lets(final One one) {
-        return one.slot() < this.menu.slots() ? this.menu.letsOut : this.menu.letsIn;
+        return this.session.answers.byDistance() && (one.slot() < this.menu.slots() ? this.menu.letsOut : this.menu.letsIn);
     }
 
-    /** Runs `then` once the server has answered, if the menu is still there by then. */
+    /** Whether a slot still holds the very stack that the bot saw there as it clicked. If not, it stays, and the bot is told. */
+    private boolean holds(final One one) {
+        final boolean holds = one.saw().still(this.session);
+        if (!holds) {
+            this.session.refuse(this.ask);
+        }
+        return holds && !one.saw().place().item().isEmpty();
+    }
+
+    /** Runs `then` once the server has answered, if the menu is still there by then. Without an answer the batch ends by its clock. */
     private void await(final Runnable then) {
         this.waits = true;
-        this.session.answers.await(answered -> {
+        this.session.answers.await(() -> {
             this.waits = false;
-            this.unsure |= !answered;
             if (!this.over && this.session.menu() == this.menu) {
                 then.run();
             } else {
@@ -157,14 +196,14 @@ final class Shifts implements Consumer<Runnable> {
 
     /** The server, or Geyser, said something of the cursor. */
     void look() {
-        if (this.down && (this.unsure || !this.menu.cursor.getItem(0).isEmpty())) {
+        if (this.down && !this.menu.cursor.getItem(0).isEmpty()) {
             this.stop();
         }
     }
 
     /** A stack wasn't put down, or nobody knows. The rest stays where it is, and the bot is told. */
     private void stop() {
-        this.session.refuse(this.session.answers.sent());
+        this.session.stops(this.ask);
         this.left.clear();
         this.go();
     }
@@ -178,17 +217,21 @@ final class Shifts implements Consumer<Runnable> {
             return;
         }
         final One one = this.left.poll();
-        if (from.item().isEmpty()) {
-            this.session.refuse(this.session.answers.sent());
+        final BedrockItem stack = from.item();
+        if (!this.holds(one)) {
             this.go();
             return;
         }
         final List<Move> puts = this.moves(one, from, cursor);
-        this.sources.add(new Source(one.slot(), from.item()));
+        this.sources.add(new Source(one.slot(), stack));
         this.down = false;
-        Clicks.move(this.session, Clicks.TAKE, from.item().amount(), from, cursor);
+        Clicks.move(this.session, this.ask, Clicks.TAKE, stack.amount(), from, cursor);
         this.session.rest();
         this.await(() -> {
+            if (!cursor.item().isEmpty() && !Clicks.stacks(stack, cursor.item())) {
+                this.stop(); // the server has put something else there
+                return;
+            }
             if (!cursor.item().isEmpty()) {
                 if (one.slot() < this.menu.slots()) {
                     this.menu.letsOut = true;
@@ -197,6 +240,11 @@ final class Shifts implements Consumer<Runnable> {
                 }
                 this.putDown(cursor, puts, from);
                 this.session.rest();
+                if (!this.session.answers.byDistance()) { // the next one goes once the server has said that this one is down
+                    this.down = true;
+                    this.await(this::go);
+                    return;
+                }
             }
             this.down = true;
             this.go();
@@ -222,7 +270,7 @@ final class Shifts implements Consumer<Runnable> {
         if (!moves.isEmpty()) {
             // Geyser makes a right-click for each item, unless it's the whole stack.
             final int all = cursor.item().amount();
-            Clicks.request(this.session, moves, moves.stream().mapToInt(move -> move.count() == all ? 1 : move.count()).sum(), false);
+            Clicks.request(this.session, this.ask, moves, moves.stream().mapToInt(move -> move.count() == all ? 1 : move.count()).sum(), false);
         }
     }
 
@@ -241,6 +289,10 @@ final class Shifts implements Consumer<Runnable> {
             if (early) {
                 break;
             }
+            if (!this.holds(one)) {
+                this.left.poll();
+                continue;
+            }
             int clicks = 0;
             int stack = from.item().amount();
             for (final Move move : moves) {
@@ -253,7 +305,7 @@ final class Shifts implements Consumer<Runnable> {
             this.left.poll();
             if (!moves.isEmpty()) {
                 this.sources.add(new Source(one.slot(), from.item()));
-                Clicks.request(this.session, moves, clicks, false);
+                Clicks.request(this.session, this.ask, moves, clicks, false);
                 spent += clicks;
             }
         }
@@ -273,6 +325,10 @@ final class Shifts implements Consumer<Runnable> {
 
     /** All of it is out, or the rest stays. */
     private void finish() {
+        if (this.sources.isEmpty()) {
+            this.end(); // nothing went out, so nothing is to come of it
+            return;
+        }
         this.await(() -> {
             final Place cursor = Screens.cursor(this.menu);
             if (!this.left.isEmpty()) {
@@ -280,15 +336,14 @@ final class Shifts implements Consumer<Runnable> {
                 return;
             }
             if (!cursor.item().isEmpty()) {
-                this.session.refuse(this.session.answers.sent());
+                this.session.stops(this.ask);
             }
-            // Without a click of this batch's, what lies there is the bot's own doing.
-            final Place to = cursor.item().isEmpty() || this.sources.isEmpty() || this.tries++ == TRIES ? null : this.room(cursor.item());
+            final Place to = cursor.item().isEmpty() || this.tries++ == TRIES ? null : this.room(cursor.item());
             if (to == null) {
                 this.end();
                 return;
             }
-            Clicks.move(this.session, Clicks.PUT, cursor.item().amount(), cursor, to);
+            Clicks.move(this.session, this.ask, Clicks.PUT, cursor.item().amount(), cursor, to);
             this.finish();
         });
     }
@@ -313,11 +368,12 @@ final class Shifts implements Consumer<Runnable> {
     /** Where the bot sees the stack go: a Java client works that out and says it with the click. None, if there's no stack. */
     private List<Move> moves(final One one, final Place from, final Place source) {
         final List<Move> moves = new ArrayList<>();
+        final int kind = from.container().getJavaItem(from.slot()).identifier();
         int left = from.item().isEmpty() ? 0 : from.item().amount();
         for (final var change : one.expected().entrySet()) {
             final HashedItem after = change.getValue();
             final int slot = change.getKey();
-            if (slot == one.slot() || slot < 0 || slot >= this.menu.slots() + Screens.OWN || after == null || after.isEmpty() || after.amount() > Clicks.STACK) {
+            if (slot == one.slot() || slot < 0 || slot >= this.menu.slots() + Screens.OWN || after == null || after.isEmpty() || after.identifier() != kind || after.amount() > Clicks.STACK) {
                 continue;
             }
             final Place to = Screens.place(this.session.inventory(), this.menu, slot);

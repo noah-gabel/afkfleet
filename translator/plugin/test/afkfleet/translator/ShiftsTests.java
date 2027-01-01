@@ -216,30 +216,100 @@ final class ShiftsTests {
         });
         test("whether a menu lets a stack out says nothing of one that goes in", () -> {
             final Play play = batch(Play.answering(), 2);
-            play.menuSlot(20, play.gold(1));
-            play.shifts(20, 40, play.gold(1));
             play.follows();
             play.passes(100);
             play.follows();
+            same(3, requests(play).size());
+            play.menuSlot(20, play.gold(1));
+            play.shifts(20, 40, play.gold(1));
             play.passes(10);
-            same(List.of("-1: take 64 own 9 > cursor 0", "-3: put 64 cursor 0 > menu 0", "-5: put 64 own 10 > menu 1", "-7: take 1 menu 20 > cursor 0"), requests(play));
+            same(List.of("-7: take 1 menu 20 > cursor 0"), requests(play));
         });
-        test("where only the statistics are left, a second of silence is enough to put a stack down", () -> {
-            final Play play = batch(Play.silent(), 2);
-            play.accepts(-1);
-            play.passes(980);
-            same(List.of("-1: take 64 own 9 > cursor 0"), requests(play));
-            play.passes(20);
-            same(List.of("-3: put 64 cursor 0 > menu 0"), requests(play));
+        test("a batch takes only what the bot saw as it clicked, of that kind and as many", () -> {
+            for (final Stack other : List.of(new Stack(8, 64, 900), new Stack(7, 63, 901))) {
+                for (final boolean lets : new boolean[] {true, false}) {
+                    final Play play = batch(Play.answering(), 4);
+                    if (!lets) { // or the menu keeps the stack
+                        play.ownSlot(9, null);
+                        play.cursor(null);
+                    }
+                    play.ownSlot(10, other);
+                    for (int time = 0; time < 5; time++) {
+                        play.follows();
+                        play.passes(60);
+                    }
+                    same(List.of(), requests(play).stream().filter(request -> request.contains("own 10")).toList());
+                    final List<String> told = play.told();
+                    same("answer", last(told));
+                    same(true, told.size() == 2 && told.get(0).startsWith("all ") && told.get(0).contains(" 28:" + other.count()));
+                }
+            }
+        });
+        test("... and not what was there unheard as it clicked", () -> {
+            for (final boolean first : new boolean[] {true, false}) {
+                final Play play = batch(Play.answering(), 2);
+                final int number = play.number;
+                if (!first) { // the menu is known to let a stack go
+                    play.follows();
+                    play.passes(60);
+                    play.follows();
+                }
+                play.passes(200);
+                play.follows();
+                play.passes(200);
+                play.follows();
+                requests(play);
+                play.ownSlot(12, play.gold(5)); // the bot hasn't heard of it
+                play.told();
+                play.clicks(Play.MENU, number, 30, 0, 1, Map.of(30, Play.NOTHING, 5, play.diamonds(5)), Play.NOTHING);
+                play.asks();
+                play.passes(100);
+                same(List.of(), requests(play));
+            }
+        });
+        test("a batch that has stopped stays so for the clicks of later ticks, until the bot's question", () -> {
+            final Play play = batch(Play.answering(), 0);
+            final Map<Integer, Stack> own = new HashMap<>();
+            for (int stack = 0; stack < 6; stack++) {
+                own.put(9 + stack, play.diamonds(64));
+            }
+            play.gives(own);
+            play.passes(30);
+            play.told();
+            for (int stack = 0; stack < 2; stack++) {
+                play.shifts(27 + stack, stack, own.get(9 + stack));
+            }
+            play.passes(10);
+            play.follows();
+            play.passes(60);
+            same(3, requests(play).size());
+            play.cursor(play.diamonds(64)); // the second one wasn't put down
             play.passes(50);
-            same(List.of("-5: put 64 own 10 > menu 1"), requests(play));
+            play.shifts(29, 2, own.get(11));
+            play.shifts(30, 3, own.get(12));
+            play.passes(50);
+            play.follows();
+            play.passes(200);
+            play.shifts(31, 4, own.get(13));
+            play.asks();
+            play.follows();
+            play.passes(200);
+            play.follows();
+            same(List.of("-7: put 64 cursor 0 > own 10"), requests(play));
+            same("answer", last(play.told()));
+            play.shifts(29, 2, own.get(11));
+            play.asks();
+            play.passes(100);
+            same(1, requests(play).size());
         });
-        test("any word of the cursor after that ends the batch", () -> {
+        test("where the server doesn't answer, a stack goes down by its word alone, and the next one waits for another", () -> {
             final Play play = batch(Play.silent(), 5);
             play.passes(1000);
-            same(2, requests(play).size());
-            play.cursor(null);
-            play.passes(1000);
+            same(List.of("-1: take 64 own 9 > cursor 0"), requests(play));
+            play.cursor(play.diamonds(64));
+            play.passes(10);
+            same(List.of("-3: put 64 cursor 0 > menu 0"), requests(play));
+            play.passes(10_000);
             same(List.of(), requests(play));
         });
         test("a batch has no more stacks than there are slots", () -> {

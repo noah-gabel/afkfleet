@@ -32,7 +32,6 @@ final class Handlers {
         wrap(down, ClientboundBedrockPackets.CONTAINER_CLOSE, Screens::close);
         wrap(down, ClientboundBedrockPackets.INVENTORY_CONTENT, Screens::content);
         wrap(down, ClientboundBedrockPackets.INVENTORY_SLOT, Screens::slot);
-        wrap(down, ClientboundBedrockPackets.MODAL_FORM_REQUEST, Answers::form);
         wrap(down, ClientboundBedrockPackets.CHANGE_DIMENSION, Answers::world);
         wrap(down, ClientboundBedrockPackets.CHUNK_RADIUS_UPDATED, Answers::radius);
         wrap(down, ClientboundBedrockPackets.DISCONNECT, Kicks::kick);

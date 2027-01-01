@@ -42,6 +42,7 @@ public final class Tests {
         AnswersTests.add();
         ClicksTests.add();
         ShiftsTests.add();
+        SilentTests.add();
         ViewTests.add();
         UnreadTests.add();
         CartsTests.add();
