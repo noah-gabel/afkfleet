@@ -903,7 +903,7 @@ fn on_menu_open() {
     if state.round == "asked" {
         state.round = "opened";
     }
-    if menu.title == "Sell Items" {
+    if menu.title == "Sell Items" && state.silent < 3 {
         state.pressed = false;
         later();
     }
@@ -1080,7 +1080,7 @@ fn on_menu_open() {
     if state.round == "asked" {
         state.round = "opened";
     }
-    if menu.title == "Auction House" && !tried() {
+    if menu.title == "Auction House" && !tried() && state.silent < 3 {
         later("pick");
     } else if menu.title == "Confirm Purchase" && !tried() {
         later("confirm");
@@ -1341,6 +1341,10 @@ fn on_menu_open() {
     }
     if menu.title != "Sell Items" {
         log.info(`Closed a screen it didn't open: ${menu.title}`);
+        menu.close();
+        return;
+    }
+    if state.silent >= 3 {
         menu.close();
         return;
     }

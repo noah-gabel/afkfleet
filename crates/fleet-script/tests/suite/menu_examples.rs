@@ -1294,6 +1294,17 @@ fn the_anvil_lister_leaves_a_slot_out_whose_listing_had_no_answer() {
     );
 }
 
+/// Lets time pass until the script sends its next line: ten minutes at most,
+/// the longest that one of them waits.
+fn until_it_asks(world: &mut World, instance: &mut Instance) {
+    let sent = world.sent.len();
+    for _ in 0..20 {
+        if world.sent.len() == sent {
+            world.pass(instance, Duration::from_secs(30));
+        }
+    }
+}
+
 /// The server never answered the shift-click of the first potion. What the
 /// inventory shows then is what the click would have done, a guess. So the
 /// next round asks for the menu whatever the inventory shows, and sells only
@@ -1324,12 +1335,12 @@ fn a_sale_begins_anew_only_from_the_servers_own_word(
     step(&mut world, &mut instance);
     let first = (clicks(&world, from), closes(&world, from));
     closed(&mut world, &mut instance);
-    world.pass(&mut instance, Duration::from_secs(300));
+    until_it_asks(&mut world, &mut instance);
     let from = world.performed.len();
     show(&mut world, &mut instance, sell_menu(&mut gate, shown));
 
     assert_eq!(first, (vec![(55, ClickKind::Shift)], 1));
-    assert!(world.sent.len() > 1, "it asks for the menu anew");
+    assert_eq!(world.sent.len(), 2, "it asks for the menu anew");
     assert_eq!(clicks(&world, from), clicked);
 }
 
@@ -1428,12 +1439,7 @@ fn after_three_rounds_without_an_answer_nothing_more_is_tried(
     let (mut asked, mut clicked) = (Vec::new(), Vec::new());
     for round in 0..5 {
         let (sent, from) = (world.sent.len(), world.performed.len());
-        // Ten minutes at most, the longest that one of them waits.
-        for _ in 0..20 {
-            if world.sent.len() == sent {
-                world.pass(&mut instance, Duration::from_secs(30));
-            }
-        }
+        until_it_asks(&mut world, &mut instance);
         asked.push(world.sent.len() > sent);
         if world.sent.len() > sent && (menus_come || round == 0) {
             up_to_a_click(&mut world, &mut instance, &mut gate, round);
@@ -1451,10 +1457,21 @@ fn after_three_rounds_without_an_answer_nothing_more_is_tried(
         assert_eq!(clicked, [1, 0, 0, 0, 0]);
     }
     assert_eq!(asked, [true, true, true, false, false]);
+    // Nor in a screen that opens by itself, or for a line the app sent.
+    let from = world.performed.len();
+    match name {
+        "auction_scan" => up_to_a_diamond(&mut world, &mut instance, &mut gate, 9),
+        "sell_macro" | "farm_that_sells" => up_to_a_sale(&mut world, &mut instance, &mut gate, 9),
+        _ => show(&mut world, &mut instance, house_with_trap(&mut gate)),
+    }
+    step(&mut world, &mut instance);
+    assert_eq!(clicks(&world, from), []);
     let said = world.log.iter().filter(|line| *line == sentence).count();
     assert_eq!(said, 1, "{:?}", world.log);
     assert_eq!(instance.error(), None);
     if name == "farm_that_sells" {
+        closed(&mut world, &mut instance);
+        step(&mut world, &mut instance);
         let last = world.presses().last().copied();
         let hold = (Input::Mouse(MouseButton::Right), PressKind::Hold);
         assert_eq!(last, Some(hold));

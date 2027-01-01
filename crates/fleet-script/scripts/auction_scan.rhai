@@ -58,7 +58,7 @@ fn on_menu_open() {
     if state.round == "asked" {
         state.round = "opened";
     }
-    if menu.title == "Auction House" && !tried() {
+    if menu.title == "Auction House" && !tried() && state.silent < 3 {
         later("pick");
     } else if menu.title == "Confirm Purchase" && !tried() {
         later("confirm");

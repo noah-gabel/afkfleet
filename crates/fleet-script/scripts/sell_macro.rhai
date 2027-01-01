@@ -36,7 +36,7 @@ fn on_menu_open() {
     if state.round == "asked" {
         state.round = "opened";
     }
-    if menu.title == "Sell Items" {
+    if menu.title == "Sell Items" && state.silent < 3 {
         state.pressed = false;
         later();
     }

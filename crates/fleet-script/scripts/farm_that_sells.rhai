@@ -60,6 +60,10 @@ fn on_menu_open() {
         menu.close();
         return;
     }
+    if state.silent >= 3 {
+        menu.close();
+        return;
+    }
     state.pressed = false;
     later();
 }
