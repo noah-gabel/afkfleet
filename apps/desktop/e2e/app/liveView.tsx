@@ -4,6 +4,7 @@
 // fleet-textures' golden file. None of it is a picture or a model of Mojang's.
 import { Suspense, useCallback, useState } from "react";
 
+import { applyTheme, windowsTheme } from "../../../../packages/ui/src/app/theme";
 import { LiveView, type LiveViewState } from "../../../../packages/ui/src/features/live-view";
 import { AIR, MARKS } from "../../../../packages/ui/src/features/live-view/form/caps";
 import type { Bot, Message } from "../../../../packages/ui/src/features/live-view/form/message";
@@ -28,10 +29,13 @@ export interface LiveViewHook {
   /** Every state so far, the newest last. */
   readonly states: LiveViewState[];
   info(): ViewInfo | undefined;
-  /** Tells a world from its start; `but` leaves that many of its last messages out. */
+  /** Tells a world from its start, but its last messages, as many as `but` says. */
   play(world: WorldName, but?: number): void;
-  /** A terrain's messages made beforehand, so that only the view's own work is measured. */
-  prepare(world: WorldName): number;
+  /**
+   * Makes a world's messages, which `play` then tells: so only the view's own work is measured.
+   * `without` are chunks its agent doesn't have. Answers how many bytes they are.
+   */
+  prepare(world: WorldName, without?: readonly (readonly [number, number])[]): number;
   /** Tells where the bot is now. */
   move(bot: Partial<Bot>, jumped?: boolean): void;
   /** Tells that a block of the farm is gone. */
@@ -60,7 +64,7 @@ class Agent implements LiveViewHook {
     this.take?.(this.telling.tell(message));
   }
 
-  prepare(world: WorldName): number {
+  prepare(world: WorldName, without: readonly (readonly [number, number])[] = []): number {
     this.picture += 1;
     this.telling = new Telling(this.picture);
     this.world =
@@ -68,7 +72,7 @@ class Agent implements LiveViewHook {
     const messages =
       world === "golden"
         ? STORY.map(([, bytes]) => bytes)
-        : tellWorld(this.world, this.telling, MARKS);
+        : tellWorld({ ...this.world, without }, this.telling, MARKS);
     this.prepared.set(world, messages);
     return messages.reduce((sum, { length }) => sum + length, 0);
   }
@@ -112,6 +116,11 @@ class Agent implements LiveViewHook {
     }
   }
 }
+
+// The theme follows Windows, as the app's does before anyone chose another.
+const windows = window.matchMedia("(prefers-color-scheme: dark)");
+applyTheme(windowsTheme());
+windows.addEventListener("change", () => applyTheme(windowsTheme()));
 
 const agent = new Agent();
 Object.defineProperty(window, LIVE_VIEW_HOOK, { value: agent });
@@ -162,7 +171,9 @@ export default function LiveViewPage() {
         <button
           type="button"
           className={button}
-          onClick={() => document.documentElement.classList.toggle("dark")}
+          onClick={() =>
+            applyTheme(document.documentElement.classList.contains("dark") ? "light" : "dark")
+          }
         >
           Light or dark
         </button>

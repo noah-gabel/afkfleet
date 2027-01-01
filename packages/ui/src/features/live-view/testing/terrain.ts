@@ -1,5 +1,5 @@
 // A made-up terrain as large as the largest picture the spike measured (docs/spikes/S3.md: 1,186 KB
-// inflated): hills, caves, ores, trees and a pond, 25 chunks from -64 to 80. It's told with every
+// inflated): hills, caves, ores, trees and a pond, 25 chunks from -64 to 128. It's told with every
 // block by its name, also those no open side shows, which is the most a picture can be. Told as an
 // agent tells it, the same hills are mostly rock nobody can see into.
 import type { Name } from "../form/message";
@@ -7,7 +7,9 @@ import { MADE_UP_STATES } from "./packs";
 import { CUBE, type MadeUpWorld } from "./world";
 
 const LOWEST = -64;
-const SEA = 62;
+/** So high that the picture is as large as the spike's largest. */
+const RAISED = 48;
+const SEA = 62 + RAISED;
 const PLANTS = ["minecraft:poppy", "minecraft:short_grass"] as const;
 const OWN = [
   "minecraft:bedrock",
@@ -56,7 +58,7 @@ function noise(x: number, y: number, z: number): number {
 }
 
 const ground = (x: number, z: number) =>
-  Math.floor(64 + 14 * noise(x / 24, 0, z / 24) + 4 * noise(x / 7, 9, z / 7) - 8);
+  Math.floor(64 + RAISED + 14 * noise(x / 24, 0, z / 24) + 4 * noise(x / 7, 9, z / 7) - 8);
 
 function aboveGround(x: number, y: number, z: number, top: number): string {
   if (y <= SEA) return WATER;

@@ -91,6 +91,13 @@ describe("Motion", () => {
     expect(motion.at(MOVES_EVERY / 2)?.entities.map(({ x }) => x)).toEqual([10.5, 3]);
   });
 
+  it("isn't under way when a word says that all stand where they stood", () => {
+    const motion = having(scene(1, 0, { entities: [COW] }), scene(2, 0, { entities: [COW] }));
+    expect(motion.at(0)?.moving).toBe(false);
+    motion.take(scene(3, 0, { entities: [{ ...COW, yaw: 90 }] }), 0);
+    expect(motion.at(0)?.moving).toBe(true);
+  });
+
   it("starts no way anew for a scene in which nothing moved", () => {
     const motion = having(scene(1, 0), scene(2, 1));
     motion.take(scene(2, 1, { entities: [COW] }), MOVES_EVERY / 2);

@@ -35,9 +35,12 @@ class Glide {
   /** Goes on to `to` from where it is now, or is there at once. */
   toward(to: Place, now: number, atOnce: boolean): void {
     const at = this.at(now);
-    const leaps = atOnce || distance(at, to) > LEAP;
     // The shorter way around, whichever turn the numbers are in.
     const yaw = at[3] + turned(to[3] - at[3]);
+    const way = distance(at, to);
+    // Who stands where they stood isn't on a way: nothing is drawn for them.
+    const stays = way === 0 && yaw === at[3] && to[4] === at[4];
+    const leaps = atOnce || stays || way > LEAP;
     this.to = [to[0], to[1], to[2], yaw, to[4]];
     this.from = leaps ? this.to : at;
     this.since = leaps ? Number.NEGATIVE_INFINITY : now;

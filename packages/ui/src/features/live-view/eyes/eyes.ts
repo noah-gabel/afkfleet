@@ -91,6 +91,9 @@ export class Eyes {
     unseen: { value: new Vector3() },
     unseenDot: { value: new Vector3() },
   };
+  /** The colours over the horizon and under it. */
+  private readonly above = { value: this.tones.sky.value };
+  private readonly below = { value: this.tones.unknown.value };
   private readonly tiles: { value: DataArrayTexture } = { value: noTiles() };
   private readonly solid = this.faces(0.5, false);
   private readonly blended = this.faces(THIN, true);
@@ -290,7 +293,7 @@ export class Eyes {
         glslVersion: GLSL3,
         vertexShader: SKY_VERTEX,
         fragmentShader: SKY_FRAGMENT,
-        uniforms: { sky: this.tones.sky, ground: this.tones.unknown },
+        uniforms: { sky: this.above, ground: this.below },
         depthTest: false,
         depthWrite: false,
       }),
@@ -312,9 +315,8 @@ export class Eyes {
     this.labels.group.visible = this.boxes.visible;
     this.blocks.visible = seen;
     // In a block there's no sky: all around is what nobody can see, or what isn't known.
-    this.sky.material.uniforms = seen
-      ? { sky: this.tones.sky, ground: this.tones.unknown }
-      : { sky: this.coverOf(covered), ground: this.coverOf(covered) };
+    this.above.value = (seen ? this.tones.sky : this.coverOf(covered)).value;
+    this.below.value = (seen ? this.tones.unknown : this.coverOf(covered)).value;
     if (moment !== undefined) {
       const { bot, look } = moment;
       this.camera.position.set(bot.x, bot.y + moment.eyes, bot.z);

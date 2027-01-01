@@ -36,7 +36,7 @@ export function stubCanvas(): Stroke[] {
             : name === "measureText"
               ? (text: string) => ({ width: text.length * 6 })
               : (...args: unknown[]) =>
-                  strokes.push({ call: name, args, fill: held["fillStyle"], canvas: this }),
+                  strokes.push({ call: name, args, fill: held.fillStyle, canvas: this }),
         set: (_, name: string, value: unknown) => {
           held[name] = value;
           return true;

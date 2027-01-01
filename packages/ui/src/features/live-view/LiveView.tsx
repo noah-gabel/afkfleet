@@ -75,7 +75,8 @@ const KEYS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowDown: [0, PRESSED],
 };
 
-const BIG = "absolute inset-0";
+/** Each cuts its own corners: the view itself would cut off its big picture's focus outline. */
+const BIG = "absolute inset-0 overflow-hidden rounded-lg";
 const SMALL: Readonly<Record<Big, string>> = {
   eyes: "absolute right-3 bottom-3 z-10 aspect-video h-[34%] overflow-hidden rounded-lg border",
   map: "absolute right-3 bottom-3 z-10 aspect-square h-[42%] overflow-hidden rounded-lg border",
@@ -201,7 +202,7 @@ export function LiveView({
       data-slot="live-view"
       onKeyDown={onKeyDown}
       className={cn(
-        "relative isolate aspect-video w-full overflow-hidden rounded-lg border bg-(--view-unknown)",
+        "relative isolate aspect-video w-full rounded-lg bg-(--view-unknown)",
         className,
       )}
     >
@@ -211,7 +212,7 @@ export function LiveView({
         hidden={!both}
         className={cn(
           big === "eyes" ? BIG : SMALL.eyes,
-          looks && "-outline-offset-2 cursor-grab touch-none active:cursor-grabbing",
+          looks && "cursor-grab touch-none active:cursor-grabbing",
         )}
         {...(looks
           ? {
