@@ -967,7 +967,7 @@ test("an account's screen: a row's question, and below Manage", async ({ page, c
   await bothThemes(page, "accounts, a re-auth prompt and a link waiting");
   await main.getByRole("button", { name: "Approve AfkBot3" }).click();
   await expect(main.getByText(/Approve AfkBot3, linked by/)).toBeVisible();
-  await bothThemes(page, "accounts, a review's question");
+  await bothThemes(page, "accounts, a review's question", { height: 800 });
 
   await main.getByRole("link", { name: "AfkBot1", exact: true }).click();
   const table = main.getByRole("table", { name: "Who has access" });
@@ -1027,15 +1027,18 @@ test("Bedrock accounts: beside Java's, one alone, and its bot while no agent can
   await nav(page, "Accounts");
   await expect(main.getByRole("link", { name: BEDROCK_NAME, exact: true })).toBeVisible();
   await expect(main.getByText(/^Open Minecraft Bedrock once/)).toBeVisible();
-  await bothThemes(page, "accounts, Java and Bedrock");
+  await bothThemes(page, "accounts, Java and Bedrock", { small: true, smallHeight: 900 });
   await main.getByRole("link", { name: BEDROCK_NAME, exact: true }).click();
   await expect(main.getByText("Nobody else has access.")).toBeVisible();
-  await bothThemes(page, "a Bedrock account");
+  await bothThemes(page, "a Bedrock account", { small: true });
 
   await nav(page, "Home");
   await page.getByRole("link", { name: `Open ${BEDROCK_NAME}` }).click();
   await expect(main.getByText(/^No bot can play on a Bedrock account yet/)).toBeVisible();
   await bothThemes(page, "a Bedrock bot without a translator");
+  await page.setViewportSize({ width: 800, height: 600 });
+  await bothThemes(page, "a Bedrock bot, stacked", { height: 1200, end: "all" });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await main.getByRole("button", { name: "Change" }).click();
   await main.getByLabel("Server address").fill("mc.example.com");
   await main.getByRole("button", { name: "Save" }).click();
@@ -1058,7 +1061,7 @@ test("linking a Bedrock account: the choice, and an end without a player", async
   await bothThemes(page, "a link's edition, Java first");
   await main.getByRole("radio", { name: "Bedrock" }).check();
   await expect(main.getByText(/the account you play Minecraft Bedrock with/)).toBeVisible();
-  await bothThemes(page, "a link's edition, Bedrock");
+  await bothThemes(page, "a link's edition, Bedrock", { small: true });
   await main.getByRole("button", { name: "Get a code" }).click();
   await expect(main.getByRole("button", { name: "Get a new code" })).toBeVisible({
     timeout: FLOW_END_MS,
@@ -1802,7 +1805,7 @@ test("servers, accounts with their grants, and the Owner's admin screens", async
   await bothThemes(page, "accounts", { small: true });
   await accountLink.click();
   await expect(main.getByRole("table", { name: "Who has access" })).toBeVisible();
-  await bothThemes(page, "an account and who has access", { small: true, smallHeight: 800 });
+  await bothThemes(page, "an account and who has access", { small: true, smallHeight: 900 });
 
   await nav(page, "Users");
   await expect(main.getByRole("row", { name: new RegExp(MEMBER) })).toBeVisible();
