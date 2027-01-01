@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -94,9 +95,9 @@ final class Session implements StorableObject {
      * Runs it later on. Netty would keep a fault of it to itself, and the bot would play on with half of it done. So it
      * ends the connection, as one in a packet's handler does.
      */
-    void later(final long millis, final Runnable what) {
+    Future<?> later(final long millis, final Runnable what) {
         final Channel channel = this.user.getChannel();
-        channel.eventLoop().schedule(() -> {
+        return channel.eventLoop().schedule(() -> {
             try {
                 what.run();
             } catch (final Throwable fault) {

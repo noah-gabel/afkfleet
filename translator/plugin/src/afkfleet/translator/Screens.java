@@ -18,10 +18,12 @@ import com.viaversion.viaversion.api.minecraft.item.data.PotionContents;
 import com.viaversion.viaversion.api.minecraft.item.data.PotionEffect;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
+import com.viaversion.viaversion.api.type.Type;
 import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
 import com.viaversion.viaversion.libs.mcstructs.text.TextComponent;
 import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
+import io.netty.buffer.ByteBuf;
 import net.raphimc.viabedrock.api.model.container.Container;
 import net.raphimc.viabedrock.api.util.PacketFactory;
 import net.raphimc.viabedrock.api.util.TextUtil;
@@ -34,6 +36,8 @@ import net.raphimc.viabedrock.protocol.rewriter.ItemRewriter;
 import net.raphimc.viabedrock.protocol.storage.ChunkTracker;
 import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
+import net.raphimc.viabedrock.protocol.types.array.ArrayType;
+import net.raphimc.viabedrock.protocol.types.primitive.UnsignedVarIntType;
 
 /** What the bot sees of a menu: the server's own rows, and the bot's 36 slots behind them. */
 final class Screens {
@@ -47,6 +51,18 @@ final class Screens {
     /** Bedrock's number of each potion, in the order of Java's (Geyser's `Potion` lists the pairs). */
     private static final int[] POTIONS = {0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 42, 37, 38, 39,
         19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 2, 40, 41, 43, 44, 45, 46};
+
+    /** How many items a list has: each of them takes a byte at least, so never more than the bytes that are left. */
+    private static final Type<Integer> COUNT = new UnsignedVarIntType() {
+        @Override
+        public Integer read(final ByteBuf from) {
+            final int count = this.readPrimitive(from);
+            if (count < 0 || count > from.readableBytes()) {
+                throw new IllegalArgumentException("more items than there are");
+            }
+            return count;
+        }
+    };
 
     private Screens() {
     }
@@ -205,7 +221,8 @@ final class Screens {
             final Session session = Session.of(wrapper.user());
             final ItemRewriter rewriter = session.user.get(ItemRewriter.class);
             final int id = wrapper.passthrough(BedrockTypes.UNSIGNED_VAR_INT);
-            final BedrockItem[] items = wrapper.passthrough(rewriter.newItemArrayType());
+            // ViaBedrock gets the same list, already read.
+            final BedrockItem[] items = wrapper.passthrough(new ArrayType<>(rewriter.newItemType(), COUNT));
             final InventoryTracker inventory = session.inventory();
             final Menu menu = session.menu();
             final boolean own = (byte) id == inventory.getInventoryContainer().containerId();

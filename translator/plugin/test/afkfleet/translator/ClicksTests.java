@@ -1,12 +1,15 @@
 package afkfleet.translator;
 
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
 import com.viaversion.viaversion.exception.InformativeException;
+import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerEnumName;
+import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 import afkfleet.translator.Play.Stack;
 
 import static afkfleet.translator.Play.NOTHING;
@@ -227,6 +230,28 @@ final class ClicksTests {
                         fault = "a fault";
                     }
                     same(slots + " a fault", slots + " " + fault);
+                }
+            }
+        });
+        test("a list of items that says it's longer than its packet is refused before anything is made of it", () -> {
+            final var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+            for (final int window : new int[] {0, Play.MENU, 119, 200}) {
+                for (final int items : new int[] {50_000_000, -1, 21}) {
+                    final Play play = with(false);
+                    final long before = threads.getThreadAllocatedBytes(Thread.currentThread().getId());
+                    String fault = "none";
+                    try {
+                        play.from(ClientboundBedrockPackets.INVENTORY_CONTENT, packet -> {
+                            BedrockTypes.UNSIGNED_VAR_INT.write(packet, window);
+                            BedrockTypes.UNSIGNED_VAR_INT.write(packet, items);
+                            packet.writeZero(20);
+                        });
+                    } catch (final InformativeException longer) {
+                        fault = "a fault";
+                    }
+                    final long made = threads.getThreadAllocatedBytes(Thread.currentThread().getId()) - before;
+                    same(items + " a fault", items + " " + fault);
+                    same(items + " little", items + (made < 10_000_000 ? " little" : " " + made + " bytes"));
                 }
             }
         });

@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.Future;
 import java.util.function.Consumer;
 
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
@@ -50,6 +51,8 @@ final class Answers {
     /** After the join, and after a change of the world: when the distance is tried. */
     private static final long JOINED_MS = 2000;
     private static final long MOVED_MS = 1000;
+    /** So many worlds may come in a row, each less than that behind the last. A move behind a proxy is two of them. */
+    private static final int WORLDS = 20;
     /** When the same is asked again with another distance: after 1 s, 2 s and 4 s. */
     private static final long[] AGAIN_MS = {1000, 1000, 2000};
     private static final long ASKED_MS = 4000;
@@ -91,8 +94,9 @@ final class Answers {
     private int questions;
     /** Whether the server answers with the distance; null until it's tried. */
     private Boolean answers;
-    /** How many worlds the bot was in. */
+    /** How many worlds came in a row, and the end of it. */
     private int worlds;
+    private Future<?> arrival;
     /** The bot has just come into one: nothing is asked until the distance is tried, as the statistics may close a menu. */
     private boolean moving;
     private int retries;
@@ -450,6 +454,9 @@ final class Answers {
             if (world < 0 || world >= Dimension.values().length) {
                 throw new IllegalArgumentException("no such world");
             }
+            if (++session.answers.worlds > WORLDS) {
+                throw new IllegalArgumentException("no end of worlds"); // each costs the bot some ten packets
+            }
             wrapper.resetReader();
             Talk.moves(session.user);
             before.handle(wrapper);
@@ -470,12 +477,13 @@ final class Answers {
         this.form = null;
         this.know(null);
         this.moving = true;
-        final int world = ++this.worlds;
-        this.session.later(MOVED_MS, () -> {
-            if (world == this.worlds) {
-                this.moving = false;
-                this.tryFirst();
-            }
+        if (this.arrival != null) {
+            this.arrival.cancel(false);
+        }
+        this.arrival = this.session.later(MOVED_MS, () -> {
+            this.worlds = 0;
+            this.moving = false;
+            this.tryFirst();
         });
     }
 

@@ -487,6 +487,36 @@ final class AnswersTests {
                 same(List.of(), play.told());
             }
         });
+        test("however many worlds come in a second, one timer waits for the last, and more than any proxy makes end the connection", () -> {
+            final Play play = Play.answering();
+            play.passes(10_000);
+            final int timers = play.timers();
+            for (int second = 0; second < 2; second++) {
+                for (int move = 0; move < 20; move++) {
+                    play.moves(1 - move % 2);
+                    play.passes(40);
+                }
+                same(timers + 1, play.timers());
+                play.sent();
+                play.passes(950);
+                same(List.of(), play.sent());
+                play.passes(10);
+                same(1L, play.sent().stream().filter(line -> line.startsWith("asks for")).count());
+                play.follows();
+                play.passes(2000);
+            }
+            String fault = "none";
+            int moves = 0;
+            try {
+                for (; moves < 1000; moves++) {
+                    play.moves(1 - moves % 2);
+                    play.passes(10);
+                }
+            } catch (final InformativeException many) {
+                fault = "a fault";
+            }
+            same("a fault after 20", fault + " after " + moves);
+        });
         test("right after a move no question closes the bot's new menu", () -> {
             final Play play = Play.silent();
             play.moves(1);

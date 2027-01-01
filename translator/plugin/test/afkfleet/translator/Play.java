@@ -1,6 +1,8 @@
 package afkfleet.translator;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +29,7 @@ import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.util.concurrent.AbstractScheduledEventExecutor;
 import net.raphimc.viabedrock.api.model.entity.ClientPlayerEntity;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
@@ -170,6 +173,14 @@ final class Play {
 
     Stack gold(final int count) {
         return new Stack(8, count, this.stacks++);
+    }
+
+    /** How many timers wait for their time on this connection. */
+    int timers() throws Exception {
+        final Field queue = AbstractScheduledEventExecutor.class.getDeclaredField("scheduledTaskQueue");
+        queue.setAccessible(true);
+        final Collection<?> timers = (Collection<?>) queue.get(this.channel.eventLoop());
+        return timers == null ? 0 : timers.size();
     }
 
     /** Whether a fault went to the connection since the last look, as ViaProxy gets it to end the connection. */
