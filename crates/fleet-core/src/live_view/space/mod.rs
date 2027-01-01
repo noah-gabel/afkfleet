@@ -54,8 +54,10 @@ use super::section::{Block, Blocks};
 use super::thing::{Entity, Spot};
 use crate::script::{BlockPosition, Position};
 
-/// What looking costs, in units of [`Effort`]: a whole section, and one that changed.
+/// What looking costs, in units of [`Effort`]: a whole section, the same once more where it has
+/// roofs, and one that changed.
 const LOOK: u32 = 10;
+const LOOK_FOR_ROOFS: u32 = 6;
 const LOOK_AGAIN: u32 = 1;
 /// How many changed blocks, how many runs of cells that are joined, and how many of a walk's
 /// steps cost one unit more.
@@ -658,14 +660,18 @@ impl Space {
         walk.looks += LOOK;
         self.blocks.fill(Block::Missing);
         scene.section(at, &mut self.blocks);
-        let open = self.blocks.open(|block| states.is_open(block, scene));
+        let mut has_roofs = false;
+        let open = self.blocks.open(|block| {
+            let is_open = states.is_open(block, scene);
+            has_roofs |= is_open && !states.is_clear(block, scene);
+            is_open
+        });
+        if !has_roofs {
+            return Some((open, Mask::None));
+        }
+        walk.looks += LOOK_FOR_ROOFS;
         let is_roof = |block| states.is_open(block, scene) && !states.is_clear(block, scene);
-        let roofs = if open.is_none() {
-            Mask::None
-        } else {
-            self.blocks.open(is_roof)
-        };
-        Some((open, roofs))
+        Some((open, self.blocks.open(is_roof)))
     }
 
     /// Finds which parts of a section share a way with which of the ones beside it.
