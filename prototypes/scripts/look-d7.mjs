@@ -128,13 +128,6 @@ try {
       "a slow PC doesn't keep the bot's eyes large",
     );
   });
-  await open({ view: "edition:bedrock" });
-  await step("a-bedrock-bot", async () => {
-    expect(
-      (await said()).includes("A Bedrock bot has no live view in this version."),
-      "a Bedrock bot's room doesn't say that it has no view",
-    );
-  });
   await open({ right: "control" });
   await step("with-control", async () => {
     expect(!(await has("view-eyes-box")), "there's a picture below Manage");

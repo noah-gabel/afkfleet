@@ -658,7 +658,6 @@ const D5 = [
   ["D5, the chat", d5("b"), []],
   ["D5, at the payout", d5("b"), [toLine(PAYOUT), wait(200)]],
   ["D5, lines like the server's", d5("b"), [FORGE, wait(7000)]],
-  ["D5, on Bedrock", d5("b", "edition:bedrock"), [FORGE, wait(7000)]],
   ["D5, the whole hour", d5("b", "has:hour"), []],
   ["D5, the payments", d5("b"), [press("chip-payment")]],
   ["D5, said to the bot", d5("b"), [press("chip-bot")]],
@@ -697,8 +696,6 @@ const IN = [
   wait(900),
 ];
 const AWAY = [...IN, game("Walk 40 blocks away"), press("give-back"), wait(500)];
-/** A Bedrock bot with the view and with playing, which the first version doesn't have. */
-const BUILT = "edition:bedrock,offers:built";
 const D7 = [
   ...["a", "b", "c"].flatMap((o) => {
     const name = `D7 ${o.toUpperCase()}`;
@@ -750,8 +747,6 @@ const D7 = [
       ],
       [`${name}, what it leaves out`, d7(o), [wait(1500), press("view-about"), wait(400)]],
       [`${name}, it fills the window`, d7(o), [wait(1500), press("fill-window"), wait(500)]],
-      [`${name}, on Bedrock as built`, d7(o, { view: BUILT }), [wait(1500)]],
-      [`${name}, on Bedrock in this version`, d7(o, { view: "edition:bedrock" }), [wait(500)]],
       [`${name}, their game is on its way`, d7(o), [wait(1500), press("play-as"), wait(600)]],
       [
         `${name}, another version`,
@@ -808,17 +803,6 @@ const D7 = [
       wait(400),
     ],
   ],
-  [
-    "D7, without its berries",
-    d7("b", { view: BUILT }),
-    [
-      wait(1500),
-      ...IN,
-      game("Take the berries out of its first slot"),
-      press("give-back"),
-      wait(500),
-    ],
-  ],
   ["D7, its spot is here now", d7("b"), [wait(1500), ...AWAY, press("use-here"), wait(500)]],
   [
     "D7, closing the app ends their game",
@@ -856,16 +840,6 @@ const D7 = [
   ["D7, sam plays and the inventory's room", d7("b", { room: "inventory" }), SAM],
   ["D7, sam plays and the chat's room", d7("b", { room: "chat" }), SAM],
   ["D7, sam plays, on the cards", d7("b"), [press("all-bots"), ...SAM]],
-  [
-    "D7, a Bedrock bot in this version, on the cards",
-    d7("b", { view: "edition:bedrock" }),
-    [press("all-bots"), wait(500)],
-  ],
-  [
-    "D7, a Bedrock bot in this version, off its spot",
-    d7("b", { view: "edition:bedrock", room: "job" }),
-    [make("Move it off its spot"), wait(500)],
-  ],
 ];
 
 export const WALKS = [

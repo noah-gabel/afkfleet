@@ -49,7 +49,7 @@ import { TaskStrip } from "./TaskStrip";
 import { TuningPanel } from "./TuningPanel";
 import { ThemeContext } from "./theme";
 import { changedFrom } from "./tuning";
-import { isBedrockOut, PlayingContext, ViewSwitchesContext } from "./view";
+import { PlayingContext, ViewSwitchesContext } from "./view";
 
 /** D4, D5 and D7 open on the page they're about. */
 const AT_ITS_PAGE = { bot: OPENS, nth: 0 };
@@ -116,12 +116,8 @@ export function Prototype() {
   const startD5 = useCallback(() => startChat(chatOption(option)), [run, topic, option]);
   // D7's as well: each option starts with nobody but Fieldmouse near. So does BerryBot once it's a Bedrock bot
   // that can't be played as: no game it had until then can be left, nor what came of one.
-  const isOut = isBedrockOut(choices.view);
   // biome-ignore lint/correctness/useExhaustiveDependencies: as for D4
-  const startD7 = useCallback(
-    () => startView(isOut ? "bedrock" : "java"),
-    [run, topic, option, isOut],
-  );
+  const startD7 = useCallback(() => startView("java"), [run, topic, option]);
   // D8's is D7's with Bedrock accounts in it, for the fleet's Owner or a Member.
   // biome-ignore lint/correctness/useExhaustiveDependencies: as for D4
   const startD8 = useCallback(() => startBedrock(who), [who, run, topic]);

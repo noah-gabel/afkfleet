@@ -186,17 +186,6 @@ try {
     await page.waitForTimeout(500);
     expect((await countOf("kind-sheet")) === 1, "the sheet didn't open for a Member");
   });
-  await step("on-bedrock", async () => {
-    await load(page, file, {
-      topic: "d5",
-      w: width,
-      t: theme,
-      chat: "edition:bedrock",
-    });
-    await page.waitForTimeout(1_000);
-    await press("room-chat");
-    expect((await countOf("kind-chip")) > 0, "no line has a chip on Bedrock");
-  });
 } finally {
   await browser.close();
 }

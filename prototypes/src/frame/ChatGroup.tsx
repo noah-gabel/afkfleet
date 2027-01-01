@@ -12,7 +12,6 @@ const QUESTIONS: {
     title: "How busy the server is",
     names: { calm: "Calm", busy: "Busy", very: "Very busy" },
   },
-  edition: { title: "BerryBot's edition", names: { java: "Java", bedrock: "Bedrock" } },
   has: {
     title: "What the app has",
     names: { pages: "Pages of 50, as today", hour: "The whole hour (pretended)" },
@@ -47,7 +46,6 @@ const QUESTIONS: {
 /** The order they stand in, and the order of their values. */
 const ORDER: readonly ChatSwitchId[] = [
   "busy",
-  "edition",
   "has",
   "palette",
   "highlight",

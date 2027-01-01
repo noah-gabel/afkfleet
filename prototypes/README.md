@@ -90,9 +90,9 @@ The dark bar isn't part of the app. Its choices stay in the URL's hash, so a lin
 | `t` | `light`, `dark` | The theme. Without it, dark |
 | `p` | `on`, `off` | D3: whether the person has the HugoSMP preset switched on. The app's Servers screen has the same switch there. D9 has none: a preset applies by itself |
 | `right` | `control`, `manage`; D4, D6, D7 and D9 also `view` | D3, D4, D6 and D9: what the person may do with `Miner_2`, which `sam` shares with them: the admin, and in D4, D6 and D9 the user too. Without it, Control. In D7 it's what they may do with BerryBot, and without it, Manage: they're the Owner |
-| `chat` | such as `busy:very,edition:bedrock` | D5: what the tuning panel's “Chat” changed (above); without it, everything is as proposed |
+| `chat` | such as `busy:very,has:hour` | D5: what the tuning panel's “Chat” changed (above); without it, everything is as proposed |
 | `playing` | `page`, `screen` | D7: how it's shown that the person plays (**Playing**): on the bot's page, or on a screen of its own. Without it, on the page |
-| `view` | such as `edition:bedrock,pc:slowly` | D7: what the tuning panel's “View” changed (below); without it, everything is as proposed |
+| `view` | such as `pc:slowly,reach:1` | D7: what the tuning panel's “View” changed (below); without it, everything is as proposed |
 | `page` | such as `values:balance.ping,view:on` | D4: what the tuning panel's “The bot's page” changed (below); without it, everything is as proposed |
 | `room` | `job`, `inventory`, `chat`, `view` | D4, option C, D5 and D7: the room that's open. Without it, the job's; in D5, the chat's; in D7, the live view's |
 | `time` | `fast`, `real` | D3 to D9: how fast the fake world's clock goes (below). Without it, fast; in D5 and D7, real |
@@ -211,7 +211,6 @@ Under **Tuning**, the part **Chat**. The switches that were about the other opti
 | In the hash (`chat=`) | What it changes |
 |---|---|
 | `busy`: `calm`, `busy`, `very` | How much the server says |
-| `edition`: `java`, `bedrock` | BerryBot's edition. On Bedrock every player's line is the server's text without a sender, so only a player's form tells it |
 | `has`: `pages`, `hour` | What the app has of the chat: its last 50 lines and 50 more each time you scroll up; or, pretended, the whole hour |
 
 **Your right** in the bar shows the same bots to the **Owner** or to a **Member**. A Member changes their own look; only the Owner has **For the fleet**.
@@ -255,7 +254,7 @@ In every option the picture is one stop of Tab: the arrows look or turn, + and �
 
 **Playing** in the bar says how the app shows that you play: **On the page**, where the bot's page stays and what can't be changed meanwhile says so, or **A screen of its own**, one calm screen until you've read what came of it. For everybody else who sees the bot, both look the same. Both say who joined (“Your Minecraft joined as Robin_2.”), with **That wasn't me**, and every end says what the bot does next.
 
-**A Bedrock bot has neither the view nor playing in the first version.** Set **BerryBot's edition** to Bedrock under **Tuning** to see how that's said, and **A Bedrock bot's view and playing** to **As built** for what was built for it.
+**A Bedrock bot has neither the view nor playing in the first version.** It's shown in **D8 · Bedrock accounts**, on that topic's Bedrock bots, which play on a made-up server. The switch that turned BerryBot into a Bedrock bot here, and the one in the chat's tuning panel, are taken out (2027-01-01): no Bedrock example stands on a real server. The long checks of the rounds before (`check-d7.mjs`, `check-d7-said.mjs`, `shots-d7.mjs`) lost their `bedrock` part with it.
 
 ### Your game is pretended
 The prototype starts no game and looks for none. The strip under the app, **Your game, pretended**, stands for your own Minecraft once **Play as this bot** was pressed. Its buttons are off while they'd make no sense, and say why. Its last line says what your Minecraft shows, also when somebody else ended the game: “alex took BerryBot back.”
@@ -274,8 +273,6 @@ Under **Tuning**, the parts **View** and **Playing**. The first value of each is
 
 | In the hash (`view=`) | What it changes |
 |---|---|
-| `edition`: `java`, `bedrock` | BerryBot's edition |
-| `offers`: `not`, `built` | A Bedrock bot's view and playing. Not in this version, as the user decided for the first one: the live view's room is one sentence, another one stands in the place of **Play as this bot**, and **Make it happen** has nothing of either. BerryBot starts over when it becomes such a bot or is none any more, so no game is left. Or as built: it's played with Minecraft: Java Edition too, and its view knows no names. A Java bot is the same either way |
 | `pc`: `well`, `slowly`, `not` | What this PC can draw: all of it, less far and fewer pictures a second, or nothing in 3D |
 | `pictures`: `textures`, `flat` | The user's own file alone: Minecraft's textures, or the plain colours everybody else has |
 | `over`: `nothing`, `hud` | A: hearts, hunger, the hotbar and the last chat lines over the picture |
@@ -296,7 +293,6 @@ Under **Tuning**, the parts **View** and **Playing**. The first value of each is
 | `notice`: `always`, `first` | The sentence about unverified chat messages: every time, or for the first three games |
 | `java`: `says`, `hides` | **Play as this bot** without Minecraft: Java Edition on this PC |
 | `free`: `says`, `hides` | **Play as this bot** on a bot that waits for a free place in the fleet |
-| `bedrock`: `small`, `asks` | On a Bedrock bot, that it takes Java Edition: in small letters, or asked at the first press. Greyed until `offers` is `built` |
 | `stop`: `control`, `manage`; `restart`: `manage`, `control` | Who may stop or restart a bot somebody plays as |
 | `watch`: `no`, `yes` | Whether others with Manage can watch while somebody plays |
 | `place`: `stays`, `goes` | Whether they keep **Show where it stands** meanwhile |

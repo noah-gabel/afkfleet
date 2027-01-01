@@ -10,11 +10,6 @@ import { ONLY_IN, VIEW_PARTS, VIEW_SWITCHES, type ViewSwitches, type ViewSwitchI
 const QUESTIONS: {
   readonly [K in Exclude<ViewSwitchId, "whose">]: { title: string; names: Record<string, string> };
 } = {
-  edition: { title: "BerryBot's edition", names: { java: "Java", bedrock: "Bedrock" } },
-  offers: {
-    title: "A Bedrock bot's view and playing",
-    names: { not: "Not in this version", built: "As built" },
-  },
   pc: {
     title: "This PC",
     names: { well: "Draws well", slowly: "Draws slowly", not: "Can't draw it" },
@@ -98,10 +93,6 @@ const QUESTIONS: {
     title: "“Play as this bot” while the bot waits for a free place",
     names: { says: "A press says why not", hides: "There's no button" },
   },
-  bedrock: {
-    title: "On a Bedrock bot, that it takes Java Edition",
-    names: { small: "In small letters", asks: "Asked at the first press" },
-  },
   stop: {
     title: "Stop while somebody else plays",
     names: { control: "Control may", manage: "Needs Manage" },
@@ -151,8 +142,7 @@ export function ViewGroup({
         }
         const only = ONLY_IN[id];
         const isMissing = id === "pictures" && !HAS_TEXTURES;
-        // There's no first press on a Bedrock bot that can't be played as.
-        const isPointless = id === "bedrock" && view.offers === "not";
+        const isPointless = false;
         return (
           <Switch
             key={id}

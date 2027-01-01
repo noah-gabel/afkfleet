@@ -6,9 +6,6 @@ import type { ViewOption } from "./choices";
 
 /** The switches; the first value of each is the start, and what's proposed. */
 export const VIEW_SWITCHES = {
-  edition: ["java", "bedrock"],
-  /** Whether a Bedrock bot has the live view and can be played as: in the first version it's neither (T-9). */
-  offers: ["not", "built"],
   /** What this PC can draw. */
   pc: ["well", "slowly", "not"],
   /** The person's own Minecraft's textures, which only the user's own file has, or flat colours. */
@@ -49,8 +46,6 @@ export const VIEW_SWITCHES = {
   java: ["says", "hides"],
   /** "Play as this bot" on a bot that waits for a free place in the fleet. */
   free: ["says", "hides"],
-  /** That it takes Java Edition, for a Bedrock bot. */
-  bedrock: ["small", "asks"],
   /** Which right Stop and Restart take while somebody plays. */
   stop: ["control", "manage"],
   restart: ["manage", "control"],
@@ -70,8 +65,6 @@ export type ViewSwitches = { [K in ViewSwitchId]: (typeof VIEW_SWITCHES)[K][numb
 const IDS = Object.keys(VIEW_SWITCHES) as ViewSwitchId[];
 
 export const VIEW_START: ViewSwitches = {
-  edition: "java",
-  offers: "not",
   pc: "well",
   pictures: "textures",
   over: "nothing",
@@ -92,7 +85,6 @@ export const VIEW_START: ViewSwitches = {
   notice: "always",
   java: "says",
   free: "says",
-  bedrock: "small",
   stop: "control",
   restart: "manage",
   watch: "no",
@@ -111,8 +103,6 @@ export const ONLY_IN: { readonly [K in ViewSwitchId]?: readonly ViewOption[] } =
 /** The two parts of the tuning panel these are in; whose bot it is has its place in the bar. */
 export const VIEW_PARTS: Readonly<Record<"view" | "playing", readonly ViewSwitchId[]>> = {
   view: [
-    "edition",
-    "offers",
     "pc",
     "pictures",
     "over",
@@ -135,7 +125,6 @@ export const VIEW_PARTS: Readonly<Record<"view" | "playing", readonly ViewSwitch
     "notice",
     "java",
     "free",
-    "bedrock",
     "stop",
     "restart",
     "watch",
@@ -144,10 +133,6 @@ export const VIEW_PARTS: Readonly<Record<"view" | "playing", readonly ViewSwitch
     "changes",
   ],
 };
-
-/** What the switches make of BerryBot: a Bedrock bot in a version that has neither the view nor playing for it. */
-export const isBedrockOut = ({ edition, offers }: ViewSwitches): boolean =>
-  edition === "bedrock" && offers === "not";
 
 /** What one part of the hash's text sets; null if it isn't understood. */
 function read(part: string): Partial<ViewSwitches> | null {

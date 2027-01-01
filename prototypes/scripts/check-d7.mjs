@@ -11,7 +11,6 @@
 // it, so rather in pieces.
 import { resolve } from "node:path";
 import process from "node:process";
-import { BEDROCK } from "./check-d7-bedrock.mjs";
 import { SAID } from "./check-d7-said.mjs";
 import {
   bar,
@@ -1059,9 +1058,10 @@ const words = process.argv.slice(2);
 const other = words.find((one) => one.startsWith("--file="));
 const file = other === undefined ? FILE : resolve(other.slice("--file=".length));
 const given = words.filter((one) => !one.startsWith("--"));
-Object.assign(CHECKS, SAID, BEDROCK);
+Object.assign(CHECKS, SAID);
 const OPTIONS = ["a", "b", "c"];
-const EDITIONS = ["java", "bedrock"];
+// The switch that made BerryBot a Bedrock bot is gone (2027-01-01): a Bedrock bot is D8's, on a made-up server.
+const EDITIONS = ["java"];
 const all = [...OPTIONS, ...EDITIONS, ...Object.keys(CHECKS)];
 const wrong = given.filter((one) => !all.includes(one));
 if (wrong.length > 0) {

@@ -134,12 +134,12 @@ function usePress(bot: Bot, press: () => boolean): () => boolean {
 export function PlayButton({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
   const { awaited, press: play, sheet } = usePlay(bot);
-  const { java, bedrock, free } = useViewSwitches();
+  const { java, free } = useViewSwitches();
   const { has } = usePc();
   const press = usePress(bot, play);
   const latest = useRef(press);
   latest.current = press;
-  const { asked, ask, java: asksJava, askJava } = useContext(AskContext);
+  const { asked, ask } = useContext(AskContext);
   const joining = world.view?.joining ?? null;
   const mine = isPlayedByMe(bot);
   const theirs = bot.state === "taken" && !mine;
@@ -178,11 +178,7 @@ export function PlayButton({ bot }: { bot: Bot }) {
             } else if (theirs) {
               ask(asked === null ? (bot.playedBy ?? null) : null);
             } else if (awaited === null) {
-              if (bot.edition === "bedrock" && bedrock === "asks") {
-                askJava(asksJava === null ? { play: () => latest.current() } : null);
-              } else {
-                press();
-              }
+              press();
             }
           }}
         >
@@ -291,7 +287,6 @@ export function CardPlay({ bot }: { bot: Bot }) {
   const manages = useManages()(bot);
   const { awaited, failed, press: play, sheet } = usePlay(bot, () => openBot(bot.name));
   const press = usePress(bot, play);
-  const { bedrock } = useViewSwitches();
   const [sure, setSure] = useState(false);
   const mine = isPlayedByMe(bot);
   const begin = () => {
@@ -349,7 +344,7 @@ export function CardPlay({ bot }: { bot: Bot }) {
             <GamepadIcon aria-hidden />
             Play as this bot
           </>,
-          bot.edition === "bedrock" && bedrock === "asks" ? () => setSure(!sure) : begin,
+          begin,
           `Play as ${bot.name}`,
         )
       ) : null}

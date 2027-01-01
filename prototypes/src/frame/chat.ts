@@ -1,4 +1,4 @@
-// D5: what the tuning panel sets for the chat, in the URL's hash (`chat=busy:very,edition:bedrock`), and
+// D5: what the tuning panel sets for the chat, in the URL's hash (`chat=busy:very,has:hour`), and
 // only what differs from the start. The four options read the same switches; each says which are its own.
 import { createContext, useContext } from "react";
 import type { ChatOption } from "./choices";
@@ -7,7 +7,6 @@ import type { ChatOption } from "./choices";
 export const CHAT_SWITCHES = {
   /** How much the server says. */
   busy: ["busy", "calm", "very"],
-  edition: ["java", "bedrock"],
   /** What the app has of the chat: the pages it loaded, as today, or all of the last hour. */
   has: ["pages", "hour"],
   /** How many colours a class can have. */
@@ -30,7 +29,6 @@ const IDS = Object.keys(CHAT_SWITCHES) as ChatSwitchId[];
 
 export const CHAT_START: ChatSwitches = {
   busy: "busy",
-  edition: "java",
   has: "pages",
   palette: "6",
   highlight: "on",
