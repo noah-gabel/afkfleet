@@ -1,6 +1,74 @@
 # The design track's decisions
 
-Every decision here is the user's, asked one question at a time. Each entry has the date, what was chosen, the reason, and what it binds. Newest last within a topic.
+Every decision here is the user's unless its entry says "the design track's". Each entry has the date, what was chosen, the reason, and what it binds. Newest last within a topic. Until 2026-12-30 the user was asked one question at a time; since T-10 all open questions of a topic at once.
+
+## For whoever builds the interface from this
+Nobody who reads this needs the conversations it came from. What there is, and in which order to read it:
+
+1. **This file** says what was decided, in the user's words where they're quoted. Begin with the tables below. Then read the topics in the order of the screens, which isn't the order they stand in: D1 (where things are), D2 (how it looks and moves), D4 (a bot's page), D3 (what a bot does), D5 (its chat), D7 (its live view, and playing as it), D6 (the first run and "Add a bot"), D9 (server presets), D8 (Bedrock accounts).
+2. **A topic's own document** has the problem, every option with why it wasn't chosen, what building and reviewing it showed, the acceptance criteria, and one task a person must manage without help.
+3. **[needs.md](needs.md)** says what each screen needs from the server, the bots' machines and the app's own side, and what it shows while that's missing. Where it and [`docs/ui-contract.md`](../ui-contract.md) disagree about what exists, the contract is right.
+4. **The prototype** shows all of it with made-up data, to click through: the folder `prototypes/` on the branch `design/work`. It isn't on `main`, and nothing of it ships. Its README says how to build its one HTML file and what each topic's task is.
+
+**Where the prototype and this file disagree, this file is right.** The topics aren't joined into one app yet: D1's, D3's and D4's still have the options that weren't chosen in the bar, and an older topic's screens don't show what a later one decided.
+
+**An entry marked "the design track's reading", "not asked" or "settled by the design track" is not the user's word.** It stands unless the user objects.
+
+### The words this file uses
+- **The user** decides here. They own the fleet and run its host.
+- **Owner, Admin, Member:** a person's role in a fleet. **View, Control, Manage:** what a person may do with one bot that's shared with them; each includes the one before.
+- **A bot** is one Minecraft account that the fleet keeps online. **Its machine** (in the code, its agent) is the computer that runs it.
+- **A preset** is what's known about one Minecraft server: its address, its commands, and the texts its plugins show.
+- **A job** is what a bot does all the time (AFK, Sell, Auction and so on). **A background task** takes turns with it (a payout, eating). **A quick action** is one press ("Sell now").
+- **The band and the rooms** are the two parts of a bot's page (D4): what never scrolls away, and under it Job, Inventory, Chat and Live view.
+- **Look 2 and motion 2** are the look and the motion style chosen in D2, out of three each.
+- **T-1 to T-11** are decisions for the whole track; **D1-1** and so on belong to a topic. The topics are numbered as they were planned and stand here as they were decided: D1, D3, D2, D9, D6, D4, D5, D7, D8.
+
+## Where each topic stands
+What is decided, where it's written, and where it can be tried.
+
+| Topic | Stands | Its decisions | Its document | In the prototype |
+|---|---|---|---|---|
+| D1, structure and navigation | Decided | D1-1 to D1-11 | [D1-structure.md](D1-structure.md) | "D1 · Structure", option E, "Rail and list" |
+| D2, the look and the motion | Decided | D2-1 to D2-10 | [D2-look-and-motion.md](D2-look-and-motion.md) | Look 2 and motion 2, the prototype's defaults everywhere |
+| D3, what a bot does | Decided | D3-1 to D3-15 | [D3-modes.md](D3-modes.md) | "D3 · What a bot does", option A |
+| D9, server presets | Decided | D9-1 to D9-14 | [D9-presets.md](D9-presets.md) | "D9 · Presets" |
+| D6, the first run | Decided | D6-1 to D6-31 | [D6-setup.md](D6-setup.md) | "D6 · First run" |
+| D4, the bot's page | Decided | D4-1 to D4-13 | [D4-bot-page.md](D4-bot-page.md) | "D4 · The bot's page", option C |
+| D5, the chat | Decided | D5-1 to D5-18 | [D5-chat.md](D5-chat.md) | "D5 · Chat" |
+| D7, the live view and playing as a bot | Decided. What the design track settled itself is listed under D7 and can still be objected to | D7-1, D7-2 and the list under them | [D7-view-and-takeover.md](D7-view-and-takeover.md) | "D7 · Live view and playing" |
+| D8, Bedrock accounts | Decided. Its look isn't approved yet: it's built inside the app's own screens, and the user looks at it there (D8-7, T-11) | D8-1 to D8-9 | [D8-bedrock.md](D8-bedrock.md) | "D8 · Bedrock accounts" |
+
+What the build track has to deliver for all of it is in [needs.md](needs.md).
+
+### What a later decision replaced
+An entry stays where it was written. These are the ones that no longer stand as written:
+
+| Entry | What replaced it |
+|---|---|
+| T-1, Bedrock is on hold | Lifted by T-7, with T-8 and T-9 for what a Bedrock bot's first version lacks |
+| "One question at a time" | T-10: all open questions at once |
+| Coders and reviewers in panes, long checks before a hand-over | T-10: the design track builds itself, and checks for 15 minutes at most |
+| D5-5's first sentence, "the server wrote the line for certain" | D5-17: a filled chip means the line looks exactly like the server's own message |
+| The design track's reading of D3-12, "a payout's receiver and amount are Manage's in every view" | D5-11: in the chat everyone who sees the bot reads them |
+| D1-5's clause about a Bedrock account's skin | D8-3: the app draws a Bedrock bot's head itself |
+| D9-9, "a private preset shows its name alone below Manage" | Widened three times: the names of the commands a job types reach Control (D9-14), its values' labels reach View (D4-12), and so do its kinds of chat line with their colours (D5-15) |
+| D9-7's "a line the server's chat formats class as the server's own" (a reading) | D5-7: no kind of line acts; the build track's guard for a payout's reply is a declared whole line in the payout's own window |
+| D6-23's limit, changed in the person's row | D5-16: changed in a sheet for the person |
+| D4-2, the live view's room | D7-1: two pictures, the bot's eyes large and a map small; nothing of the game's own screen lies over them |
+| D6-27's reading "Restart is the same as Stop" while somebody plays | D7's list: Restart then needs Manage, since it ends the game and lets the bot go on, which is "Take it back" |
+| D6's texts that name "Minecraft: Java Edition" for playing as a bot | Unchanged for a Java bot; a Bedrock bot offers no playing in its first version (T-9) |
+| T-10's "A stays a press away inside them" (D7's pictures) | D7-1: both pictures are in the room at once |
+| D8's option A, a page of limits before linking | D8-7: option C alone; A is taken out of the prototype |
+| D8's "tried with a Bedrock bot on …" as a fact of the preset, and each job's windows declared in the preset | D8-9: a preset says only whether Bedrock players can join; when it was tried is the fleet's own data; what a job needs is read from its script, or "not known" |
+
+### What is still open
+- **D8's look.** Option C is built inside the decided screens, and the user hasn't looked at it there yet (D8-7).
+- **What the design track settled itself in D7 and D8** can still be objected to.
+- **The name of the app on Microsoft's real page,** where an account is linked (D6). Nobody has looked at the real page.
+- **Which servers get a preset that ships, and who looks at a preset somebody proposes** (D9).
+- **With the build track:** whether a sign-in can tell that an account doesn't own Bedrock Edition; whether the name a server shows for a bot can be read (D8-5); whether a Bedrock bot can drop items and ride minecarts.
+- **Still to come in the track itself:** the topics joined into one prototype, its tasks tried by friends, what they got stuck on, and the plan for building the interface once.
 
 ## For the whole track
 
@@ -919,3 +987,45 @@ Asked after the user had tried the mended build's pictures and both ways of play
 - **Somebody whose right to play was just taken away** still reads how the bot is doing if they still see it, and nothing about where it stands.
 
 **Not in the first version:** all of this topic on a Bedrock bot (T-9). Its room and the button's place say so in one sentence each.
+
+## D8: Bedrock accounts
+
+### D8-1 to D8-5. Said before the options were built (2026-12-30)
+Said after the build track's answers to five questions ([ADR-0067](../adr/0067-bedrock-accounts-through-a-translator.md) and its message of 2026-12-30). The words are the user's.
+
+- **D8-1. One Microsoft account with both editions.** "Say at linking, in one sentence, that on some servers both bots may be the same player, so only one can be online there. If someone starts the second one on the same server, warn first and let them decide." They're two accounts and two bots, each counting towards the limit, as the build track builds it.
+- **D8-2. The edition is chosen at linking.** "Leave option B out if hardly anything is left of it." **Left out:** what was left of B without finding the edition is saying each limit where it bites, which option C does too and adds its list. The prototype has A and C, and "a job it can't do: dimmed with the reason" as a switch in both.
+- **D8-3. A Bedrock bot's picture is the drawn head.** "Drawn head: fine."
+- **D8-4. Whether a menu keeps its items** is shown "(yes, no, not known yet) only at the sell job."
+- **D8-5. The name the server shows for the bot:** "leave it out until Build has measured it." The app shows the account's own name.
+
+### D8-6. Said again with T-10, and one thing more (2026-12-31)
+- **In the user's words:** "one Microsoft account can be linked once as Java and once as Bedrock. The edition is chosen when linking. The head is drawn by us. Playing and watching need \"Manage\"."
+- **What is new:** the right for playing as a Bedrock bot and for its live view is Manage, as for a Java bot (D6-3, D4-10). T-9 stands: the first version offers neither on a Bedrock bot, and says so.
+- **The rest** is D8-1, D8-2 and D8-3.
+
+### D8-7. Option C, "What works here", built into the app's own screens (2027-01-01)
+Asked after the user had tried A and C in the prototype's small world.
+- **Chosen, in the user's words:** "D8: option C, and your recommendation on questions 2 to 9. Delete A. I couldn't judge its look, because it isn't the redesign. Build C into the real redesign, with Java and Bedrock bots side by side. I'll look at it once there."
+- **Not chosen:** A, one page of limits before linking.
+- **What it binds:** there's no page of limits. A server a Bedrock bot can't join and a job it can't do are dimmed where they're chosen, each with why. "What works here" lists what's known for this account, this server and this job, before the bot is added and behind the word "Bedrock" on its page.
+- **What isn't approved yet:** how it looks. The prototype's C is rebuilt inside the decided screens, with Java and Bedrock bots in one fleet (T-11), and the user looks at it there.
+
+### D8-8. The eight smaller answers (2027-01-01)
+The user took the design track's recommendation on each ("your recommendation on questions 2 to 9").
+- **A job a Bedrock bot can't do** is dimmed where it's chosen, with why, and with what does the same where the preset has such a job (in the build the user tried: "“Auction, with a price” does the same with a command.").
+- **A running job that meets a window it can't open** stops after its wait and says so: "It waited for a window that a Bedrock bot can't open. The job is stopped."
+- **A server nobody tried with a Bedrock bot** can be chosen, and says "not tried" (D8-9 says whose trying counts).
+- **"A Bedrock account is only for servers that allow bots."** stands where the account is linked, and behind the word "Bedrock" on the bot's page.
+- **Slower selling** is said once, in "What works here": a stack at a time, a full inventory in a few seconds.
+- **For admins, a machine that can't run Bedrock bots:** its page says whether it can, what that costs in memory, and where the guide for setting it up is.
+- **The early version, for admins alone:** a Member's "Add a bot" has no Bedrock card at all.
+- **The second bot of one Microsoft account on the same server** warns in the words as built: "MossyFox is online on HugoSMP. There the two may be the same player. Starting MossyFox7 can put MossyFox off, and it then stays stopped." with "Start it anyway" and "Leave it".
+- **Settled without asking, the design track's:** the limit of 10 accounts is one limit for both editions, since each bot counts (D8-1). A job that drops items or rides a minecart waits for the build track's measuring.
+
+### D8-9. Where "What works here" gets its knowledge (2027-01-01)
+Said because option C needs two things the build track doesn't have, which the user was told before choosing. "For what C needs, write into needs.md for later:"
+- **"What a job needs (anvil, sign, a window with buttons) is found in the script itself where possible, otherwise \"not known\"."**
+- **"A preset in the repository says only whether Bedrock players can join. When it was last tried stays in the own fleet's data."**
+- **What it binds:** for a Bedrock bot a job is in one of three states: it works, it doesn't (with the window it needs), or "not known". Nobody writes that down by hand: it's read from the job's script. Only "doesn't" dims a job. "Not known" can be chosen, and says that nobody can tell before it runs. A shipped preset carries one fact about Bedrock, whether Bedrock players can join its server. "Tried with a Bedrock bot on …" is this fleet's own record of its own bots, and a server is "not tried" until one of them has joined it.
+- **The design track's readings, not asked:** "whether Bedrock players can join" comes with the address they join at, where that differs from the Java one. The line about trying names the fleet ("A Bedrock bot of this fleet last joined on 2026-12-29."), so nobody takes it for a promise of the preset's.
