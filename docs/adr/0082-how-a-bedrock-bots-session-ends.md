@@ -33,6 +33,7 @@ A Java bot takes an unknown kick for a passing fault and comes back. The maintai
 - **A server that kicks for a short while** ("full", "idle too long") keeps its Bedrock bot out until a person resets it. That's the maintainer's choice.
 - **Open: two cases don't wait the 45 s yet,** when the agent itself died and starts again, and when a person stops the bot in its wait and starts it. The bot connects at once, its server may still hold the old session and answers "already logged in", and the bot pauses as if a human played, until somebody resumes it. An agent that died has also forgotten the tries of B2 and begins with the first. The agent's part of G1 closes all of this before any release carries a Bedrock bot.
 - **Which kick says that a server is restarting** is the plugin's to tell (ADR-0075, L11): only the key counts here, never words.
+- **Open: azalea's own lines can name a transfer's address.** It writes a kick whole, with what the translator put into it. The agent holds azalea's lines back, unless its operator names azalea in `[log] filter`. The agent's part of G1 closes that as well.
 
 ## Options not taken
 - **Following a transfer:** the server would choose what the agent dials.
