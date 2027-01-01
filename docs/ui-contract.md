@@ -135,6 +135,26 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 | `server_not_listed` | The bot's server isn't on the host's list (any more) | "Server not on the host's Bedrock list" |
 | `owner_not_admin` | The account's owner isn't an Admin or the Owner any more | "Its owner isn't an Admin any more" |
 
+## The textures on this PC
+*Built: app (P18.9, [ADR-0079](adr/0079-the-textures-on-the-persons-pc.md)). Three commands of the app's own; none asks the fleet's server, and none needs a login.*
+
+The live view draws blocks with the pictures of the person's own Minecraft, and in plain colours without them. `ApiClient.textures()` answers a `TexturesStatus`: `minecraft` (the one version whose jar the app reads), `download_bytes` (43 MB) and `now`, which is one of:
+
+| `now.state` | What it means | What the interface can offer |
+|---|---|---|
+| `not_asked` | The app has looked at nothing | The question: `changeTextures("accept")` or `changeTextures("decline")` |
+| `declined` | The person said no, and nothing is kept | `accept`, when they change their mind |
+| `looking` | A jar is being looked for, checked or unpacked: a second or so | Ask again |
+| `downloading` with `done_bytes` | The jar comes from Mojang | Ask again for the progress; `cancel_download` |
+| `ready` | The live view has its pictures | `decline` removes them |
+| `failed` with `why` | The person wants them, and there are none | `download`, `choose_file`, `accept` to look again, or `decline` |
+
+- **`why`** (`TexturesFailure`): `not_found` (no launcher the app knows has the jar), `not_the_jar` (another version, or a changed file), `unreadable`, `unreachable` (Mojang's server, whatever kept it from answering), `wrong_download`, `not_saved` (the app's own folder; behind a `decline` it means that the no couldn't be stored or the pictures not removed: nothing is used any more, and the next start asks again or finishes the no). It's about the last try; after a cancelled download it's what it was before.
+- **`changeTextures` takes one of five words (`TexturesChange`) and answers the `TexturesStatus` after it,** once it's done: a download after minutes. Meanwhile `textures()` tells the progress. It doesn't reject because of a jar. A word that doesn't fit the state (a download before a yes, a second one beside the first) changes nothing and answers how things stand.
+- **The download starts only on the person's click,** and the dialog is Windows' own. The interface never learns a path or a file's name, so it can't show one.
+- **`texturePack({ states })`** answers an `ArrayBuffer` in the layout at the top of `crates/fleet-textures/src/pack.rs`: one record for each name, in the request's order, for at most 49,152 names of at most 256 bytes. It works in every state. While the textures aren't `ready`, every block that has a shape is an outline in a plain colour; ask again once they are. Always a direct call, never a query.
+- **After an update to a new Minecraft version** the old version's pictures aren't used: the app looks for the new jar by itself at the known places, and says `not_found` when there's none.
+
 ## What existed before this file
 Each area's routes, answers, rights and limits are described in [the developers' guide](development.md#running-the-server) under the heading given, and its types are in `packages/ui/src/generated/`. A row moves into a section of its own, in this file's form, when a group changes it or the design track asks about it.
 
