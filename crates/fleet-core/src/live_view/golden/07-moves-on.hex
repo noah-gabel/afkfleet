@@ -1,0 +1,18 @@
+# The bot walked on, the cow is gone, and the bot, seen as an entity, only moved.
+
+08                                               # kind 8: Moves
+78 56 34 12                                      # picture 0x12345678
+06 00 00 00                                      # place 6
+0d                                               # the bot's number -7
+# the bot at 20.5, 64, 8.25:
+00 00 00 00 00 80 34 40 00 00 00 00 00 00 50 40 00 00 00 00 00 80 20 40
+00 00 b4 42 00 00 48 c1                          # yaw 90, pitch -12.5
+00                                               # no flags
+00                                               # none left out
+01                                               # 1 gone
+a4 13                                            # number 1234
+00                                               # none seen
+01                                               # 1 only moved
+0d                                               # number -7
+c0 14 80 40 a0 08                                # at 20.5, 64, 8.25 (in 1/64)
+40 3c f7                                         # body 64, head 60, pitch 247 (in 1/256 of a turn)

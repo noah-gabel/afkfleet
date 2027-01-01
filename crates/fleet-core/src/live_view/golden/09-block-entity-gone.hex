@@ -1,0 +1,9 @@
+# One of the signs is gone, and 5 more are there than a picture holds.
+
+09                                               # kind 9: BlockEntities
+78 56 34 12                                      # picture 0x12345678
+08 00 00 00                                      # place 8
+05                                               # 5 left out
+01                                               # 1 gone
+08 80 01 00                                      # 4, 64, 0
+00                                               # none seen

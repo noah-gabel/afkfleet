@@ -1,0 +1,15 @@
+# Two signs, the second with something in its open place.
+
+09                                               # kind 9: BlockEntities
+78 56 34 12                                      # picture 0x12345678
+05 00 00 00                                      # place 5
+00                                               # none left out
+00                                               # none gone
+02                                               # 2 seen
+08 80 01 00                                      # 4, 64, 0
+07                                               # kind: sign
+00                                               # nothing in its open place
+0a 80 01 00                                      # 5, 64, 0
+07                                               # kind: sign
+01                                               # 1 entry in its open place
+03 02 68 69                                      # tag 3: 68 69

@@ -1,0 +1,13 @@
+# A dimension whose name is no identifier of this release: it reads as minecraft:unknown.
+# Behind 11-chunks-gone.
+
+02                                               # kind 2: Enter
+78 56 34 12                                      # picture 0x12345678
+0b 00 00 00                                      # place 11
+0a 54 68 65 20 4e 65 74 68 65 72                 # dimension "The Nether"
+00                                               # lowest section 0
+10                                               # 16 sections
+00 00                                            # middle chunk 0, 0
+01                                               # radius 1
+00                                               # lowest section shown 0
+10                                               # 16 sections shown

@@ -1,0 +1,6 @@
+# A kind of a later release that a reader may skip, whatever is in it. It takes its place.
+
+c8                                               # kind 200: from 128 on
+78 56 34 12                                      # picture 0x12345678
+09 00 00 00                                      # place 9
+ff 00 01                                         # what only a later release can read

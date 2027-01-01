@@ -1,0 +1,10 @@
+# A chunk whose one code, 9, no message named: it does not fit behind 02-names.
+
+05                                               # kind 5: Chunk
+78 56 34 12                                      # picture 0x12345678
+02 00 00 00                                      # place 2
+00 00                                            # chunk 0, 0
+01                                               # 1 section
+00                                               # height 0
+01                                               # one code for every block
+09                                               # code 9

@@ -1,0 +1,7 @@
+# Chunk 0, 0 is not there any more: it is missing, which is not air.
+
+06                                               # kind 6: ChunksGone
+78 56 34 12                                      # picture 0x12345678
+0a 00 00 00                                      # place 10
+01                                               # 1 chunk
+00 00                                            # chunk 0, 0

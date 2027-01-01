@@ -1,0 +1,9 @@
+# The chunk in the middle is now 1, 0: chunk 0, 0 stays, those at x -1 are gone.
+
+03                                               # kind 3: Area
+78 56 34 12                                      # picture 0x12345678
+07 00 00 00                                      # place 7
+02 00                                            # middle chunk 1, 0
+01                                               # radius 1
+07                                               # lowest section shown -4
+18                                               # 24 sections shown
