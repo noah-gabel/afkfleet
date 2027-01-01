@@ -745,6 +745,26 @@ impl Space {
         }
     }
 
+    /// Every section of the picture with the square of the distance from `from` to the nearest
+    /// of its blocks, the nearest first.
+    pub(super) fn sections(&self, from: Position) -> Vec<(f64, SectionPos)> {
+        let sections = self.grid.into_iter().flat_map(|grid| {
+            let rooms = 0..self.rooms.len();
+            rooms.filter_map(move |index| grid.section(index))
+        });
+        let mut sections: Vec<_> = sections.map(|at| (at.square_to(from), at)).collect();
+        sections.sort_unstable_by(|(one, a), (other, b)| one.total_cmp(other).then(a.cmp(b)));
+        sections
+    }
+
+    /// The chunks of the picture, the nearest first.
+    pub(super) fn chunks(&self) -> impl Iterator<Item = ChunkPos> {
+        self.grid.into_iter().flat_map(|grid| {
+            let chunks = grid.nearest().into_iter();
+            chunks.filter_map(move |chunk| Some(grid.section(chunk * grid.height())?.chunk))
+        })
+    }
+
     /// The cells of the section `at` that are in the open space or beside it.
     pub(super) fn seen(&self, at: SectionPos) -> Mask {
         /// The cells at x 0 of a word's four rows.

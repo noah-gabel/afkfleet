@@ -28,6 +28,9 @@
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/600.css";
 
+/* The new interface has a stylesheet of its own, and nothing of it ships yet (ADR-0083). */
+@source not "./next";
+
 @custom-variant dark (&:is(.dark *));
 
 @theme {

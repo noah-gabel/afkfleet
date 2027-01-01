@@ -6,7 +6,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import type { AppRouter } from "./router";
+/** What leaving asks of a router: the way to /login, which every interface has (ADR-0083). */
+export interface LeavableRouter {
+  navigate(to: { to: "/login" }): Promise<void>;
+}
 
 /** The id of the "session ended" toast, so it shows once however many calls failed. */
 export const SESSION_ENDED_TOAST_ID = "session-ended";
@@ -15,14 +18,17 @@ export const SESSION_ENDED_TOAST_ID = "session-ended";
 export const SESSION_ENDED = "Session ended. Log in again.";
 
 /** Dismisses every toast, goes to /login, then empties the cache; see the module comment. */
-export async function leaveSession(router: AppRouter, queryClient: QueryClient): Promise<void> {
+export async function leaveSession(
+  router: LeavableRouter,
+  queryClient: QueryClient,
+): Promise<void> {
   toast.dismiss();
   await router.navigate({ to: "/login" });
   queryClient.clear();
 }
 
 /** A session that ended during use: leaves it, then says so once. */
-export async function endSession(router: AppRouter, queryClient: QueryClient): Promise<void> {
+export async function endSession(router: LeavableRouter, queryClient: QueryClient): Promise<void> {
   await leaveSession(router, queryClient);
   toast.warning(SESSION_ENDED, { id: SESSION_ENDED_TOAST_ID });
 }

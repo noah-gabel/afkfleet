@@ -2151,6 +2151,14 @@ impl SessionHandle for PanickySession {
         self.0.sidebar()
     }
 
+    fn view(
+        &self,
+        ask: fleet_core::live_view::ViewAsk,
+    ) -> impl Future<Output = Result<Option<fleet_core::live_view::Draft>, SessionError>> + Send
+    {
+        self.0.view(ask)
+    }
+
     fn set_guards(
         &self,
         guards: fleet_core::mc::Guards,

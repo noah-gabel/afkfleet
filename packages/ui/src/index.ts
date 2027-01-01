@@ -3,6 +3,11 @@
 // one import per type.
 
 export { App } from "./App";
-export type { ApiClient, ApiMethod } from "./api/ApiClient";
-export { API_METHODS } from "./api/ApiClient";
-export { ApiError, isCommandError, toApiError } from "./api/ApiError";
+export {
+  API_METHODS,
+  type ApiClient,
+  ApiError,
+  type ApiMethod,
+  isCommandError,
+  toApiError,
+} from "./api";

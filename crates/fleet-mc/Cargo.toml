@@ -27,6 +27,10 @@ azalea-language.workspace = true
 # clock; no `clock` feature (ADR-0010, ADR-0051).
 chrono.workspace = true
 fleet-core.workspace = true
+# Only to name `RwLock` in azalea's `ChunkStorageTrait` (ADR-0080).
+parking_lot.workspace = true
+# `StdRng` only, seeded by the caller, for the numbers a live view begins with (ADR-0076).
+rand = { workspace = true, features = ["std_rng"] }
 # Only to name `reqwest::Proxy` in azalea's `AccountTrait` (ADR-0011).
 reqwest.workspace = true
 secrecy.workspace = true
@@ -39,6 +43,8 @@ uuid.workspace = true
 [dev-dependencies]
 # The log capture for the redaction tests (ADR-0011).
 fleet-testkit.workspace = true
+# How large the live view's messages are on their way (P18.9).
+flate2.workspace = true
 rstest.workspace = true
 # Installing the process's TLS provider, as a binary does, and reading the greeting
 # azalea's own requests send (ADR-0064).
