@@ -1378,7 +1378,7 @@ fn stays_open_until_theres_room(world: &mut World, instance: &mut Instance, fate
     );
     let dirt = full_but_for(Some(named("minecraft:dirt", "Dirt")));
     world.menu.screen = Some(with_cursor(&menu, &dirt, turtle_master()));
-    world.pass(instance, Duration::from_secs(900));
+    world.pass(instance, Duration::from_mins(15));
     let without_room = (clicks(world, from), closes(world, from));
     world.menu.screen = Some(with_cursor(&menu, &full_but_for(None), turtle_master()));
     world.pass(instance, Duration::from_secs(30));
