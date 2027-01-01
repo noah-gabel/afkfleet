@@ -11,8 +11,13 @@
 // this build and with no `.sig` beside it, and prints its SHA-256 and name on stdout as
 // `sha256sum` and SHA256SUMS list them; in CI it also adds that line to the job's summary.
 //
+// Beside the exe it installs the licence notices of everything in the app, and our own licence
+// (ADR-0020, S110). scripts/notices.mjs builds the page in `pnpm build`'s place and writes the
+// notices from that very build; without them there's no installer. Whether both files are in it is
+// read from the script NSIS made it from, which Tauri leaves behind.
+//
 // Exit codes: 0 built, 1 refused or failed (it says why), 2 usage error. It needs `pnpm install`
-// first, for the CLI. CI's tauri-build job runs it on every pull request, and the release
+// first, for the CLI, and cargo-about (scripts/notices.mjs says which). CI's tauri-build job runs it on every pull request, and the release
 // workflow's installer job at a tag. Tests: scripts/app-installer.test.mjs.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -21,6 +26,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { NOTICES, OUTPUT } from "./notices.mjs";
 
 /** Every variable through which the Tauri CLI would read a signing key or its password. */
 export const SIGNING_VARIABLES = [
@@ -34,8 +41,34 @@ export const SIGNING_VARIABLES = [
   "TAURI_KEY_PASSWORD",
 ];
 
-/** The CLI's arguments: the NSIS bundle alone, every signature skipped. */
-export const CLI_ARGS = ["build", "--bundles", "nsis", "--no-sign"];
+/** What's installed beside the exe: each file's name there, and the file from the repository's root. */
+export const BESIDE_THE_EXE = {
+  [NOTICES]: OUTPUT.replaceAll("\\", "/"),
+  "LICENSE.txt": "LICENSE",
+};
+
+/**
+ * What only the installer's build has on top of tauri.conf.json. Named there, the files would have
+ * to be written before any build of the crate, a test's and clippy's too.
+ */
+export const CONFIG = {
+  build: { beforeBuildCommand: "node ../../scripts/notices.mjs" },
+  bundle: {
+    resources: Object.fromEntries(
+      Object.entries(BESIDE_THE_EXE).map(([name, file]) => [`../../../${file}`, name]),
+    ),
+  },
+};
+
+/** The CLI's arguments: the NSIS bundle alone, every signature skipped, and CONFIG. */
+export const CLI_ARGS = [
+  "build",
+  "--bundles",
+  "nsis",
+  "--no-sign",
+  "--config",
+  JSON.stringify(CONFIG),
+];
 
 /** How long before the build's start an installer may be stamped (file systems round). */
 const CLOCK_SLACK_MS = 2000;
@@ -85,6 +118,24 @@ function installerProblem(bundle, version, startedMs) {
   return null;
 }
 
+/** The files of `BESIDE_THE_EXE` that NSIS's script `nsi` doesn't install. */
+export function notInstalled(nsi) {
+  const installed = [...nsi.matchAll(/^\s*File .*"\/oname=([^"]*)"/gm)].map((found) => found[1]);
+  return Object.keys(BESIDE_THE_EXE).filter((name) => !installed.includes(name));
+}
+
+/** What NSIS's script, left in `release` by this build, lacks; else null. */
+function contentProblem(release) {
+  let nsi;
+  try {
+    nsi = readFileSync(path.join(release, "nsis", "x64", "installer.nsi"), "utf8");
+  } catch {
+    return "the build left no script of the installer's, so nobody knows what's in it";
+  }
+  const missing = notInstalled(nsi);
+  return missing.length === 0 ? null : `the installer lacks ${missing.join(" and ")}`;
+}
+
 /** Runs the pinned Tauri CLI with `args` in the desktop app's folder; its exit status. */
 function runPinnedCli(root, args) {
   const appDir = path.join(root, "apps", "desktop");
@@ -122,8 +173,9 @@ export function main(args, io) {
     err.write(`tauri build failed: exit code ${status}\n`);
     return 1;
   }
-  const bundle = path.join(root, "target", "release", "bundle", "nsis");
-  const problem = installerProblem(bundle, version, startedMs);
+  const release = path.join(root, "target", "release");
+  const bundle = path.join(release, "bundle", "nsis");
+  const problem = installerProblem(bundle, version, startedMs) ?? contentProblem(release);
   if (problem !== null) {
     err.write(`${problem}\n`);
     return 1;
@@ -137,6 +189,7 @@ export function main(args, io) {
     appendFileSync(env.GITHUB_STEP_SUMMARY, `### The installer\n\n\`${sha}  ${name}\`\n`);
   }
   err.write(`the installer is ${path.relative(root, path.join(bundle, name))}, unsigned\n`);
+  err.write(`beside the exe it installs ${Object.keys(BESIDE_THE_EXE).join(" and ")}\n`);
   return 0;
 }
 
