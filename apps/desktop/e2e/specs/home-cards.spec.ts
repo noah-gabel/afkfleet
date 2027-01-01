@@ -63,7 +63,7 @@ test("Start stays on Home and starts the bot, and a fact opens it", async ({ pag
   await page.getByRole("button", { name: "Start AfkBot1" }).click();
 
   await expect(page.getByRole("heading", { name: "Bots", level: 1 })).toBeVisible();
-  expect(backend.timesCalled("start_bot")).toBe(1);
+  expect(backend.timesCalled("set_bot_running start")).toBe(1);
 
   // The raw mouse: `click()` would refuse, as the stretched link is what's on top there.
   const mode = await factAt(page, "AfkBot1", "Mode");
@@ -83,7 +83,7 @@ test("Stop stays on Home", async ({ page, context }) => {
   await page.getByRole("button", { name: "Stop AfkBot1" }).click();
 
   await expect(page.getByRole("heading", { name: "Bots", level: 1 })).toBeVisible();
-  expect(backend.timesCalled("stop_bot")).toBe(1);
+  expect(backend.timesCalled("set_bot_running stop")).toBe(1);
 });
 
 test("a click on a refusal's text stays on Home, and it can be selected", async ({
@@ -91,7 +91,7 @@ test("a click on a refusal's text stays on Home, and it can be selected", async 
   context,
 }) => {
   const backend = await onHome(page, context);
-  backend.refuseNext("start_bot", 409, "conflict");
+  backend.refuseNext("set_bot_running start", 409, "conflict");
 
   await page.getByRole("button", { name: "Start AfkBot1" }).click();
   const alert = page.locator("[data-slot=card]").getByRole("alert");
