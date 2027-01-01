@@ -146,7 +146,9 @@ impl Openings {
                 }
                 if is_full {
                     self.cells -= cells.len();
-                    self.sections.insert(section, Held::Whole(now));
+                    // What was in doubt of any of them is of the section now.
+                    let last = cells.values().fold(now, |last, (_, one)| last.max(*one));
+                    self.sections.insert(section, Held::Whole(last));
                     return true;
                 }
                 cells.insert(cell, (old, now));
@@ -253,8 +255,9 @@ pub(super) struct Newcomers {
 impl Newcomers {
     pub(super) fn come(&mut self, id: i32, now: Moment) {
         if self.since.len() >= MOST_NEWCOMERS {
-            self.since.clear();
-            self.crowd = Some(now).max(self.crowd);
+            // Whoever was in doubt still is, in the crowd.
+            let last = self.since.drain().fold(now, |last, (_, one)| last.max(one));
+            self.crowd = Some(last).max(self.crowd);
         }
         self.since.insert(id, now);
     }
@@ -503,6 +506,29 @@ mod tests {
         assert_eq!(openings.cells, MOST_CELLS - 1);
     }
 
+    /// The bound takes the block, not the doubt about what's behind it.
+    #[test]
+    fn a_section_that_goes_missing_with_a_block_in_doubt_stays_missing() {
+        let (mut arrivals, mut openings) = (Arrivals::default(), Openings::default());
+        let doubted = at(0, 16 * 4, 0);
+        openings.open(doubted, stone(), arrivals.now());
+        openings.doubt();
+        for index in 0..MOST_CELLS - 1 {
+            let place = SectionPos::holding(at(0, i32::try_from(index / 4096).unwrap() * 16, 0));
+            let cell = Cell::new(u16::try_from(index % 4096).unwrap()).unwrap();
+            openings.open(place.block(cell), stone(), arrivals.now());
+        }
+
+        assert!(openings.open(at(1, 16 * 4, 0), stone(), arrivals.now()));
+        pass(&mut arrivals, &[true; 100]);
+
+        assert_eq!(openings.tell(&arrivals).chunks, []);
+        let section = SectionPos::holding(doubted);
+        assert_eq!(openings.of(section), Some(Before::Unknown));
+        openings.forget(section.chunk);
+        assert_eq!(openings.of(section), None);
+    }
+
     #[test]
     fn somebody_who_came_is_new_until_the_server_has_said_all() {
         let (mut arrivals, mut newcomers) = (Arrivals::default(), Newcomers::default());
@@ -534,6 +560,23 @@ mod tests {
             [7, 8, 9].map(|id| newcomers.is_new(id)),
             [true, false, false]
         );
+    }
+
+    /// Whose looks nobody could read is in doubt in a crowd too.
+    #[test]
+    fn a_crowd_with_somebody_in_doubt_waits_until_another_world() {
+        let (mut arrivals, mut newcomers) = (Arrivals::default(), Newcomers::default());
+        newcomers.doubt([7].into_iter());
+        for id in 100..5_200 {
+            newcomers.come(id, arrivals.now());
+        }
+
+        pass(&mut arrivals, &[true; 100]);
+        newcomers.settle(&arrivals);
+
+        assert!(newcomers.is_new(7));
+        newcomers.clear();
+        assert!(!newcomers.is_new(7));
     }
 
     #[test]

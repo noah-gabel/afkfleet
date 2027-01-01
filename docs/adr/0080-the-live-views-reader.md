@@ -30,7 +30,7 @@ fleet-mc reads azalea's world for the form. F10 holds only while every open cell
   The sizes don't depend on the mode. A generated surface has many more states than ADR-0076's made-up hills, so its picture is larger.
 - **Not covered:** a server tick whose packets reach the bot more than 3 of its ticks apart. A server with `update-radius: 0` never says what's true behind a mined block, so its own players see the fakes there, and so does the view.
 - **A closed door or trapdoor doesn't hide the room behind it,** since it doesn't fill its block. Paper doesn't fake anything there either.
-- **At a bound the view knows less, never something wrong:** past 16 × 1,024 openings at once a section is missing until its word is in, and past 4,096 newcomers everybody waits.
+- **At a bound the view knows less, never something wrong:** past 16 × 1,024 openings at once a section is missing until its word is in, and past 4,096 newcomers everybody waits. The latest word of whatever a bound drops holds for what takes its place, and so does a doubt (R3).
 
 ## Alternatives considered
 - **The server's answer to a click** (`BlockChangedAck`) as the end of its word: it comes behind the true blocks, but only for what the bot itself mines.
