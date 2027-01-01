@@ -88,9 +88,7 @@ export function stateSince(bot: Bot, clock: number): string {
     case "waiting":
       return bot.noRoom === true
         ? `for ${since}, for a free place in the fleet`
-        : bot.sharedBy === null
-          ? `for ${since}, its agent is offline`
-          : `for ${since}, its machine is offline`;
+        : `for ${since}, its machine is offline`;
     case "approval":
       return `for ${since}`;
     case "unset":

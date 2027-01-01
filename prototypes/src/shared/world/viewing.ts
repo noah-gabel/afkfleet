@@ -2,27 +2,17 @@
 // what came of it. The game is pretended, from a panel of the prototype's own, and really changes the made-up
 // world: where the bot stands, what it carries, whether it lives. All times here are real seconds
 // (`life.now`), whatever the clock's speed.
-import { planOfJobs } from "../../d3/a/plan";
 import { farmHeight } from "../../d7/land/land";
 import { happened, withBot } from "./change";
 import { countOf, without } from "./items";
 import { kicked } from "./life";
 import { isTyped, lessWords, typedNow, withGame } from "./played";
 import { FARM_WORLD, hereOf, inLobby, isOnSpot, putBack } from "./post";
-import { type GameRun, isAwaited, JOINS, NO_ROOM, noLongerWaits, setUp, withSetup } from "./setup";
+import { isAwaited, JOINS, NO_ROOM, noLongerWaits, setUp, withSetup } from "./setup";
 import { askedNow, jobDoing, withPlan } from "./turns";
 import type { BotTurns, Spot, Task } from "./turnTypes";
 import type { Bot, World } from "./types";
-import type {
-  Busy,
-  GameStep,
-  HowOver,
-  MadeView,
-  ViewAction,
-  ViewRules,
-  ViewWorld,
-  Walk,
-} from "./viewTypes";
+import type { Busy, GameStep, HowOver, MadeView, ViewAction, ViewWorld, Walk } from "./viewTypes";
 
 export type {
   GameStep,
@@ -31,7 +21,6 @@ export type {
   Over,
   Play,
   ViewAction,
-  ViewRules,
   ViewWorld,
 } from "./viewTypes";
 
@@ -43,24 +32,14 @@ export const GAME_NAME = "Robin_2";
 /** Who does something as somebody else. */
 const OTHER = "sam";
 const OWNER = "alex";
-const MEMBER = "kim";
 /** What the server writes when it lets the bot in no more. */
 export const BAN_SAYS = "Automated play isn't allowed here.";
 
-export const RULES: ViewRules = {
-  walks: false,
-  asksAfter: 10,
-  isSpotless: false,
-  paysAnywhere: false,
-  remindsAfterAnHour: false,
-  tellsChanges: false,
-  isBedrockOut: true,
-};
-
 /** Whether `bot` is one that has no live view in this version and can't be played as (T-9). */
-export const isNotYet = ({ edition }: Pick<Bot, "edition">, view: ViewWorld | null): boolean =>
-  view?.rules.isBedrockOut === true && edition === "bedrock";
+export const isNotYet = ({ edition }: Pick<Bot, "edition">): boolean => edition === "bedrock";
 export const NOT_PLAYED = "A Bedrock bot can't be played as in this version";
+/** So many minutes until a view nobody touches asks whether somebody's still there (D7-3). */
+const ASKS_AFTER = 60;
 /** What happens to a bot whether it has them or not; the rest is about a picture or a game. */
 const HAPPENS_ANYWAY: ReadonlySet<string> = new Set<MadeView>([
   "changes",
@@ -77,7 +56,7 @@ const HAPPENS_ANYWAY: ReadonlySet<string> = new Set<MadeView>([
 /** Whether `what` ever happens to the bot as it is; what it waits for now is `cannotMakeView`'s. */
 export function comesUp(world: World, what: string): boolean {
   const bot = botOf(world) ?? world.view?.unshared;
-  return bot == null || !isNotYet(bot, world.view) || HAPPENS_ANYWAY.has(what);
+  return bot == null || !isNotYet(bot) || HAPPENS_ANYWAY.has(what);
 }
 
 export const freshView = (): ViewWorld => ({
@@ -107,13 +86,11 @@ export const freshView = (): ViewWorld => ({
   over: null,
   shows: null,
   closing: null,
-  kept: null,
   unshared: null,
   oldSpot: null,
   played: [],
   typed: 0,
   before: null,
-  rules: RULES,
 });
 
 /** How long each lasts, in real seconds. */
@@ -142,9 +119,6 @@ const AWAY = 40;
 const DEEP = 20;
 /** As fast as a player walks, in blocks a second. */
 const PACE = 4.3;
-/** A bot finds its way back only where it isn't far. */
-const WALKS_BACK = 64;
-const HOUR = 3_600;
 
 const withView = (world: World, change: Partial<ViewWorld>): World =>
   world.view === null ? world : { ...world, view: { ...world.view, ...change } };
@@ -226,7 +200,6 @@ function isPayoutDue({ turns, balance }: Bot, clock: number): boolean {
 /** Whether a payout waits until the bot is back in its world. */
 export const isPayoutWaiting = (bot: Bot, clock: number): boolean =>
   bot.turns !== null &&
-  bot.turns.paysAnywhere !== true &&
   bot.turns.world !== (bot.turns.plan.post?.world ?? bot.turns.world) &&
   isPayoutDue(bot, clock);
 
@@ -243,16 +216,13 @@ export function cannotPlay(world: World, what: GameStep): string | null {
   const { view, setup } = world;
   const bot = botOf(world);
   if (view === null || setup === null) {
-    return "Only in D7";
+    return "Not in this world";
   }
   if (bot === undefined) {
     return `Nobody shares ${PLAYED} with you now`;
   }
-  if (isNotYet(bot, view)) {
+  if (isNotYet(bot)) {
     return NOT_PLAYED;
-  }
-  if (view.kept !== null) {
-    return `It's ${view.kept.whose}'s game. Set “Your right” back to go on with it`;
   }
   if (what === "joins") {
     return !isAwaited(setup.game)
@@ -311,7 +281,7 @@ export function cannotMakeView(world: World, what: MadeView): string | null {
   const { view, setup, life } = world;
   const bot = botOf(world);
   if (view === null || setup === null) {
-    return "Only in D7";
+    return "Not in this fleet";
   }
   if (!comesUp(world, what)) {
     return "A Bedrock bot has neither in this version";
@@ -325,7 +295,7 @@ export function cannotMakeView(world: World, what: MadeView): string | null {
   const isOn = bot.state === "online" || bot.state === "taken";
   const isFree = bot.state === "online" ? null : `${PLAYED} has to be online, with nobody playing`;
   const isThere = (since: number | null) => (since === null ? null : "One is there");
-  const isAwaitedNow = isAwaited(setup.game) && view.kept === null;
+  const isAwaitedNow = isAwaited(setup.game);
   switch (what) {
     case "mouse-goes":
       return view.isAlone ? "It has gone" : null;
@@ -388,7 +358,7 @@ export function cannotMakeView(world: World, what: MadeView): string | null {
     case "taken":
     case "closes":
     case "updates":
-      return view.play === null || view.kept !== null
+      return view.play === null
         ? "Only while you play"
         : view.play.isLost
           ? "The fleet's server can't be reached"
@@ -406,7 +376,7 @@ export function cannotMakeView(world: World, what: MadeView): string | null {
     case "right-view":
     case "right-gone":
       return bot.sharedBy === null
-        ? `It's your own bot. Set “Your right” to “Manage (a friend)”`
+        ? "It's your own bot. Be the Member, whom alex lets use it"
         : null;
     case "background":
     case "version":
@@ -460,11 +430,10 @@ function gameEnds(world: World, how: HowOver, by: string | null = null): World {
   }
   let next: World = {
     ...world,
-    setup: { ...setup, game: view.kept === null ? null : setup.game },
+    setup: { ...setup, game: null },
     view: {
       ...view,
       play: null,
-      kept: null,
       closing: null,
       over: { how, by, at: world.life.now, whose: view.play.whose, readBy: [] },
       shows: shownInTheirs(how, by, bot),
@@ -479,7 +448,7 @@ function gameEnds(world: World, how: HowOver, by: string | null = null): World {
     // Left at the death screen it comes back to life by itself, where the server lets everybody begin (S1).
     next = atSpawn(next);
   }
-  return checkedTool(rested(homewards(next)));
+  return checkedTool(rested(next));
 }
 
 /** Left away from its spot its job rests at once: no line may say for a moment that it goes on. */
@@ -497,29 +466,6 @@ function rested(world: World): World {
           byItself: true,
         },
       );
-}
-
-/** With the switch on, a bot that isn't far from its spot goes back to it by itself. */
-function homewards(world: World): World {
-  const { view } = world;
-  const turns = botOf(world)?.turns;
-  const post = turns?.plan.post;
-  if (
-    view === null ||
-    !view.rules.walks ||
-    turns == null ||
-    post === undefined ||
-    turns.away === null
-  ) {
-    return world;
-  }
-  const { at, away } = turns;
-  const far = Math.hypot(at.x - away.at.x, at.z - away.at.z);
-  return turns.world !== post.world || away.world !== post.world || far > WALKS_BACK || far < 1
-    ? world
-    : withView(world, {
-        walk: { from: at, to: away.at, since: world.life.now, takes: far / PACE, isHome: true },
-      });
 }
 
 const atSpawn = (world: World): World => {
@@ -770,7 +716,7 @@ function othersBegin(world: World): World {
   if (setup === null || view === null || bot === undefined) {
     return world;
   }
-  const isLate = isAwaited(setup.game) && view.kept === null;
+  const isLate = isAwaited(setup.game);
   const next = setUp(isLate ? withSetup(world, { game: null }) : world, {
     do: "held",
     bot: PLAYED,
@@ -804,7 +750,7 @@ export function othersEnd(world: World): World {
   const bot = botOf(next);
   const less = bot === undefined ? null : lessWords(view.before.slots, bot.slots);
   return checkedTool(
-    view.rules.tellsChanges && less !== null
+    less !== null
       ? happened(next, {
           kind: "bot",
           phrase: `has ${less} than before ${OTHER} played`,
@@ -850,7 +796,7 @@ function rightTaken(world: World, isGone: boolean): World {
   if (view === null) {
     return world;
   }
-  const mine = view.play !== null && view.kept === null;
+  const mine = view.play !== null;
   let next = happened(mine ? gameEnds(world, "right", owner) : world, {
     kind: "access",
     phrase: isGone
@@ -860,7 +806,7 @@ function rightTaken(world: World, isGone: boolean): World {
     who: owner,
   });
   const late = next.setup?.game;
-  if (late != null && late.bot === PLAYED && next.view?.kept === null) {
+  if (late != null && late.bot === PLAYED) {
     next = withView(withSetup(next, { game: null }), { joining: null });
   }
   const bot = botOf(next);
@@ -993,58 +939,6 @@ function madeToView(world: World, what: MadeView): World {
   }
 }
 
-/** What the person sees is another one's page: the Owner's, or a Member's the bots are shared with. */
-function become(before: World, isOwner: boolean): World {
-  // Whoever the bar shows now has the bot, also after it was taken from the one before.
-  const world = before.me === (isOwner ? OWNER : MEMBER) ? before : sharedAgain(before);
-  const { view, setup } = world;
-  const me = isOwner ? OWNER : MEMBER;
-  if (view === null || setup === null || world.me === me) {
-    return world;
-  }
-  const { kept } = view;
-  const game: GameRun | null = kept?.whose === me ? kept.game : null;
-  return {
-    ...world,
-    persona: isOwner ? "admin" : "user",
-    me,
-    bots: world.bots.map(({ playedBy, ...bot }) => {
-      const by = bot.state === "taken" ? (playedBy ?? world.me) : undefined;
-      return {
-        ...bot,
-        sharedBy: isOwner
-          ? bot.sharedBy === OWNER
-            ? null
-            : bot.sharedBy
-          : (bot.sharedBy ?? OWNER),
-        ...(by === undefined || by === me ? {} : { playedBy: by }),
-      };
-    }),
-    setup: { ...setup, role: isOwner ? "Owner" : "Member", game },
-    view: { ...view, kept: setup.game === null ? null : { whose: world.me, game: setup.game } },
-  };
-}
-
-/** With no spot it's an AFK job, which only stands there; and with one it sells again. */
-function withRules(world: World, rules: ViewRules): World {
-  const { view } = world;
-  const turns = botOf(world)?.turns;
-  const next = withView(
-    withTurns(world, (now) => ({ ...now, paysAnywhere: rules.paysAnywhere })),
-    { rules },
-  );
-  if (view === null || turns == null || view.rules.isSpotless === rules.isSpotless) {
-    return next;
-  }
-  if (turns.own.face !== "a") {
-    return next;
-  }
-  const own = { ...turns.own, job: rules.isSpotless ? ("afk" as const) : ("sell" as const) };
-  return checkedTool(
-    withTurns(next, (now) => ({ ...withPlan(now, planOfJobs(own), world.clock), own })),
-  );
-}
-
 function done(world: World, action: ViewAction): World {
   const { view, setup } = world;
   if (view === null || setup === null) {
@@ -1063,18 +957,7 @@ function done(world: World, action: ViewAction): World {
         ? world
         : givenBack(world, "not-mine", `gave ${PLAYED} back: ${GAME_NAME} wasn't their Minecraft`);
     case "take-back":
-      return othersEnd(
-        checkedTool(
-          // The game of somebody the bar showed before, taken back by the one it shows now.
-          view.play !== null && view.kept !== null
-            ? happened(gameEnds(world, "taken", world.me), {
-                kind: "bot",
-                phrase: `took ${PLAYED} back from ${view.play.whose}`,
-                bot: PLAYED,
-              })
-            : setUp(world, { do: "take-back", bot: PLAYED }),
-        ),
-      );
+      return othersEnd(checkedTool(setUp(world, { do: "take-back", bot: PLAYED })));
     case "read":
       return withView(world, {
         over:
@@ -1152,17 +1035,6 @@ function done(world: World, action: ViewAction): World {
         ? givenBack(world, "closed", `closed afkfleet, which gave ${PLAYED} back`)
         : givenBack(world, "updated", `updated afkfleet, which gave ${PLAYED} back`);
     }
-    case "rules":
-      return withRules(world, action.rules);
-    case "edition":
-      return {
-        ...withBot(world, PLAYED, (bot) => ({ ...bot, edition: action.edition })),
-        accounts: world.accounts.map((one) =>
-          one.name === PLAYED ? { ...one, edition: action.edition } : one,
-        ),
-      };
-    case "become":
-      return become(world, action.isOwner);
   }
 }
 
@@ -1189,7 +1061,7 @@ export const stoppedGame = (
     ? world
     : world.view.play === null
       ? othersEnd(world)
-      : gameEnds(world, how, world.view.kept === null ? null : world.me);
+      : gameEnds(world, how);
 
 /** The connection to the fleet went in the middle of a game, or is back: then what came of it is known. */
 export function fleetTurned(world: World, isLost: boolean): World {
@@ -1231,45 +1103,9 @@ function watched(world: World): World {
       ? withView(world, { asksSince: null, isStopped: true })
       : world;
   }
-  return now - Math.max(view.touchedAt, view.openSince) >= view.rules.asksAfter * 60
+  return now - Math.max(view.touchedAt, view.openSince) >= ASKS_AFTER * 60
     ? withView(world, { asksSince: now })
     : world;
-}
-
-/** The switch: whoever owns it is told once more when it has stood away from its spot for an hour. */
-function reminded(world: World): World {
-  const bot = botOf(world);
-  const turns = bot?.turns;
-  if (world.view === null || turns == null) {
-    return world;
-  }
-  const isLong =
-    world.view.rules.remindsAfterAnHour &&
-    bot?.state === "online" &&
-    turns.offAt !== null &&
-    turns.goesOnAt === null &&
-    world.clock - turns.offAt >= HOUR;
-  if (!isLong && turns.needs?.key === "spot") {
-    return withTurns(world, (now) => ({ ...now, needs: null }));
-  }
-  return !isLong || turns.needs !== null
-    ? world
-    : happened(
-        withTurns(world, (now) => ({
-          ...now,
-          needs: {
-            key: "spot",
-            text: `${PLAYED} has stood away from its spot for an hour. Its job waits until somebody brings it back.`,
-            at: world.clock,
-          },
-        })),
-        {
-          kind: "bot",
-          phrase: "has stood away from its spot for an hour",
-          bot: PLAYED,
-          byItself: true,
-        },
-      );
 }
 
 /** What the view's own waits come to as time goes on. `before`: the world a moment ago. */
@@ -1281,7 +1117,7 @@ export function viewTick(world: World, before: World): World {
   const { now } = world.life;
   const [bot, was] = [botOf(world), botOf(before)];
   let next = world;
-  if (view.joining !== null && !isAwaited(world.setup?.game ?? null) && view.kept === null) {
+  if (view.joining !== null && !isAwaited(world.setup?.game ?? null)) {
     next = withView(next, { joining: null });
   } else if (isDoor(world) && bot?.state === "online") {
     next = joins(next);
@@ -1321,7 +1157,7 @@ export function viewTick(world: World, before: World): World {
         ? null
         : (next.view?.changingUntil ?? null),
   });
-  next = withPlayed(reminded(watched(checkedTool(next))));
+  next = withPlayed(watched(checkedTool(next)));
   return withTyped(next);
 }
 

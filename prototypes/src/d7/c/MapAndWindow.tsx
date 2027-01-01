@@ -4,9 +4,9 @@
 import { ArrowLeftRightIcon, EyeIcon, LocateFixedIcon, MapIcon, MapPinIcon } from "lucide-react";
 import { useState } from "react";
 import type { Bot } from "../../shared/world/types";
-import { LookAhead } from "../Eyes";
 import { useHand } from "../hand";
 import { Legend } from "../Legend";
+import { LookAhead } from "../LookAhead";
 import { type Large, useLarge } from "../large";
 import { LOOKS } from "../looks";
 import { PANS } from "../pans";
@@ -75,7 +75,7 @@ export function MapAndWindow({ bot }: { bot: Bot }) {
           >
             {isOnlyMap ? null : (
               <Box key="eyes" name="view-eyes-box" className={isEyes ? LARGE : SMALL}>
-                <Shown kind="eyes" bot={bot} stream={stream} at={looks.at} says={isEyes} />
+                <Shown kind="eyes" stream={stream} at={looks.at} says={isEyes} />
                 {isEyes ? (
                   <>
                     <Grip

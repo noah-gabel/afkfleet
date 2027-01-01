@@ -1,7 +1,7 @@
 // The foot of the chat's room: the line to say something, "Pause updates" and, in the same row, whatever an
 // option leads on to. One row, since the room is low in a small window.
 import type { ReactNode } from "react";
-import { ChatSay } from "../shared/bot/Chat";
+import { ChatSay } from "../shared/bot/ChatSay";
 import { PauseUpdates } from "../shared/pause";
 import type { Bot } from "../shared/world/types";
 import type { usePaused } from "./reads";

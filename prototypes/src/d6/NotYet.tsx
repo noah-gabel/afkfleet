@@ -62,7 +62,7 @@ export function NotYet({ bot }: { bot: Bot }) {
             ? "It needs a job, then you can start it."
             : "It needs a server and a job, then you can start it."}
         </p>
-        <Button data-name="go-on" onClick={() => openSetup?.(bot.name)}>
+        <Button data-name="go-on" onClick={() => openSetup(bot.name)}>
           {next}
         </Button>
       </div>
@@ -70,7 +70,7 @@ export function NotYet({ bot }: { bot: Bot }) {
   );
 }
 
-const jobOf = (bot: Bot): string => jobInfo(setupOf(bot, "a").job).name;
+const jobOf = (bot: Bot): string => jobInfo(setupOf(bot).job).name;
 
 /** While it waits: another job, which leaves its start as it is, and the way out. */
 function WaitActions({ bot }: { bot: Bot }) {
@@ -144,7 +144,7 @@ function Removing({ bot, children }: { bot: Bot; children: ReactNode }) {
 export function Next({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   const { openBot, openSetup } = useShell();
-  const leads = useActivity()?.setup?.opensHome(world) === true;
+  const leads = useActivity().setup.opensHome(world);
   if (bot.state === "approval") {
     return <p className="mt-auto text-muted-foreground">It starts by itself once it's approved.</p>;
   }
@@ -158,7 +158,7 @@ export function Next({ bot }: { bot: Bot }) {
       variant={leads ? "outline" : "default"}
       className="relative mt-auto self-start"
       aria-label={`${next}: ${bot.name}`}
-      onClick={() => (isRefused ? openBot(bot.name) : openSetup?.(bot.name))}
+      onClick={() => (isRefused ? openBot(bot.name) : openSetup(bot.name))}
     >
       {next}
     </Button>

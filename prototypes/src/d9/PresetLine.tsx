@@ -77,7 +77,7 @@ export function PresetLine({ bot }: { bot: Bot }) {
           <button
             type="button"
             data-name="bot-preset"
-            onClick={() => openServer?.(screen)}
+            onClick={() => openServer(screen)}
             className="flex items-center gap-0.5 rounded-sm text-left underline-offset-4 hover:text-foreground hover:underline"
           >
             {text}

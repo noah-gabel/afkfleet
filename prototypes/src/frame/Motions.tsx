@@ -3,7 +3,7 @@
 // demonstration beside it. Where the app shows nothing to do it with, it says what to open.
 import { PlayIcon, Undo2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { mannerOf, STYLES } from "../shared/motion/styles";
+import { mannerOf, TIMES } from "../shared/motion/styles";
 import type { Shown } from "../shared/world/show";
 import { useWorld } from "../shared/world/world";
 import { BarButton } from "./BarButton";
@@ -34,8 +34,7 @@ function goes(): number {
   if (window === null) {
     return 0;
   }
-  const { id, beat } = mannerOf(window);
-  return beat(STYLES[id].times.go * 2.5);
+  return mannerOf(window).beat(TIMES.go * 2.5);
 }
 
 const SHEETS = [
@@ -103,7 +102,7 @@ export function Motions({ slow, onSlow }: { slow: number; onSlow: (slow: number)
       (bot) => bot.sharedBy === null && bot.state === "online" && !needsSignIn(bot.name),
     );
     if (last === undefined || world.bots.length < 2) {
-      return "It needs two bots: be the normal user or the admin.";
+      return "It needs two bots: be the Member or the Owner.";
     }
     act({ type: "show", what: "needs", bot: last.name });
     later(goes() + 3 * HOLD, () => act({ type: "show", what: "needs", bot: last.name }));
@@ -132,7 +131,7 @@ export function Motions({ slow, onSlow }: { slow: number; onSlow: (slow: number)
       play: () =>
         press(['[data-name="user-menu"]'], ['[data-name="user-menu"]'], goes() + HOLD)
           ? null
-          : "This option has no such menu.",
+          : "Nothing here opens it: go into the app first.",
     },
     {
       name: "Move, don't jump",
@@ -161,11 +160,11 @@ export function Motions({ slow, onSlow }: { slow: number; onSlow: (slow: number)
       play: () =>
         press(['[data-name="column-fold"]'], ['[data-name="column-fold"]'], goes() + HOLD)
           ? null
-          : "Only option E has the column, and D3.",
+          : "The column isn't there yet: go into the app first.",
       turn: () =>
         press(['[data-name="column-fold"]'], ['[data-name="column-fold"]'], goes() * 0.25)
           ? null
-          : "Only option E has the column, and D3.",
+          : "The column isn't there yet: go into the app first.",
     },
     {
       name: "An item into its slot",

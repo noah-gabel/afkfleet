@@ -149,7 +149,7 @@ export function Maker({ from }: { from: From }) {
     const details = { ...draft.details, paid: tidied("paid", draft.details.paid) };
     act({ type: "keep-preset", preset: { ...draft, name, details } });
     note(isNew ? `“${name}” is made. Put it on a bot to use it.` : `“${name}” is changed.`);
-    openServer?.(ownScreen(filled.id), true);
+    openServer(ownScreen(filled.id), true);
   };
   const whole = useTabInView();
   return (

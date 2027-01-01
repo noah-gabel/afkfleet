@@ -79,8 +79,6 @@ function placeIn(element: HTMLElement, into: Element): Place {
 
 export interface Leaving {
   what?: What;
-  /** Where it goes to, for a style in which it goes. */
-  way?: Way;
   wait?: number;
 }
 
@@ -97,7 +95,7 @@ export function leaveFrom(
   parent: Element,
   key: string,
   place: Place,
-  { what = "line", way, wait = 0 }: Leaving = {},
+  { what = "line", wait = 0 }: Leaving = {},
 ) {
   makeGhost(element);
   Object.assign(element.style, {
@@ -119,16 +117,11 @@ export function leaveFrom(
   around.set(key, element);
 
   const manner = mannerOf(element);
-  const { far, away } = SIZES[what];
+  const { away } = SIZES[what];
   const later = manner.beat(wait);
   const gone: Goals = { opacity: { to: 0, spring: manner.spring("fade", 0.8), wait: later } };
-  if (!manner.reduced && manner.id === "1") {
-    const { x, y } = way ?? { x: 0, y: -far };
-    gone.x = { to: x, spring: manner.spring("go", 0.8), wait: later };
-    gone.y = { to: y, spring: manner.spring("go", 0.8), wait: later };
-  } else if (!manner.reduced) {
-    const to = manner.id === "2" ? away : 1 - (1 - away) * 0.3;
-    gone.scaleX = { to, spring: manner.spring("go", 0.8), wait: later };
+  if (!manner.reduced) {
+    gone.scaleX = { to: away, spring: manner.spring("go", 0.8), wait: later };
     gone.scaleY = gone.scaleX;
   }
   drive(element, gone, () => {
@@ -188,7 +181,7 @@ const springsOf =
  */
 export function arrive(
   element: HTMLElement,
-  { key = "", what = "line", way, wait = 0, into, solid = false }: Arriving = {},
+  { key = "", what = "line", wait = 0, into, solid = false }: Arriving = {},
 ) {
   const manner = mannerOf(element);
   const around = into ?? element.parentElement;
@@ -206,23 +199,12 @@ export function arrive(
   const come: Goals = solid
     ? {}
     : { opacity: { from: 0, spring: manner.spring("fade"), wait: later } };
-  if (!manner.reduced && manner.id === "1") {
-    const { x, y } = way ?? { x: 0, y: far };
-    const spring = manner.spring("go", 1, Math.hypot(x, y));
-    come.x = { from: x, spring, wait: later };
-    come.y = { from: y, spring, wait: later };
-  } else if (!manner.reduced && manner.id === "2") {
+  if (!manner.reduced) {
     // What's seen from the first moment on needn't be as large to be noticed.
     const size = solid ? 1 + (from - 1) * 0.4 : from;
     come.scaleX = { from: size, spring: manner.spring("go"), wait: later };
     come.scaleY = come.scaleX;
     come.y = { from: -far * 0.4, spring: manner.spring("go"), wait: later };
-  } else if (!manner.reduced) {
-    come.scaleX = { from: 1 - (from - 1) * 0.25, spring: manner.spring("go"), wait: later };
-    come.scaleY = come.scaleX;
-    if (what === "item") {
-      come.blur = { from: 3, spring: manner.spring("fade"), wait: later };
-    }
   }
   drive(element, come);
 }
@@ -276,11 +258,11 @@ export function reappear(element: HTMLElement, { x, y }: Way) {
 /** The layout put `element` elsewhere; before, it stood `x` and `y` beside. It's seen getting there. */
 export function relocate(element: HTMLElement, { x, y }: Way, wait = 0) {
   const manner = mannerOf(element);
-  // One place further, to make room for another, is no journey: that much moves in every style.
+  // One place further, to make room for another, is no journey.
   const isFar =
     Math.abs(x) > Math.max(8, element.offsetWidth * 0.6) ||
     Math.abs(y) > element.offsetHeight * 1.6;
-  if (manner.reduced || (manner.id === "3" && isFar)) {
+  if (manner.reduced) {
     if (isFar) {
       reappear(element, { x, y });
     }

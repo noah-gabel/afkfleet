@@ -5,16 +5,7 @@ import { memo, type ReactNode } from "react";
 import { useTip } from "../frame/window";
 import { cx } from "../shared/ui";
 import type { Read } from "../shared/world/chatRules";
-import {
-  type Allowed,
-  groundOf,
-  inColour,
-  LineBadge,
-  type LineLook,
-  lookOf,
-  Mark,
-  meansOf,
-} from "./looks";
+import { groundOf, LineBadge, type LineLook, Mark, meansOf } from "./looks";
 
 export const UNCHECKED = "The server's text names this player. Nothing checks it.";
 
@@ -142,44 +133,3 @@ export const lineBox = (look: LineLook): string =>
     look.colour !== null || look.icon !== null ? "border-(--line)" : "border-transparent",
     groundOf(look.weight),
   );
-
-/** A line in the stream that nothing can be done with. */
-export const LineRow = memo(function LineRow({
-  read,
-  bot,
-  palette,
-  highlight,
-  behind,
-}: {
-  read: Read;
-  bot: string;
-  /** What stands behind it, such as the way to what's around it. */
-  behind?: ReactNode;
-} & Allowed) {
-  const look = lookOf(read, { palette, highlight });
-  return (
-    <li {...lineData(read)} style={inColour(look.colour)} className={lineBox(look)}>
-      <LineParts read={read} look={look} bot={bot}>
-        {behind}
-      </LineParts>
-    </li>
-  );
-});
-
-/** A line by itself, as the chat would show it: where a class is made, or a line is tried. */
-export function OneLine({ read, look, bot }: { read: Read; look: LineLook; bot: string }) {
-  return (
-    <div
-      data-name="one-line"
-      data-class={read.gives?.id ?? ""}
-      data-means={read.gives?.meaning ?? ""}
-      data-writer={read.writer}
-      style={inColour(look.colour)}
-      className="rounded-md bg-console-bg p-1.5 font-mono text-xs leading-5"
-    >
-      <div className={lineBox(look)}>
-        <LineParts read={read} look={look} bot={bot} />
-      </div>
-    </div>
-  );
-}

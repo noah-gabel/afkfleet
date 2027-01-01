@@ -265,13 +265,7 @@ export function rests(run: BotTurns, kind?: TaskKind): boolean {
   }
   // Food is in its bag wherever it is; a command works only in the world it belongs to.
   const { post } = run.plan;
-  return (
-    run.offAt !== null &&
-    kind !== "eat" &&
-    !(kind === "payout" && run.paysAnywhere === true) &&
-    post !== undefined &&
-    run.world !== post.world
-  );
+  return run.offAt !== null && kind !== "eat" && post !== undefined && run.world !== post.world;
 }
 
 /** A sale by itself, many times a minute or every few minutes; null if the bot has none. */

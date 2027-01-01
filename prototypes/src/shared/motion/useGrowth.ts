@@ -16,7 +16,7 @@ export function useGrowth<T extends HTMLElement>(
         name,
         around: element,
         panel: element,
-        inner: null,
+        isSheet: false,
         shade: null,
         source: source.current,
       });

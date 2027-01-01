@@ -6,7 +6,7 @@
 // nothing hangs on the cursor meanwhile. It waits until the job's hands are out of the inventory, and ends in
 // one of three ways: it's there, nothing moved, or nobody can say.
 
-import type { JobRule, ValueId } from "../../frame/page";
+import type { ValueId } from "../../frame/page";
 import { count, money } from "../format";
 import { chatted, happened, withBot } from "./change";
 import { diceAt } from "./dice";
@@ -36,8 +36,6 @@ export interface Body {
 export interface Move {
   from: number;
   to: number;
-  /** What holds while the job uses the inventory. */
-  rule: JobRule;
   sentAt: number;
   /** The job uses the inventory: it goes on once that's over. */
   waits: boolean;
@@ -318,7 +316,7 @@ function unclear(world: World, { name, state }: Bot, item: Item | null | undefin
 export function sendMove(
   world: World,
   name: string,
-  { from, to, rule }: Pick<Move, "from" | "to" | "rule">,
+  { from, to }: Pick<Move, "from" | "to">,
 ): World {
   const bot = world.bots.find((one) => one.name === name);
   const facts = factsOf(world, name);
@@ -335,7 +333,7 @@ export function sendMove(
   if (cannot !== null) {
     return ended(world, name, cannot);
   }
-  const move: Move = { from, to, rule, sentAt: world.life.now, waits: false };
+  const move: Move = { from, to, sentAt: world.life.now, waits: false };
   return withFacts(world, name, { move, said: null });
 }
 
@@ -357,22 +355,13 @@ function answered(world: World, name: string): World {
   if (now < move.sentAt + ANSWERS) {
     return world;
   }
-  let paused = world;
+  // The job goes first, and the move waits for it (D4-5).
   if (usesInventory(world, bot, facts)) {
-    if (move.rule === "refuse") {
-      return ended(world, name, `${name} was busy with its job. ${AGAIN}`);
-    }
-    // A sale can't be cut in two; a chest is closed, and opened again after.
-    const canPause = move.rule === "pause" && (bot.turns?.turn ?? null) === null;
-    if (!canPause) {
-      return now > move.sentAt + WAITS
-        ? ended(world, name, `${name} was busy for too long. ${AGAIN}`)
-        : move.waits
-          ? world
-          : withFacts(world, name, { move: { ...move, waits: true } });
-    }
-    const again = facts.chestUntil !== null ? now + 3 : facts.chestAt;
-    paused = withFacts(world, name, { chestUntil: null, usesUntil: 0, chestAt: again });
+    return now > move.sentAt + WAITS
+      ? ended(world, name, `${name} was busy for too long. ${AGAIN}`)
+      : move.waits
+        ? world
+        : withFacts(world, name, { move: { ...move, waits: true } });
   }
   const all = carried(bot);
   const item = all[move.from] ?? null;
@@ -391,7 +380,7 @@ function answered(world: World, name: string): World {
     return world;
   }
   const next = swapped(all, move.from, move.to);
-  const there = withBot(paused, name, (one) => ({
+  const there = withBot(world, name, (one) => ({
     ...one,
     slots: next.slice(0, WORN_FROM),
     worn: next.slice(WORN_FROM),
@@ -400,11 +389,10 @@ function answered(world: World, name: string): World {
     // It did move. Only nobody was told so.
     return unclear(there, bot, item);
   }
-  const after = paused === world ? "" : ` ${name}'s job was paused for it.`;
   return {
     ...withFacts(there, name, {
       move: null,
-      said: said(world, true, `${isOrAre(item)} ${whereIs(move.to)} now.${after}`),
+      said: said(world, true, `${isOrAre(item)} ${whereIs(move.to)} now.`),
     }),
     nextId: world.nextId + 1,
   };

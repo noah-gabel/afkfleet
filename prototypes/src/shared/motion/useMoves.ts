@@ -6,17 +6,7 @@
 // the one to the other. A part taken off the page by React is put back for the time it's seen leaving,
 // as a ghost that nothing can click or focus.
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
-import {
-  arrive,
-  capped,
-  inSight,
-  leaveFrom,
-  type Place,
-  placeOf,
-  relocate,
-  type Way,
-} from "./acts";
-import { pressedNow } from "./pressed";
+import { arrive, inSight, leaveFrom, type Place, placeOf, relocate } from "./acts";
 
 interface Part {
   element: HTMLElement;
@@ -54,30 +44,6 @@ function measure(list: HTMLElement): Kept {
   return { parts, width: list.clientWidth, columns: columns.size };
 }
 
-/** Where a new part comes from: the control that was just pressed for it, a few steps of that way. */
-function wayTo(element: HTMLElement): Way | undefined {
-  // On a stage of the motion lab the play button isn't what adds a line.
-  const control = element.closest("[data-stage]")?.querySelector("[data-adds]") ?? pressedNow(400);
-  if (control === null) {
-    return undefined;
-  }
-  const [from, to] = [control.getBoundingClientRect(), element.getBoundingClientRect()];
-  if (to.width > from.width * 2.5) {
-    // A row across its whole list only comes from above or below: sideways it would leave its card. From
-    // below only at the end: elsewhere the rows that make room for it go that way.
-    const next = element.nextElementSibling;
-    const isLast = !(next instanceof HTMLElement && next.dataset.key !== undefined);
-    return { x: 0, y: isLast && from.top > to.top ? 16 : -12 };
-  }
-  return capped(
-    {
-      x: from.left + from.width / 2 - (to.left + to.width / 2),
-      y: from.top + from.height / 2 - (to.top + to.height / 2),
-    },
-    44,
-  );
-}
-
 /** Moves the parts of `list` from where `before` has them to where they stand. */
 function settleParts(list: HTMLElement, before: Kept, now: Kept) {
   const gone = [...before.parts].filter(([key]) => !now.parts.has(key));
@@ -106,19 +72,14 @@ function settleParts(list: HTMLElement, before: Kept, now: Kept) {
   }
   for (const [key, { element }] of come) {
     if (inSight(element)) {
-      const way = another ? undefined : wayTo(element);
-      arrive(element, {
-        key,
-        wait: now.parts.size > come.length ? ROOM_FIRST : 0,
-        ...(way === undefined ? {} : { way }),
-      });
+      arrive(element, { key, wait: now.parts.size > come.length ? ROOM_FIRST : 0 });
     }
   }
   if (!another) {
     for (const [key, { element, place }] of gone) {
       // React moved it elsewhere, or this list is on its way out itself.
       if (!element.isConnected && list.isConnected) {
-        leaveFrom(element, list, key, place, { way: { x: 28, y: 0 } });
+        leaveFrom(element, list, key, place);
       }
     }
   }

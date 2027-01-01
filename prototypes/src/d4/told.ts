@@ -3,8 +3,8 @@
 // the world, so they can't differ in it.
 import { restLine } from "../d3/a/jobs";
 import { lower } from "../d3/shared/words";
-import { type PageSwitches, usePageSwitches, type ValueId } from "../frame/page";
-import { useControls, useManages } from "../frame/rights";
+import type { ValueId } from "../frame/page";
+import { useControls } from "../frame/rights";
 import { isOnline, NEVER_ONLINE } from "../shared/bot/state";
 import { usePreset, useReads } from "../shared/preset";
 import {
@@ -67,20 +67,16 @@ export interface BotTold {
 }
 
 /**
- * How what's only the last known looks, still to be read: a line, as slots and hearts have their own.
- * On the page it's the muted colour and never see-through: what's muted already would be too faint.
+ * How what's only the last known looks, still to be read: a line, as slots and hearts have their own. It's the
+ * muted colour and never see-through: what's muted already would be too faint.
  */
-export const FADED = {
-  page: "italic text-muted-foreground",
-  stage: "italic opacity-80",
-};
+export const FADED = "italic text-muted-foreground";
 
 const EVERY = Array.from({ length: CELLS }, (_, at) => at);
 const isGone = ({ is }: Told) => is === "kept" || is === "faded";
 
 export function useTold(bot: Bot): BotTold {
   const { world } = useWorld();
-  const { stopped } = useSwitches();
   const facts = factsOf(world, bot.name);
   const { now } = world.life;
   const quiet: Quiet | null =
@@ -98,7 +94,6 @@ export function useTold(bot: Bot): BotTold {
     isLast ? "faded" : since === null ? "known" : now - since > FADES_AFTER ? "faded" : "kept";
   const all = carried(bot);
   const slots = EVERY.map((at): Told => {
-    // In a topic without live facts everything is known.
     const item = facts === null ? (all[at] ?? null) : facts.told[at];
     return item === undefined || quiet === "never-online"
       ? { at, item: null, is: "never" }
@@ -120,7 +115,7 @@ export function useTold(bot: Bot): BotTold {
         ? "known"
         : "unknown",
     quiet,
-    isHidden: quiet === "never-online" || (quiet === "offline" && stopped === "gone"),
+    isHidden: quiet === "never-online" || quiet === "offline",
     isLast,
     areValuesLast: isLast || !areValuesKnown(world, bot),
     menu:
@@ -175,15 +170,6 @@ export function useNotAtWork(bot: Bot): { why: string; means: string; goesOn: bo
   };
 }
 
-/** The switches of the page; D4's start where another topic shows the same part. */
-export function useSwitches(): PageSwitches {
-  const page = usePageSwitches();
-  if (page === null) {
-    throw new Error("outside D4");
-  }
-  return page;
-}
-
 /** Who can give a right on `bot` to somebody it's shared with. */
 export const whoGives = ({ sharedBy }: Bot, right: string): string =>
   sharedBy === null
@@ -192,12 +178,9 @@ export const whoGives = ({ sharedBy }: Bot, right: string): string =>
 
 /** Why the person can't move any item of `bot` now; null if they can. */
 export function useCannotMove(bot: Bot, { quiet, slots }: BotTold): string | null {
-  const { moving } = useSwitches();
   const controls = useControls()(bot);
-  const manages = useManages()(bot);
-  if (!(moving === "manage" ? manages : controls)) {
-    const right = moving === "manage" ? "Manage" : "Control";
-    return `To move its items you need ${right}. ${whoGives(bot, right)}`;
+  if (!controls) {
+    return `To move its items you need Control. ${whoGives(bot, "Control")}`;
   }
   switch (quiet) {
     case "never-online":

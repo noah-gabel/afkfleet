@@ -1,11 +1,10 @@
 // The Workshop: the scripts and custom jobs, for who writes them. Opening one only reads it; the
 // editor is the app's of today and isn't rebuilt here. The scripts' text is made up.
 import { ChevronRightIcon, CodeXmlIcon, EyeIcon, WorkflowIcon } from "lucide-react";
-import { useState } from "react";
 import { NOT_HERE, useAppWindow } from "../../frame/window";
 import { useActivity } from "../activity";
 import { useShell } from "../shell";
-import { BackButton, Badge, Button, Panel, Rows, ScreenHead } from "../ui";
+import { Badge, Button, Panel, Rows, ScreenHead } from "../ui";
 
 interface Script {
   id: string;
@@ -84,20 +83,14 @@ repeat {
 /** The example of how a script reaches a friend, beside the scripts' own IDs. */
 const EXAMPLE = "example";
 
-export function Workshop({ script: opened }: { script: string | null }) {
+export function Workshop({ script: open }: { script: string | null }) {
   const { note } = useAppWindow();
   const { openScript } = useShell();
-  const [own, setOwn] = useState<string | null>(null);
-  const open = openScript === undefined ? own : opened;
-  const setOpen = openScript ?? setOwn;
-  const back =
-    openScript === undefined ? <BackButton to="Workshop" onClick={() => setOwn(null)} /> : null;
-  const activity = useActivity();
-  if (activity !== null && open === EXAMPLE) {
-    const { row, about, Example } = activity.workshop;
+  const { workshop } = useActivity();
+  if (open === EXAMPLE) {
+    const { row, about, Example } = workshop;
     return (
       <div data-name="script-example" key={EXAMPLE} className="flex flex-col gap-3">
-        {back}
         <ScreenHead title={row}>
           <Badge>Example, read-only</Badge>
         </ScreenHead>
@@ -111,7 +104,6 @@ export function Workshop({ script: opened }: { script: string | null }) {
     return (
       // Keyed, so the heading takes the focus as on any new screen.
       <div data-name="script" key={script.id} className="flex flex-col gap-3">
-        {back}
         <ScreenHead title={script.name}>
           <Badge>{script.kind}</Badge>
         </ScreenHead>
@@ -138,29 +130,23 @@ export function Workshop({ script: opened }: { script: string | null }) {
       <ScreenHead title="Workshop">
         <Button onClick={() => note(`A new script: ${NOT_HERE.toLowerCase()}`)}>New script</Button>
       </ScreenHead>
-      <p className="text-muted-foreground">
-        {activity === null
-          ? "Scripts and custom jobs. What you make here can be chosen as a bot's job."
-          : activity.workshop.intro}
-      </p>
-      {activity?.workshop.Faults === undefined ? null : <activity.workshop.Faults />}
-      {activity === null ? null : (
-        <button
-          type="button"
-          data-name="script-example-row"
-          onClick={() => setOpen(EXAMPLE)}
-          className="flex w-full items-center gap-3 surface-choice p-3 text-left"
-        >
-          <EyeIcon aria-hidden className="size-4.5 shrink-0 text-primary" />
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="font-semibold">{activity.workshop.row}</span>
-            <span className="text-note text-muted-foreground">
-              An example: what you declare, and what a friend sees
-            </span>
+      <p className="text-muted-foreground">{workshop.intro}</p>
+      <workshop.Faults />
+      <button
+        type="button"
+        data-name="script-example-row"
+        onClick={() => openScript(EXAMPLE)}
+        className="flex w-full items-center gap-3 surface-choice p-3 text-left"
+      >
+        <EyeIcon aria-hidden className="size-4.5 shrink-0 text-primary" />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="font-semibold">{workshop.row}</span>
+          <span className="text-note text-muted-foreground">
+            An example: what you declare, and what a friend sees
           </span>
-          <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        </button>
-      )}
+        </span>
+        <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      </button>
       <Rows>
         {SCRIPTS.map((one) => {
           const Icon = one.kind === "Script" ? CodeXmlIcon : WorkflowIcon;
@@ -169,7 +155,7 @@ export function Workshop({ script: opened }: { script: string | null }) {
               <button
                 type="button"
                 data-name="script-row"
-                onClick={() => setOpen(one.id)}
+                onClick={() => openScript(one.id)}
                 className="flex w-full items-center gap-3 p-3 text-left -outline-offset-2 hover:bg-accent"
               >
                 <Icon aria-hidden className="size-4.5 shrink-0 text-muted-foreground" />

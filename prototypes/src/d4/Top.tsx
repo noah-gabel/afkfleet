@@ -1,4 +1,4 @@
-// What stands over every option's page: the head, and under it what the person has to know first, such as
+// What stands over the page: the head, and under it what the person has to know first, such as
 // a game on its way, a problem with the account, or that nothing new comes. In a small window the head's
 // name, state and Stop stay in sight as one line while the page scrolls.
 import { ChevronRightIcon, CloudOffIcon, CpuIcon } from "lucide-react";
@@ -6,7 +6,7 @@ import { type RefObject, useEffect, useState } from "react";
 import { useControls } from "../frame/rights";
 import { useIsCompact } from "../frame/window";
 import { useActivity, useDoing } from "../shared/activity";
-import { BotHeader } from "../shared/bot/BotPage";
+import { BotHeader } from "../shared/bot/BotHeader";
 import { PowerButton } from "../shared/bot/PowerButton";
 import { accountProblem, openProblem, Problem } from "../shared/bot/Problem";
 import { isUnfinished, stateOf } from "../shared/bot/state";
@@ -30,17 +30,17 @@ export function Top({
   dense?: boolean;
 }) {
   const { world } = useWorld();
-  const activity = useActivity();
+  const { setup, presets } = useActivity();
   const isCompact = useIsCompact();
   const isNew = isUnfinished(bot);
   return (
     <Moves part="top" className="flex shrink-0 flex-col gap-cards">
       <BotHeader bot={bot} dense={dense && isCompact} />
-      {activity?.setup === undefined ? null : <activity.setup.Game bot={bot} />}
+      <setup.Game bot={bot} />
       {!isNew && accountProblem(bot, world) !== null ? <Problem bot={bot} boxed /> : null}
-      {activity?.presets === undefined || isNew ? null : <activity.presets.News bot={bot} />}
+      {isNew ? null : <presets.News bot={bot} />}
       <NothingNew bot={bot} told={told} />
-      {activity?.setup !== undefined && isNew ? <activity.setup.NotYet bot={bot} /> : null}
+      {isNew ? <setup.NotYet bot={bot} /> : null}
     </Moves>
   );
 }

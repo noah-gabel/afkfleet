@@ -1,9 +1,6 @@
-// The fake fleet D5 starts with, the same in its four options: D4's, seen by the fleet's Owner. BerryBot's
-// payout arrived six minutes ago and is buried under adverts, Fieldmouse whispered to it three minutes ago,
-// and HugoSMP's preset knows every kind of line but the vote adverts.
-import { planOf } from "../d3/start";
-import { startPage } from "../d4/start";
-import type { ChatOption } from "../frame/choices";
+// The chat in the fake fleet: BerryBot's payout arrived six minutes ago and is buried under adverts, Fieldmouse
+// whispered to it three minutes ago, and HugoSMP's preset knows every kind of line but the vote adverts.
+import { planOfJobs } from "../d3/a/plan";
 import { timeOfDay } from "../shared/format";
 import {
   byPlugin,
@@ -14,7 +11,7 @@ import {
   SAID_BY_CONSOLE,
   VOTE,
 } from "../shared/world/hugoChat";
-import { HUGO_KNOWN, HUGO_RULES, KNOWN_ALONE } from "../shared/world/hugoRules";
+import { HUGO_RULES } from "../shared/world/hugoRules";
 import { firstPages, hourBefore, plainLines } from "../shared/world/room";
 import type { BotTurns, Exchange } from "../shared/world/turnTypes";
 import type { Bot, FleetEvent, World } from "../shared/world/types";
@@ -30,15 +27,9 @@ const EARNED_SINCE = 2_496_000;
 
 const WHY = "it had more than 300,00M";
 
-/** The Admin of the other topics' data whose Member's bot isn't needed here. */
-const NOT_HERE = "KelpBot";
-
 /** BerryBot's job with its payout to Trader22, and the one it just made. */
 function paidOut(turns: BotTurns, clock: number): BotTurns {
-  const own =
-    turns.own.face === "a"
-      ? { ...turns.own, payout: { ...turns.own.payout, to: PAID_TO } }
-      : turns.own;
+  const own = { ...turns.own, payout: { ...turns.own.payout, to: PAID_TO } };
   const at = clock - PAID_AGO;
   const payout: readonly Omit<Exchange, "id">[] = [
     { at: at + 2, sent: false, kind: "paid", text: "", detail: `You paid ${PAID_TO} 300,00M` },
@@ -56,7 +47,7 @@ function paidOut(turns: BotTurns, clock: number): BotTurns {
   return {
     ...turns,
     own,
-    plan: planOf(own),
+    plan: planOfJobs(own),
     exchanges,
     paid: { ...turns.paid, payout: { money: PAID, at, why: WHY } },
   };
@@ -108,9 +99,8 @@ const withPayout = (bot: Bot, clock: number): Bot =>
     ? bot
     : { ...bot, balance: EARNED_SINCE, turns: paidOut(bot.turns, clock) };
 
-/** The world D5's `option` starts in, for the Owner: the bar makes a Member of them. */
-export function startChat(option: ChatOption): World {
-  const page = startPage("admin", "member");
+/** `page` with a chat for every bot in it. */
+export function withChat(page: World): World {
   const { clock } = page;
   const paid: FleetEvent = {
     id: 0,
@@ -124,25 +114,13 @@ export function startChat(option: ChatOption): World {
   };
   const world: World = {
     ...page,
-    bots: page.bots.filter(({ name }) => name !== NOT_HERE).map((bot) => withPayout(bot, clock)),
-    people: page.people.map((one) =>
-      one.name === "alex"
-        ? { ...one, role: "Owner" }
-        : one.name === "sam"
-          ? { ...one, role: "Admin", bots: "Owns Miner_2" }
-          : one,
-    ),
-    events: [...page.events.filter(({ bot }) => bot !== NOT_HERE), paid]
+    bots: page.bots.map((bot) => withPayout(bot, clock)),
+    events: [...page.events, ...(page.bots.some(({ name }) => name === HEARD_BY) ? [paid] : [])]
       .toSorted((one, other) => one.day - other.day || other.time.localeCompare(one.time))
       .map((event, at) => ({ ...event, id: at + 1 })),
-    setup: page.setup === null ? null : { ...page.setup, role: "Owner" },
     chat: {
       rooms: {},
-      sets:
-        option === "c"
-          ? { hugo: HUGO_KNOWN, example: KNOWN_ALONE, creative: KNOWN_ALONE }
-          : { hugo: HUGO_RULES },
-      suggested: [],
+      sets: { hugo: HUGO_RULES },
       prefix: VOTE,
       burst: 0,
       soon: [],

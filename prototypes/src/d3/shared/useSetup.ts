@@ -1,38 +1,32 @@
-// One option's setup of a bot, and how a card changes it: the change is kept in the fake world, turned
-// into what the engine runs, and put into the bot's timeline where it's worth a line.
+// A bot's setup, and how a card changes it: the change is kept in the fake world, turned into what the engine
+// runs, and put into the bot's timeline where it's worth a line.
 import { useCallback } from "react";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
-import type { Own } from "../own";
-import { planOf } from "../start";
+import { planOfJobs } from "../a/plan";
+import type { JobSetup } from "../own";
 
-type Of<F extends Own["face"]> = Extract<Own, { face: F }>;
-
-function isOf<F extends Own["face"]>(own: Own | undefined, face: F): own is Of<F> {
-  return own?.face === face;
-}
-
-export type Change<F extends Own["face"]> = (
-  own: Of<F>,
+export type Change = (
+  own: JobSetup,
   /** For the timeline: "changed what AfkBot1 does". `from`: the bot it was taken from. */
   said?: { phrase: string; from?: string },
 ) => void;
 
-/** `bot`'s setup in the option `face`. */
-export function setupOf<F extends Own["face"]>(bot: Bot, face: F): Of<F> {
+/** `bot`'s setup. */
+export function setupOf(bot: Bot): JobSetup {
   const own = bot.turns?.own;
-  if (!isOf(own, face)) {
-    throw new Error(`${bot.name} has no setup of option ${face}`);
+  if (own === undefined) {
+    throw new Error(`${bot.name} has no setup`);
   }
   return own;
 }
 
-/** `bot`'s setup in the option `face`, and how to change it. */
-export function useSetup<F extends Own["face"]>(bot: Bot, face: F): [Of<F>, Change<F>] {
+/** `bot`'s setup, and how to change it. */
+export function useSetup(bot: Bot): [JobSetup, Change] {
   const { act } = useWorld();
-  const change = useCallback<Change<F>>(
-    (own, said) => act({ type: "set-up", bot: bot.name, own, plan: planOf(own), ...said }),
+  const change = useCallback<Change>(
+    (own, said) => act({ type: "set-up", bot: bot.name, own, plan: planOfJobs(own), ...said }),
     [act, bot.name],
   );
-  return [setupOf(bot, face), change];
+  return [setupOf(bot), change];
 }

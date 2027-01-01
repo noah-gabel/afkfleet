@@ -11,11 +11,8 @@ import {
   useState,
 } from "react";
 import { arrive, leaveBehind } from "../shared/motion/acts";
-import type { MovesId } from "../shared/motion/styles";
 import { cx } from "../shared/ui";
-import { type AlternativeId, AlternativesContext } from "./alternatives";
 import type { WindowSize } from "./choices";
-import type { LookId } from "./looks";
 import { type Tuning, tuned } from "./tuning";
 import { AppWindowContext, type AppWindowTools, type TipSide } from "./window";
 
@@ -43,18 +40,12 @@ interface Tip {
 
 export function AppWindow({
   size,
-  look,
-  moves,
   tuning,
-  alternatives,
   slow,
   children,
 }: {
   size: WindowSize;
-  look: LookId;
-  moves: MovesId;
   tuning: Tuning;
-  alternatives: readonly AlternativeId[];
   /** How many times slower than set every motion goes, to look at it. */
   slow: number;
   children: ReactNode;
@@ -194,7 +185,7 @@ export function AppWindow({
   }, [note]);
 
   const tools = useMemo<AppWindowTools>(
-    () => ({ layer, stage: null, compact, hold, showTip, hideTip, note: say }),
+    () => ({ layer, compact, hold, showTip, hideTip, note: say }),
     [layer, compact, hold, showTip, hideTip, say],
   );
 
@@ -202,22 +193,19 @@ export function AppWindow({
     <AppWindowContext value={tools}>
       <div
         data-slot={DESIGNED_SLOT}
-        data-look={look}
+        data-look=""
         className={`flex min-w-full ${size === "fill" ? "min-h-0 flex-1 p-3" : "p-6"}`}
       >
         <div
           ref={box}
           data-slot="app-window"
-          {...tuned(look, moves, tuning, slow)}
+          {...tuned(tuning, slow)}
           data-density={compact ? "compact" : "roomy"}
-          data-alt={alternatives.join(" ")}
           className={`@container/app relative overflow-clip rounded-[4px] bg-background text-sm text-foreground shadow-xl ring-1 ring-input ${SIZE[size]}`}
         >
-          <AlternativesContext value={alternatives}>
-            <div className="h-full" inert={held > 0}>
-              {children}
-            </div>
-          </AlternativesContext>
+          <div className="h-full" inert={held > 0}>
+            {children}
+          </div>
           <div ref={setLayer} className="pointer-events-none absolute inset-0 z-40" />
           <output
             className={cx(
@@ -227,12 +215,7 @@ export function AppWindow({
             style={note?.top == null ? undefined : { top: note.top }}
           >
             {note === null ? null : (
-              <Note
-                key={note.id}
-                text={note.text}
-                from={note.top === null ? 24 : -24}
-                onClose={() => setNote(null)}
-              />
+              <Note key={note.id} text={note.text} onClose={() => setNote(null)} />
             )}
           </output>
           {tip === null ? null : <TipLabel key={`${tip.label} ${tip.left} ${tip.top}`} tip={tip} />}
@@ -243,16 +226,16 @@ export function AppWindow({
 }
 
 /** What the app says for a moment. */
-function Note({ text, from, onClose }: { text: string; from: number; onClose: () => void }) {
+function Note({ text, onClose }: { text: string; onClose: () => void }) {
   const box = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const element = box.current;
     if (element === null) {
       return;
     }
-    arrive(element, { way: { x: 0, y: from } });
-    return () => leaveBehind(element, { way: { x: 0, y: from } });
-  }, [from]);
+    arrive(element);
+    return () => leaveBehind(element);
+  }, []);
   return (
     <span
       ref={box}

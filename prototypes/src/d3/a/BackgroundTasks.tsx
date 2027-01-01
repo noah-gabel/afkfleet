@@ -9,7 +9,7 @@ import { LastPayout } from "../../shared/bot/LastPayout";
 import { LockedNote } from "../../shared/locked";
 import { Moves } from "../../shared/motion/Moves";
 import { useComing } from "../../shared/motion/useComing";
-import { NoPreset, PresetOff } from "../../shared/PresetOff";
+import { NoPreset } from "../../shared/NoPreset";
 import { useBrings, usePreset } from "../../shared/preset";
 import { Button, cx, Panel, Switch } from "../../shared/ui";
 import { bodyOf, isRead } from "../../shared/world/facts";
@@ -24,7 +24,7 @@ import { jobInfo, TASKS_BESIDE, type TaskDeclaration, type TaskId } from "./decl
 import { payoutWants, settingsLine } from "./jobs";
 
 export function BackgroundTasks({ bot }: { bot: Bot }) {
-  const [setup] = useSetup(bot, "a");
+  const [setup] = useSetup(bot);
   const preset = usePreset()(bot);
   const brings = useBrings()(bot);
   const all = jobInfo(setup.job).tasks.map((id) => TASKS_BESIDE[id]);
@@ -45,11 +45,6 @@ export function BackgroundTasks({ bot }: { bot: Bot }) {
           />
         ))}
       </Moves>
-      {some && preset === "off" ? (
-        <div className="mt-2 rule-t pt-2.5">
-          <PresetOff bot={bot} why="to pay out and to buy spawners" />
-        </div>
-      ) : null}
       {some && preset === "none" ? (
         <div className="mt-2 rule-t pt-2.5">
           <NoPreset bot={bot} what="Pay out and Stars to spawners" />
@@ -81,10 +76,10 @@ function BackgroundTask({
   locked: boolean;
 }) {
   const { world } = useWorld();
-  const [setup, change] = useSetup(bot, "a");
+  const [setup, change] = useSetup(bot);
   const manages = useManages()(bot);
   const controls = useControls()(bot);
-  const presets = useActivity()?.presets;
+  const { presets } = useActivity();
   const [open, setOpen] = useState(false);
   const { on } = setup[id];
   const wants = id === "payout" && on ? payoutWants(setup.payout) : null;
@@ -155,7 +150,7 @@ function BackgroundTask({
         )}
       </div>
       <TaskProblem bot={bot} task={id} />
-      {id === "payout" && on && presets !== undefined ? <presets.Unsure bot={bot} /> : null}
+      {id === "payout" && on ? <presets.Unsure bot={bot} /> : null}
       {shown ? (
         <div
           ref={settings}
@@ -163,9 +158,7 @@ function BackgroundTask({
           className="flex flex-wrap gap-x-5 gap-y-3 surface-quiet p-3"
         >
           <Controls bot={bot} setup={setup} group={id} next="Next payout" onChange={change} />
-          {presets !== undefined && (id === "payout" || id === "stars") ? (
-            <presets.Types bot={bot} kind={id} />
-          ) : null}
+          {id === "payout" || id === "stars" ? <presets.Types bot={bot} kind={id} /> : null}
         </div>
       ) : null}
     </li>

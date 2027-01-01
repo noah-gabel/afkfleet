@@ -1,13 +1,10 @@
-// The three styles of motion the prototype compares. All go on the same spring, the user's own, and take
-// the same times to go somewhere. They differ in what a change means, not in a number: where a thing
-// comes from, what it does on the way, and what stays put. What each does at a moment is in acts.ts,
-// grow.ts and useStacks.ts; here are its name, its times and its spring.
+// How everything moves (D2-1, D2-2): a thing is set down where it belongs, from a little above, with a little
+// depth, and what it's set down on stays put. All of it goes on the same spring, the user's own. What happens at
+// a moment is in acts.ts, grow.ts and useStacks.ts; here are the times and the spring.
 //
-// A style belongs to a scope, an element with `data-moves`: the app window, or one column of the motion
-// lab. The tuning panel sets the spring and scales the times.
+// The motion belongs to a scope, an element with `data-moves`: the app window. The tuning panel sets the spring
+// there and scales the times.
 import { calmSpring, type Spring, springFor } from "./spring";
-
-export type MovesId = "1" | "2" | "3";
 
 /** `go`: a thing goes somewhere. `room`: others make room. `fade`: something comes in sight or goes. */
 export type Kind = "go" | "room" | "fade";
@@ -17,46 +14,17 @@ export const SPRING = { bounce: 0.35, stiffness: 0.5 };
 /** How far a spring swings past the end of its way at most, in pixels: a long way isn't thrown further. */
 const PAST = 5;
 
-export interface Style {
-  name: string;
-  /** What it's about, in one line. */
-  about: string;
-  /**
-   * How long each takes, in milliseconds: until it's first at its end, for what goes on the spring, and
-   * until it's at rest, for what fades.
-   */
-  times: Record<Kind, number>;
-}
-
-const GOES = { go: 140, room: 120 };
-export const STYLES: Record<MovesId, Style> = {
-  "1": {
-    name: "Travel",
-    about: "Everything comes from somewhere and goes somewhere, and one sees it on its way.",
-    times: { ...GOES, fade: 170 },
-  },
-  "2": {
-    name: "Settle",
-    about: "Things are set down where they belong: from a little above, with a little depth.",
-    times: { ...GOES, fade: 150 },
-  },
-  "3": {
-    name: "Dissolve",
-    about:
-      "Things change where they are: one fades as the other comes, and almost nothing travels.",
-    times: { ...GOES, fade: 240 },
-  },
-};
-
-export const isMoves = (value: unknown): value is MovesId =>
-  typeof value === "string" && Object.hasOwn(STYLES, value);
+/**
+ * How long each takes, in milliseconds: until it's first at its end, for what goes on the spring, and until it's
+ * at rest, for what fades.
+ */
+export const TIMES: Readonly<Record<Kind, number>> = { go: 140, room: 120, fade: 150 };
 
 /** A way for which no swing is small enough: for what's laid out or read at every step. */
 export const FOREVER = Number.POSITIVE_INFINITY;
 
 /** How things move where an element stands. */
 export interface Manner {
-  id: MovesId;
   /** Less motion was asked for: nothing travels, it crossfades. */
   reduced: boolean;
   /**
@@ -76,20 +44,16 @@ const numberIn = (scope: HTMLElement | null, name: string, otherwise: number) =>
 /** How `element` moves now. It reads what's set on its scope and asks the browser for no styles. */
 export function mannerOf(element: Element): Manner {
   const scope = element.closest<HTMLElement>("[data-moves]");
-  const named = scope?.dataset.moves;
-  const id = isMoves(named) ? named : "1";
-  const { times } = STYLES[id];
   const pace = numberIn(scope, "--motion-pace", 1);
   const spring = {
     bounce: numberIn(scope, "--motion-bounce", SPRING.bounce),
     stiffness: numberIn(scope, "--motion-pull", SPRING.stiffness),
   };
   return {
-    id,
     reduced: element.closest('[data-motion="reduce"]') !== null,
     beat: (ms) => ms * pace,
     spring: (kind, longer = 1, far = 0) => {
-      const time = times[kind] * pace * longer;
+      const time = TIMES[kind] * pace * longer;
       return kind === "fade"
         ? calmSpring((time * SPRING.stiffness) / spring.stiffness)
         : springFor(time, spring, far, PAST);

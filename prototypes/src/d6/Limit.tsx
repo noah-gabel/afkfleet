@@ -1,14 +1,14 @@
 // How many accounts a Member may link (D6-23): 10, unless an admin has raised it for them. Whoever is at
 // their limit reads that before anything else when they add a bot, so nobody signs in at Microsoft for
-// nothing, and so does whoever has started as many sign-ins there as a day has (D6-31). The fleet's Owner and its Admins raise it on the person's row under Admin.
-import { useId, useRef, useState } from "react";
+// nothing, and so does whoever has started as many sign-ins there as a day has (D6-31). The fleet's Owner and
+// its Admins raise it in the person's sheet under Admin (D5-16).
+import { useId, useState } from "react";
 import { INPUT } from "../d3/shared/fields";
 import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
 import { useShell } from "../shared/shell";
 import { Button, cx } from "../shared/ui";
 import { FLEET_LIMIT, MOST_ACCOUNTS, ownAccounts, TRIES_A_DAY } from "../shared/world/setup";
-import type { Person } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { approversLine } from "./Linking";
 
@@ -84,57 +84,8 @@ export function NoTries({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** On a Member's row under Admin: how many they have, and the way to let them have more. */
-export function PersonLimit({ person }: { person: Person }) {
-  const { world, act } = useWorld();
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const known = world.setup?.others[person.name];
-  if (person.role !== "Member" || known === undefined) {
-    return null;
-  }
-  const { accounts, limit } = known;
-  const isRaised = limit > FLEET_LIMIT;
-  const close = () => {
-    setOpen(false);
-    button.current?.focus({ preventScroll: true });
-  };
-  return (
-    <div data-name="person-limit" className="flex w-full flex-wrap items-center gap-x-3 gap-y-2">
-      <span
-        data-name="limit-now"
-        className={cx("flex-1", accounts >= limit ? "font-semibold" : "text-muted-foreground")}
-      >
-        {accounts} of {limit} accounts
-      </span>
-      <Button
-        ref={button}
-        data-name="raise-limit"
-        variant="outline"
-        size="sm"
-        aria-label={`${isRaised ? "Change" : "Raise"} ${person.name}'s limit`}
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        {isRaised ? "Change the limit" : "Raise the limit"}
-      </Button>
-      {open ? (
-        <Raise
-          name={person.name}
-          limit={limit}
-          onNo={close}
-          onYes={(to) => {
-            act({ type: "setup", step: { do: "raise-limit", who: person.name, to } });
-            close();
-          }}
-        />
-      ) : null}
-    </div>
-  );
-}
-
 /** What it's raised to, and what that means: said and answered right there, as every question is (D2-7). */
-function Raise({
+export function Raise({
   name,
   limit,
   onYes,

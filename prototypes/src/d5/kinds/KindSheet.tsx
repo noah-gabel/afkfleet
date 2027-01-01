@@ -3,11 +3,14 @@
 // anything is saved. For the person themself, or, as an admin, for the fleet (D5-3). And the list of all kinds.
 import { useState } from "react";
 import { INPUT } from "../../d3/shared/fields";
+import { ONLY_THE_NAME, useSeesInside } from "../../d9/inside";
 import { Sheet } from "../../shared/Sheet";
 import { Button, cx, Segmented, Select } from "../../shared/ui";
 import { COLOURS, fits, ICON_IDS, inWords, type Read } from "../../shared/world/chatRules";
+import { goesBy } from "../../shared/world/known";
 import type { KindLooks, KindStyle } from "../../shared/world/room";
 import type { Bot } from "../../shared/world/types";
+import { useWorld } from "../../shared/world/world";
 import { COLOUR_NAMES, ICONS, inColour } from "../looks";
 import { ofShown } from "../reads";
 import { KindChip, ShownLine } from "./KindParts";
@@ -338,7 +341,14 @@ export function KindsList({
 }) {
   const { kinds, kindOf, fleet, mine, save, isAdmin } = useKinds(bot.server);
   const nameOf = (id: string) => kinds.find((one) => one.id === id)?.name ?? "a kind that's gone";
-  const WHOSE = { preset: "The server's preset", fleet: "The fleet's", mine: "Yours" } as const;
+  const { world } = useWorld();
+  const by = goesBy(world, bot);
+  const isHidden = !useSeesInside()(bot);
+  const WHOSE = {
+    preset: by.what === "own" ? by.preset.name : "The server's preset",
+    fleet: "The fleet's",
+    mine: "Yours",
+  } as const;
   return (
     <Sheet
       name="kinds-list"
@@ -357,6 +367,11 @@ export function KindsList({
           server's own message. <KindChip kind={kinds[0] ?? SAMPLE} filled={false} means={false} />{" "}
           a player could have written it. Press a line in the chat to sort lines like it.
         </p>
+        {isHidden ? (
+          <p data-name="rules-hidden" className="text-note text-muted-foreground">
+            Which lines are of which kind stands in a preset that isn't shared. {ONLY_THE_NAME}
+          </p>
+        ) : null}
         <ul data-name="kinds" className="flex flex-col">
           {kinds.map((one) => (
             <li

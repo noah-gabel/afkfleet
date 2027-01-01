@@ -6,11 +6,10 @@ import { MapPinIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { usePlaceShown } from "../../frame/page";
 import { useControls, useManages } from "../../frame/rights";
-import { useViewSwitches } from "../../frame/view";
 import { type Activity, useActivity } from "../../shared/activity";
 import { openProblem, Problem } from "../../shared/bot/Problem";
 import { isOnline } from "../../shared/bot/state";
-import { NoPreset, PresetOff } from "../../shared/PresetOff";
+import { NoPreset } from "../../shared/NoPreset";
 import { usePreset } from "../../shared/preset";
 import { Button, Panel } from "../../shared/ui";
 import { isLost, isPlaceKnown } from "../../shared/world/facts";
@@ -39,7 +38,7 @@ import { useSpotHere } from "./useSpotHere";
 
 function Cards({ bot }: { bot: Bot }) {
   const controls = useControls()(bot);
-  const { tasks, actions } = jobInfo(setupOf(bot, "a").job);
+  const { tasks, actions } = jobInfo(setupOf(bot).job);
   return (
     <>
       <JobCard bot={bot} />
@@ -51,11 +50,11 @@ function Cards({ bot }: { bot: Bot }) {
 
 function JobCard({ bot }: { bot: Bot }) {
   const { world } = useWorld();
-  const [setup, change] = useSetup(bot, "a");
+  const [setup, change] = useSetup(bot);
   const preset = usePreset()(bot);
   const manages = useManages()(bot);
   const controls = useControls()(bot);
-  const presets = useActivity()?.presets;
+  const { presets } = useActivity();
   const [open, setOpen] = useState<"change" | "edit" | null>(null);
   const job = jobInfo(setup.job);
   const locked = job.needsPreset && preset !== "on";
@@ -103,7 +102,7 @@ function JobCard({ bot }: { bot: Bot }) {
         </div>
         <OffItsSpot bot={bot} />
         <JobFault bot={bot} />
-        {presets === undefined ? null : <presets.Held bot={bot} />}
+        <presets.Held bot={bot} />
         {needs == null ? null : (
           <div
             data-name="job-needs-you"
@@ -117,11 +116,7 @@ function JobCard({ bot }: { bot: Bot }) {
         <Counters all={jobCounters(bot, world)} />
         <TaskProblem bot={bot} task={job.id} />
         {openProblem(bot, world) === null ? <Problem bot={bot} /> : null}
-        {!locked ? null : preset === "none" ? (
-          <NoPreset bot={bot} what={`The settings of ${job.name}`} />
-        ) : (
-          <PresetOff bot={bot} why="to change how it does this" />
-        )}
+        {locked ? <NoPreset bot={bot} what={`The settings of ${job.name}`} /> : null}
         {!controls || ((locked || job.settings.length === 0) && bot.sharedBy !== null) ? null : (
           <div className="-mx-1 flex flex-wrap gap-1 rule-t pt-2 empty:hidden">
             {locked || job.settings.length === 0 ? null : (
@@ -138,10 +133,10 @@ function JobCard({ bot }: { bot: Bot }) {
             {manages ? (
               <SetUpLike
                 bot={bot}
-                summary={(other) => wholeSetup(setupOf(other, "a"))}
-                needsPreset={(other) => needsPreset(setupOf(other, "a"))}
+                summary={(other) => wholeSetup(setupOf(other))}
+                needsPreset={(other) => needsPreset(setupOf(other))}
                 onTake={(other) =>
-                  change(withOwnSpots(setupOf(other, "a"), setup, bot), {
+                  change(withOwnSpots(setupOf(other), setup, bot), {
                     phrase: `set ${bot.name} up like ${other.name}`,
                     from: other.name,
                   })
@@ -179,15 +174,13 @@ function withOwnSpots(other: JobSetup, own: JobSetup, bot: Bot): JobSetup {
 function SpotLine({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   const manages = useManages()(bot);
-  const { place } = useViewSwitches();
   const isShown = usePlaceShown();
   const { turns } = bot;
   const post = turns?.plan.post;
   if (turns === null || post === undefined) {
     return null;
   }
-  const isHidden = !manages || (place === "goes" && bot.playedBy !== undefined);
-  if (world.view !== null && bot.state === "taken" && isHidden) {
+  if (bot.state === "taken" && !manages) {
     // D7: whoever plays goes wherever they want, and that's theirs.
     return (
       <p data-name="spot-line" className="flex items-start gap-1.5 text-note text-muted-foreground">
@@ -261,7 +254,7 @@ function OffItsSpot({ bot }: { bot: Bot }) {
             : `${bot.name} isn't ${inWorld ? "on its spot" : "in the world its job belongs to"}, so its job waits. ${
                 comes
                   ? "It comes back by itself."
-                  : isNotYet(bot, view)
+                  : isNotYet(bot)
                     ? `${NOT_PLAYED}, so nobody can walk it back.`
                     : `Somebody has to bring it back: whoever has Manage can play as it.`
               }`}
@@ -306,8 +299,11 @@ const line = (bot: Bot, clock: number, speed: number) =>
 
 const nameOf = (job: JobId) => jobInfo(job).name;
 
-export const JOBS_ACTIVITY: Activity = {
-  name: (bot) => nameOf(setupOf(bot, "a").job),
+export const JOBS_ACTIVITY: Pick<
+  Activity,
+  "name" | "line" | "Cards" | "CardActions" | "More" | "workshop"
+> = {
+  name: (bot) => nameOf(setupOf(bot).job),
   line,
   Cards,
   CardActions,

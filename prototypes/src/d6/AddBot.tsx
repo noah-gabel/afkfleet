@@ -42,7 +42,7 @@ export function AddBot({
 }) {
   const { world, act } = useWorld();
   const { openPlace } = useShell();
-  const bedrock = useActivity()?.bedrock;
+  const { bedrock } = useActivity();
   const hasTries = triesLeft(world) > 0;
   /** They can't add one, as it stood when they asked: linking the last one they may changes nothing here. */
   const [isFull, setFull] = useState(given === null && isAtLimit(world));
@@ -163,7 +163,7 @@ export function AddBot({
         }
       >
         <MicrosoftCode />
-        {bedrock === undefined ? null : <bedrock.AtCode />}
+        <bedrock.AtCode />
       </Sheet>
     );
   }
@@ -179,12 +179,8 @@ export function AddBot({
     return (
       <Sheet key="open" {...frame}>
         <SignedInAs bot={bot} hasTries={hasTries} onWrong={() => another(bot.name, true)} />
-        {bedrock === undefined ? null : <bedrock.Signed bot={bot} />}
-        {bedrock !== undefined && bot.edition === "bedrock" ? (
-          <bedrock.Server bot={bot} />
-        ) : (
-          <Server bot={bot} />
-        )}
+        <bedrock.Signed bot={bot} />
+        {bot.edition === "bedrock" ? <bedrock.Server bot={bot} /> : <Server bot={bot} />}
       </Sheet>
     );
   }
@@ -217,7 +213,7 @@ function Ready({
   onStarted: (bot: string) => void;
 }) {
   const { world, act } = useWorld();
-  const bedrock = useActivity()?.bedrock;
+  const { bedrock } = useActivity();
   const waits = isPending(world, bot.name);
   /** Approved while it's open, its line changes and stays: nothing moves under the pointer (D2-8). */
   const [waited] = useState(waits);
@@ -258,14 +254,14 @@ function Ready({
       <StepHead key="start" title={`${bot.name} is ready`} line="All of it can be changed later." />
       <dl data-name="ready-summary" className="flex flex-col gap-2 surface-quiet p-3">
         <Summary name="Plays on" value={serverNameOf(bot)} />
-        <Summary name="Its job" value={jobInfo(setupOf(bot, "a").job).name} />
+        <Summary name="Its job" value={jobInfo(setupOf(bot).job).name} />
       </dl>
       {waits ? (
         <p data-name="starts-later" className="font-semibold">
           {startsLater(bot.name)}
         </p>
       ) : null}
-      {bedrock !== undefined && bot.edition === "bedrock" ? <bedrock.Works bot={bot} /> : null}
+      {bot.edition === "bedrock" ? <bedrock.Works bot={bot} /> : null}
       <p data-name="goes-on">{GOES_ON}</p>
     </Sheet>
   );

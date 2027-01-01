@@ -1,7 +1,7 @@
 // What a bot does, in the fake engine's words: one main activity all the time, and tasks that take
 // turns with it, one owner of the bot at a time (spike S6). D3's three options are three ways to fill
 // the same plan; what each option itself remembers is its `own` setup.
-import type { Own } from "../../d3/own";
+import type { JobSetup } from "../../d3/own";
 import type { Details, Misfit } from "./presets";
 import type { Schedule } from "./schedule";
 
@@ -162,10 +162,10 @@ export interface Listing {
 
 /** A bot's plan and how it's going. */
 export interface BotTurns {
-  own: Own;
+  own: JobSetup;
   plan: Plan;
   /** What it did before it was set up like another bot, to take that back. */
-  before: { own: Own; plan: Plan; from: string } | null;
+  before: { own: JobSetup; plan: Plan; from: string } | null;
   turn: Turn | null;
   /** The tasks that wait for their turn, in their order. */
   waiting: readonly { key: string; clicked: boolean }[];
@@ -248,8 +248,6 @@ export interface BotTurns {
   lacks?: string;
   /** D7: its spot is a new one, which it was given where it stood. */
   isNewSpot?: boolean;
-  /** D7: a payout that's due is made in any world, not only in the one its job belongs to. */
-  paysAnywhere?: boolean;
   /** Since when each task could have had its turn: the bot was on, and its job had it. */
   ready: Readonly<Record<string, number>>;
 }

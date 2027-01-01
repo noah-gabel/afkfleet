@@ -112,7 +112,7 @@ export function PlayAs({ bot }: { bot: Bot }) {
           }
         }}
       >
-        <Become as={awaited === null ? "play" : awaited.state} back={awaited === null}>
+        <Become as={awaited === null ? "play" : awaited.state}>
           {awaited === null ? (
             <>
               <GamepadIcon aria-hidden />

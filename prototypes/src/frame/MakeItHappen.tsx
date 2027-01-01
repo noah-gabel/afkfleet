@@ -1,5 +1,5 @@
-// The bar's "Make it happen": every state of a job somebody should see without waiting for chance, for the
-// bot whose page is open, and in D9 what happens to a server, whatever is open. What can't happen now says
+// "Make it happen", among the bar's tools: everything somebody should see without waiting for chance, to the bot
+// whose page is open, to the servers, to the first run and around a game. What can't happen now says
 // why instead of doing nothing. Each of them is undone by Start over, and the ones that last have their own
 // way back here.
 import { ChevronDownIcon, ZapIcon } from "lucide-react";
@@ -13,8 +13,7 @@ import { cannotMakeChat, type MadeChat } from "../shared/world/room";
 import { cannotMakeView, comesUp, type MadeView, PLAYED } from "../shared/world/viewing";
 import { useWorld } from "../shared/world/world";
 import { BarButton } from "./BarButton";
-import { asViewer, type Choices } from "./choices";
-import type { ViewSwitches } from "./view";
+import type { Choices, Draws } from "./choices";
 
 const ALL: readonly { what: Made; label: string }[] = [
   { what: "no-sale", label: "No sale for 5 minutes" },
@@ -28,7 +27,7 @@ const ALL: readonly { what: Made; label: string }[] = [
   { what: "stop-over", label: "Stop it over a due payout" },
 ];
 
-/** D4: what's told of the bot, and the move of an item. */
+/** What's told of the bot, and the move of an item. */
 const TOLD: readonly { what: MadeFact; label: string }[] = [
   { what: "chest", label: "It opens a chest for 15 seconds" },
   { what: "hurt", label: "It takes damage" },
@@ -50,7 +49,7 @@ const TOLD: readonly { what: MadeFact; label: string }[] = [
   { what: "lose-next", label: "The next move's answer gets lost" },
 ];
 
-/** D5: what comes in the chat of HugoSMP. */
+/** What comes in the chat of HugoSMP. */
 const IN_CHAT: readonly { what: MadeChat; label: string }[] = [
   { what: "payout", label: "A payout arrives" },
   { what: "whisper", label: "A player whispers to the bot" },
@@ -59,11 +58,9 @@ const IN_CHAT: readonly { what: MadeChat; label: string }[] = [
   { what: "forty", label: "Forty adverts in a minute" },
   { what: "forged", label: "A player writes a line that looks like the server's" },
   { what: "prefix", label: "The server changes its prefix" },
-  { what: "suggested", label: "A Member suggests what the vote adverts are" },
-  { what: "reopen", label: "Close afkfleet and open it again" },
 ];
 
-/** D8: who signs in at Microsoft next, and what happens to the Bedrock bot whose page is open. */
+/** Who signs in at Microsoft next, and what happens to the Bedrock bot whose page is open. */
 const TO_BEDROCK: readonly { what: MadeBedrock; label: string }[] = [
   { what: "friend", label: "The next Bedrock sign-in is your friend's account" },
   {
@@ -85,8 +82,14 @@ const TO_BEDROCK: readonly { what: MadeBedrock; label: string }[] = [
   { what: "keeps-not", label: "Its first sale shows: the menu doesn't keep them" },
 ];
 
-/** D7: what happens around the bot, to its view and to who plays. `pc` and `has` are what this PC can and has. */
-type OfThisPc = `pc-${ViewSwitches["pc"]}` | "no-java" | "java";
+/** D8-8: for how long only the fleet's owner and its admins link a Bedrock account. */
+const EARLY = [
+  { what: "early", label: "The early version: only the Owner and Admins link Bedrock accounts" },
+  { what: "all", label: "Everybody may link Bedrock accounts" },
+] as const;
+
+/** What happens around the bot, to its view and to who plays. The last ones are what this PC can draw and has. */
+type OfThisPc = `pc-${Draws}` | "no-java" | "java";
 const TO_VIEW: readonly { what: MadeView | OfThisPc; label: string }[] = [
   { what: "mouse-goes", label: "Fieldmouse goes away" },
   { what: "mouse-comes", label: "Fieldmouse comes back" },
@@ -132,7 +135,7 @@ const TO_VIEW: readonly { what: MadeView | OfThisPc; label: string }[] = [
   { what: "no-java", label: "There's no Minecraft: Java Edition on this PC" },
   { what: "java", label: "Minecraft: Java Edition is on this PC again" },
 ];
-const OF_THE_PC: Readonly<Record<OfThisPc, ViewSwitches["pc"] | "nothing" | "prism">> = {
+const OF_THE_PC: Readonly<Record<OfThisPc, Draws | "nothing" | "prism">> = {
   "pc-well": "well",
   "pc-slowly": "slowly",
   "pc-not": "not",
@@ -158,7 +161,7 @@ const TO_SERVERS: readonly { what: MadeToServer; label: string }[] = [
   { what: "private", label: "sam puts a private preset on Miner_2" },
 ];
 
-/** D6, the first run: at the door, at Microsoft's code, and while an admin's word is waited for. */
+/** The first run: at the door, at Microsoft's code, and while an admin's word is waited for. */
 const AT_FIRST: readonly { what: MadeSetup; label: string }[] = [
   { what: "fill", label: "Fill in this page" },
   { what: "paste-address", label: "Paste only the address" },
@@ -196,7 +199,7 @@ const AT_FIRST: readonly { what: MadeSetup; label: string }[] = [
   { what: "last-page", label: "Go to the setup's last page" },
 ];
 
-/** D6: what comes of waiting for the person's own Minecraft, and what others do. */
+/** What comes of waiting for the person's own Minecraft, and what others do. */
 const AT_PLAY: readonly { what: MadeSetup; label: string }[] = [
   { what: "works", label: "Your Minecraft arrives" },
   { what: "version", label: "Your Minecraft is the wrong version" },
@@ -206,26 +209,15 @@ const AT_PLAY: readonly { what: MadeSetup; label: string }[] = [
   { what: "no-instances", label: "Your launcher's instances were moved" },
   { what: "no-jar", label: "Minecraft's own file isn't on this PC yet" },
   { what: "new-version", label: "The bots move to a new Minecraft version" },
-  { what: "held", label: "sam plays as this bot" },
-  { what: "held-over", label: "sam hands it back" },
   { what: "own-ca", label: "The fleet has a certificate of its own" },
 ];
 
-/** The two of them that change what can be done on a bot's page, for D4. */
-const BY_OTHERS = AT_PLAY.filter(({ what }) => what === "held" || what === "held-over");
-
 export function MakeItHappen({
-  servers,
-  suggests,
   choices,
   onChange,
 }: {
-  /** D9: a server can change too. */
-  servers: boolean;
-  /** D5: somebody without the right can say what a line is, as a suggestion. */
-  suggests: boolean;
-  /** D7: what this PC can draw, and which Minecraft it has, are the bar's and the tuning panel's too. */
-  choices: Pick<Choices, "view" | "pc">;
+  /** What this PC can draw, and which Minecraft it has, are the bar's too. */
+  choices: Pick<Choices, "draws" | "pc">;
   onChange: (change: Partial<Choices>) => void;
 }) {
   const { world, act } = useWorld();
@@ -273,6 +265,14 @@ export function MakeItHappen({
             <>
               <span className="px-2 py-1 text-frame-muted">To Bedrock accounts</span>
               <Entries
+                all={EARLY}
+                why={(what) => ((what === "early") === world.bedrock?.isEarly ? "It is so" : null)}
+                onMake={(what) => {
+                  act({ type: "bedrock", step: { do: "early", is: what === "early" } });
+                  setOpen(false);
+                }}
+              />
+              <Entries
                 all={TO_BEDROCK}
                 why={(what) => cannotMakeBedrock(world, what)}
                 isNext={(what) => what === world.bedrock?.signer && what !== "friend"}
@@ -313,7 +313,7 @@ export function MakeItHappen({
                 why={(what) =>
                   !isOfThisPc(what)
                     ? cannotMakeView(world, what)
-                    : OF_THE_PC[what] === choices.view.pc || OF_THE_PC[what] === choices.pc
+                    : OF_THE_PC[what] === choices.draws || OF_THE_PC[what] === choices.pc
                       ? "It is so"
                       : null
                 }
@@ -326,15 +326,16 @@ export function MakeItHappen({
                   if (what === "no-java" || what === "java") {
                     onChange({ pc: what === "java" ? "prism" : "nothing" });
                   } else if (isOfThisPc(what)) {
-                    const pc = what === "pc-well" ? "well" : what === "pc-not" ? "not" : "slowly";
-                    onChange({ view: { ...choices.view, pc } });
+                    onChange({
+                      draws: what === "pc-well" ? "well" : what === "pc-not" ? "not" : "slowly",
+                    });
                   } else {
                     act({ type: "view", step: { do: "make", what } });
                     // The same person, with another right from now on: the bar says so too.
                     if (what === "right-view") {
                       onChange({ right: "view" });
                     } else if (what === "right-back") {
-                      onChange(asViewer("friend", choices.view));
+                      onChange({ right: "manage" });
                     }
                   }
                   setOpen(false);
@@ -346,7 +347,7 @@ export function MakeItHappen({
             <>
               <span className="px-2 py-1 text-frame-muted">In the chat of HugoSMP</span>
               <Entries
-                all={IN_CHAT.filter(({ what }) => what !== "suggested" || suggests)}
+                all={IN_CHAT}
                 why={(what) => cannotMakeChat(world, what)}
                 onMake={(what) => {
                   act({ type: "chat", step: { do: "make", what } });
@@ -355,7 +356,7 @@ export function MakeItHappen({
               />
             </>
           )}
-          {world.setup === null || world.facts !== null
+          {world.setup === null
             ? null
             : (
                 [
@@ -398,38 +399,19 @@ export function MakeItHappen({
                   setOpen(false);
                 }}
               />
-              {/* In D7 it's among the view's own. */}
-              {world.setup === null || world.view !== null ? null : (
-                <Entries
-                  all={BY_OTHERS}
-                  why={(what) => cannotMakeSetup(world, what)}
-                  onMake={(what) => {
-                    act({ type: "setup", step: makeSetup(world, what) });
-                    setOpen(false);
-                  }}
-                />
-              )}
             </>
           ) : null}
-          {servers ? (
-            <>
-              <span className="px-2 py-1 text-frame-muted">To the servers and the presets</span>
-              <Entries
-                all={TO_SERVERS}
-                why={(what) => cannotMakeToServer(world, what)}
-                onMake={(what) => {
-                  act({ type: "make-server", what });
-                  setOpen(false);
-                }}
-              />
-            </>
-          ) : null}
+          <span className="px-2 py-1 text-frame-muted">To the servers and the presets</span>
+          <Entries
+            all={TO_SERVERS}
+            why={(what) => cannotMakeToServer(world, what)}
+            onMake={(what) => {
+              act({ type: "make-server", what });
+              setOpen(false);
+            }}
+          />
           <span className="px-2 py-1 text-frame-muted">
-            {bot !== null
-              ? `To ${bot}`
-              : servers
-                ? "More, for a bot whose page is open."
-                : "Open a bot's page first."}
+            {bot !== null ? `To ${bot}` : "More, for a bot whose page is open."}
           </span>
           {bot === null ? null : (
             <Entries

@@ -1,4 +1,4 @@
-// What the prototype's "Make it happen" does to D6: it fills in a page of the door, lets the wait for an
+// What the prototype's "Make it happen" does to the first run: it fills in a page of the door, lets the wait for an
 // admin or for Microsoft end, says what comes of the next game that's waited for, and what others do.
 import { type Pasted, pastedText } from "./invitation";
 import {
@@ -69,7 +69,7 @@ const isPaste = (what: MadeSetup): what is `paste-${Paste}` => Object.hasOwn(PAS
 export function cannotMakeSetup(world: World, what: MadeSetup): string | null {
   const { setup, ready } = world;
   if (setup === null) {
-    return "Only in D6";
+    return "Not in this fleet";
   }
   const { step } = setup.door;
   if (isPaste(what)) {

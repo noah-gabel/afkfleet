@@ -93,7 +93,7 @@ export function NextCard() {
       case "unfinished": {
         const bot = world.bots.find((one) => one.name === next.bot);
         return (
-          <Button data-name="go-on" onClick={() => openSetup?.(next.bot)}>
+          <Button data-name="go-on" onClick={() => openSetup(next.bot)}>
             {bot === undefined ? "Go on" : nextWords(world, bot)}
           </Button>
         );

@@ -1,28 +1,17 @@
-// Playing as a bot, as every option has it: the one button that begins it, says how far it is and gives the bot
+// Playing as a bot: the one button that begins it, says how far it is and gives the bot
 // back, and one place for what's said meanwhile. That place opens with the person's own press, keeps its height
 // from "Waiting for your Minecraft…" to what came of it, and closes when they've read it, so a game that
 // arrives or ends moves nothing (D2-8). When somebody else plays, no such place opens: the words that are there
 // anyway change.
 import { GamepadIcon, TriangleAlertIcon, Undo2Icon, XIcon } from "lucide-react";
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { SpotHere, useHasSpotHere } from "../d3/a/SpotHere";
-import { useSwitches, useTold } from "../d4/told";
+import { useTold } from "../d4/told";
 import { Failed, usePlay } from "../d6/PlayAs";
 import { Meanwhile } from "../d6/Waiting";
 import { launchersAt } from "../d6/words";
 import { Confirm } from "../d9/Confirm";
-import { useRoom } from "../frame/page";
-import { usePc } from "../frame/pc";
 import { useManages } from "../frame/rights";
-import { usePlayingWay, useViewSwitches } from "../frame/view";
 import { NOT_HERE, useAppWindow } from "../frame/window";
 import { Become } from "../shared/motion/Become";
 import { useShell } from "../shared/shell";
@@ -38,14 +27,12 @@ import {
   CHAT_NOTICE,
   IF_YOU_DIE,
   lasted,
-  NOTICE_GAMES,
   ONLY_CHESTS,
   type Reader,
   type Result,
   resultOf,
   staysWhere,
   WHO_YOU_ARE,
-  walksBack,
 } from "./words";
 
 const TOOL = "Sweet berries";
@@ -55,7 +42,7 @@ export interface Asking {
   /** Who's about to be sent out of the game, once "Take it back" was pressed. */
   asked: string | null;
   ask: (by: string | null) => void;
-  /** What begins a game as a Bedrock bot, once it's known that it takes Java Edition (tuning panel). */
+  /** What begins a game as a Bedrock bot, once it's known that it takes Java Edition. */
   java: { play: () => void } | null;
   askJava: (java: { play: () => void } | null) => void;
 }
@@ -83,39 +70,6 @@ function useFollows<T extends HTMLElement>() {
   return ref;
 }
 
-/** Whether the picture has the button, in place of the page's head (option A), and whether it's filled. */
-export const OnPictureContext = createContext<{
-  has: boolean;
-  isFilled: boolean;
-  onFilled: (is: boolean) => void;
-}>({ has: false, isFilled: false, onFilled: () => {} });
-export function useIsOnPicture(): boolean {
-  const [room] = useRoom();
-  return useContext(OnPictureContext).has && room === "view";
-}
-/** From this height of the app on the words fit on the picture in the page, and leave some of it to be seen. */
-const TALL = 840;
-/**
- * Whether it also has what's said about a game: once it fills the window, and on the page of a high one. In a
- * lower one the words would cover all of the picture, and stand over it in the page as in the other options.
- */
-export function useSaysOnPicture(): boolean {
-  const { layer } = useAppWindow();
-  const { isFilled } = useContext(OnPictureContext);
-  const [isTall, setTall] = useState(false);
-  useLayoutEffect(() => {
-    if (layer === null) {
-      return;
-    }
-    const look = () => setTall(layer.clientHeight >= TALL);
-    look();
-    const watch = new ResizeObserver(look);
-    watch.observe(layer);
-    return () => watch.disconnect();
-  }, [layer]);
-  return useIsOnPicture() && (isFilled || isTall);
-}
-
 export const isPlayedByMe = (bot: Bot) => bot.state === "taken" && bot.playedBy === undefined;
 
 /** Only one bot of the made-up fleet can really be played here. */
@@ -130,12 +84,10 @@ function usePress(bot: Bot, press: () => boolean): () => boolean {
   };
 }
 
-/** The button, wherever it stands: over the picture in option A, in the page's head in the others. */
-export function PlayButton({ bot }: { bot: Bot }) {
+/** The button in the page's head. */
+function PlayButton({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
   const { awaited, press: play, sheet } = usePlay(bot);
-  const { java, free } = useViewSwitches();
-  const { has } = usePc();
   const press = usePress(bot, play);
   const latest = useRef(press);
   latest.current = press;
@@ -153,12 +105,6 @@ export function PlayButton({ bot }: { bot: Bot }) {
           ? awaited.state
           : "joining";
   const isTooSoon = useTooSoon(mine ? "back" : theirs ? "take" : "play");
-  const isPointless =
-    (java === "hides" && has === "nothing") || (free === "hides" && bot.noRoom === true);
-  if (isPointless && is === "play") {
-    // No Java Edition on this PC, or no place for the bot: a press could only say so.
-    return null;
-  }
   return (
     <span className="flex flex-col items-stretch gap-0.5">
       <span className="flex flex-wrap justify-end gap-2">
@@ -182,7 +128,7 @@ export function PlayButton({ bot }: { bot: Bot }) {
             }
           }}
         >
-          <Become as={is} back={is === "play"}>
+          <Become as={is}>
             {mine ? (
               <>
                 <Undo2Icon aria-hidden />
@@ -234,41 +180,9 @@ function JavaToo({ bot, onYes, onNo }: { bot: Bot; onYes: () => void; onNo: () =
   );
 }
 
-/**
- * "Give it back" beside what's said of the game, where the picture that has the button lies under the window's
- * edge meanwhile (option A, in a small window). It comes by itself, where "Cancel" may just have been.
- */
-function GiveBack() {
-  const { world, act } = useWorld();
-  const button = useFollows<HTMLButtonElement>();
-  const isTooSoon = useTooSoon("back", true);
-  return (
-    <Button
-      ref={button}
-      data-name="give-back"
-      disabled={isLost(world)}
-      onClick={() => {
-        if (!isTooSoon()) {
-          act({ type: "view", step: { do: "give-back" } });
-        }
-      }}
-    >
-      <Undo2Icon aria-hidden />
-      Give it back
-    </Button>
-  );
-}
-
-/** In the page's head: nothing while the picture has the button. */
+/** In the page's head. */
 export function HeadPlay({ bot }: { bot: Bot }) {
-  const { view } = useWorld().world;
-  const isOnPicture = useIsOnPicture();
-  // Such a bot has no picture that could have the button.
-  return isNotYet(bot, view) ? (
-    <NotYet className="max-w-52 self-center" />
-  ) : isOnPicture ? null : (
-    <PlayButton bot={bot} />
-  );
+  return isNotYet(bot) ? <NotYet className="max-w-52 self-center" /> : <PlayButton bot={bot} />;
 }
 
 /** Where the button stands on a bot that can be played as. */
@@ -296,7 +210,7 @@ export function CardPlay({ bot }: { bot: Bot }) {
     }
   };
   const theirs = bot.state === "taken" && !mine;
-  const isOut = isNotYet(bot, world.view);
+  const isOut = isNotYet(bot);
   const button = (name: string, label: ReactNode, onClick: () => void, said?: string) => (
     <Button
       key={name}
@@ -392,17 +306,16 @@ function TakeBack({ bot, by, onDone }: { bot: Bot; by: string | null; onDone: ()
 /** Who reads what's said of a game. */
 function useReader(bot: Bot): Reader {
   const { world } = useWorld();
-  const { worlds } = useViewSwitches();
   return {
     me: world.me,
     clock: world.clock,
     manages: useManages()(bot),
-    isNamed: worlds === "named",
+    isNamed: true,
   };
 }
 
 /** What came of the last game, for whoever played it; null where there's nothing to say. */
-export function useResult(bot: Bot): Result | null {
+function useResult(bot: Bot): Result | null {
   const { view } = useWorld().world;
   const reader = useReader(bot);
   return view === null || bot.name !== PLAYED || isPlayedByMe(bot)
@@ -430,31 +343,18 @@ function useSaid(bot: Bot) {
   };
 }
 
-/** The bot's page is one calm screen while the person plays, and until they've read what came of it. */
-export function useIsScreen(bot: Bot): boolean {
-  const way = usePlayingWay();
-  const { own } = useViewSwitches();
-  const { play, result } = useSaid(bot);
-  return way === "screen" && own === "as-set" && (play !== null || result !== null);
-}
-
-/** Under the page's head; nothing while the picture says it (option A, in a large window). */
+/** Under the page's head. */
 export function Game({ bot }: { bot: Bot }) {
-  const { view } = useWorld().world;
-  return useSaysOnPicture() || isNotYet(bot, view) ? null : <GameWords bot={bot} />;
+  return isNotYet(bot) ? null : <GameWords bot={bot} />;
 }
 
 /** All that's said about a game, in one place that's as high all the time. */
-export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: boolean }) {
+function GameWords({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
-  const { after, notice } = useViewSwitches();
   const { failure, awaited, game, play, result, asked, ask, java, askJava } = useSaid(bot);
-  const hasButton = !useIsOnPicture() || onPicture;
   const place = cx(
-    "relative surface-card",
-    onPicture
-      ? "pointer-events-auto max-h-full overflow-y-auto p-3"
-      : cx("pad-card", (result === null || !result.isOwn) && highOf(bot)),
+    "relative surface-card pad-card",
+    (result === null || !result.isOwn) && highOf(bot),
   );
   if (asked !== null) {
     return <TakeBack bot={bot} by={asked} onDone={() => ask(null)} />;
@@ -471,10 +371,8 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
       />
     );
   }
-  const { joining = null, joins = 0 } = world.view ?? {};
-  const leaves = after === "walks" ? walksBack(bot) : staysWhere(bot);
-  // While they play, this game counts already.
-  const saysChat = notice === "always" || joins < NOTICE_GAMES + (play === null ? 0 : 1);
+  const joining = world.view?.joining ?? null;
+  const leaves = staysWhere(bot);
   if (awaited !== null) {
     const launcher = launchersAt(botsVersion(world))[awaited.launcher];
     return (
@@ -512,7 +410,7 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
         </p>
         {bot.edition === "bedrock" ? <p data-name="only-chests">{ONLY_CHESTS}</p> : null}
         <p className="text-muted-foreground">
-          {saysChat ? <span data-name="chat-notice">{CHAT_NOTICE} </span> : null}
+          <span data-name="chat-notice">{CHAT_NOTICE} </span>
           Its job goes on until you're in. {leaves}
         </p>
       </Words>
@@ -521,7 +419,7 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
   if (game !== null && failure !== null) {
     return (
       // As high as what was said until then: it comes by itself, and must move nothing.
-      <Follows className={cx("grid outline-none", !onPicture && highOf(bot))}>
+      <Follows className={cx("grid outline-none", highOf(bot))}>
         <Failed
           bot={bot}
           game={game}
@@ -541,12 +439,7 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
   }
   if (play !== null) {
     return (
-      <Words
-        name="playing"
-        title={`You're playing as ${bot.name}`}
-        aside={hasButton ? null : <GiveBack />}
-        className={place}
-      >
+      <Words name="playing" title={`You're playing as ${bot.name}`} className={place}>
         <p data-name="play-lasts">
           For <span className="font-mono font-semibold">{lasted(world.clock - play.since)}</span>{" "}
           now. {didBefore(play.doing)}, and its job waits until you give it back.
@@ -555,7 +448,7 @@ export function GameWords({ bot, onPicture = false }: { bot: Bot; onPicture?: bo
         <Trouble bot={bot} play={play} />
         {isInTrouble(play) ? null : (
           <p className="text-muted-foreground">
-            {saysChat ? <span data-name="chat-notice">{CHAT_NOTICE} </span> : null}
+            <span data-name="chat-notice">{CHAT_NOTICE} </span>
             {leaves} Closing your game gives it back too.
           </p>
         )}
@@ -610,11 +503,11 @@ const highOf = ({ edition }: Bot): string => (edition === "bedrock" ? "min-h-49"
 const waitsFor = (what: "sale" | "payout") => `Waiting for the ${what} to finish…`;
 
 /** What the bot did until the person came: `It was selling`. */
-export const didBefore = (doing: string): string =>
+const didBefore = (doing: string): string =>
   doing === "" || doing === "The job" ? "It was at its job" : `It was ${doing.toLowerCase()}`;
 
 /** Who joined: the app knows the name, and the person knows whether that's theirs. */
-export function JoinedAs() {
+function JoinedAs() {
   const { act } = useWorld();
   return (
     <div data-name="joined-as" className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -635,8 +528,8 @@ export function JoinedAs() {
 
 const isInTrouble = (play: Play): boolean => play.isDead || play.stalledAt !== null;
 
-/** What isn't well while they play, in the same words in both ways. */
-export function Trouble({ bot, play }: { bot: Bot; play: Play }) {
+/** What isn't well while they play. */
+function Trouble({ bot, play }: { bot: Bot; play: Play }) {
   return play.isLost ? (
     <p data-name="play-lost" role="status" className="font-semibold">
       Your fleet's server can't be reached. {bot.name}'s machine, the computer that keeps it online,
@@ -683,18 +576,7 @@ function Words({
 }
 
 /** What came of it, until it's read. */
-export function Over({
-  bot,
-  result,
-  className,
-  onScreen = false,
-}: {
-  bot: Bot;
-  result: Result;
-  className?: string;
-  /** On the screen of its own, where the way back to the page is a button with its words. */
-  onScreen?: boolean;
-}) {
+function Over({ bot, result, className }: { bot: Bot; result: Result; className?: string }) {
   const { act } = useWorld();
   const { press: play, sheet } = usePlay(bot);
   const hasSpot = useHasSpotHere(bot);
@@ -755,19 +637,17 @@ export function Over({
           )}
           {lines === 0 ? <p>{bot.name} is free again.</p> : null}
         </div>
-        {onScreen ? null : (
-          <Button
-            data-name="read-it"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Close what came of your game"
-            onClick={read}
-          >
-            <XIcon aria-hidden />
-          </Button>
-        )}
+        <Button
+          data-name="read-it"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close what came of your game"
+          onClick={read}
+        >
+          <XIcon aria-hidden />
+        </Button>
       </div>
-      {offersMove || offersAgain || hasSpot || onScreen ? (
+      {offersMove || offersAgain || hasSpot ? (
         <div className={cx("mt-2.5 flex flex-wrap items-center gap-2", !isWell && "pl-6")}>
           {offersMove ? <MoveBerries bot={bot} /> : null}
           {offersAgain ? (
@@ -791,16 +671,6 @@ export function Over({
             </p>
           ) : null}
           <SpotHere bot={bot} />
-          {onScreen ? (
-            <Button
-              data-name="read-it"
-              variant={offersAgain ? "outline" : "default"}
-              size="sm"
-              onClick={read}
-            >
-              Back to its page
-            </Button>
-          ) : null}
         </div>
       ) : null}
       {sheet}
@@ -811,7 +681,6 @@ export function Over({
 /** What the job lacks in its first slot is in the bot's own bag: the app puts it there itself (D4-5). */
 function MoveBerries({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
-  const { busy } = useSwitches();
   const { move, said } = useTold(bot);
   const from = bot.slots.findIndex((slot, at) => at > 0 && slot?.name === TOOL);
   if (from < 0) {
@@ -827,7 +696,7 @@ function MoveBerries({ bot }: { bot: Bot }) {
         disabled={isLost(world)}
         onClick={() => {
           if (why === null && move === null) {
-            act({ type: "move-item", bot: bot.name, from, to: 0, rule: busy });
+            act({ type: "move-item", bot: bot.name, from, to: 0 });
           }
         }}
       >

@@ -80,12 +80,10 @@ function OverTheApp({
   footer,
   children,
 }: SheetParts) {
-  const { layer, stage, hold } = useAppWindow();
-  const quiet = stage !== null;
+  const { layer, hold } = useAppWindow();
   const around = useRef<HTMLDivElement>(null);
   const behind = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const inner = useRef<HTMLDivElement>(null);
   const cross = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const coverBelow = useContext(CoverContext);
@@ -106,12 +104,12 @@ function OverTheApp({
       name,
       around: box,
       panel: sheet,
-      inner: inner.current,
+      isSheet: true,
       shade: behind.current,
-      source: stage === null ? sourceNow() : stage.current,
+      source: sourceNow(),
       secret,
     });
-  }, [layer, stage, name, secret]);
+  }, [layer, name, secret]);
   // This too, and before a step inside takes it: the control that opened the sheet gets it back at the end.
   useLayoutEffect(() => {
     const release = hold();
@@ -122,10 +120,8 @@ function OverTheApp({
     };
   }, [hold, coverBelow]);
   useEffect(() => {
-    if (!quiet) {
-      panel.current?.focus({ preventScroll: true });
-    }
-  }, [quiet]);
+    panel.current?.focus({ preventScroll: true });
+  }, []);
   // While the sheet still comes, its × moves under the pointer. A press where × will be is a press on it.
   useEffect(() => {
     const [box, sheet, button] = [around.current, panel.current, cross.current];
@@ -160,7 +156,7 @@ function OverTheApp({
     }
   }, [covered]);
   useEffect(() => {
-    if (covered || quiet) {
+    if (covered) {
       return;
     }
     const onKey = (event: KeyboardEvent) => {
@@ -178,7 +174,7 @@ function OverTheApp({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, quiet, covered]);
+  }, [onClose, covered]);
   if (layer === null) {
     return null;
   }
@@ -206,14 +202,12 @@ function OverTheApp({
         tabIndex={-1}
         className={cx(
           "relative flex w-full overflow-hidden surface-sheet outline-none",
-          quiet
-            ? "max-w-[68%]"
-            : wide
-              ? "max-w-[max(32rem,calc(var(--spacing)*128))]"
-              : "max-w-[max(24rem,calc(var(--spacing)*96))]",
+          wide
+            ? "max-w-[max(32rem,calc(var(--spacing)*128))]"
+            : "max-w-[max(24rem,calc(var(--spacing)*96))]",
         )}
       >
-        <div ref={inner} className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex items-center gap-2 py-2 pr-2 pl-4 shadow-[0_1px_0_var(--border)]">
             <h2 id={titleId} className="type-section">
               {title}

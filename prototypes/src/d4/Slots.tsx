@@ -26,7 +26,7 @@ import {
 import type { Bot, Item } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { Details, PinnedActions, SlotBox, uncertainWords, WornQuestion } from "./Details";
-import { type BotTold, type Told, useCannotMove, useSwitches } from "./told";
+import { type BotTold, type Told, useCannotMove } from "./told";
 import { useMoving } from "./useMoving";
 
 const range = (from: number, many: number) => Array.from({ length: many }, (_, at) => from + at);
@@ -100,7 +100,6 @@ export function Slots({
 }) {
   const { act } = useWorld();
   const { note } = useAppWindow();
-  const { busy } = useSwitches();
   const { world } = useWorld();
   const cannot = useCannotMove(bot, told);
   const grid = useRef<HTMLDivElement>(null);
@@ -132,7 +131,7 @@ export function Slots({
     setAsked(null);
     setFailed(null);
     setPinned(null);
-    act({ type: "move-item", bot: bot.name, from, to, rule: busy });
+    act({ type: "move-item", bot: bot.name, from, to });
   };
   const moving = useMoving(grid, {
     slots: items,

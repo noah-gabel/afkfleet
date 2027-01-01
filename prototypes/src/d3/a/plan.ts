@@ -123,7 +123,6 @@ const EVERY_DAY: Schedule = {
 
 /** A bot that stays online, with the defaults of everything else. */
 export const PLAIN_JOBS: JobSetup = {
-  face: "a",
   job: "afk",
   known: ["afk"],
   afk: {},

@@ -2,16 +2,13 @@
 // it's first needed, and all of it is given back when it goes. A PC that slept has lost it: then it's made once
 // more, and if that fails too, it says that it can't be drawn.
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
-import { useViewSwitches } from "../frame/view";
 import { mannerOf } from "../shared/motion/styles";
 import { cx } from "../shared/ui";
-import type { Bot } from "../shared/world/types";
-import { type Hand, useHand } from "./hand";
+import type { Hand } from "./hand";
 import { nearWords } from "./land/beings";
 import { LandMap, type MapView } from "./land/LandMap";
 import { type Camera, Picture } from "./land/Picture";
 import { tilesOf } from "./land/tiles";
-import { PANS } from "./pans";
 import { Says } from "./Stage";
 import type { Stream } from "./stream";
 
@@ -94,49 +91,21 @@ function useDrawn(
   return { place, is };
 }
 
-/** Where no picture can be drawn: the sentence, or as the tuning panel says the map, which needs no 3D. */
-function Cannot({ bot, stream }: { bot: Bot; stream: Stream }) {
-  const { cannot } = useViewSwitches();
-  const hand = useHand(PANS);
-  return cannot !== "map" ? (
-    <Says name="view-cannot" {...CANNOT_DRAW} />
-  ) : (
-    <>
-      <ShownMap stream={stream} at={hand.at} onSpot={() => {}} />
-      <Grip
-        hand={hand}
-        stream={stream}
-        label={`Map around ${bot.name}, north is up`}
-        isKeysOnTop
-        keys="The arrows move the map, + and − zoom, Home goes to the bot."
-      />
-      <p
-        data-name="map-instead"
-        className="pointer-events-none absolute bottom-2 left-2 z-10 rounded-md bg-stage-panel px-2 py-0.5 text-note"
-      >
-        This PC can't draw the view, so here's a map.
-      </p>
-    </>
-  );
-}
-
 /** The picture in 3D: through the bot's eyes, or from outside. */
 export function Shown({
   kind,
-  bot,
   stream,
   at,
   says = true,
 }: {
   kind: "eyes" | "outside";
-  bot: Bot;
   stream: Stream;
   at: RefObject<Camera>;
   /** Why there's none is said here; without it only that this PC can't. */
   says?: boolean;
 }) {
   return stream.isUndrawable && stream.refusal === null ? (
-    <Cannot bot={bot} stream={stream} />
+    <Says name="view-cannot" {...CANNOT_DRAW} />
   ) : (
     <Drawn kind={kind} stream={stream} at={at} says={says} />
   );

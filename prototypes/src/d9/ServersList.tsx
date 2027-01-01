@@ -2,7 +2,6 @@
 // the person's own and those shared with the fleet, then where their bots play. Nothing here is switched.
 import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { NOT_HERE, useAppWindow } from "../frame/window";
 import { capital, plural } from "../shared/format";
 import { ServerMark } from "../shared/icons";
 import { Moves } from "../shared/motion/Moves";
@@ -14,7 +13,7 @@ import { changedInOriginal, heldOn } from "../shared/world/servers";
 import { repliesAt } from "../shared/world/suggest";
 import type { Bot, Server } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import { newScreen, ownScreen, shippedScreen } from "./screens";
+import { linesScreen, newScreen, ownScreen, shippedScreen } from "./screens";
 import { VersionCheck } from "./VersionCheck";
 import {
   asksWords,
@@ -28,7 +27,6 @@ import {
 
 export function ServersList() {
   const { world } = useWorld();
-  const { note } = useAppWindow();
   const { openServer } = useShell();
   const admin = world.persona === "admin";
   const { shipped, own } = presetsOf(world);
@@ -41,17 +39,7 @@ export function ServersList() {
   return (
     <div data-name="servers">
       <Moves className="flex flex-col gap-3">
-        <ScreenHead title="Servers">
-          {admin ? (
-            <Button
-              variant="outline"
-              onClick={() => note(`Adding a server: ${NOT_HERE.toLowerCase()}`)}
-            >
-              <PlusIcon aria-hidden />
-              Add a server
-            </Button>
-          ) : null}
-        </ScreenHead>
+        <ScreenHead title="Servers" />
         <Panel name="shipped-presets" title="Presets that come with afkfleet">
           <p className="mb-2 text-muted-foreground">
             A preset knows a server: what to type there, and what the answers mean. It applies by
@@ -71,7 +59,7 @@ export function ServersList() {
               data-name="new-preset"
               variant="outline"
               size="sm"
-              onClick={() => openServer?.(newScreen())}
+              onClick={() => openServer(newScreen())}
             >
               <PlusIcon aria-hidden />
               New preset
@@ -206,7 +194,7 @@ function ShippedRow({ server }: { server: Server }) {
               : null
       }
       onOpen={() =>
-        openServer?.(
+        openServer(
           shippedScreen(
             server.id,
             first?.key ?? (shipped.asks.length === 0 && replies > 0 ? "paid" : undefined),
@@ -252,14 +240,14 @@ function OwnRow({ preset }: { preset: OwnPreset }) {
             ? `The ${server.name} preset has changed. Your copy hasn't.`
             : null
       }
-      onOpen={() => openServer?.(ownScreen(preset.id, replies > 0 ? "paid" : undefined))}
+      onOpen={() => openServer(ownScreen(preset.id, replies > 0 ? "paid" : undefined))}
     />
   );
 }
 
 function ServerRow({ server, admin }: { server: Server; admin: boolean }) {
   const { world } = useWorld();
-  const { note } = useAppWindow();
+  const { openServer } = useShell();
   const { id, name, motd, address } = server;
   const bots = world.bots.filter((bot) => bot.server === id);
   return (
@@ -287,10 +275,11 @@ function ServerRow({ server, admin }: { server: Server; admin: boolean }) {
         <Button
           variant="outline"
           size="sm"
-          aria-label={`Edit ${name}`}
-          onClick={() => note(`Editing a server: ${NOT_HERE.toLowerCase()}`)}
+          data-name="players-lines"
+          aria-label={`How a player's line looks on ${name}`}
+          onClick={() => openServer(linesScreen(id))}
         >
-          Edit
+          Players' lines
         </Button>
       ) : null}
     </li>

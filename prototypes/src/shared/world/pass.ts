@@ -322,7 +322,7 @@ function settle(world: World, bot: Bot, skips: boolean): World {
   switch (bot.state) {
     case "starting": {
       // StarCollector's agent is offline: it can't start, it can only wait.
-      const state = bot.agent === "agent-2" ? "waiting" : "online";
+      const state = bot.agent === "machine-2" ? "waiting" : "online";
       return withBot(world, bot.name, (one) => ({
         ...one,
         state,

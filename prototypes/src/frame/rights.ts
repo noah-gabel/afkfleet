@@ -1,8 +1,7 @@
 // Which right the signed-in person has on the bots others shared with them. It comes from the prototype's
 // bar; on a bot of their own a person may do everything, and so may an Admin on a Member's (D9-8).
 import { createContext, useContext } from "react";
-import type { Bot } from "../shared/world/types";
-import type { Right } from "./choices";
+import type { Bot, Right } from "../shared/world/types";
 
 export const RightContext = createContext<Right>("control");
 

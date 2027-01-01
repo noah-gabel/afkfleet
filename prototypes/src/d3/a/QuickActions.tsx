@@ -8,7 +8,7 @@ import { isHere, ONLY_ONLINE } from "../../shared/bot/state";
 import { LockedNote } from "../../shared/locked";
 import { Moves } from "../../shared/motion/Moves";
 import { useComing } from "../../shared/motion/useComing";
-import { NoPreset, PresetOff } from "../../shared/PresetOff";
+import { NoPreset } from "../../shared/NoPreset";
 import { useBrings, usePreset } from "../../shared/preset";
 import { Button, Panel } from "../../shared/ui";
 import type { Bot } from "../../shared/world/types";
@@ -38,19 +38,15 @@ export function QuickActions({ bot }: { bot: Bot }) {
 /** The same without a card around it, for D4's strip over the stage. */
 export function QuickButtons({ bot }: { bot: Bot }) {
   const { act } = useWorld();
-  const [setup, change] = useSetup(bot, "a");
+  const [setup, change] = useSetup(bot);
   const preset = usePreset()(bot);
   const brings = useBrings()(bot);
   const manages = useManages()(bot);
-  const presets = useActivity()?.presets;
+  const { presets } = useActivity();
   const [asking, setAsking] = useState(false);
   const buttons = useRef<HTMLDivElement>(null);
   if (preset !== "on") {
-    return preset === "none" ? (
-      <NoPreset bot={bot} what="They" />
-    ) : (
-      <PresetOff bot={bot} why="to sell and pay out" />
-    );
+    return <NoPreset bot={bot} what="They" />;
   }
   if (!isHere(bot)) {
     return <p className="text-muted-foreground">{ONLY_ONLINE}</p>;
@@ -108,7 +104,7 @@ export function QuickButtons({ bot }: { bot: Bot }) {
       {setup.payout.on ? null : (
         <div className="mt-2 empty:hidden">
           <TaskProblem bot={bot} task="payout" />
-          {presets === undefined ? null : <presets.Unsure bot={bot} />}
+          <presets.Unsure bot={bot} />
         </div>
       )}
       {asking ? (

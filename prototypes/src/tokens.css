@@ -837,12 +837,12 @@
 }
 
 /*
- * Prototype only: THE LOOKS (D2). The app window carries `data-look`, and so does the element around it,
- * which keeps the designed colours for the tuning panel. A look is its colours in both themes, its
- * designed times, its sizes, and what a card, a list, a column and a floating thing are made of.
- * Look 1 is the app of today: its colours are the two blocks above.
+ * Prototype only: THE LOOK, "Soft depth" (D2-1): cards on a ground with a short shadow and no line, sheets
+ * floating over them. The app window carries `data-look`, and so does the element around it, which keeps the
+ * designed colours for the tuning panel. What's on `:root` alone is the frame's around it: the two blocks above
+ * are the colours of the app of today.
  */
-[data-look="2"] {
+[data-look] {
   --background: #edf0f3;
   --foreground: #1e2124;
   --card: #fefeff;
@@ -902,67 +902,7 @@
   --segment-line: #ffffff00;
   --segment-on: #fefeff;
 }
-[data-look="3"] {
-  --background: #ffffff;
-  --foreground: #181a1d;
-  --card: #ffffff;
-  --card-foreground: #181a1d;
-  --popover: #ffffff;
-  --popover-foreground: #181a1d;
-  --primary: #1f56c3;
-  --primary-foreground: #ffffff;
-  --secondary: #eff1f4;
-  --secondary-foreground: #181a1d;
-  --muted: #f2f4f7;
-  --muted-foreground: #51585f;
-  --accent: #eff1f4;
-  --accent-foreground: #181a1d;
-  --destructive: #b42318;
-  --border: #e1e3e6;
-  --input: #81888f;
-  --ring: #1f56c3;
-  --success: #166c47;
-  --warning: #865000;
-  --info: #37599a;
-  --console-bg: #f6f8fb;
-  --console-fg: #181a1d;
-  --console-muted: #51585f;
-  --console-accent: #37599a;
-  --chart-1: #1f56c3;
-  --chart-2: #166c47;
-  --chart-3: #865000;
-  --chart-4: #51585f;
-  --chart-5: #b42318;
-  --sidebar: #f6f8fb;
-  --sidebar-foreground: #181a1d;
-  --sidebar-primary: #1f56c3;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #eff1f4;
-  --sidebar-accent-foreground: #181a1d;
-  --sidebar-border: #e1e3e6;
-  --sidebar-ring: #1f56c3;
-  --scrim: #ffffffb3;
-  --scrim-plain: #ffffffb3;
-  --field: #ffffff;
-  --slot: #f2f4f7;
-  --sheet: #ffffff;
-  --shade: #181a1d;
-  --control: #ffffff00;
-  --control-line: #c6c9cd;
-  --control-hover: #eff1f4;
-  --here: #e9ebee;
-  --chosen: #181a1d;
-  --count: #181a1d;
-  --count-foreground: #ffffff;
-  --fill: #dbdee2;
-  --badge: #ffffff00;
-  --badge-line: #ffffff00;
-  --segment: #eff1f4;
-  --segment-line: #ffffff00;
-  --segment-on: #ffffff;
-}
-
-/* What the tuning panel sets on the app window, as look 1 has it: the bar and the panel use these too. */
+/* What the tuning panel sets on the app window; the bar and the panel use these too. */
 :root {
   --time-knob: 240ms;
   --time-fade: 140ms;
@@ -982,8 +922,7 @@
   --dense-figure: 1;
 }
 
-/* Which colour a part takes, where a look doesn't say another. It's worked out on the element that has
-   the look, out of that look's own colours. */
+/* Which colour a part takes, worked out on the element that has the look, out of the look's own colours. */
 :root,
 [data-look] {
   --card-ground: var(--card);
@@ -997,15 +936,8 @@
   --word-ink: var(--foreground);
 }
 
-/*
- * The looks have the same corner, accent, tint and spring: the user's own (D2's second addendum). They
- * differ in their surfaces, depth, type and room, and in how a card's and a sheet's corners stand to a
- * control's (`--part-…`, times `--corner`).
- */
-
-/* Look 1, Graphite: flat, hairlines, dense and plain. */
-:root,
-[data-look="1"] {
+/* The frame's own surfaces: flat and plain. Corners are a part of a control's (`--part-…`, times `--corner`). */
+:root {
   --base-room: 1;
   --compact-room: 0.88;
   --compact-type: 1;
@@ -1061,8 +993,8 @@
   --state-pad: 0;
 }
 
-/* Look 2, Soft depth: cards on a ground with a short shadow and no line, sheets floating over them. */
-[data-look="2"] {
+/* The app's. */
+[data-look] {
   --base-room: 1.2;
   --compact-room: 0.84;
   --compact-type: 0.9334;
@@ -1115,67 +1047,7 @@
   --state-pad: 0.0625rem 0.5rem;
 }
 
-/* Look 3, Quiet: one ground, no cards; space, small headings and type say what belongs together. */
-[data-look="3"] {
-  --base-room: 1.1;
-  --compact-room: 0.88;
-  --compact-type: 0.9334;
-  --compact-figure: 0.82;
-
-  --part-mark: 0.375;
-  --part-small: 0.75;
-  --part-control: 1;
-  --part-card: 1;
-  --part-sheet: 1;
-  --part-pill: 1;
-  --part-column: 0;
-  --corner-state: 999px;
-
-  --card-ground: transparent;
-  --card-line: 0px;
-  --card-share: 0;
-  --card-steps: 0;
-  --gap-steps: 8;
-  --card-rule: 0px;
-  --rule-steps: 3;
-  --list-steps: -3;
-  --live-ground: var(--muted);
-  --choice-ground: transparent;
-  --choice-line: var(--control-line);
-  --float-edge: var(--border);
-  --sheet-inset: 0.5rem;
-  --column-line: 0px;
-  --column-inset: 0px;
-  --alert-ground: transparent;
-  --alert-pad: 0;
-  --nest-steps: -2.5;
-  --badge-pad: 0px;
-
-  --base-title: 1.5rem;
-  --base-hero: 2rem;
-  --base-section: 0.9375rem;
-  --base-figure: 1.75rem;
-  --base-value: 1rem;
-  --title-weight: 600;
-  --title-track: -0.03em;
-  --section-weight: 600;
-  --section-track: -0.005em;
-  --figure-font: var(--font-mono);
-  --figure-weight: 400;
-  --value-weight: 400;
-
-  /* A state: colour on its mark alone, the word in ink. Its colour comes into the word once tuned up. */
-  --word-share: clamp(0, var(--state) - 1, 1);
-  --ground-share: 0;
-  --state-on: transparent;
-  --state-font: var(--font-sans);
-  --state-weight: 500;
-  --state-track: 0em;
-  --state-case: none;
-  --state-pad: 0;
-}
-
-/* Compact, for the window or a part of it: each look says above what that means for it. */
+/* Compact, for the window or a part of it. */
 [data-density="roomy"] {
   --dense-room: 1;
   --dense-type: 1;
@@ -1211,17 +1083,12 @@
   --size-figure: calc(var(--base-figure) * var(--scale) * var(--dense-figure));
   --size-value: calc(var(--base-value) * var(--scale));
 }
-:root,
-[data-look="1"] {
+:root {
   --state-size: var(--size-mark);
 }
-[data-look="2"],
-[data-look="2"] [data-density] {
+[data-look],
+[data-look] [data-density] {
   --state-size: var(--size-xs);
-}
-[data-look="3"],
-[data-look="3"] [data-density] {
-  --state-size: var(--size-note);
 }
 :root,
 [data-look] {
@@ -1253,7 +1120,7 @@
   --column-lift: none;
   --segment-lift: none;
 }
-[data-look="2"] {
+[data-look] {
   --slot-line: transparent;
   --slot-sink: inset 0 1px 2px
     color-mix(in srgb, var(--shade) calc(var(--shadow) * 13%), transparent);
@@ -1264,15 +1131,8 @@
     0 2px 4px color-mix(in srgb, var(--shade) calc(var(--shadow) * 8%), transparent),
     0 10px 24px -8px color-mix(in srgb, var(--shade) calc(var(--shadow) * 24%), transparent);
 }
-[data-look="3"] {
-  --slot-line: transparent;
-  --slot-empty: 55%;
-  /* A card without a box still shows where it's pressed: a soft ground that reaches past its text. */
-  --live-lift: 0 0 0 calc(var(--spacing) * 3) var(--muted);
-}
-
-/* The looks' colours in the dark, and shadows a dark ground still shows. */
-.dark [data-look="2"] {
+/* The look's colours in the dark, and shadows a dark ground still shows. */
+.dark [data-look] {
   --background: #121517;
   --foreground: #eceef1;
   --card: #1d2023;
@@ -1332,65 +1192,6 @@
   --segment-line: #ffffff00;
   --segment-on: #3f454c;
 }
-.dark [data-look="3"] {
-  --background: #0f1114;
-  --foreground: #ebedf0;
-  --card: #0f1114;
-  --card-foreground: #ebedf0;
-  --popover: #1b1d20;
-  --popover-foreground: #ebedf0;
-  --primary: #9ebef8;
-  --primary-foreground: #0c214a;
-  --secondary: #222427;
-  --secondary-foreground: #ebedf0;
-  --muted: #1c1e21;
-  --muted-foreground: #a7aeb6;
-  --accent: #222427;
-  --accent-foreground: #ebedf0;
-  --destructive: #ff9488;
-  --border: #2b2d30;
-  --input: #6c737a;
-  --ring: #9ebef8;
-  --success: #66d0a0;
-  --warning: #eab365;
-  --info: #a0bdf2;
-  --console-bg: #15171a;
-  --console-fg: #ebedf0;
-  --console-muted: #a7aeb6;
-  --console-accent: #a0bdf2;
-  --chart-1: #9ebef8;
-  --chart-2: #66d0a0;
-  --chart-3: #eab365;
-  --chart-4: #a7aeb6;
-  --chart-5: #ff9488;
-  --sidebar: #15171a;
-  --sidebar-foreground: #ebedf0;
-  --sidebar-primary: #9ebef8;
-  --sidebar-primary-foreground: #0c214a;
-  --sidebar-accent: #222427;
-  --sidebar-accent-foreground: #ebedf0;
-  --sidebar-border: #2b2d30;
-  --sidebar-ring: #9ebef8;
-  --scrim: #0f1114b3;
-  --scrim-plain: #0f1114b3;
-  --field: #0f1114;
-  --slot: #1c1e21;
-  --sheet: #181a1d;
-  --shade: #000000;
-  --control: #ffffff00;
-  --control-line: #3f454b;
-  --control-hover: #242629;
-  --here: #26282b;
-  --chosen: #ebedf0;
-  --count: #ebedf0;
-  --count-foreground: #0f1114;
-  --fill: #383a3d;
-  --badge: #ffffff00;
-  --badge-line: #ffffff00;
-  --segment: #222427;
-  --segment-line: #ffffff00;
-  --segment-on: #383a3d;
-}
 .dark [data-look] {
   --card-lift:
     0 1px 2px
@@ -1407,7 +1208,7 @@
 
 /* In the dark the higher a thing lies the lighter it is, and a sheet lies over the cards: what stands on
    it is lighter still. In the cards' own colour it would melt into the sheet. */
-.dark [data-look="2"] .surface-sheet {
+.dark [data-look] .surface-sheet {
   --card: color-mix(in oklab, var(--sheet) 92%, var(--foreground));
   --card-ground: var(--card);
   --choice-ground: var(--card);
@@ -1417,34 +1218,8 @@
   --border: color-mix(in oklab, var(--sheet) 84%, var(--foreground));
 }
 /* On that lighter ground a field's line needs a little more to reach 3:1. */
-.dark [data-look="2"] .surface-sheet .border-input {
+.dark [data-look] .surface-sheet .border-input {
   border-color: color-mix(in oklab, var(--input) 90%, var(--foreground));
-}
-
-/*
- * Prototype only: the alternatives to the user's own version that are nothing but another look for a part
- * (frame/alternatives.ts lists them all). On the app window, over every look.
- */
-[data-slot="app-window"][data-alt~="labels"] {
-  --badge: transparent;
-  --badge-line: transparent;
-  --badge-pad: 0px;
-  --ground-share: 0;
-  --state-on: transparent;
-  --state-pad: 0;
-}
-[data-alt~="labels"] .badge-box {
-  border-color: transparent;
-}
-[data-alt~="tight"][data-density="compact"] [data-name="overview"] {
-  --gap-steps: 2;
-  --card-steps: 2.5;
-  --part-steps: 1.5;
-}
-/* The button that puts a problem right stands under its text, never beside it: beside it, the text took
-   four lines instead of two. */
-[data-alt~="tight"][data-density="compact"] [data-name="overview"] [data-name="problem"] > p {
-  flex-basis: calc(100% - 3rem);
 }
 
 /* Until the bundled script sets `.light` or `.dark`: nothing but the page's canvas shows yet. */
@@ -1576,12 +1351,9 @@
   );
   --sidebar-ring: oklch(from var(--designed-sidebar-ring) l c var(--tune-hue));
 }
-[data-slot="app-window"][data-hue="tuned"]:not([data-look="3"]) {
+[data-slot="app-window"][data-hue="tuned"] {
   --count: var(--primary);
   --count-foreground: var(--primary-foreground);
-}
-[data-slot="app-window"][data-hue="tuned"][data-look="1"] {
-  --chosen: var(--primary);
 }
 /* A state's colour, quieter: some of the ink in it. Stronger adds to its ground or its word instead. */
 [data-slot="app-window"][data-states="quieter"] {

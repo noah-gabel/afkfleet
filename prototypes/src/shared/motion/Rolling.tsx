@@ -44,7 +44,7 @@ export function Rolling({
         element.textContent = now;
       }
     };
-    if (manner.id !== "3" && !manner.reduced) {
+    if (!manner.reduced) {
       // It never shows more than there is, also when it's turned around with some speed. From where it's
       // seen: a second change in the same direction finds it still on its way to the first.
       const from = isCounting ? seen(way.current, "number").value : before.value;

@@ -3,7 +3,6 @@
 // game's hearts and food, laid as the game lays them. Each of the ten is two halves over an empty one,
 // and every half comes and goes by itself, one after the other.
 import { useLayoutEffect, useRef } from "react";
-import { usePageSwitches } from "../../frame/page";
 import { arrive, leaveBehind } from "../motion/acts";
 import { drive } from "../motion/engine";
 import { mannerOf } from "../motion/styles";
@@ -98,13 +97,7 @@ function Half({
     if (pip.parentElement?.dataset.shown !== undefined) {
       arrive(element, { key: part, what: "pip", wait: wait.current(at) });
     }
-    return () =>
-      leaveBehind(element, {
-        key: part,
-        what: "pip",
-        wait: wait.current(at),
-        way: { x: 0, y: 9 },
-      });
+    return () => leaveBehind(element, { key: part, what: "pip", wait: wait.current(at) });
   }, [part, at]);
   return (
     <span ref={half} className={cx("absolute inset-0", hidden && "invisible")}>
@@ -134,7 +127,7 @@ function Pips({ kind, value, faded }: { kind: Kind; value: number; faded: boolea
     element.dataset.shown = "";
     const { from } = change.current;
     const manner = mannerOf(element);
-    if (from - value > 1 && manner.id === "2" && !manner.reduced) {
+    if (from - value > 1 && !manner.reduced) {
       // A hit gives the whole row a small push, and it comes to rest.
       drive(element, { y: { spring: manner.spring("room"), push: 0.12 / manner.beat(1) } });
     }
@@ -243,8 +236,7 @@ export function Vitals({
   nameless?: boolean;
 }) {
   const { world } = useWorld();
-  const keeps = usePageSwitches()?.stopped === "last";
-  const { health, hunger, most, isOld } = bodyOf(world, bot, keeps);
+  const { health, hunger, most, isOld } = bodyOf(world, bot, false);
   const faded = !isOnline(bot) || isOld;
   return (
     <div data-name="vitals" className="flex flex-col gap-1">

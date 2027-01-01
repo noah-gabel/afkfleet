@@ -1,9 +1,8 @@
 // The one thing that's wrong with a bot, in plain words, with the way to fix it where there is one.
 import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
-import { useAlternative } from "../../frame/alternatives";
 import { useActivity } from "../activity";
-import { SignInAgain } from "../screens/LinkAccount";
+import { SignInAgain } from "../screens/SignInAgain";
 import { useShell } from "../shell";
 import { Button } from "../ui";
 import { serverFor } from "../world/known";
@@ -130,14 +129,13 @@ export function Problem({
 }) {
   const { world } = useWorld();
   const { openPlace } = useShell();
-  const Fix = useActivity()?.presets?.Fix;
+  const { Fix } = useActivity().presets;
   const [signingIn, setSigningIn] = useState(false);
   // On its page a job's problem stands on the job itself.
   const open = boxed ? accountProblem(bot, world) : openProblem(bot, world);
   const text = open ?? problemOf(bot, world);
   const signIn = needsSignIn(bot, world);
   const urgent = open !== null;
-  const fix = useAlternative("fix") && urgent && !boxed ? "default" : "outline";
   if (text === null) {
     return null;
   }
@@ -158,19 +156,17 @@ export function Problem({
       {signIn ? (
         <Button
           data-name="sign-in-button"
-          variant={fix}
+          variant="outline"
           size="sm"
           onClick={() => setSigningIn(true)}
         >
           Sign in again
         </Button>
       ) : null}
-      {urgent && !signIn && bot.turns?.held != null && Fix !== undefined ? (
-        <Fix bot={bot} variant={fix} />
-      ) : null}
+      {urgent && !signIn && bot.turns?.held != null ? <Fix bot={bot} variant="outline" /> : null}
       {bot.state === "waiting" && world.persona === "admin" ? (
-        <Button variant={fix} size="sm" onClick={() => openPlace("admin", "agents")}>
-          See the agents
+        <Button variant="outline" size="sm" onClick={() => openPlace("admin", "machines")}>
+          See the machines
         </Button>
       ) : null}
       {signingIn ? <SignInAgain account={bot.name} onClose={() => setSigningIn(false)} /> : null}

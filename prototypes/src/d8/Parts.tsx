@@ -13,10 +13,9 @@ import { type ComponentProps, useLayoutEffect, useRef, useState } from "react";
 import { jobInfo } from "../d3/a/declared";
 import { Field, INPUT } from "../d3/shared/fields";
 import { wrongAddress } from "../d6/AddBot";
-import { SETUP } from "../d6/D6App";
-import { VIEW_ACTIVITY } from "../d7/D7App";
+import { SETUP } from "../d6/parts";
 import { RulesNote } from "../d9/Account";
-import type { Activity, BedrockParts } from "../shared/activity";
+import type { BedrockParts } from "../shared/activity";
 import { ServerMark } from "../shared/icons";
 import { useComing } from "../shared/motion/useComing";
 import { Sheet } from "../shared/Sheet";
@@ -40,7 +39,7 @@ import { type Line, placeOf, triedWords, type Verdict, worksFor } from "./works"
 const D6_ADD = SETUP.AddBot;
 
 /** The two cards: the edition is chosen when the account is linked (D8-2), before Microsoft's code. */
-function AddBot(props: ComponentProps<typeof D6_ADD>) {
+export function AddBot(props: ComponentProps<typeof D6_ADD>) {
   const { world, act } = useWorld();
   const isMember = world.setup?.role === "Member";
   const isEarly = world.bedrock?.isEarly === true;
@@ -417,7 +416,7 @@ function ServerSaid({ bot, words }: { bot: Bot; words: string }) {
 }
 
 /** Under the page's head: why a Bedrock bot stands still, and the question before its other edition starts. */
-function Notices({ bot }: { bot: Bot }) {
+export function Notices({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
   const coming = useComing<HTMLDivElement>();
   const { bedrock } = world;
@@ -519,11 +518,8 @@ function Notices({ bot }: { bot: Bot }) {
   );
 }
 
-const shared = VIEW_ACTIVITY.setup;
-const presets = VIEW_ACTIVITY.presets;
-
 /** D8-4: whether the menu keeps its items, at the sell job and nowhere else. */
-function Keeps({ bot }: { bot: Bot }) {
+export function Keeps({ bot }: { bot: Bot }) {
   const { world } = useWorld();
   if (bot.edition !== "bedrock" || jobOfBot(bot) !== "sell") {
     return null;
@@ -537,49 +533,13 @@ function Keeps({ bot }: { bot: Bot }) {
   );
 }
 
-/** What D8 has in the places of D7's and D6's parts. */
-export const BEDROCK_ACTIVITY: Partial<Activity> = {
-  bedrock: {
-    AtCode,
-    Signed,
-    Server,
-    Works,
-    unfit,
-    alsoHas: (bot) =>
-      bot.edition === "bedrock" && knownAt(bot.address) !== undefined ? [SIGN_JOB] : [],
-    Edition: EditionOf,
-  },
-  ...(shared === undefined
-    ? {}
-    : {
-        setup: {
-          ...shared,
-          AddBot,
-          Game: ({ bot }) => (
-            <>
-              <shared.Game bot={bot} />
-              <Notices bot={bot} />
-            </>
-          ),
-          CardPlay: ({ bot }) => (
-            <>
-              <shared.CardPlay bot={bot} />
-              <Notices bot={bot} />
-            </>
-          ),
-        },
-      }),
-  ...(presets === undefined
-    ? {}
-    : {
-        presets: {
-          ...presets,
-          Held: ({ bot }) => (
-            <>
-              <presets.Held bot={bot} />
-              <Keeps bot={bot} />
-            </>
-          ),
-        },
-      }),
+export const BEDROCK: BedrockParts = {
+  AtCode,
+  Signed,
+  Server,
+  Works,
+  unfit,
+  alsoHas: (bot) =>
+    bot.edition === "bedrock" && knownAt(bot.address) !== undefined ? [SIGN_JOB] : [],
+  Edition: EditionOf,
 };

@@ -77,7 +77,7 @@ export function Popover({
       name: "blank-window",
       around: box,
       panel: box,
-      inner: null,
+      isSheet: false,
       shade: null,
       source: button.current,
     });

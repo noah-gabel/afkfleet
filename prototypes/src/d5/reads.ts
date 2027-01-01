@@ -1,7 +1,6 @@
 // The chat of a bot as the app reads it: the lines it has loaded, in their order, with what the rules make of
 // each. Every screen and every count goes by these same lines, and no option reads the chat in another way.
 import { useMemo, useState } from "react";
-import { useChatSwitches } from "../frame/chat";
 import { count } from "../shared/format";
 import { type Read, type RoomLine, type RuleSet, readAll } from "../shared/world/chatRules";
 import { loadedOf, type Mine, mineOf, PAGE, setOf } from "../shared/world/room";
@@ -9,8 +8,8 @@ import type { Bot, Edition, ServerId, World } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 
 const NONE: readonly RoomLine[] = [];
-/** From how busy a server on a line comes, by the switch. */
-const UP_TO = { calm: 1, busy: 2, very: 3 } as const;
+/** The made-up server could say more, or less: a line has the least it has to be this busy for. */
+const BUSY = 2;
 
 /** What was made of each line already: the same line stays the same thing, and isn't drawn again. */
 const known = new WeakMap<RuleSet, Map<string, WeakMap<RoomLine, Read>>>();
@@ -30,11 +29,10 @@ function read(
 /** Every line that came for `bot`, whether the app has loaded it or not, the oldest first. */
 function useCame(bot: Bot): { lines: readonly RoomLine[]; reads: readonly Read[] } {
   const { world } = useWorld();
-  const { busy } = useChatSwitches();
   const room = world.chat?.rooms[bot.name] ?? NONE;
   const set = setOf(world, bot.server);
   const { name, edition } = bot;
-  const lines = useMemo(() => room.filter(({ level = 1 }) => level <= UP_TO[busy]), [room, busy]);
+  const lines = useMemo(() => room.filter(({ level = 1 }) => level <= BUSY), [room]);
   const reads = useMemo(
     () => read(lines, { set, edition, bot: name }),
     [lines, set, edition, name],
@@ -42,22 +40,21 @@ function useCame(bot: Bot): { lines: readonly RoomLine[]; reads: readonly Read[]
   return { lines, reads };
 }
 
-/** Of `lines`, those the app has: all, where the prototype pretends that; else the pages it loaded. */
+/** Of `lines`, those the app has: the pages it loaded. */
 function useLoaded<T extends { id: number }>(bot: Bot, lines: readonly T[]): readonly T[] {
   const { world } = useWorld();
-  const { has } = useChatSwitches();
   const { chat } = world;
   return useMemo(
-    () => (has === "hour" || chat === null ? lines : loadedOf(chat, bot.name, lines)),
-    [has, chat, bot.name, lines],
+    () => (chat === null ? lines : loadedOf(chat, bot.name, lines)),
+    [chat, bot.name, lines],
   );
 }
 
+/** Every line kept of `bot`'s chat, as the game sent it and as the app reads it. */
+export const useStored = useCame;
+
 /** The lines the app has for `bot`, the oldest first. */
 export const useReads = (bot: Bot): readonly Read[] => useLoaded(bot, useCame(bot).reads);
-
-/** The same lines as the game sent them, for what a rule that isn't kept yet would make of them. */
-export const useRawLines = (bot: Bot): readonly RoomLine[] => useLoaded(bot, useCame(bot).lines);
 
 /** How many lines "Look further back" goes through at a time. */
 const FURTHER = 2_000;
@@ -133,7 +130,7 @@ export function useFurther(bot: Bot, filter: string, isUnder: (read: Read) => bo
 export const ofShown = (many: number, reads: readonly Read[]): string =>
   `${count(many)} of the ${count(reads.length)} lines shown`;
 
-/** The bot through which `server`'s lines are read where its rules are made. */
+/** The bot through which `server`'s lines are read where an admin says how a player's line looks. */
 export const readerOf = ({ bots, open }: World, server: ServerId): Bot | undefined =>
   bots.find((bot) => bot.name === open && bot.server === server) ??
   bots.find((bot) => bot.server === server && bot.state === "online");
@@ -157,9 +154,8 @@ export function usePaused(reads: readonly Read[]) {
 /** What the person set for themself, and how to change it. */
 export function useMine(): [Mine, (change: Partial<Mine>) => void] {
   const { world, act } = useWorld();
-  const { keep } = useChatSwitches();
   return [
-    mineOf(world, keep === "on"),
-    (change) => act({ type: "chat", step: { do: "mine", isKept: keep === "on", change } }),
+    mineOf(world, true),
+    (change) => act({ type: "chat", step: { do: "mine", isKept: true, change } }),
   ];
 }

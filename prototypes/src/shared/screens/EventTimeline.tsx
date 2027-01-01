@@ -17,7 +17,6 @@ import {
   WalletIcon,
   WorkflowIcon,
 } from "lucide-react";
-import { useActivity } from "../activity";
 import { useEventWords } from "../bot/wording";
 import { plural } from "../format";
 import { Moves } from "../motion/Moves";
@@ -30,7 +29,7 @@ import { useWorld } from "../world/world";
 
 const KINDS: Record<EventKind, { name: string; icon: LucideIcon }> = {
   bot: { name: "Bots", icon: BotIcon },
-  job: { name: "Jobs", icon: WorkflowIcon },
+  job: { name: "What bots do", icon: WorkflowIcon },
   sale: { name: "Sales", icon: CoinsIcon },
   payout: { name: "Payouts", icon: WalletIcon },
   connection: { name: "Connections", icon: PlugZapIcon },
@@ -39,7 +38,7 @@ const KINDS: Record<EventKind, { name: string; icon: LucideIcon }> = {
   people: { name: "People", icon: UsersRoundIcon },
   server: { name: "Servers", icon: ServerIcon },
   preset: { name: "Presets", icon: PackageIcon },
-  agent: { name: "Agents", icon: CpuIcon },
+  agent: { name: "Machines", icon: CpuIcon },
   script: { name: "Scripts", icon: CodeXmlIcon },
   "sign-in": { name: "Sign-ins", icon: LogInIcon },
 };
@@ -118,12 +117,11 @@ const ANY = "";
 
 /** The events `isShown` lets through, with filters for the person, the bot and the kind. */
 export function FilteredEvents({ isShown }: { isShown: (event: FleetEvent) => boolean }) {
-  const updates = useUpdates(null, isShown);
+  const updates = useUpdates(isShown);
   const { events } = updates;
   const [who, setWho] = useKept("who", ANY);
   const [bot, setBot] = useKept("bot", ANY);
   const [kind, setKind] = useKept("kind", ANY);
-  const inD1 = useActivity() === null;
   const people = [...new Set(events.flatMap((event) => event.who ?? []))].toSorted();
   const bots = [...new Set(events.flatMap((event) => event.bot ?? []))].toSorted();
   const kinds = [...new Set(events.map((event) => event.kind))].toSorted((one, other) =>
@@ -160,7 +158,7 @@ export function FilteredEvents({ isShown }: { isShown: (event: FleetEvent) => bo
           <option value={ANY}>Everything</option>
           {kinds.map((one) => (
             <option key={one} value={one}>
-              {one === "job" && !inD1 ? "What bots do" : KINDS[one].name}
+              {KINDS[one].name}
             </option>
           ))}
         </Select>

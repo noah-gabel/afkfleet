@@ -2,7 +2,7 @@
 // A slot is a `data-cell` with its number and keeps standing; what lies in it is a `data-stack`.
 import { type RefCallback, type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 import type { Item } from "../world/types";
-import { arrive, capped, leaveBehind, light, type Way } from "./acts";
+import { arrive, leaveBehind, light, type Way } from "./acts";
 import { drive, handOver, holdAt, isMoving, settle } from "./engine";
 import { mannerOf } from "./styles";
 
@@ -39,7 +39,6 @@ export function useStackLeaving(name: string): RefCallback<HTMLElement> {
           into: cell,
           key: name,
           what: "item",
-          way: { x: 0, y: -16 },
           wait: Math.min(4, going) * ONE_BY_ONE,
         });
         going += 1;
@@ -81,7 +80,7 @@ function change(
 ) {
   const manner = mannerOf(stack);
   const byHand = old?.dataset[HELD] !== undefined;
-  if (!byHand && (manner.reduced || manner.id === "3")) {
+  if (!byHand && manner.reduced) {
     // It fades out there, as anything that leaves does, and in here.
     arrive(stack, { into: cell, key: stack.dataset.stack ?? "", what: "item", solid });
     light(cell);
@@ -92,7 +91,7 @@ function change(
     const wasMoving = isMoving(old);
     handOver(old, stack, way.x, way.y);
     const down = above(stack);
-    if (manner.id === "2" && !byHand && !wasMoving) {
+    if (!byHand && !wasMoving) {
       // Picked up a little, carried over, and set down.
       const lift = { spring: manner.spring("go", 1.15), push: 0.0045 / manner.beat(1) };
       drive(stack, { scaleX: lift, scaleY: lift });
@@ -156,22 +155,10 @@ export function useStacks(
         );
         continue;
       }
-      // Picked up: it comes from the bot, if its picture is in sight.
-      const bot = grid.current
-        ?.closest("[data-stage], [data-name='bot-page']")
-        ?.querySelector("[data-name='bot-head']")
-        ?.getBoundingClientRect();
-      const inStage = grid.current?.closest("[data-stage]") != null;
-      const way =
-        bot === undefined
-          ? { x: 0, y: -40 }
-          : capped(between(bot, cell.getBoundingClientRect()), inStage ? 400 : 90);
+      // Picked up.
       const down = above(stack);
-      arrive(stack, { into: cell, key: item.name, what: "item", way, solid });
+      arrive(stack, { into: cell, key: item.name, what: "item", solid });
       setTimeout(down, 1_000);
-      if (mannerOf(stack).id === "3") {
-        light(cell);
-      }
     }
   }, [grid, slots, solid]);
   useDrag(grid, onMove);
@@ -232,7 +219,7 @@ function useDrag(
         above(stack);
         element.setPointerCapture(event.pointerId);
         const manner = mannerOf(stack);
-        if (manner.id === "2" && !manner.reduced) {
+        if (!manner.reduced) {
           const lift = { to: 1.12, spring: manner.spring("go", 0.6) };
           drive(stack, { scaleX: lift, scaleY: lift });
         }

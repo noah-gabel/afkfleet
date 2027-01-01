@@ -1,12 +1,8 @@
-// Lines that can be pressed, in options B and D: all of them are one stop of the Tab key, and the arrow keys go
+// Lines that can be pressed: all of them are one stop of the Tab key, and the arrow keys go
 // from one to the next. Where only some lines are shown, each has the way to what stood around it.
 import { ListTreeIcon } from "lucide-react";
-import { type KeyboardEvent, memo, type ReactNode, useCallback, useState } from "react";
+import { type KeyboardEvent, useCallback, useState } from "react";
 import { useIsCompact, useTip } from "../frame/window";
-import { cx } from "../shared/ui";
-import type { Read } from "../shared/world/chatRules";
-import { LineParts, lineBox, lineData } from "./Line";
-import { type Allowed, inColour, lookOf } from "./looks";
 
 /** Which row the keys are at, by its number; until then, and once they left, it's the newest of `rows`. */
 export function useRowKeys(rows: readonly number[]) {
@@ -51,71 +47,6 @@ export function useRowKeys(rows: readonly number[]) {
   }, []);
   return { stop, setAt, onKeyDown };
 }
-
-/** A line that can be pressed, and under a filter the way to what's around it. */
-export const PressedRow = memo(function PressedRow({
-  read,
-  bot,
-  palette,
-  highlight,
-  isStop,
-  at = read.id,
-  holds = 1,
-  onPress,
-  onReach,
-  onAround,
-  children,
-}: {
-  read: Read;
-  bot: string;
-  /** The line in whose place it stands, and how many it stands for: an announcement that was said again. */
-  at?: number;
-  holds?: number;
-  isStop: boolean;
-  onPress: (read: Read) => void;
-  /** Its number once it has the focus, so it's the stop as long as it has it; null once the focus is gone. */
-  onReach: (id: number | null) => void;
-  onAround: ((id: number) => void) | null;
-  /** What stands behind the line, in the button. */
-  children?: ReactNode;
-} & Allowed) {
-  const look = lookOf(read, { palette, highlight });
-  return (
-    <li
-      {...lineData(read)}
-      data-row={at}
-      data-holds={holds}
-      onFocus={() => onReach(at)}
-      onBlur={({ currentTarget, relatedTarget }) => {
-        // Off the lines altogether, the newest one is the stop again.
-        if (
-          !(relatedTarget instanceof Node && currentTarget.parentElement?.contains(relatedTarget))
-        ) {
-          onReach(null);
-        }
-      }}
-      style={inColour(look.colour)}
-      className="flex items-start gap-1"
-    >
-      <button
-        type="button"
-        data-name="line"
-        tabIndex={isStop ? 0 : -1}
-        onClick={() => onPress(read)}
-        className={cx(
-          lineBox(look),
-          "min-w-0 flex-1 text-left -outline-offset-2 hover:underline hover:decoration-dotted hover:underline-offset-4",
-        )}
-      >
-        <LineParts read={read} look={look} bot={bot}>
-          {children}
-        </LineParts>
-        <span className="sr-only">. What are lines like this?</span>
-      </button>
-      {onAround === null ? null : <Around id={read.id} isStop={isStop} onAround={onAround} />}
-    </li>
-  );
-});
 
 /** From a line under a filter to where it stands among all of them. */
 export function Around({

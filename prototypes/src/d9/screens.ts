@@ -10,7 +10,9 @@ export type Screen =
   | { at: "own"; id: string; focus: DetailKey | null }
   | { at: "new"; server: ServerId | null }
   | { at: "copy"; server: ServerId }
-  | { at: "edit"; id: string; focus: DetailKey | null };
+  | { at: "edit"; id: string; focus: DetailKey | null }
+  /** "How a player's line looks" on a server (D5-7). */
+  | { at: "lines"; server: ServerId };
 
 const SERVER_IDS: readonly ServerId[] = ["hugo", "example", "creative"];
 
@@ -23,6 +25,7 @@ export const ownScreen = (id: string, focus?: DetailKey): string => named("own",
 /** The list itself has no name of its own. */
 export const LIST = "";
 export const newScreen = (server?: ServerId): string => named("new", server);
+export const linesScreen = (server: ServerId): string => named("lines", server);
 export const copyScreen = (server: ServerId): string => named("copy", server);
 export const editScreen = (id: string, focus?: DetailKey): string => named("edit", id, focus);
 
@@ -36,6 +39,8 @@ export function readScreen(name: string | null): Screen {
       return server === undefined ? { at: "list" } : { at: "shipped", server, focus };
     case "copy":
       return server === undefined ? { at: "list" } : { at: "copy", server };
+    case "lines":
+      return server === undefined ? { at: "list" } : { at: "lines", server };
     case "new":
       return { at: "new", server: server ?? null };
     case "own":

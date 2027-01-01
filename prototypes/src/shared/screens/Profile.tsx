@@ -48,7 +48,7 @@ export function Profile() {
   const { world } = useWorld();
   const { theme, setTheme, blur, setBlur } = useTheme();
   const { note } = useAppWindow();
-  const parts = useActivity()?.setup;
+  const parts = useActivity().setup;
   const [makes, setMakes] = useState(false);
   const { setup } = world;
   const sessions = setup?.sessions ?? 2;
@@ -89,7 +89,7 @@ export function Profile() {
                 : "On, with 10 recovery codes left"
           }
         >
-          {parts !== undefined && setup?.codes === "unsaved" ? (
+          {setup?.codes === "unsaved" ? (
             <Button data-name="profile-new-codes" size="sm" onClick={() => setMakes(true)}>
               Make new codes
             </Button>
@@ -119,8 +119,8 @@ export function Profile() {
           </Button>
         </Setting>
       </Rows>
-      {parts === undefined ? null : <parts.ThisPc />}
-      {parts !== undefined && makes ? <parts.NewCodes onClose={() => setMakes(false)} /> : null}
+      <parts.ThisPc />
+      {makes ? <parts.NewCodes onClose={() => setMakes(false)} /> : null}
     </div>
   );
 }

@@ -1,15 +1,13 @@
-// The values on a bot's card on the overview: which of the nine, the tuning panel says. All of them are
-// written as the balance always was, and wrap where the card is narrow.
-import { VALUE_NAMES } from "../frame/page";
+// What a bot's card on the overview shows of the server's sidebar: its balance (D4-4).
+import { ON_A_CARD } from "../frame/page";
 import { Badge } from "../shared/ui";
 import { serverNameOf } from "../shared/world/jobs";
 import type { Bot } from "../shared/world/types";
-import { useReadable, useReadings, useSwitches, useTold } from "./told";
-import { Said } from "./Values";
+import { useReadable, useReadings, useTold } from "./told";
+import { Said, VALUE_NAMES } from "./Values";
 
 export function CardValues({ bot }: { bot: Bot }) {
-  const { cards } = useSwitches();
-  const ids = useReadable(bot, cards);
+  const ids = useReadable(bot, ON_A_CARD);
   const readings = useReadings(bot, ids ?? []);
   const { isHidden } = useTold(bot);
   if (ids === null) {

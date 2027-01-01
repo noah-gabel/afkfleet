@@ -7,7 +7,7 @@ import { useAppWindow } from "../../frame/window";
 import { useActivity } from "../../shared/activity";
 import { isHere } from "../../shared/bot/state";
 import { capital, listed } from "../../shared/format";
-import { NoPreset, PresetOff } from "../../shared/PresetOff";
+import { NoPreset } from "../../shared/NoPreset";
 import { useBrings, usePreset } from "../../shared/preset";
 import { Sheet } from "../../shared/Sheet";
 import { StepHead } from "../../shared/StepHead";
@@ -82,15 +82,14 @@ export function SetUpJob({
   first?: FirstJob;
   onClose: () => void;
 }) {
-  const [setup, change] = useSetup(bot, "a");
+  const [setup, change] = useSetup(bot);
   const { note } = useAppWindow();
   const preset = usePreset()(bot);
   const brings = useBrings()(bot);
-  const activity = useActivity();
-  const presets = activity?.presets;
+  const { presets, bedrock } = useActivity();
   // D8: what a Bedrock bot can't do is said where the job is chosen.
-  const unfit = activity?.bedrock?.unfit;
-  const alsoHas = activity?.bedrock?.alsoHas(bot) ?? [];
+  const { unfit } = bedrock;
+  const alsoHas = bedrock.alsoHas(bot);
   const manages = useManages()(bot);
   // A new bot has never had a job, whatever its setup begins with.
   const [draft, setDraft] = useState<JobSetup>(() =>
@@ -241,7 +240,6 @@ export function SetUpJob({
             </li>
           ))}
         </ul>
-        {preset === "off" ? <PresetOff bot={bot} why="to sell and to auction" /> : null}
         {preset === "none" ? <NoPreset bot={bot} what="Sell and Auction" /> : null}
         {missed.length === 0 ? null : (
           <p data-name="not-known" className="text-muted-foreground">
@@ -249,7 +247,7 @@ export function SetUpJob({
             knows.
           </p>
         )}
-        {presets === undefined || preset !== "on" ? null : <presets.Types bot={bot} kind={null} />}
+        {preset === "on" ? <presets.Types bot={bot} kind={null} /> : null}
       </Sheet>
     );
   }
@@ -261,10 +259,7 @@ export function SetUpJob({
   const start =
     first !== undefined ? "Next" : on && !(edit && job === setup.job) ? "Start" : "Save";
   // D9: what the job types on the account, and the note on the server's rules, where it's set.
-  const types =
-    presets !== undefined && (job === "sell" || job === "auction") ? (
-      <presets.Types bot={bot} kind={job} />
-    ) : null;
+  const types = job === "sell" || job === "auction" ? <presets.Types bot={bot} kind={job} /> : null;
 
   if (at.view === "saved") {
     const beside = besideWords({ ...draft, job }, manages);

@@ -284,9 +284,7 @@ export function RecoveryCodes({
         className="mt-auto w-full"
         onClick={onDone}
       >
-        <Become as={saved ? "saved" : "first"} back={!saved}>
-          {saved ? next : "Save them first"}
-        </Become>
+        <Become as={saved ? "saved" : "first"}>{saved ? next : "Save them first"}</Become>
       </Button>
     </>
   );

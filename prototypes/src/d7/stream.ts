@@ -1,11 +1,11 @@
-// The live view's stream, as every option has it: whether it's asked for at all, why it isn't there and what
+// The live view's stream: whether it's asked for at all, why it isn't there and what
 // helps, and what time it shows. It begins when its room is opened and ends when that's left (D4-8), and below
 // Manage nobody asks for it (D4-10). A view nobody touches asks whether somebody's there, and ends: a machine
 // can send only a few.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { whoGives } from "../d4/told";
+import { usePc } from "../frame/pc";
 import { useManages } from "../frame/rights";
-import { useViewSwitches } from "../frame/view";
 import { useAppWindow } from "../frame/window";
 import { isOnline } from "../shared/bot/state";
 import { useTextures } from "../shared/pictures/Pixels";
@@ -59,7 +59,7 @@ export interface Stream {
   asks: (() => void) | null;
   /** This PC draws slowly: less far and fewer pictures. */
   isSlow: boolean;
-  /** This PC can't draw it at all, as the tuning panel says. */
+  /** This PC can't draw it at all. */
   isUndrawable: boolean;
   /** How often this PC has lost the drawing, and whether it can't be drawn again the last time. */
   lost: { times: number; isForGood: boolean };
@@ -88,13 +88,14 @@ const SILENT_AFTER = 10;
 /** Somebody's touch is told to the world at most this often, in milliseconds. */
 const TELLS = 4_000;
 const RATE = { well: 30, slowly: 8 };
+/** Chunks each way from the bot (D7-3). */
+const REACH = 2;
 
 function useRefusal(bot: Bot): Refusal | null {
   const { world } = useWorld();
   const manages = useManages()(bot);
-  const { full, watch } = useViewSwitches();
   const { view } = world;
-  if (isNotYet(bot, view)) {
+  if (isNotYet(bot)) {
     // Before the right: "Manage" wouldn't help.
     return "not-yet";
   }
@@ -111,9 +112,7 @@ function useRefusal(bot: Bot): Refusal | null {
     if (bot.playedBy === undefined) {
       return "mine";
     }
-    if (watch === "no") {
-      return "theirs";
-    }
+    return "theirs";
   }
   if (view.isOld) {
     return "old";
@@ -127,12 +126,10 @@ function useRefusal(bot: Bot): Refusal | null {
   if (view.isStopped) {
     return "stopped";
   }
-  return view.fullUntil !== null && (full === "again" || world.life.now < view.fullUntil)
-    ? "full"
-    : null;
+  return view.fullUntil !== null ? "full" : null;
 }
 
-function wordsOf(refusal: Refusal, bot: Bot, starts: boolean): Words {
+function wordsOf(refusal: Refusal, bot: Bot): Words {
   const { name, playedBy: by = "Somebody" } = bot;
   switch (refusal) {
     case "not-yet":
@@ -179,7 +176,7 @@ function wordsOf(refusal: Refusal, bot: Bot, starts: boolean): Words {
     case "full":
       return {
         says: `${name}'s machine can't send another live view right now.`,
-        helps: starts ? "You're next: the view starts by itself." : MACHINE(name),
+        helps: MACHINE(name),
       };
   }
 }
@@ -215,13 +212,12 @@ function useTouched(isOn: boolean) {
 export function useStream(bot: Bot): Stream {
   const { world, act } = useWorld();
   const { note } = useAppWindow();
-  const { pc, pictures, reach, full, hidden, background } = useViewSwitches();
+  const { draws } = usePc();
   const textures = useTextures();
   const { view, life } = world;
   const refusal = useRefusal(bot);
-  const starts = full === "line";
-  // It's asked for again after every pause, whatever ended it; with the switch, the background is none.
-  const backAt = background === "pauses" ? (view?.backAt ?? null) : null;
+  // It's asked for again after every pause, whatever ended it.
+  const backAt = view?.backAt ?? null;
   const key = `${bot.name} ${refusal === null} ${backAt ?? ""}`;
   const [begun, setBegun] = useState({ key, at: life.now, isBack: false });
   const [hasFailed, setFailed] = useState(false);
@@ -251,13 +247,7 @@ export function useStream(bot: Bot): Stream {
     return () => act({ type: "view", step: { do: "open", is: false } });
   }, [isShut, act]);
   useTouched(refusal === null);
-  // What was used up before this room was opened, or before the switch said that it waits in a line.
-  const isFreeAgain = view?.fullUntil != null && life.now >= view.fullUntil && starts;
-  useEffect(() => {
-    if (isFreeAgain) {
-      act({ type: "view", step: { do: "try-again" } });
-    }
-  }, [isFreeAgain, act]);
+  // What was used up before this room was opened.
   useEffect(() => {
     act({ type: "view", step: { do: "try-again" } });
   }, [act]);
@@ -267,7 +257,7 @@ export function useStream(bot: Bot): Stream {
   return {
     refusal,
     isShut,
-    words: refusal === null ? null : wordsOf(refusal, bot, starts),
+    words: refusal === null ? null : wordsOf(refusal, bot),
     again:
       refusal === "elsewhere"
         ? {
@@ -276,7 +266,7 @@ export function useStream(bot: Bot): Stream {
           }
         : refusal === "stopped"
           ? { says: "Start it again", press: watchAgain }
-          : refusal === "full" && !starts
+          : refusal === "full"
             ? {
                 says: "Try again",
                 press: () => {
@@ -297,15 +287,15 @@ export function useStream(bot: Bot): Stream {
     isBehind: !isRefused && view?.behindUntil != null && life.now < view.behindUntil + HOLDS,
     silentFor: silent >= SILENT_AFTER ? silent - (silent % SILENT_AFTER) : null,
     asks: isRefused || view?.asksSince == null ? null : watchAgain,
-    isSlow: pc === "slowly",
-    isUndrawable: pc === "not" || hasFailed,
+    isSlow: draws === "slowly",
+    isUndrawable: draws === "not" || hasFailed,
     fails,
     lost: view?.lost ?? { times: 0, isForGood: false },
-    hasTextures: textures && pictures === "textures",
-    showsHidden: hidden === "shown",
-    asked: Number(reach),
-    reach: pc === "slowly" ? 1 : Number(reach),
-    rate: pc === "slowly" ? RATE.slowly : RATE.well,
+    hasTextures: textures,
+    showsHidden: false,
+    asked: REACH,
+    reach: draws === "slowly" ? 1 : REACH,
+    rate: draws === "slowly" ? RATE.slowly : RATE.well,
     scene: () => {
       const { world: now, at } = step.current;
       if (isRefused) {
@@ -322,7 +312,7 @@ export function useStream(bot: Bot): Stream {
             until === null || time >= until
             ? 0
             : Math.min(LAG, time - (until - LAGS_FOR));
-      return sceneAt(now, time, lag, hidden === "shown", Number(reach) * 16);
+      return sceneAt(now, time, lag, false, REACH * 16);
     },
   };
 }

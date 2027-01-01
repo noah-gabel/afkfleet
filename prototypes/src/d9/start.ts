@@ -1,11 +1,11 @@
-// The fake fleet D9 starts with: D3's option A as it was decided, and what the fleet knows of each server.
+// The made-up fleet with what it knows of each server.
 // HugoSMP has a preset that ships, with one value an admin corrected days ago. Example Survival has none, but
 // kim made one and shared it, which AfkBot1 goes by. sam shared another for HugoSMP, and kim has a copy of
-// her own on SpareAlt; Miner_2 is sam's, who shared it with her. alex, the Admin, also sees KelpBot, which is
-// kim's: he manages it by his role, as he doesn't sam's, who is the Owner (D9-8).
+// their own on SpareAlt; Miner_2 is sam's, who shared it with them. alex, the Owner, also sees KelpBot, which is
+// kim's: they manage it by their role (D9-8).
 import { FARM_PACE } from "../d3/a/past";
-import { PLAIN_JOBS } from "../d3/a/plan";
-import { planOf, startActivity } from "../d3/start";
+import { PLAIN_JOBS, planOfJobs } from "../d3/a/plan";
+import { startActivity } from "../d3/start";
 import { made, withMore } from "../shared/world/items";
 import { FARM_WORLD } from "../shared/world/post";
 import {
@@ -137,7 +137,7 @@ function membersBot(clock: number): Bot {
     turns: freshTurns(
       {
         own,
-        plan: planOf(own),
+        plan: planOfJobs(own),
         at,
         front: { use: "Kelp", block: "Stone", falls: "Kelp", pace: FARM_PACE },
       },
@@ -151,7 +151,7 @@ function sharedWithKim(persona: Persona) {
   if (persona !== "user") {
     return { bots: [], accounts: [], events: [] };
   }
-  const { bots, accounts, events } = startActivity("admin", "a");
+  const { bots, accounts, events } = startActivity("admin");
   const isIt = (name: string | null) => name === "Miner_2";
   return {
     bots: bots.filter((one) => isIt(one.name)),
@@ -237,7 +237,7 @@ function versions(persona: Persona): readonly FleetEvent[] {
 
 /** The world `persona` starts D9 in. */
 export function startPresets(persona: Persona): World {
-  const world = startActivity(persona, "a");
+  const world = startActivity(persona);
   const shared = sharedWithKim(persona);
   const bots = [
     ...world.bots.map(moved),
@@ -252,9 +252,6 @@ export function startPresets(persona: Persona): World {
   return {
     ...world,
     bots,
-    people: world.people.map((one) =>
-      one.name === "kim" ? { ...one, bots: "Owns KelpBot, may see StarCollector" } : one,
-    ),
     accounts: [
       ...world.accounts.map(
         (one): Account => (one.name === "AfkBot1" ? { ...one, state: "linked" } : one),

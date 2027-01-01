@@ -124,8 +124,8 @@ export interface SetupWorld {
   notThese: readonly string[];
   /** How many accounts the person may link, if they're a Member. */
   limit: number;
-  /** The same for the fleet's other Members, with how many they have. */
-  others: Readonly<Record<string, { accounts: number; limit: number }>>;
+  /** The same for the fleet's other Members, where an admin set another one. */
+  limits: Readonly<Record<string, number>>;
   /** What each new bot wants next, by its name. */
   wants: Readonly<Record<string, BotStep>>;
   /** Who refused which of the person's accounts, by its bot. */
@@ -219,7 +219,7 @@ export const freshSetup = (role: Role, isReady: boolean): SetupWorld => ({
   tries: { day: 0, left: TRIES_A_DAY },
   notThese: [],
   limit: FLEET_LIMIT,
-  others: {},
+  limits: {},
   wants: {},
   refusedBy: {},
   version: BOTS_VERSION,
@@ -465,21 +465,12 @@ export function setUp(world: World, action: SetupAction): World {
       return withRoom(world);
     case "remove":
       return removed(world, action.bot, action.wrong === true);
-    case "raise-limit": {
-      const known = setup.others[action.who];
-      return known === undefined
-        ? world
-        : happened(
-            withSetup(world, {
-              others: { ...setup.others, [action.who]: { ...known, limit: action.to } },
-            }),
-            {
-              kind: "people",
-              phrase: `set ${action.who}'s limit to ${action.to} accounts`,
-              bot: null,
-            },
-          );
-    }
+    case "raise-limit":
+      return happened(withSetup(world, { limits: { ...setup.limits, [action.who]: action.to } }), {
+        kind: "people",
+        phrase: `set ${action.who}'s limit to ${action.to} accounts`,
+        bot: null,
+      });
     case "at-limit":
       return filledUp(world, setup);
     case "raised":

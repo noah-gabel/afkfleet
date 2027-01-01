@@ -2,17 +2,8 @@
 // and what people do about both. The lines come from hugoChat.ts, and from what a bot's job really sends and
 // reads. What the app makes of a line is in chatRules.ts, and nothing here decides it.
 import { money, timeOfDay } from "../format";
-import { happened, withBot } from "./change";
-import {
-  type ChatClass,
-  type ChatRule,
-  classOf,
-  fixedStart,
-  inWords,
-  NO_RULES,
-  type RoomLine,
-  type RuleSet,
-} from "./chatRules";
+import { happened } from "./change";
+import { type ChatRule, inWords, NO_RULES, type RoomLine, type RuleSet } from "./chatRules";
 import {
   advert,
   byPlugin,
@@ -25,20 +16,11 @@ import {
 } from "./hugoChat";
 import { serverOf } from "./jobs";
 import type { Exchange } from "./turnTypes";
-import type { Bot, Edition, Persona, ServerId, World } from "./types";
+import type { Bot, ServerId, World } from "./types";
 
 /** How many of a bot's lines are kept: more than two hours of a very busy server. */
 const KEPT = 4_000;
 const HOUR = 3_600;
-
-/** What somebody without the right says a line is, until an admin takes it or not. */
-export interface Suggested {
-  id: string;
-  server: ServerId;
-  rule: ChatRule;
-  who: string;
-  at: number;
-}
 
 /** What a person has set for themself, on this PC. */
 export interface Mine {
@@ -92,7 +74,6 @@ export interface ChatWorld {
   rooms: Readonly<Record<string, readonly RoomLine[]>>;
   /** What's known of the servers' lines. */
   sets: Readonly<Partial<Record<ServerId, RuleSet>>>;
-  suggested: readonly Suggested[];
   /** What the vote adverts begin with now. */
   prefix: string;
   /** The bar's: so many adverts still come, one every second and a half. */
@@ -151,29 +132,19 @@ export type MadeChat =
   | "forty"
   | "forged"
   | "prefix"
-  | "suggested"
   | "reopen";
 
 /** What people do about the chat's lines, and what the prototype's bar does to them. */
 export type ChatAction =
   | { do: "make"; what: MadeChat }
-  | { do: "keep-class"; server: ServerId; one: ChatClass }
-  | { do: "delete-class"; server: ServerId; id: string }
-  /** A new rule comes last among its kind; `brings` is the class it gives, where that's new too. */
-  | { do: "keep-rule"; server: ServerId; one: ChatRule; brings?: ChatClass }
-  | { do: "move-rule"; server: ServerId; id: string; by: 1 | -1 }
-  | { do: "delete-rule"; server: ServerId; id: string }
-  /** Somebody without the right says what lines are: only by a start, and only a class there is. */
-  | { do: "suggest"; server: ServerId; rule: ChatRule }
-  | { do: "answer"; id: string; takes: boolean }
+  /** An admin says how a player's line looks on a server, or takes such a form away (D5-7). */
+  | { do: "add-form"; server: ServerId; pattern: string }
+  | { do: "remove-form"; server: ServerId; id: string }
   /** Loads so many more pages of a bot's lines. */
   | { do: "load"; bot: string; pages: number }
   | { do: "mine"; isKept: boolean; change: Partial<Mine> }
   /** The mended chat: the fleet's looks of a server's kinds, or a person's own. */
-  | { do: "looks"; key: string; looks: KindLooks }
-  | { do: "edition"; bot: string; edition: Edition }
-  /** The bar's "Your right": the same bots, seen by the Owner or by a Member. */
-  | { do: "become"; persona: Persona };
+  | { do: "looks"; key: string; looks: KindLooks };
 
 const withChat = (world: World, change: Partial<ChatWorld>): World =>
   world.chat === null ? world : { ...world, chat: { ...world.chat, ...change } };
@@ -542,12 +513,6 @@ const PAYS = 300_000_000;
 /** Why `what` can't be made to happen now; null if it can. */
 export function cannotMakeChat(world: World, what: MadeChat): string | null {
   const bot = world.bots.find((one) => one.name === HEARD_BY);
-  if (what === "suggested") {
-    return setOf(world, "hugo").classes.some(({ id }) => id === "announcement") &&
-      world.chat?.suggested.length === 0
-      ? null
-      : "Something is suggested already";
-  }
   return what === "reopen" || what === "prefix" || bot?.state === "online"
     ? null
     : `${HEARD_BY} isn't online`;
@@ -590,11 +555,6 @@ function madeInChat(world: World, what: MadeChat): World {
       );
     case "prefix":
       return withChat(world, { prefix: chat.prefix === VOTE ? "[Voting]" : VOTE });
-    case "suggested":
-      return suggested(world, "hugo", {
-        rule: { id: "", how: "start", pattern: `${chat.prefix} {any}`, gives: "announcement" },
-        who: world.me === "kim" ? "robin" : "kim",
-      });
     case "reopen":
       return world.setup === null
         ? world
@@ -605,69 +565,20 @@ function madeInChat(world: World, what: MadeChat): World {
   }
 }
 
-/** What a person would call the lines `rule` is about. */
-const linesAt = ({ how, pattern }: ChatRule): string =>
-  how === "form"
-    ? `players' lines like “${inWords(pattern)}”`
-    : how === "whole"
-      ? `lines like “${inWords(pattern)}”`
-      : `lines that begin with “${fixedStart(pattern).trim()}”`;
-
-/** `set` for `server` in the place of what was known, with what was done as an event. */
-function changed(
+/** `world` with other forms of a player's line on `server`, and what was done as an event. */
+function withForms(
   world: World,
   server: ServerId,
-  set: RuleSet,
+  change: (rules: readonly ChatRule[]) => readonly ChatRule[],
   phrase: string,
-  who?: string,
 ): World {
-  const next = withChat(world, { sets: { ...world.chat?.sets, [server]: set } });
-  return happened(next, {
-    kind: "preset",
-    phrase: `${phrase} in ${serverOf(server).name}'s chat rules`,
-    bot: null,
-    ...(who === undefined ? {} : { who }),
-  });
-}
-
-/** `rules` with `one` in its place, or as the last of its kind that could catch the same lines. */
-export function withRule(rules: readonly ChatRule[], one: ChatRule): readonly ChatRule[] {
-  const before = rules.find(({ id }) => id === one.id);
-  if (before !== undefined && before.how === one.how) {
-    return rules.map((rule) => (rule === before ? one : rule));
-  }
-  const others = rules.filter((rule) => rule !== before);
-  // A longer start comes before the shorter one that would catch its lines too.
-  const start = fixedStart(one.pattern);
-  const wider = others.findIndex(
-    ({ how, pattern }) =>
-      one.how === "start" && how === "start" && start.startsWith(fixedStart(pattern)),
+  const set = setOf(world, server);
+  return happened(
+    withChat(world, {
+      sets: { ...world.chat?.sets, [server]: { ...set, rules: change(set.rules) } },
+    }),
+    { kind: "preset", phrase: `${phrase} on ${serverOf(server).name}`, bot: null },
   );
-  const last = others.findLastIndex(({ how }) => how === one.how);
-  const at = wider === -1 ? last + 1 : wider;
-  return [...others.slice(0, at), one, ...others.slice(at)];
-}
-
-const named = (world: World, prefix: string): string => `${prefix}-${world.nextId}`;
-
-function suggested(
-  world: World,
-  server: ServerId,
-  { rule, who }: Pick<Suggested, "rule" | "who">,
-): World {
-  const id = named(world, "suggested");
-  const next = withChat(world, {
-    suggested: [
-      ...(world.chat?.suggested ?? []),
-      { id, server, rule: { ...rule, id: `rule-${id}` }, who, at: world.clock },
-    ],
-  });
-  return happened(next, {
-    kind: "preset",
-    phrase: `suggested what ${linesAt(rule)} are in ${serverOf(server).name}'s chat`,
-    bot: null,
-    who,
-  });
 }
 
 /** `world` after what a person did about the chat's lines. */
@@ -679,99 +590,31 @@ export function chatDone(world: World, action: ChatAction): World {
   switch (action.do) {
     case "make":
       return madeInChat(world, action.what);
-    case "keep-class": {
-      const set = setOf(world, action.server);
-      const { one } = action;
-      const isNew = classOf(set, one.id) === null;
-      return changed(
+    case "add-form":
+      return withForms(
         world,
         action.server,
-        {
-          ...set,
-          classes: isNew
-            ? [...set.classes, one]
-            : set.classes.map((other) => (other.id === one.id ? one : other)),
-        },
-        `${isNew ? "added" : "changed"} the class “${one.name}”`,
+        (rules) => [
+          ...rules,
+          {
+            id: `form-${world.nextId}`,
+            how: "form",
+            pattern: action.pattern,
+            gives: "players",
+          },
+        ],
+        `said that lines like “${inWords(action.pattern)}” are a player's`,
       );
-    }
-    case "delete-class": {
-      const set = setOf(world, action.server);
-      const name = classOf(set, action.id)?.name ?? "";
-      return changed(
-        world,
-        action.server,
-        {
-          classes: set.classes.filter(({ id }) => id !== action.id),
-          rules: set.rules.filter(({ gives }) => gives !== action.id),
-        },
-        `deleted the class “${name}”`,
-      );
-    }
-    case "keep-rule": {
-      const before = setOf(world, action.server);
-      const { brings } = action;
-      const set =
-        brings === undefined ? before : { ...before, classes: [...before.classes, brings] };
-      const isNew = !set.rules.some(({ id }) => id === action.one.id);
-      const gives = classOf(set, action.one.gives)?.name ?? "";
-      return changed(
-        world,
-        action.server,
-        { ...set, rules: withRule(set.rules, action.one) },
-        `${isNew ? "said" : "changed"} that ${linesAt(action.one)} are “${gives}”`,
-      );
-    }
-    case "move-rule": {
-      const set = setOf(world, action.server);
-      const one = set.rules.find(({ id }) => id === action.id);
-      const alike = set.rules.filter(({ how }) => how === one?.how);
-      const other = one === undefined ? undefined : alike[alike.indexOf(one) + action.by];
-      if (one === undefined || other === undefined) {
-        return world;
-      }
-      return changed(
-        world,
-        action.server,
-        {
-          ...set,
-          rules: set.rules.map((rule) => (rule === one ? other : rule === other ? one : rule)),
-        },
-        `moved the rule for ${linesAt(one)} ${action.by === -1 ? "up" : "down"}`,
-      );
-    }
-    case "delete-rule": {
-      const set = setOf(world, action.server);
-      const one = set.rules.find(({ id }) => id === action.id);
+    case "remove-form": {
+      const one = setOf(world, action.server).rules.find(({ id }) => id === action.id);
       return one === undefined
         ? world
-        : changed(
+        : withForms(
             world,
             action.server,
-            { ...set, rules: set.rules.filter((rule) => rule !== one) },
-            `took away the rule for ${linesAt(one)}`,
+            (rules) => rules.filter((rule) => rule !== one),
+            `said that lines like “${inWords(one.pattern)}” aren't a player's any more`,
           );
-    }
-    case "suggest":
-      return suggested(world, action.server, { ...action, who: world.me });
-    case "answer": {
-      const one = chat.suggested.find(({ id }) => id === action.id);
-      if (one === undefined) {
-        return world;
-      }
-      const next = withChat(world, {
-        suggested: chat.suggested.filter((other) => other !== one),
-      });
-      const set = setOf(next, one.server);
-      const phrase = `${one.who}'s suggestion for ${linesAt(one.rule)}`;
-      return action.takes
-        ? changed(
-            next,
-            one.server,
-            { ...set, rules: withRule(set.rules, one.rule) },
-            `took ${phrase}`,
-          )
-        : happened(next, { kind: "preset", phrase: `declined ${phrase}`, bot: null });
     }
     case "load": {
       const before = pagesOf(chat, action.bot);
@@ -789,21 +632,5 @@ export function chatDone(world: World, action: ChatAction): World {
     }
     case "looks":
       return withChat(world, { looks: { ...chat.looks, [action.key]: action.looks } });
-    case "edition":
-      return {
-        ...withBot(world, action.bot, (bot) => ({ ...bot, edition: action.edition })),
-        accounts: world.accounts.map((one) =>
-          one.name === action.bot ? { ...one, edition: action.edition } : one,
-        ),
-      };
-    case "become": {
-      const isOwner = action.persona === "admin";
-      return {
-        ...world,
-        persona: action.persona,
-        me: isOwner ? "alex" : "kim",
-        setup: world.setup === null ? null : { ...world.setup, role: isOwner ? "Owner" : "Member" },
-      };
-    }
   }
 }

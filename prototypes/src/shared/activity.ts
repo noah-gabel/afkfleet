@@ -1,12 +1,10 @@
-// What a shared screen asks about what a bot does. In D1 that's the placeholder job; in D3 each option
-// gives its own words and its own cards here, so the column, the overview, the bot's page and the
-// Workshop show them without knowing which option is open.
+// What a shared screen asks the other topics for: each has its own folder, and gives its parts here, so the
+// column, the overview, a bot's page and the other screens show them without reaching into those folders.
 import { type ComponentType, createContext, useContext } from "react";
-import { jobLine, jobOf } from "./world/jobs";
-import type { Bot, JobId, Person, ServerId, World } from "./world/types";
+import type { Bot, JobId, ServerId, World } from "./world/types";
 import { useWorld } from "./world/world";
 
-/** D9: what a server's preset is to a person, in the places other screens have for it. */
+/** What a server's preset is to a person, in the places other screens have for it. */
 export interface PresetParts {
   /** The Servers screen, or the one under it that `screen` names. */
   Screen: ComponentType<{ screen: string | null }>;
@@ -24,13 +22,13 @@ export interface PresetParts {
   Fix: ComponentType<{ bot: Bot; variant: "default" | "outline" }>;
   /** What can be done for a bot that goes by no preset. */
   NoneYet: ComponentType<{ bot: Bot }>;
-  /** D5: on the screen of a preset that ships, the way to what it says about the server's chat. */
-  ChatRules?: ComponentType<{ server: ServerId }>;
+  /** On the screen of a preset that ships, for an admin: the way to how a player's line looks there (D5-7). */
+  ChatRules: ComponentType<{ server: ServerId }>;
   /** Whether what the screen `name` under Servers shows is deleted: there's no going back to it then. */
   isGone: (world: World, name: string | null) => boolean;
 }
 
-/** D8: what a Bedrock account adds, in the places the decided screens have for it. */
+/** What a Bedrock account adds, in the places the decided screens have for it. */
 export interface BedrockParts {
   /** Under Microsoft's code: the sentence a Bedrock account comes with. */
   AtCode: ComponentType;
@@ -51,8 +49,8 @@ export interface BedrockParts {
   Edition: ComponentType<{ bot: Bot }>;
 }
 
-/** D6: the first run and the person's own Minecraft, in the places other screens have for them. */
-interface SetupParts {
+/** The first run and the person's own Minecraft, in the places other screens have for them. */
+export interface SetupParts {
   /** The sheet that takes a bot from nothing to running, or on from where it is: `bot`. */
   AddBot: ComponentType<{
     bot: string | null;
@@ -86,8 +84,6 @@ interface SetupParts {
   ThisPc: ComponentType;
   /** In Admin: the invitations as texts to send, and how to make one. */
   Invites: ComponentType;
-  /** On a Member's row there: how many accounts they have, and how to let them have more. */
-  PersonLimit: ComponentType<{ person: Person }>;
   /** Whether the app opens on the overview, also with a single bot: something there leads on. */
   opensHome: (world: World) => boolean;
 }
@@ -95,18 +91,16 @@ interface SetupParts {
 export interface Activity {
   /** What the bot does, in a word or three, for its card on the overview. */
   name: (bot: Bot) => string;
-  /** The same for the column's row, which has room for about nine letters; without it, `name`. */
-  short?: (bot: Bot) => string;
   /** How it's going, in one line. `speed`: how many of the clock's seconds pass in a real one. */
   line: (bot: Bot, clock: number, speed: number) => string;
-  /** D4: the values a bot's card shows, as the tuning panel chooses them, in the place of its balance. */
-  CardValues?: ComponentType<{ bot: Bot }>;
-  /** The cards on the bot's page, in place of D1's "Job" and "Quick actions". */
+  /** What the server's preset reads, as a bot's card shows it. */
+  CardValues: ComponentType<{ bot: Bot }>;
+  /** In the Job room: the job, the background tasks and the quick actions. */
   Cards: ComponentType<{ bot: Bot }>;
-  /** What a card on the overview can do right away, in place of D1's quick actions. */
+  /** What a card on the overview can do right away. */
   CardActions: ComponentType<{ bot: Bot }>;
   /** A quiet way to more about what it did, beside the timeline of its page. */
-  More?: ComponentType<{ bot: Bot }>;
+  More: ComponentType<{ bot: Bot }>;
   /**
    * What the Workshop makes, as its first line says it, and how that reaches a friend. `Faults`: where
    * the number of a broken job is looked up.
@@ -116,51 +110,34 @@ export interface Activity {
     row: string;
     about: string;
     Example: ComponentType;
-    Faults?: ComponentType;
+    Faults: ComponentType;
   };
-  /** D4: the open option's page of a bot, in the place of the board every other topic has. */
-  BotPage?: ComponentType<{ bot: Bot }>;
-  /** D5: the open option's chat, in its room of the bot's page. */
-  Chat?: ComponentType<{ bot: Bot }>;
-  /** D5-9: in the chat's room the band is one row, so the chat has more lines and the balance stays in sight. */
-  isBandSmallInChat?: boolean;
-  /** D7: the open option's live view, in its room of the bot's page. */
-  View?: ComponentType<{ bot: Bot }>;
-  /** D5: what the room's name says about what came meanwhile. */
-  ChatNews?: ComponentType<{ bot: Bot; isOpen: boolean }>;
-  /** Only in D9: the other topics have one preset, which D3 has a switch for. */
-  presets?: PresetParts;
-  /** Only in D6. */
-  setup?: SetupParts;
-  /** Only in D8. */
-  bedrock?: BedrockParts;
+  /** A bot's page. */
+  BotPage: ComponentType<{ bot: Bot }>;
+  /** The chat and the live view, each in its room of that page. */
+  Chat: ComponentType<{ bot: Bot }>;
+  View: ComponentType<{ bot: Bot }>;
+  /** What the chat's name says about what came while another room was open. */
+  ChatNews: ComponentType<{ bot: Bot; isOpen: boolean }>;
+  presets: PresetParts;
+  setup: SetupParts;
+  bedrock: BedrockParts;
 }
 
-/** The open option's; null in D1. */
 export const ActivityContext = createContext<Activity | null>(null);
 
-/** The open option's words and cards; null in D1. */
-export function useActivity() {
-  return useContext(ActivityContext);
-}
-
-/** What `bot` does, in a word or three (`short` for the column's row), and how it's going. */
-export function useDoing(bot: Bot): { name: string; short: string; line: string } {
-  const activity = useActivity();
-  const { world } = useWorld();
+/** The topics' parts. */
+export function useActivity(): Activity {
+  const activity = useContext(ActivityContext);
   if (activity === null) {
-    const { name } = jobOf(bot.job);
-    return { name, short: name, line: jobLine(bot, world.clock) };
+    throw new Error("The app's parts are missing around this screen");
   }
-  const name = activity.name(bot);
-  return {
-    name,
-    short: activity.short?.(bot) ?? name,
-    line: activity.line(bot, world.clock, world.speed),
-  };
+  return activity;
 }
 
-/** What the button that links an account is called: D1's prototypes came before that was decided. */
-export function useAddLabel(): string {
-  return useActivity() === null ? "Link an account" : "Add a bot";
+/** What `bot` does, in a word or three, and how it's going. */
+export function useDoing(bot: Bot): { name: string; line: string } {
+  const { name, line } = useActivity();
+  const { world } = useWorld();
+  return { name: name(bot), line: line(bot, world.clock, world.speed) };
 }

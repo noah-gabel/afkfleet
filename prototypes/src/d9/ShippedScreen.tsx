@@ -28,7 +28,7 @@ import { asksWords, broughtBy, presetsOf, together, versionWords } from "./words
 export function ShippedScreen({ server, focus }: { server: ServerId; focus: DetailKey | null }) {
   const { world } = useWorld();
   const { openServer } = useShell();
-  const ChatRules = useActivity()?.presets?.ChatRules;
+  const { ChatRules } = useActivity().presets;
   const { name } = serverOf(server);
   const shipped = presetsOf(world).shipped[server];
   const admin = world.persona === "admin";
@@ -42,7 +42,7 @@ export function ShippedScreen({ server, focus }: { server: ServerId; focus: Deta
           <Button
             data-name="make-a-copy"
             variant="outline"
-            onClick={() => openServer?.(copyScreen(server))}
+            onClick={() => openServer(copyScreen(server))}
           >
             <CopyIcon aria-hidden />
             Make my own copy
@@ -60,7 +60,6 @@ export function ShippedScreen({ server, focus }: { server: ServerId; focus: Deta
             <VersionCheck server={server} />
           </p>
         </div>
-        {ChatRules === undefined ? null : <ChatRules server={server} />}
         {admin && shipped.asks.length > 0 ? <Asks server={server} shipped={shipped} /> : null}
         <p data-key="never-edited" data-name="never-edited" className="text-muted-foreground">
           {admin
@@ -73,6 +72,7 @@ export function ShippedScreen({ server, focus }: { server: ServerId; focus: Deta
           extra={(key) => <ShippedValue server={server} shipped={shipped} of={key} />}
           foot={(group) => <Stays of={group} admin={admin} />}
         />
+        <ChatRules server={server} />
         <WhoUses server={server} preset={null} />
       </Moves>
     </div>

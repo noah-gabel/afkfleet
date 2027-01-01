@@ -20,9 +20,6 @@ export const CHAT_NOTICE =
   "Your game will say that chat messages can't be verified. That's expected here.";
 export const CHAT_MEANS =
   "Your game says that chat messages can't be verified. That's expected, and nothing is wrong: it talks to the server through afkfleet, and others may see a mark on your messages.";
-/** For so many games the sentence stands there, where the tuning panel says it goes after a while. */
-export const NOTICE_GAMES = 3;
-
 /** What somebody has to know before they play as `name`, whatever their launcher is signed in with. */
 export const WHO_YOU_ARE = (name: string): string =>
   `Whichever account your launcher is signed in with, you'll play as ${name}.`;
@@ -33,10 +30,6 @@ export const ONLY_CHESTS =
   "It's a Bedrock bot, so only chests and menus like them open in your game.";
 
 export const staysWhere = ({ name }: Bot): string => `${name} stays where you leave it.`;
-/** The same with the switch on. */
-export const walksBack = ({ name }: Bot): string =>
-  `${name} walks back to its spot afterwards, if it isn't far.`;
-
 /** Seconds as `1:05`, and with hours as `1:02:05`. */
 export function lasted(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));

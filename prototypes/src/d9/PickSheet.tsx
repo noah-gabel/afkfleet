@@ -119,7 +119,7 @@ export function PickSheet({ bot, onClose }: { bot: Bot; onClose: () => void }) {
         variant="outline"
         size="sm"
         className="self-start"
-        onClick={() => openServer?.(newScreen(bot.server))}
+        onClick={() => openServer(newScreen(bot.server))}
       >
         <PlusIcon aria-hidden />
         New preset for {name}

@@ -24,7 +24,7 @@ export function SetUpLike({
   onTake: (other: Bot) => void;
 }) {
   const { world } = useWorld();
-  const activity = useActivity();
+  const { name: nameOf } = useActivity();
   const preset = usePreset()(bot);
   const [open, setOpen] = useState(false);
   const others = world.bots.filter((one) => one.name !== bot.name && one.sharedBy === null);
@@ -51,9 +51,7 @@ export function SetUpLike({
               const why =
                 preset === "on" || !needsPreset(other)
                   ? null
-                  : preset === "off"
-                    ? `Needs the ${serverNameOf(bot)} preset, which is off for you.`
-                    : `Needs a preset, and ${serverNameOf(bot)} has none.`;
+                  : `Needs a preset, and ${serverNameOf(bot)} has none.`;
               return (
                 <li key={other.name}>
                   <button
@@ -69,7 +67,7 @@ export function SetUpLike({
                     <BotTile name={other.name} colour={other.tile} />
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="font-mono font-semibold">{other.name}</span>
-                      <span className="font-semibold">{activity?.name(other)}</span>
+                      <span className="font-semibold">{nameOf(other)}</span>
                       <span className="text-note text-muted-foreground">
                         {why ?? summary(other)}
                       </span>

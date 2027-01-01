@@ -1,19 +1,13 @@
 // The tuning panel, a part of the frame and not of the app: sliders beside the app window that change
-// how the running app moves and looks, at once, over the look's own values. What it sets is in the URL's
+// how the running app moves and looks, at once. What it sets is in the URL's
 // hash too, and goes into one line of text and back.
 import { CheckIcon, ClipboardPasteIcon, CopyIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import type { Visit } from "./alternatives";
 import { BarButton, Choice } from "./BarButton";
-import { ChatGroup } from "./ChatGroup";
-import { CHAT_START } from "./chat";
-import { type Choices, chatOption, DECIDED, known, THEMES, viewOption } from "./choices";
+import { type Choices, DECIDED, known, THEMES } from "./choices";
 import { copyText } from "./copy";
-import { designedOf, LOOK_NAMES } from "./looks";
+import { designed } from "./looks";
 import { Motions } from "./Motions";
-import { PageGroup } from "./PageGroup";
-import { Problems } from "./Problems";
-import { PAGE_START } from "./page";
 import {
   easingOf,
   RANGES,
@@ -23,8 +17,6 @@ import {
   type Tuning,
   writeSettings,
 } from "./tuning";
-import { ViewGroup } from "./ViewGroup";
-import { VIEW_START } from "./view";
 
 const factor = (value: number) => `${Number(value.toFixed(2))}×`;
 /** A factor that has words for its ends. */
@@ -35,21 +27,17 @@ export function TuningPanel({
   slow,
   onChange,
   onSlow,
-  onVisit,
   onClose,
 }: {
   choices: Choices;
   slow: number;
   onChange: (change: Partial<Choices>) => void;
   onSlow: (slow: number) => void;
-  /** Opens the screen something shows on. */
-  onVisit: (to: Visit) => void;
   onClose: () => void;
 }) {
-  const { look, moves, tuning, theme, alternatives, topic, page, chat, view, playing } = choices;
-  const designed = designedOf(look);
+  const { tuning, theme } = choices;
   const set = (change: Partial<Tuning>) => onChange({ tuning: { ...tuning, ...change } });
-  const row = { designed, tuning, onChange: set };
+  const row = { designed: designed(), tuning, onChange: set };
   return (
     <aside
       data-slot="tuning-panel"
@@ -57,12 +45,7 @@ export function TuningPanel({
       className="flex w-64 shrink-0 flex-col gap-4 overflow-y-auto border-l border-frame-accent bg-frame p-3 text-xs text-frame-foreground"
     >
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold">
-          Tuning{" "}
-          <span className="font-normal text-frame-muted">
-            {LOOK_NAMES.find((one) => one.value === look)?.label}
-          </span>
-        </h2>
+        <h2 className="text-sm font-semibold">Tuning</h2>
         <button
           type="button"
           aria-label="Close the tuning panel"
@@ -74,87 +57,19 @@ export function TuningPanel({
       </div>
 
       <Settings
-        text={writeSettings({
-          look,
-          moves,
-          theme,
-          tuning,
-          alternatives,
-          page,
-          chat,
-          view,
-          playing,
-        })}
-        onReset={() =>
-          onChange({
-            ...DECIDED,
-            tuning: designedOf(DECIDED.look),
-            alternatives: [],
-            page: PAGE_START,
-            chat: CHAT_START,
-            view: VIEW_START,
-            playing: "page",
-          })
-        }
+        text={writeSettings(theme, tuning)}
+        onReset={() => onChange({ ...DECIDED, tuning: designed() })}
         onPaste={(text) => {
-          const read = readSettings(text, { look, moves });
+          const read = readSettings(text);
           if (read === null) {
             return "That isn't a settings text: it's one line from { to }.";
           }
-          onChange({
-            look: read.look,
-            moves: read.moves,
-            tuning: read.tuning,
-            alternatives: read.alternatives,
-            page: read.page,
-            chat: read.chat,
-            view: read.view,
-            playing: read.playing,
-            theme: known(THEMES, read.theme) ?? theme,
-          });
+          onChange({ tuning: read.tuning, theme: known(THEMES, read.theme) ?? theme });
           return read.skipped.length === 0
             ? "Taken over."
             : `Taken over, without what it doesn't know: ${read.skipped.join(", ")}.`;
         }}
       />
-
-      {topic === "d4" ? (
-        <Group title="The bot's page">
-          <PageGroup page={page} onChange={(next) => onChange({ page: next })} />
-        </Group>
-      ) : null}
-
-      {topic === "d5" ? (
-        <Group title="Chat">
-          <ChatGroup
-            chat={chat}
-            option={chatOption(choices.option)}
-            onChange={(next) => onChange({ chat: next })}
-          />
-        </Group>
-      ) : null}
-
-      {topic === "d7"
-        ? (["view", "playing"] as const).map((part) => (
-            <Group key={part} title={part === "view" ? "View" : "Playing"}>
-              <ViewGroup
-                part={part}
-                view={view}
-                option={viewOption(choices.option)}
-                onChange={(next) => onChange({ view: next })}
-              />
-            </Group>
-          ))
-        : null}
-
-      <Group title="Problems and alternatives">
-        <Problems
-          topic={topic}
-          on={alternatives}
-          onChange={(next) => onChange({ alternatives: next })}
-          onVisit={onVisit}
-        />
-      </Group>
 
       <Group title="Motions">
         <Motions slow={slow} onSlow={onSlow} />
@@ -390,7 +305,7 @@ function Settings({
           {now?.worked === true ? "Copied" : "Copy settings"}
         </BarButton>
         <BarButton
-          title="Back to look 2 and motion 2, dark, as you decided, without an alternative"
+          title="Back to how it was decided: dark, with every value as designed"
           onClick={onReset}
         >
           <RotateCcwIcon aria-hidden className="size-3" />

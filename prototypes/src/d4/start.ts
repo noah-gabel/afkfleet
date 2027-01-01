@@ -1,8 +1,7 @@
 // The fake fleet D4 starts with: D6's, past its first run, with a person whose Minecraft and pictures are set
 // up. BerryBot is online and selling, its bread lies in the main rows and its offhand is empty: that's where
 // the task begins, in all three options alike. One bot was linked just now and never was online.
-import { PLAIN_JOBS } from "../d3/a/plan";
-import { planOf } from "../d3/start";
+import { PLAIN_JOBS, planOfJobs } from "../d3/a/plan";
 import { startSetup } from "../d6/start";
 import type { NewRole } from "../frame/choices";
 import { type BotFacts, factsAtStart } from "../shared/world/facts";
@@ -145,7 +144,7 @@ function neverOnline(clock: number, at: number): Bot {
   const own = { ...PLAIN_JOBS, job: "afk", known: ["afk"] } as const;
   return {
     ...newBot(NEVER, "hugo", clock - 12 * 60, at),
-    turns: freshTurns({ own, plan: planOf(own) }, clock),
+    turns: freshTurns({ own, plan: planOfJobs(own) }, clock),
   };
 }
 

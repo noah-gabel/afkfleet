@@ -12,7 +12,7 @@ import {
   useReducer,
   useState,
 } from "react";
-import type { Own } from "../../d3/own";
+import type { JobSetup } from "../../d3/own";
 import { asksFirst, type BedrockAction, bedrockDone, started } from "./bedrock";
 import { chatted, happened, withBot } from "./change";
 import { type MadeFact, type Move, madeFact, sendMove } from "./facts";
@@ -20,6 +20,7 @@ import { jobOf, serverOf } from "./jobs";
 import { type Made, made } from "./make";
 import { type MadeToServer, madeToServer } from "./makeServer";
 import { beginQuick, SALE_EVERY, skipDay, skipped, skipToPayout, tick } from "./pass";
+import { type PeopleAction, peopleDone } from "./people";
 import type { DetailKey, PresetRef } from "./presets";
 import { type ChatAction, chatDone, saidInRoom } from "./room";
 import { newBot, nextName } from "./seed";
@@ -118,9 +119,11 @@ export type Action =
   | { type: "approve"; account: string }
   | { type: "decline"; account: string }
   | { type: "take-back"; invite: string }
+  /** What an admin does about a person, and who may use a bot. */
+  | { type: "people"; step: PeopleAction }
   | { type: "first-run"; server: ServerId }
   /** D3: what a bot does, changed; `phrase` for the timeline, `from` when another bot's was taken. */
-  | { type: "set-up"; bot: string; own: Own; plan: Plan; phrase?: string; from?: string }
+  | { type: "set-up"; bot: string; own: JobSetup; plan: Plan; phrase?: string; from?: string }
   /** D3: takes back that it was set up like another bot. */
   | { type: "set-up-back"; bot: string }
   /** D3: "Do it now". */
@@ -128,7 +131,7 @@ export type Action =
   /** A person moves a stack by hand; what lies in the other slot comes back. */
   | { type: "move-stack"; bot: string; from: number; to: number }
   /** D4: the same, sent to the bot and answered. */
-  | ({ type: "move-item"; bot: string } & Pick<Move, "from" | "to" | "rule">)
+  | ({ type: "move-item"; bot: string } & Pick<Move, "from" | "to">)
   /** D4: the bar makes something happen to what's told of a bot. */
   | { type: "make-fact"; what: MadeFact; bot: string }
   /** D6: the first run, and what belongs to this PC. */
@@ -352,11 +355,6 @@ function reduce(world: World, action: Action): World {
         {
           ...world,
           approvals: world.approvals.filter((one) => one !== approval),
-          people: world.people.map((person) =>
-            person.name === approval.by && action.type === "approve"
-              ? { ...person, bots: `Owns ${approval.name}` }
-              : person,
-          ),
         },
         { kind: "account", phrase: `${verb} ${approval.by}'s account ${approval.name}`, bot: null },
       );
@@ -366,6 +364,8 @@ function reduce(world: World, action: Action): World {
         { ...world, invites: world.invites.filter((invite) => invite.id !== action.invite) },
         { kind: "people", phrase: "took back an invite", bot: null },
       );
+    case "people":
+      return peopleDone(world, action.step);
     case "first-run":
       return { ...world, ready: true, playsOn: action.server };
     case "set-up": {

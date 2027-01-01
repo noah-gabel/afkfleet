@@ -87,7 +87,7 @@ export function useMoving(
     stack.dataset.held = "";
     stack.style.zIndex = "2";
     const manner = mannerOf(stack);
-    if (!manner.reduced && manner.id === "2") {
+    if (!manner.reduced) {
       const lift = { to: LIFT, spring: manner.spring("go", 0.6) };
       drive(stack, { scaleX: lift, scaleY: lift });
     }

@@ -72,7 +72,7 @@ const WHOLE_FLEET: readonly Draft[] = [
   by(1, "18:30", "access", "sam", "gave alex the right to control Miner_2", "Miner_2"),
   by(2, "20:15", "bot", "sam", "started Miner_2", "Miner_2"),
   by(2, "20:12", "account", "sam", "linked the account Miner_2", "Miner_2"),
-  own(0, "09:41", "connection", "StarCollector", "waits: its agent went offline"),
+  own(0, "09:41", "connection", "StarCollector", "waits: its machine went offline"),
   own(0, "09:00", "sale", "StarCollector", "collected 48 stars in an hour"),
   own(0, "08:00", "sale", "StarCollector", "collected 51 stars in an hour"),
   by(0, "07:58", "bot", "alex", "started StarCollector", "StarCollector"),
@@ -88,9 +88,9 @@ const WHOLE_FLEET: readonly Draft[] = [
   ),
   by(2, "16:40", "account", "alex", "linked the account StarCollector", "StarCollector"),
   // Nobody's bot.
-  { ...by(0, "09:41", "agent", "agent-2", "went offline"), who: null },
-  { ...by(1, "06:12", "agent", "agent-1", "came back online"), who: null },
-  { ...by(1, "06:10", "agent", "agent-1", "went offline"), who: null },
+  { ...by(0, "09:41", "agent", "machine-2", "went offline"), who: null },
+  { ...by(1, "06:12", "agent", "machine-1", "came back online"), who: null },
+  { ...by(1, "06:10", "agent", "machine-1", "went offline"), who: null },
   by(0, "14:12", "account", "robin", "linked the account AfkBot4, which waits for approval"),
   by(0, "13:55", "sign-in", "robin", "signed in from a new device"),
   by(0, "13:50", "people", "robin", "joined with alex's invite"),
@@ -106,12 +106,12 @@ const WHOLE_FLEET: readonly Draft[] = [
   by(2, "15:25", "server", "alex", "changed the chat format of Example Survival"),
   by(3, "20:40", "sign-in", "sam", "set up 2FA again"),
   by(3, "20:38", "people", "alex", "took back an invite"),
-  by(3, "19:05", "agent", "sam", "added the agent agent-2"),
+  by(3, "19:05", "agent", "sam", "added machine-2"),
   by(3, "18:15", "server", "sam", "added the server Example Survival"),
   by(5, "18:05", "people", "kim", "joined with sam's invite"),
   by(5, "17:50", "people", "sam", "invited someone as a Member"),
   by(5, "17:30", "server", "sam", "added the server HugoSMP"),
-  by(5, "17:12", "agent", "sam", "added the agent agent-1"),
+  by(5, "17:12", "agent", "sam", "added machine-1"),
 ];
 
 /** The latest first. */

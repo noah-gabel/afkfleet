@@ -1,7 +1,6 @@
-// D5: what HugoSMP's shipped preset says about its chat: the classes, and which lines are of which. Lines that
-// stand out are given as whole lines, those that are put away by how they begin, and a player's by where the
-// name stands. Options A, B and D go by classes people can change and add to. Option C's are a closed set the
-// app itself knows, each with a behaviour, so the same rules lead to those there.
+// What HugoSMP's shipped preset says about its chat: the kinds of line, and which lines are of which. Lines that
+// stand out are given as whole lines, those that are put away by how they begin, and a player's by where the name
+// stands.
 import type { ChatClass, ChatRule, How, RuleSet } from "./chatRules";
 
 const kind = (
@@ -67,68 +66,5 @@ const RULES: readonly ChatRule[] = [
   rule("start", "announced", "[HugoSMP] {any}", "announcement"),
 ];
 
-/** What options A, B and D start with. */
+/** What the preset brings. */
 export const HUGO_RULES: RuleSet = { classes: CLASSES, rules: RULES };
-
-/** Option C's closed set. */
-export type KnownClass =
-  | "said"
-  | "payment"
-  | "reply"
-  | "sale"
-  | "announcement"
-  | "noise"
-  | "players";
-
-const known = (
-  id: KnownClass,
-  name: string,
-  meaning: ChatClass["meaning"],
-  style: ChatClass["style"],
-): ChatClass => ({ id, name, meaning, style });
-
-const KNOWN: readonly ChatClass[] = [
-  known("said", "Said to the bot", "private", {
-    colour: null,
-    weight: "marked",
-    icon: "chat",
-    badge: "",
-  }),
-  ...CLASSES.filter(({ id }) => ["payment", "reply", "sale"].includes(id)),
-  known("announcement", "Announcements", "announcement", {
-    colour: null,
-    weight: "quiet",
-    icon: "megaphone",
-    badge: "",
-  }),
-  known("noise", "Noise", "noise", { colour: null, weight: "quiet", icon: "away", badge: "" }),
-  known("players", "Players' talk", "talk", {
-    colour: null,
-    weight: "plain",
-    icon: null,
-    badge: "",
-  }),
-];
-
-const LEADS_TO: Readonly<Record<string, KnownClass>> = {
-  auction: "noise",
-  advert: "noise",
-  clan: "players",
-  private: "said",
-  tpa: "announcement",
-  about: "announcement",
-  warning: "announcement",
-};
-
-/** What option C knows on a server without a preset: its classes, and no line of any of them yet. */
-export const KNOWN_ALONE: RuleSet = { classes: KNOWN, rules: [] };
-
-/** What option C starts with: the same rules, and its own classes. */
-export const HUGO_KNOWN: RuleSet = {
-  classes: KNOWN,
-  rules: [
-    ...RULES.map((one) => ({ ...one, gives: LEADS_TO[one.gives] ?? one.gives })),
-    // What the job sends for a sale belongs to it.
-    rule("whole", "sell", "/sell", "sale", { sent: true }),
-  ],
-};

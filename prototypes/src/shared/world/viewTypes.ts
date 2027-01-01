@@ -1,9 +1,8 @@
 // What D7's part of the world holds: how the live view is doing, the person's own game while they play as the
 // bot, what came of it, and what can be made to happen. What becomes of it is in viewing.ts.
-import type { Own } from "../../d3/own";
-import type { GameRun } from "./setup";
+import type { JobSetup } from "../../d3/own";
 import type { BotTurns, Plan, Spot } from "./turnTypes";
-import type { Bot, Edition } from "./types";
+import type { Bot } from "./types";
 
 /**
  * How a game ended. `given`: the person gave the bot back, or left the game, which is the same. `not-mine`: they
@@ -71,7 +70,7 @@ export interface Over {
 /** The spot its job had until somebody made another one of where it stood: "Undo" puts it back for a while. */
 export interface OldSpot {
   at: number;
-  own: Own;
+  own: JobSetup;
   plan: Plan;
   away: BotTurns["away"];
   offAt: number | null;
@@ -90,24 +89,6 @@ export interface Played {
 
 /** Names a server can send, to see that none passes for the app's own words. */
 export type OddName = "words" | "long" | "crowd";
-
-/** What the tuning panel sets that the made-up world goes by. */
-export interface ViewRules {
-  /** A bot that's given back away from its spot walks back by itself. */
-  walks: boolean;
-  /** So many minutes until a view nobody touches asks whether somebody's still there. */
-  asksAfter: number;
-  /** Its job has no spot. */
-  isSpotless: boolean;
-  /** A payout that fell due meanwhile is made as soon as the game ends, wherever the bot is. */
-  paysAnywhere: boolean;
-  /** Its owner is told once more when it has stood away from its spot for an hour. */
-  remindsAfterAnHour: boolean;
-  /** What changed in its balance and its items while somebody else played is written down. */
-  tellsChanges: boolean;
-  /** A Bedrock bot has no live view and can't be played as. */
-  isBedrockOut: boolean;
-}
 
 export interface ViewWorld {
   /** The picture lags until then. */
@@ -152,8 +133,6 @@ export interface ViewWorld {
   shows: string | null;
   /** The app is about to be closed or updated in the middle of a game, and asks first. */
   closing: "close" | "update" | null;
-  /** The game somebody has here, while the bar shows the page to somebody else. */
-  kept: { whose: string; game: GameRun } | null;
   /** The bot, while nobody shares it with the person any more. */
   unshared: Bot | null;
   oldSpot: OldSpot | null;
@@ -162,7 +141,6 @@ export interface ViewWorld {
   typed: number;
   /** What it had when somebody else began to play. */
   before: Pick<Bot, "balance" | "slots"> | null;
-  rules: ViewRules;
 }
 
 /** What the pretended game does. */
@@ -243,8 +221,4 @@ export type ViewAction =
   /** Somebody's there: they touched the app. */
   | { do: "touched" }
   /** The answer to whether the app may close. */
-  | { do: "close"; yes: boolean }
-  | { do: "rules"; rules: ViewRules }
-  | { do: "edition"; edition: Edition }
-  /** The bar's "Your right": the Owner, or a Member the bot is shared with. */
-  | { do: "become"; isOwner: boolean };
+  | { do: "close"; yes: boolean };

@@ -129,9 +129,7 @@ export function SpotField({
       ) : null}
       <p className="text-note text-muted-foreground">
         Anywhere else the job pauses, so it never clicks or sells where it doesn't belong.{" "}
-        {isNotYet(bot, world.view)
-          ? `The bot doesn't walk back by itself. ${NOT_PLAYED}.`
-          : NO_WAY_BACK}
+        {isNotYet(bot) ? `The bot doesn't walk back by itself. ${NOT_PLAYED}.` : NO_WAY_BACK}
       </p>
     </div>
   );

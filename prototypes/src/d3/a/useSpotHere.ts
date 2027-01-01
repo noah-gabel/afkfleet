@@ -5,7 +5,7 @@ import { useSetup } from "../shared/useSetup";
 
 /** Null for a job that has no spot. */
 export function useSpotHere(bot: Bot): (() => void) | null {
-  const [setup, change] = useSetup(bot, "a");
+  const [setup, change] = useSetup(bot);
   const { turns } = bot;
   const { job } = setup;
   const post = turns?.plan.post;

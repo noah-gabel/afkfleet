@@ -119,7 +119,7 @@ const MINE_CHAT: readonly [string, string | null, string][] = [
 const PLAIN = {
   edition: "java",
   server: "hugo",
-  agent: "agent-1",
+  agent: "machine-1",
   sharedBy: null,
   state: "stopped",
   settlesAt: 0,
@@ -266,7 +266,7 @@ const STAR_COLLECTOR: Bot = {
   ...PLAIN,
   name: "StarCollector",
   tile: 5,
-  agent: "agent-2",
+  agent: "machine-2",
   state: "waiting",
   since: at(9, 41),
   job: "click",
@@ -276,7 +276,7 @@ const STAR_COLLECTOR: Bot = {
   health: 19,
   hunger: 11,
   problem:
-    "Its agent, agent-2, went offline at 09:41. The bot goes on by itself when the agent is back.",
+    "Its machine, machine-2, went offline at 09:41. The bot goes on by itself when it's back.",
   slots: slots(
     [
       null,
@@ -304,15 +304,10 @@ const STAR_COLLECTOR: Bot = {
 };
 
 const PEOPLE: readonly Person[] = [
-  { name: "sam", role: "Owner", bots: "Owns Miner_2, sees every bot", seenAt: at(14, 12) },
-  { name: "alex", role: "Admin", bots: "Owns 4 bots, may control Miner_2", seenAt: null },
-  {
-    name: "kim",
-    role: "Member",
-    bots: "Owns no bot here, may see StarCollector",
-    seenAt: at(21, 48) - 24 * 3600,
-  },
-  { name: "robin", role: "Member", bots: "No bot yet", seenAt: at(14, 14) },
+  { name: "alex", role: "Owner", seenAt: null },
+  { name: "sam", role: "Admin", seenAt: at(14, 12) },
+  { name: "kim", role: "Member", seenAt: at(21, 48) - 24 * 3600 },
+  { name: "robin", role: "Member", seenAt: at(14, 14) },
 ];
 
 /** The account of `bot`, linked. */
@@ -345,14 +340,14 @@ export function seed(persona: Persona): World {
     persona === "new"
       ? []
       : [
-          accountOf(BERRY_BOT, { sharedWith: [{ who: "robin", may: "control it" }] }),
+          accountOf(BERRY_BOT, { sharedWith: [{ who: "robin", may: "control" }] }),
           // It stays online until it has to sign in again: the one thing here that needs its person.
           accountOf(AFK_BOT, { state: "sign-in" }),
           accountOf(SPARE_ALT),
           ...(persona === "admin"
             ? [
                 accountOf(MINER),
-                accountOf(STAR_COLLECTOR, { sharedWith: [{ who: "kim", may: "see it" }] }),
+                accountOf(STAR_COLLECTOR, { sharedWith: [{ who: "kim", may: "view" }] }),
               ]
             : [waits]),
         ];

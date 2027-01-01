@@ -223,7 +223,20 @@ const EVERY = {
   plugin: 1_900,
   console: 3_100,
   done: 1_250,
+  trade: 210,
 };
+
+/** What players write through a plugin for trading: the preset doesn't know yet that they're a player's. */
+const TRADES: readonly [
+  first: readonly [from: string, text: string],
+  ...others: (readonly [from: string, text: string])[],
+] = [
+  ["Player_7", "buying iron, 2K each"],
+  ["Trader22", "selling 3 stacks of stone"],
+  ["NightOwl", "who has a spare pickaxe"],
+  ["Trader22", "selling sweet berries, 4K each"],
+];
+const inTrade = ([from, text]: readonly [string, string]): string => `(Trade) ${from}: ${text}`;
 
 /** The slots of `every` seconds that begin after `from` and not after `to`. */
 function slots(every: number, from: number, to: number): readonly number[] {
@@ -349,6 +362,9 @@ export function comingUp(
     ),
     ...slots(EVERY.done, from, to).map(
       (slot): Coming => ({ t: slot * EVERY.done, level: 1, ...DONE_BY_PLAYER }),
+    ),
+    ...slots(EVERY.trade, from, to).map((slot) =>
+      server(slot * EVERY.trade, 1, inTrade(TRADES[mod(slot, TRADES.length)] ?? TRADES[0])),
     ),
   ];
   const isLoud = ({ t }: { t: number }) => quiet === null || t <= quiet.from || t > quiet.to;

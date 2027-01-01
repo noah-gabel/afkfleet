@@ -1,12 +1,12 @@
-// What a shared screen asks of the option around it. Each option's shell decides where a bot, a
-// place and the linking live, so a screen says "open the audit log" and never how to get there.
+// What a shared screen asks of the shell around it: a screen says "open the audit log" and never how to get
+// there.
 import { createContext, useCallback, useContext, useState } from "react";
 import type { Persona } from "./world/types";
 
 /** The screens beside the bots. */
 export type Place = "accounts" | "servers" | "workshop" | "admin" | "profile" | "connection";
 /** The parts of Admin. */
-export type AdminPart = "people" | "agents" | "audit";
+export type AdminPart = "people" | "machines" | "audit";
 
 export const PLACE_NAMES: Record<Place, string> = {
   accounts: "Accounts",
@@ -28,29 +28,31 @@ export function placesOf(persona: Persona): readonly Place[] {
 export interface Shell {
   openBot: (name: string) => void;
   openPlace: (place: Place, part?: AdminPart) => void;
+  /** Opens a script of the Workshop's, or one of Admin's machines, as a screen of its own. */
+  openScript: (id: string) => void;
+  openMachine: (name: string) => void;
   /**
-   * Opens a script of the Workshop's as a screen of its own, where the way back is over every screen. A
-   * shell without that leaves it to the Workshop, which has a link back then.
-   */
-  openScript?: (id: string) => void;
-  /**
-   * D9: opens one of the screens under Servers, by its name there (d9/screens.ts). `instead`: in the place of
+   * Opens one of the screens under Servers, by its name there (d9/screens.ts). `instead`: in the place of
    * the one that's open, which is done with.
    */
-  openServer?: (screen: string, instead?: boolean) => void;
-  /** Starts linking an account. */
+  openServer: (screen: string, instead?: boolean) => void;
+  /** "Add a bot". */
   openLink: () => void;
-  /** D6: goes on with a bot that isn't set up yet. */
-  openSetup?: (bot: string) => void;
+  /** Goes on with a bot that isn't set up yet. */
+  openSetup: (bot: string) => void;
 }
 
 export const ShellContext = createContext<Shell>({
   openBot: () => {},
   openPlace: () => {},
+  openScript: () => {},
+  openMachine: () => {},
+  openServer: () => {},
   openLink: () => {},
+  openSetup: () => {},
 });
 
-/** The option's shell. */
+/** The shell. */
 export function useShell() {
   return useContext(ShellContext);
 }

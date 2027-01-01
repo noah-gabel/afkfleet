@@ -123,11 +123,6 @@ export function ActionButton({
   useWidest(box, '[data-name="bot-card"], [data-name="quick-actions"]');
   const isBusy = progress !== null;
   const text = refused ? "Already waiting" : waits ? "Waiting…" : isBusy ? busy : (result ?? name);
-  const was = useRef({ isBusy, back: false });
-  if (was.current.isBusy !== isBusy) {
-    // Taken back: its words come back from where they went.
-    was.current = { isBusy, back: !isBusy && result === null };
-  }
   return (
     // Beside others in a row, these make room when it gets wider for its result.
     <span ref={box} data-key={name} className="relative inline-grid">
@@ -146,7 +141,7 @@ export function ActionButton({
         )}
       >
         <ProgressFill progress={progress} over={result !== null} />
-        <Become as={text} back={was.current.back}>
+        <Become as={text}>
           {result === null || waits ? null : <CheckIcon aria-hidden className="text-success" />}
           {text}
         </Become>

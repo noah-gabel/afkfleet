@@ -132,13 +132,16 @@ export interface Bot {
 
 export type AccountState = "linked" | "sign-in" | "approval" | "refused";
 
+/** What somebody may do with a bot that isn't theirs: see it, control it, or manage it. */
+export type Right = "view" | "control" | "manage";
+
 export interface Account {
   name: string;
   edition: Edition;
   tile: TileColour;
   state: AccountState;
   sharedBy: string | null;
-  sharedWith: readonly { who: string; may: string }[];
+  sharedWith: readonly { who: string; may: Right }[];
 }
 
 /** A link that waits for an admin. */
@@ -207,9 +210,10 @@ export interface Running {
 export interface Person {
   name: string;
   role: "Owner" | "Admin" | "Member";
-  bots: string;
   /** When they were here last, on the world's clock; null for the person themselves. */
   seenAt: number | null;
+  /** They can't sign in. */
+  isOff?: boolean;
 }
 
 export interface Invite {

@@ -1,7 +1,6 @@
 // D7: while somebody plays as a bot nothing of it can be changed here. What could change it stays where it is,
 // looks as if it's off, and says why at a press, with the pointer as with the keys: it isn't taken away, since
-// a page mustn't move under somebody's hand when another one begins to play. In the other topics it does
-// nothing.
+// a page mustn't move under somebody's hand when another one begins to play.
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -11,15 +10,12 @@ import {
   useRef,
 } from "react";
 import { useManages } from "../frame/rights";
-import { useViewSwitches } from "../frame/view";
 import { useAppWindow } from "../frame/window";
 import type { Bot } from "./world/types";
-import { useWorld } from "./world/world";
 
-/** Why nothing of `bot` can be changed now; null if it can, and always outside D7. */
+/** Why nothing of `bot` can be changed now; null if it can. */
 export function useLocked(bot: Bot): string | null {
-  const { world } = useWorld();
-  return world.view === null || bot.state !== "taken"
+  return bot.state !== "taken"
     ? null
     : bot.playedBy === undefined
       ? `You're playing as ${bot.name}. Nothing of it can be changed here until you give it back.`
@@ -28,11 +24,9 @@ export function useLocked(bot: Bot): string | null {
 
 /** Why the person may not stop or restart `bot` now: somebody else plays as it. Null if they may. */
 export function useRefusedMeanwhile(bot: Bot, what: "stop" | "restart"): string | null {
-  const { world } = useWorld();
   const manages = useManages()(bot);
-  const { stop, restart } = useViewSwitches();
-  const isOpen = (what === "stop" ? stop : restart) === "control";
-  return world.view === null || manages || isOpen || bot.state !== "taken"
+  // Control is enough to stop it (D7): that's the way to end what somebody does with it.
+  return manages || what === "stop" || bot.state !== "taken"
     ? null
     : `${bot.playedBy ?? "Somebody"} plays as ${bot.name}. To ${what} it meanwhile you need Manage. ${bot.sharedBy ?? "Its owner"} can give it to you.`;
 }

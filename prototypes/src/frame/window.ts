@@ -1,12 +1,6 @@
 // What the app window gives the app inside it: a layer over the app for sheets, and one tip and one
 // note at a time. All of them stay inside the window, as in the real app.
-import {
-  createContext,
-  type FocusEvent,
-  type PointerEvent,
-  type RefObject,
-  useContext,
-} from "react";
+import { createContext, type FocusEvent, type PointerEvent, useContext } from "react";
 
 /** The side of a control its tip stands on. */
 export type TipSide = "right" | "top" | "bottom";
@@ -14,11 +8,6 @@ export type TipSide = "right" | "top" | "bottom";
 export interface AppWindowTools {
   /** Where a sheet renders. Null until the window is on the page. */
   layer: HTMLElement | null;
-  /**
-   * In the motion lab, the control its small sheet comes from: three of them open at once there, so none
-   * takes the focus or the keys. Null in the app.
-   */
-  stage: RefObject<HTMLElement | null> | null;
   /** Whether the window is a small one. */
   compact: boolean;
   /** Holds the app still under a sheet; the answer lets it go again. */
@@ -31,7 +20,6 @@ export interface AppWindowTools {
 
 export const AppWindowContext = createContext<AppWindowTools>({
   layer: null,
-  stage: null,
   compact: false,
   hold: () => () => {},
   showTip: () => {},
@@ -59,7 +47,7 @@ export function leaves(event: Event, box: Element | null): boolean {
     target instanceof Element &&
     box?.contains(target) !== true &&
     target.closest(
-      '[data-slot="prototype-bar"], [data-slot="tuning-panel"], [data-slot="pretended-game"]',
+      '[data-slot="prototype-bar"], [data-slot="tuning-panel"], [data-slot="outside"]',
     ) === null
   );
 }

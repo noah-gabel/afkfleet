@@ -46,7 +46,7 @@ export function OwnScreen({
               <Button
                 data-name="change-preset"
                 variant="outline"
-                onClick={() => openServer?.(editScreen(preset.id))}
+                onClick={() => openServer(editScreen(preset.id))}
               >
                 <PencilIcon aria-hidden />
                 Change it
@@ -118,7 +118,7 @@ function Deleting({ preset, onNo }: { preset: OwnPreset; onNo: () => void }) {
       onYes={() => {
         act({ type: "delete-preset", id: preset.id });
         note(`“${preset.name}” is deleted.`);
-        openServer?.(LIST, true);
+        openServer(LIST, true);
       }}
     >
       {mine.length === 0

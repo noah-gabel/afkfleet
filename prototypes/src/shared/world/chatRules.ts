@@ -1,8 +1,7 @@
-// D5: what the app makes of a line of chat. It knows three things of a line that came, and no fourth: the
-// server names a player for it, its text has a player's form, or nobody is named. It never knows that the
-// server itself wrote one. A class says what a line looks like and what happens with it, a rule which lines are
-// of a class. Lines are put away by how they begin; one that stands out must fit its rule as a whole. A
-// player's form is asked before any of them and wins. All options read lines through this file alone.
+// What the app makes of a line of chat (D5). It knows three things of a line that came, and no fourth: the server
+// names a player for it, its text has a player's form, or nobody is named. It never knows that the server itself
+// wrote one. A rule says which lines are of a kind: some are told by how they begin, and one that stands out must
+// fit its rule as a whole. A player's form is asked before any of them and wins.
 import type { Edition } from "./types";
 
 /** Who wrote a line, as far as the app knows. `bot`: the app itself had it sent, so it didn't come at all. */
@@ -22,13 +21,6 @@ export const HOW_OF: Readonly<Record<Meaning, How>> = {
   talk: "form",
   private: "form",
 };
-/** Whether lines of `meaning` stand out: those have the app's own names and marks, and nobody makes more. */
-export const standsOut = (meaning: Meaning): boolean => HOW_OF[meaning] === "whole";
-
-/** Why a loose start gives none of the meanings that stand out. */
-export const WHY_WHOLE =
-  "A line that stands out must fit as a whole, or a player could write one that begins the same.";
-
 /** The marks a class can have, a fixed set. */
 export const ICON_IDS = [
   "reply",
@@ -66,27 +58,12 @@ export interface ClassStyle {
   badge: string;
 }
 
-/** The most a name and a badge that somebody types can have. The app's own names may be longer. */
-export const NAME_MOST = 24;
-export const BADGE_MOST = 10;
-
 export interface ChatClass {
   id: string;
   name: string;
   meaning: Meaning;
   style: ClassStyle;
 }
-
-/**
- * How much a class of `meaning` may stand out: what a loose start gives is always quiet, and what's read from
- * the text as a payment or a reply is never brighter than a player's line.
- */
-export const weightsOf = (meaning: Meaning): readonly Weight[] =>
-  HOW_OF[meaning] === "start"
-    ? ["quiet"]
-    : standsOut(meaning)
-      ? ["quiet", "plain"]
-      : ["quiet", "plain", "marked"];
 
 export interface ChatRule {
   id: string;
@@ -302,7 +279,7 @@ export function wrongInPattern(how: How, pattern: string): string | null {
   }
   const blanks = parts.flatMap((part) => (typeof part === "string" ? [] : [part.blank]));
   if (how === "whole" && blanks.includes("any")) {
-    return WHY_WHOLE;
+    return "A whole line can't have a part that may be anything.";
   }
   const other = blanks.find((one) => !BLANKS_OF[how].some(({ id }) => id === one));
   if (other !== undefined) {
@@ -336,34 +313,6 @@ export function wrongInPattern(how: How, pattern: string): string | null {
     : null;
 }
 
-/**
- * Whether a line in the player's form `form` can begin with `start`: a clan's name is chosen by its players,
- * so `[{any}] {sender} : ` can begin with any tag.
- */
-export function canProduce(form: string, start: string): boolean {
-  const from = (parts: readonly Part[], text: string): boolean => {
-    const [part, ...rest] = parts;
-    if (text === "" || part === undefined) {
-      return true;
-    }
-    if (typeof part === "string") {
-      return text.startsWith(part) ? from(rest, text.slice(part.length)) : part.startsWith(text);
-    }
-    if (part.blank === "sender") {
-      // A name has no bracket in it, so what begins with one isn't a name.
-      const name = /^[\w.~* ]{1,32}/.exec(text)?.[0].length ?? 0;
-      return name === text.length || lengths(name).some((many) => from(rest, text.slice(many)));
-    }
-    return (
-      text.length <= ANY_MOST ||
-      lengths(Math.min(ANY_MOST, text.length)).some((many) => from(rest, text.slice(many)))
-    );
-  };
-  const lengths = (most: number) => Array.from({ length: most }, (_, at) => at + 1);
-  const parts = partsOf(form);
-  return parts !== null && from(parts, start);
-}
-
 /** The rules of `set` of one kind, in their order. */
 export const rulesOfKind = ({ rules }: RuleSet, how: How): readonly ChatRule[] =>
   rules.filter((one) => one.how === how);
@@ -382,54 +331,6 @@ function givenBy(set: RuleSet, rule: ChatRule | null): ChatClass | null {
     (HOW_OF[gives.meaning] === rule.how || rule.how === "whole")
     ? gives
     : null;
-}
-
-/** The first of `names` in `text`, as a word of its own. */
-export const nameIn = (text: string, names: ReadonlySet<string>): string | null =>
-  text.match(/\.?[A-Za-z0-9_]{3,16}/g)?.find((word) => names.has(word)) ?? null;
-
-/** The player's form that can begin with `start` as well; null if there's none. */
-export const formThatMakes = (set: RuleSet, start: string): ChatRule | null =>
-  start === ""
-    ? null
-    : (rulesOfKind(set, "form").find((one) => canProduce(one.pattern, start)) ?? null);
-
-/** What can be done where a player's form makes a start. */
-export const WAY_OUT =
-  "Make a rule for the whole line instead, or take a start that no player's line can have.";
-
-/**
- * Why `rule` can't be kept beside the others, though its pattern is right; null if it can. `reads`: the lines
- * the app has, for whom and what it saw there. `way`: what's said to do instead.
- */
-export function clashOf(
-  set: RuleSet,
-  rule: Pick<ChatRule, "how" | "pattern">,
-  reads: readonly Read[],
-  bot: string,
-  way: string = WAY_OUT,
-): string | null {
-  const { how, pattern } = rule;
-  if (how === "form") {
-    return null;
-  }
-  const fixed = (partsOf(pattern) ?? []).filter((part) => typeof part === "string").join(" ");
-  const name = nameIn(fixed, playersIn(reads, bot));
-  if (name !== null) {
-    return `“${name}” is a player's name, and a rule is for the whole fleet. Put a blank there.`;
-  }
-  const start = fixedStart(pattern);
-  const form = how === "start" ? formThatMakes(set, start) : null;
-  if (form === null) {
-    return null;
-  }
-  const isLoud = rulesOfKind(set, "whole").some((one) => one.pattern.startsWith(start));
-  const written = reads.find((one) => one.writer === "form" && fits("start", pattern, one.text));
-  return isLoud
-    ? `Lines that stand out begin with “${start.trim()}” too, and a player can write one that does. ${way}`
-    : written !== undefined
-      ? `A player's line began so at ${written.time}. ${way}`
-      : null;
 }
 
 /** What's true of `line` as it reaches a bot of `edition`: on Bedrock the server names a player for none. */
@@ -570,10 +471,6 @@ export function readAll(
   });
 }
 
-/** A line nothing is known of: nobody is named for it, no rule fits, and it isn't said to the bot. */
-export const isUntold = ({ writer, rule, toBot }: Read): boolean =>
-  writer === "nobody" && rule === null && toBot === null;
-
 const ONLY_NAME = new RegExp(`^${NAME}$`);
 
 /** Whom the app has seen as players in `reads`, and the bot itself. Nicknames aren't names. */
@@ -596,55 +493,6 @@ export function startOf(text: string): string {
   const words = line.split(" ");
   const first = words.slice(0, words.length > 3 ? 2 : 1).join(" ");
   return words.length === 1 ? escaped(line) : `${escaped(first)} {any}`;
-}
-
-/** The loose start `texts` have in common; null if they begin differently. */
-export function startOfAll(texts: readonly string[]): string | null {
-  const [first, ...others] = texts.map((text) => text.trim());
-  if (first === undefined) {
-    return null;
-  }
-  const one = startOf(first);
-  // A tag says it best, whatever else is alike in these few lines.
-  if (others.every((text) => fits("start", one, text))) {
-    return one;
-  }
-  let alike = 0;
-  while (alike < first.length && others.every((text) => text[alike] === first[alike])) {
-    alike += 1;
-  }
-  const words = first.slice(0, first.lastIndexOf(" ", alike) + 1);
-  return words.trim().length < 3 ? null : `${escaped(words)}{any}`;
-}
-
-/** A number that stands alone: the ones in a player's name don't. */
-const NUMBER = /(?<![\p{L}\p{N}_.,])\d(?:[\d.,]*\d)?[KMBT]?(?![\p{L}\p{N}_])/gu;
-
-/** `text` as a rule for whole lines like it: its amounts, numbers, players' and items' names are blanks. */
-export function wholeOf(text: string, names: ReadonlySet<string>): string {
-  const line = escaped(text.trim());
-  const numbers = [...line.matchAll(NUMBER)];
-  const last = numbers.at(-1)?.index;
-  return (
-    line
-      // Of several numbers the last is the amount. One alone is, if it's written like money.
-      .replace(NUMBER, (number: string, at: number) =>
-        /[KMBT]$|[.,]\d\d$/.test(number) || (at === last && numbers.length > 1)
-          ? "{amount}"
-          : "{count}",
-      )
-      .replace(/(?<![{\w.])\.?[A-Za-z0-9_]{3,16}(?![}\w])/g, (word) =>
-        names.has(word) ? "{player}" : word,
-      )
-      .replace(/\{count\} [^{}:[\]]+? for /, "{count} {text} for ")
-  );
-}
-
-/** The rule for whole lines like all of `texts`; null if no single one fits them. */
-export function wholeOfAll(texts: readonly string[], names: ReadonlySet<string>): string | null {
-  const [first] = texts;
-  const one = first === undefined ? null : wholeOf(first, names);
-  return one !== null && texts.every((text) => fits("whole", one, text)) ? one : null;
 }
 
 /** The player's form of `text`, trimmed, whose characters from `from` to `to` are the name. */
@@ -681,148 +529,3 @@ export const inWords = (pattern: string): string =>
     .join("")
     .replace(/\s*…$/, "")
     .trim();
-
-/** The first word of a start. */
-const tagOf = (start: string) => (/\p{L}+/u.exec(start)?.[0] ?? "").toLowerCase();
-/** Whether two starts are nearly the same: `[Voting]` is like `[Vote]`. */
-function isClose(one: string, other: string): boolean {
-  const [a, b] = [tagOf(one), tagOf(other)];
-  let alike = 0;
-  while (alike < Math.min(a.length, b.length) && a[alike] === b[alike]) {
-    alike += 1;
-  }
-  return a !== b && alike >= 3 && alike * 2 >= Math.min(a.length, b.length);
-}
-
-/**
- * The rule a line like `text` would have fitted before the server changed how such lines begin: its start is
- * close, and none of its lines came after the first of these. Null if there's none.
- */
-export function likeBefore(set: RuleSet, reads: readonly Read[], text: string): ChatRule | null {
-  const start = startOf(text);
-  const first = reads.find((one) => isUntold(one) && fits("start", start, one.text))?.id ?? 0;
-  return (
-    rulesOfKind(set, "start").find(
-      (rule) =>
-        rule.stays !== true &&
-        isClose(fixedStart(rule.pattern), fixedStart(start)) &&
-        !reads.some((one) => one.rule?.id === rule.id && one.id > first),
-    ) ?? null
-  );
-}
-
-/** From how many of its lines on it can be told how often they come. */
-const FEW = 3;
-
-/**
- * Since when no line fits `rule` any more, though they came often enough before to say so: lines with a start
- * like its own came instead, or four times its usual wait went by. Null while it still fits.
- */
-export function stoppedSince(reads: readonly Read[], rule: ChatRule): string | null {
-  const caught = reads.filter((one) => one.rule?.id === rule.id);
-  const [first, last, now] = [caught[0], caught.at(-1), reads.at(-1)];
-  if (rule.how !== "start" || first === undefined || last === undefined || now === undefined) {
-    return null;
-  }
-  const usual = (last.real - first.real) / Math.max(1, caught.length - 1);
-  if (caught.length >= FEW && now.real - last.real > usual * 4 + 20) {
-    return last.time;
-  }
-  const others = reads.filter(isUntold);
-  const startsOf = (some: readonly Read[]) => new Set(some.map(({ text }) => startOf(text)));
-  const before = startsOf(others.filter(({ id }) => id < last.id));
-  const isReplaced = [...startsOf(others.filter(({ id }) => id > last.id))].some(
-    (start) => !before.has(start) && isClose(fixedStart(rule.pattern), fixedStart(start)),
-  );
-  return isReplaced ? last.time : null;
-}
-
-/** Letters of other alphabets, and digits, that look like ours. */
-const LOOKS_LIKE: Readonly<Record<string, string>> = {
-  а: "a",
-  в: "b",
-  е: "e",
-  к: "k",
-  м: "m",
-  н: "h",
-  о: "o",
-  р: "p",
-  с: "c",
-  т: "t",
-  у: "y",
-  х: "x",
-  і: "i",
-  ј: "j",
-  ѕ: "s",
-  ԁ: "d",
-  α: "a",
-  β: "b",
-  ε: "e",
-  η: "n",
-  ι: "i",
-  κ: "k",
-  μ: "m",
-  ν: "v",
-  ο: "o",
-  ρ: "p",
-  τ: "t",
-  υ: "y",
-  χ: "x",
-  "0": "o",
-  "1": "l",
-};
-/** `text` as somebody reads it at a glance. */
-const glance = (text: string): string =>
-  [...text.normalize("NFKD").toLowerCase()]
-    .map((one) => LOOKS_LIKE[one] ?? one)
-    .filter((one) => /[\p{L}\p{N}]/u.test(one))
-    .join("")
-    .replaceAll("i", "l");
-
-/** What can't be seen, or changes how the rest is shown. */
-const UNSEEN = /[\p{C}\p{Zl}\p{Zp}\u115f\u1160\u2800\u3164\uffa0§]/u;
-
-function wrongInWords(text: string, most: number): string | null {
-  return UNSEEN.test(text)
-    ? "It has a character in it that can't be seen."
-    : [...text].length > most
-      ? `At most ${most} characters.`
-      : null;
-}
-
-/** What's wrong with `one`'s name beside the `others`; null if nothing, `""` while it has none. */
-export function wrongInName(one: ChatClass, others: readonly ChatClass[]): string | null {
-  const name = one.name.trim();
-  if (name === "") {
-    return "";
-  }
-  // The names of lines that stand out are the app's own.
-  const words = standsOut(one.meaning) ? null : wrongInWords(name, NAME_MOST);
-  const alike = others.find((other) => other.id !== one.id && glance(other.name) === glance(name));
-  return (
-    words ??
-    (alike === undefined
-      ? null
-      : alike.name === name
-        ? `There's “${name}” already.`
-        : `It reads like “${alike.name}”, which there is already.`)
-  );
-}
-
-/** What's wrong with `one`'s badge; null if nothing. The marks of lines that stand out are the app's own. */
-export function wrongInBadge(one: ChatClass, others: readonly ChatClass[]): string | null {
-  const badge = one.style.badge.trim();
-  if (badge === "" || standsOut(one.meaning)) {
-    return null;
-  }
-  const alike = others.find(
-    ({ id, meaning, name, style }) =>
-      id !== one.id &&
-      standsOut(meaning) &&
-      [name, style.badge].some((words) => glance(words) === glance(badge)),
-  );
-  return (
-    wrongInWords(badge, BADGE_MOST) ??
-    (alike === undefined ? null : `“${badge}” reads like the mark of “${alike.name}”.`)
-  );
-}

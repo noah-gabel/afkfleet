@@ -1,13 +1,12 @@
-// Option C, "One glance, then rooms": a band that never scrolls away answers whether the bot is all right,
+// A bot's page (D4), "One glance, then rooms": a band that never scrolls away answers whether the bot is all right,
 // what it has and what it does. Under it are four rooms, one in sight at a time, each with all the height
 // there is: the job, the inventory, the chat and the live view. A room's name carries a mark once
 // something happened in it while it was closed.
-import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
-import { ROOM_IDS, type RoomId, useRoom } from "../frame/page";
+import { type KeyboardEvent, type ReactNode, useId, useMemo, useState } from "react";
+import { PlaceContext, ROOM_IDS, type RoomId, useRoom } from "../frame/page";
 import { useIsCompact } from "../frame/window";
 import { useActivity } from "../shared/activity";
-import { BotTimeline, SHOWN } from "../shared/bot/BotPage";
-import { ChatLines, ChatSay } from "../shared/bot/Chat";
+import { BotTimeline, SHOWN } from "../shared/bot/BotTimeline";
 import { isUnfinished } from "../shared/bot/state";
 import { Moves } from "../shared/motion/Moves";
 import { PauseUpdates, useUpdates } from "../shared/pause";
@@ -21,7 +20,6 @@ import { Slots } from "./Slots";
 import { JobLine, Top } from "./Top";
 import { type BotTold, useTold } from "./told";
 import { Values } from "./Values";
-import { useView, ViewFrame, ViewSwitch } from "./View";
 
 const NAMES: Readonly<Record<RoomId, string>> = {
   job: "Job",
@@ -30,7 +28,23 @@ const NAMES: Readonly<Record<RoomId, string>> = {
   view: "Live view",
 };
 
-export function Rooms({ bot }: { bot: Bot }) {
+/** The page, with the one press for all of it that says where the bot stands (D4-9). */
+export function BotPage({ bot }: { bot: Bot }) {
+  // For this bot, and until its page is left.
+  const [shownOf, setShownOf] = useState<string | null>(null);
+  const isShown = shownOf === bot.name;
+  const value = useMemo(
+    () => ({ isShown, setShown: (shown: boolean) => setShownOf(shown ? bot.name : null) }),
+    [isShown, bot.name],
+  );
+  return (
+    <PlaceContext value={value}>
+      <Rooms bot={bot} />
+    </PlaceContext>
+  );
+}
+
+function Rooms({ bot }: { bot: Bot }) {
   const told = useTold(bot);
   if (isUnfinished(bot)) {
     return (
@@ -51,7 +65,8 @@ export function Rooms({ bot }: { bot: Bot }) {
 /** The band: in a wide window in one row, in a small one the values take a row of their own. */
 function Glance({ bot, told }: { bot: Bot; told: BotTold }) {
   const [room, setRoom] = useRoom();
-  const isSmall = useActivity()?.isBandSmallInChat === true && room === "chat";
+  // D5-9: in the chat's room it's one row, so the chat has more lines and the balance stays in sight.
+  const isSmall = room === "chat";
   const [isWhole, setWhole] = useState(false);
   if (isSmall && !isWhole && !told.isHidden) {
     return (
@@ -62,7 +77,7 @@ function Glance({ bot, told }: { bot: Bot; told: BotTold }) {
         className="flex shrink-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 surface-card px-[calc(var(--spacing)*var(--card-steps))] py-2"
       >
         <span data-name="glance-balance" className="min-w-0">
-          <Values bot={bot} form="line" />
+          <Values bot={bot} />
         </span>
         <button
           type="button"
@@ -102,7 +117,7 @@ function Glance({ bot, told }: { bot: Bot; told: BotTold }) {
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 empty:hidden">
         <span data-name="glance-balance" className="min-w-0">
-          <Values bot={bot} form="line" />
+          <Values bot={bot} />
         </span>
         <Place bot={bot} told={told} />
         {isSmall ? (
@@ -157,7 +172,7 @@ const idOf = (base: string, room: RoomId, what: "tab" | "room") => `${base}-${wh
 
 function Inside({ bot, told }: { bot: Bot; told: BotTold }) {
   const { world } = useWorld();
-  const ChatNews = useActivity()?.ChatNews;
+  const { ChatNews } = useActivity();
   const base = useId();
   const [room, setRoom] = useRoom();
   const news = newsOf(world, bot, told);
@@ -211,7 +226,7 @@ function Inside({ bot, told }: { bot: Bot; told: BotTold }) {
               className="relative h-7.5 segment px-3.5 font-semibold whitespace-nowrap text-muted-foreground hover:text-foreground"
             >
               {NAMES[id]}
-              {id === "chat" && ChatNews !== undefined ? (
+              {id === "chat" ? (
                 <ChatNews bot={bot} isOpen={id === room} />
               ) : isNew ? (
                 <span
@@ -240,10 +255,10 @@ function Inside({ bot, told }: { bot: Bot; told: BotTold }) {
 }
 
 function Room({ room, bot, told }: { room: RoomId; bot: Bot; told: BotTold }) {
-  const { Cards, Chat, View } = useActivity() ?? {};
+  const { Cards, Chat, View } = useActivity();
   const { world } = useWorld();
   const isCompact = useIsCompact();
-  const updates = useUpdates(bot, (event) => event.bot === bot.name);
+  const updates = useUpdates((event) => event.bot === bot.name);
   switch (room) {
     case "job":
       return (
@@ -254,7 +269,7 @@ function Room({ room, bot, told }: { room: RoomId; bot: Bot; told: BotTold }) {
               disabled={isLost(world)}
               className="flex min-w-0 flex-col gap-cards"
             >
-              {Cards === undefined ? null : <Cards bot={bot} />}
+              <Cards bot={bot} />
             </Moves>
             <Moves className="flex min-w-0 flex-col gap-cards">
               <PauseUpdates paused={updates} className="px-1" />
@@ -281,27 +296,9 @@ function Room({ room, bot, told }: { room: RoomId; bot: Bot; told: BotTold }) {
         </Scrolls>
       );
     case "chat":
-      return Chat !== undefined ? (
-        <Chat bot={bot} />
-      ) : (
-        // The room's name says what it is: its height is the lines'.
-        <section
-          data-name="chat"
-          aria-label="Chat"
-          className="flex min-h-0 flex-1 flex-col surface-card pad-card"
-        >
-          <ChatLines
-            bot={bot}
-            lines={updates.chat}
-            clock={updates.clock}
-            className="min-h-0 flex-1"
-          />
-          <ChatSay bot={bot} />
-          <PauseUpdates paused={updates} className="mt-2 shrink-0" />
-        </section>
-      );
+      return <Chat bot={bot} />;
     case "view":
-      return View !== undefined ? <View bot={bot} /> : <ViewRoom bot={bot} />;
+      return <View bot={bot} />;
   }
 }
 
@@ -323,20 +320,6 @@ function Beside({ line, children }: { line: ReactNode; children: ReactNode }) {
       )}
       {line}
     </aside>
-  );
-}
-
-function ViewRoom({ bot }: { bot: Bot }) {
-  const view = useView(bot);
-  return (
-    <section
-      data-name="live-view"
-      aria-label="Live view"
-      className="flex min-h-0 flex-1 flex-col gap-2 surface-card pad-card"
-    >
-      <ViewSwitch view={view} />
-      {view.needs === null ? <ViewFrame on={view.on} className="min-h-0 flex-1" /> : null}
-    </section>
   );
 }
 

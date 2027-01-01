@@ -1,4 +1,4 @@
-// What stands around every option's picture: the box it's drawn in, "Fill the window", what's said over it or
+// What stands around a picture: the box it's drawn in, "Fill the window", what's said over it or
 // in its place, what it leaves out behind a "?", and under it who's near and how it's drawn. What comes and goes
 // by itself lies over the picture or has its place kept, so nothing in the page moves for it (D2-8).
 import {
@@ -20,8 +20,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { useViewSwitches } from "../frame/view";
-import { leaves, useAppWindow, useIsCompact } from "../frame/window";
+import { leaves, useAppWindow } from "../frame/window";
 import { stateOf } from "../shared/bot/state";
 import { BotTile } from "../shared/icons";
 import { useShell } from "../shared/shell";
@@ -67,9 +66,7 @@ export function Fills({ bot, children }: { bot: Bot; children: (fill: Fill) => R
     element.className = "absolute inset-0 flex flex-col";
     return element;
   });
-  const isCompact = useIsCompact();
-  const { opens } = useViewSwitches();
-  const [isFilled, setFilled] = useState(opens === "filled" && isCompact);
+  const [isFilled, setFilled] = useState(false);
   const isMine = bot.state === "taken" && bot.playedBy === undefined;
   // The person's own game has begun: there's nothing here to look at any more.
   if (isMine && isFilled) {

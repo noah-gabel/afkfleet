@@ -183,7 +183,7 @@ export function restLine({ turns }: Bot, clock: number, speed: number): string |
 
 /** How the job of `bot` is going, in one line. */
 export function jobStatus(bot: Bot, clock: number, speed: number): string {
-  const setup = setupOf(bot, "a");
+  const setup = setupOf(bot);
   const { turns } = bot;
   if (turns === null || notOnline(bot) !== null) {
     return doingLine(bot);
@@ -221,7 +221,7 @@ function reconnects(bot: Bot, { events }: World): number {
 
 /** The job's own two or three numbers of today. */
 export function jobCounters(bot: Bot, world: World): { label: string; value: string }[] {
-  const setup = setupOf(bot, "a");
+  const setup = setupOf(bot);
   const { job } = setup;
   const { turns } = bot;
   switch (job) {

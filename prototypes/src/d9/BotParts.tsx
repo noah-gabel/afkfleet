@@ -113,7 +113,7 @@ export function PutItRight({ bot, variant }: { bot: Bot; variant: "default" | "o
       data-name="put-it-right"
       variant={variant}
       size="sm"
-      onClick={() => openServer?.(fixScreen(preset, key))}
+      onClick={() => openServer(fixScreen(preset, key))}
     >
       {suggests ? "Suggest another command" : "Put it right"}
     </Button>
@@ -239,7 +239,7 @@ export function UnsurePayout({ bot }: { bot: Bot }) {
                 data-name="add-the-answer"
                 variant="link"
                 size="sm"
-                onClick={() => openServer?.(fixScreen(fixer.preset, "paid"))}
+                onClick={() => openServer(fixScreen(fixer.preset, "paid"))}
               >
                 Add this answer to the preset
               </Button>
@@ -288,7 +288,7 @@ function Suggested({ told: { reply, words } }: { told: Told }) {
           size="sm"
           className="h-auto px-0!"
           onClick={() =>
-            openServer?.(
+            openServer(
               "own" in reply.preset
                 ? ownScreen(reply.preset.own, "paid")
                 : shippedScreen(reply.preset.server, "paid"),
@@ -329,7 +329,7 @@ export function NoneYet({ bot }: { bot: Bot }) {
         data-name="new-preset"
         variant="outline"
         size="sm"
-        onClick={() => openServer?.(newScreen(bot.server))}
+        onClick={() => openServer(newScreen(bot.server))}
       >
         <PlusIcon aria-hidden />
         New preset for {name}

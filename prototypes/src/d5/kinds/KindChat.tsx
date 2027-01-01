@@ -9,7 +9,7 @@ import type { Read } from "../../shared/world/chatRules";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import { ChatBox, ChatFoot } from "../ChatFoot";
-import { type Folding, NO_PLACES, type Places, placesOf, rowsOf } from "../foldRows";
+import { type GroupOf, NO_PLACES, type Places, placesOf, rowsOf } from "../foldRows";
 import { EarlierRow, FurtherRow } from "../Heads";
 import { useRowKeys } from "../PressedRow";
 import { useEarlier, useFurther, usePaused, useReads } from "../reads";
@@ -55,16 +55,11 @@ export function KindChat({ bot }: { bot: Bot }) {
   // D5-8: what's put away folds, one fold a kind. A line said to the bot never does.
   const open = mine.openFolds ?? NO_FOLDS;
   const [places, setPlaces] = useState<Places>(NO_PLACES);
-  const folding = useMemo<Folding>(
-    () => ({
-      switches: { noise: "fold", sales: "open", announcements: "open" },
-      mine: { unfolded: [] },
-      hasSales: false,
-      group: (read) => {
-        const kind = read.toBot === null ? kindOf(read) : null;
-        return kind?.look === "away" ? kind.id : null;
-      },
-    }),
+  const folding = useCallback<GroupOf>(
+    (read) => {
+      const kind = read.toBot === null ? kindOf(read) : null;
+      return kind?.look === "away" ? kind.id : null;
+    },
     [kindOf],
   );
   const rows = useMemo(() => rowsOf(shown, folding, places), [shown, folding, places]);
