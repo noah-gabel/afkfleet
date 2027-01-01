@@ -41,6 +41,13 @@ impl World {
         Self::with_logs(options, logs, Some(guard)).await
     }
 
+    /// The same, and its log has the lines `filter` takes of every other
+    /// thread too, a bot's own among them ([`Logs::capture_and_elsewhere`]).
+    pub(crate) async fn hearing(options: ServerOptions, filter: &str) -> Self {
+        let (logs, guard) = Logs::capture_and_elsewhere(filter);
+        Self::with_logs(options, logs, Some(guard)).await
+    }
+
     /// The same, its log the process's on every thread: for a case on a
     /// runtime of several workers ([`Logs::capture_everywhere`]).
     pub(crate) async fn on_every_thread(options: ServerOptions) -> Self {
