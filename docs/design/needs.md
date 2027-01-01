@@ -129,7 +129,7 @@ A job, a background task and a quick action are scripts, and each declares what 
 | Presets | The parts that run (commands, menu titles, patterns, scripts) belong to the server's build, not to the app. A version stored with each bot's setup, and an audit entry when it moves. (D9) |
 | "What it sent and read" (D3-12) | Per bot: each command a job, task or action sent, and each server line it reacted to, with its time. **Grouped by the server or the app into "/sell sent 214 times this hour",** openable to the single times. A command is its name only ("/pay") for anyone without the right to edit; someone with Manage also gets a payout's receiver and amount. Never a script's text or its own log lines |
 | A job's error (D3-12) | An **error ID** on every fault of a job, carried by the script's full log too. A normal user gets a sentence from a fixed list ("Selling stopped because of a fault in the job. Tell an admin.") and can copy the time and the ID; an admin finds the log by the ID |
-| Who sees what of a payout | The receiver and the amount: Manage only, in the settings and in every view. Everyone who may view the bot: that a payout exists, and when it's next due |
+| Who sees what of a payout | The receiver and the amount: Manage only, in the settings, in "What it sent and read" and in the app's own words. Everyone who may view the bot: that a payout exists, and when it's next due. **The server's own lines in the chat are read whole by everyone with View (D5-11).** |
 | Not asked yet | "Set up like another bot": one server action with a right on each side, or left out of the first build |
 
 ### Events to the app
@@ -195,7 +195,7 @@ One form for a shipped preset, a person's own and a copy (D9-1). It holds values
 | A command | A bare name for one of a closed set of uses (sell, balance, pay, …) | No player, no amount, no other word in a person's own preset or a suggestion; further fixed words only in a shipped one. Judged by what its use does (D3-15), never by putting it on the chat's allowlist |
 | A menu | Its title and the name of the button to press | Compared exactly; when they don't fit, the job holds and never clicks something else |
 | A reply | A sentence with typed blanks (`{count}`, `{amount}`, `{player}`) | Read only as the reply to what was just sent, never at any other time. A payout needs two: the balance's answer and the server's word that it paid, and may know several sentences for each (D9-7). A blank can't be free text today, so a sentence that names the item needs a blank of its own kind |
-| Chat classes | From D5 | They also say which lines are the server's own (D9-7) |
+| Chat classes | From D5: the kinds of line, their rules and their looks (below, "D5: the chat") | They're looks alone (D5-7). Which line is a payout's reply is a declared pattern of the payout itself |
 | Texts that mean "someone else logged in" | A list | Shipped presets only (D9-12). The fleet's own per-server texts count beside them; nothing can take one away |
 | The note on the server's rules | Plain text | Shown where a job is set on a bot (D9-3) |
 
@@ -413,3 +413,47 @@ Decided on 2026-12-28 (D4-1 to D4-13): option C, a band that never scrolls away 
 - The band, the four rooms, a room's mark (something new of a kind not seen before), and the open room kept from one bot to the next while the app runs.
 - The place hidden until asked for and again when the page is left; "Copy" puts it into the clipboard on a press.
 - The keys: one Tab stop for the grid, arrows over the 41 slots, Space pins, Enter lifts.
+
+## D5: the chat
+Decided from 2026-12-30 to 2027-01-01 (D5-1 to D5-18): one stream under a row of chips, a chip for each kind of line. What the two rounds of reviews found is in [D5](D5-chat.md). **Three things come first:**
+
+- **A kind never acts** (D5-7). No job, script or payout asks what kind a line is. The guard for a payout's reply is therefore the build track's own: a declared whole line inside the payout's own window. This replaces D9-7's "a line the server's chat formats class as the server's own", and is the design track's reading, not asked.
+- **"What is this line" is one function in fleet-core,** which scripts and the chat both use: a player's because the server says so, a player's by its form, or of unknown writer. The first round's guard broke because two places answered differently.
+- **Nothing ever says that the server wrote a line.** What's known is that a whole line fits a form the server's preset declares (D5-17).
+
+### A kind, a rule and a look (new)
+| What | Needs | Notes |
+|---|---|---|
+| A kind of line | An id, a name, a colour from a closed palette of twelve, an icon from a closed list of sixteen, and a look: stands out, normal, quiet or put away. A meaning from a closed list (payment, sale, the server's answer, private message, players' chat, warning, none) | The chip shows 16 characters of the name. Names are cleaned as received text is. Private messages and players' chat are known on every server, with or without a preset |
+| A preset's rules | Whole-line forms with typed blanks, and loose starts ("begins with `[Vote]`"), each giving a kind. A blank for a player's name is compared and shown, and never handed on | The review's caps: 32 rules and 12 kinds a server, 128 characters for a whole-line form, 64 for a loose start |
+| Filled or outlined (D5-17) | For each line: whether a whole-line form of the preset sorted it and no player wrote it | Worked out where the kind is. A line sorted by its start is outlined, a server's message too |
+| A player's line | Today's chat formats are the rules for it, without anybody typing them again. They're changed by an admin alone, under Servers, "How a player's line looks", which first shows which stored lines would change (D5-7) | **Exists:** the chat formats. **New:** the look at what would change |
+| Three layers of look (D5-3, D5-13) | The preset's, the fleet's over it (an admin's), a person's own over that, kept with their account for each server. A person's own look of a kind covers the fleet's whole, until "Back to the fleet's look" | **New,** stored on the server and bounded |
+| What a person sorts themself | Lines no player wrote and the preset has no whole-line form for, by how they begin. A player's line, a payment that fits whole and a warning are never sorted anew | **New** |
+| What can't be set (D5-8) | A warning is never quiet or put away. A private message is never put away | Refused where a look is saved, not only in the app |
+
+### The fleet's server
+- **The kind in each chat line and in the live event,** worked out when the line is read, with the rules' version in every page, and an event when rules or looks change.
+- **Routes:** a server's kinds with all three layers; a person's own look and sorting; the fleet's, for admins; deleting either; "Back to the fleet's look". Each with its limit class, its rows in the authorization matrix and its tests, and an audit entry for what changes the fleet's. Whether that entry holds a pattern's text still needs settling (D9-1's rule 7 against today's rule that formats never enter it).
+- **A chip that looks further back** (D5-4, D5-10): a look-back that reads a bounded number of lines a call and says how far it got.
+- **Everyone who sees a bot reads every line whole,** payments and private messages included (D5-11, D5-12). Nothing is held back by right. The share sheet says so before a bot is shared.
+- **A private preset's kinds** show their names and colours to everyone who sees the bot; its rules stay for Manage (D5-15). As with D4-12, this widens D9-9.
+- **A person's limit is changed in a sheet for the person** (D5-16), with their role and their accounts. The routes are D6-23's.
+
+### The agent, fleet-mc and the Bedrock translator
+- **A bot's forms for a player's line** are the union of the fleet's, the shipped preset's and a person's own. A preset never takes one away.
+- **No kind goes to the agent.** A payout's reply stays a declared pattern in its window.
+- **`{sender}` takes Bedrock names** (the prefix a server gives them) and nicknames, and a player's form fits at any place in its window. This changes what scripts may read: a change to ADR-0037 with its tests and the threat model's rows.
+- **The Bedrock translator's plugin** hands on whether a text came as chat or as system text, so that a plain player's line is known as one. Until it does, a Bedrock bot's chips are outlined wherever a player could have written the line, which D5-17's sentence covers.
+
+### What the screens show
+- **A payment line leads to the Job room** (D5-9): the line's meaning is enough; it needn't name the payout.
+- **"To the bot"** is private messages and the lines that name the bot. The name compared is the account's, until the name a server shows is known (D8-5).
+- **A server without a preset** has two kinds. Every other line has no chip and is under "All" alone.
+- **While the rules aren't loaded,** lines stand without a chip, never with a wrong one.
+- **At 800×600** the chat shows at least ten lines, with the band as one row (the balance and the stars).
+
+### In the app alone
+- The chosen chip and the open folds, kept while the app is open (D5-14).
+- The sentence about filled chips until it's closed once; which chips fit the row and which are under "More"; the folds and their counts.
+- One line's number for each bot, for "new since you looked", kept on the PC.
