@@ -1,0 +1,4 @@
+GET /v1/join?version=1.26.70&protocol=2259&id=1234567890123456789 HTTP/1.1
+Host: 192.0.2.2:40001
+Accept: application/json
+

@@ -61,6 +61,7 @@ struct RecordRow {
     status: String,
     status_reason: Option<String>,
     owner_rowid: i64,
+    owner_role: String,
     owner_disabled: i64,
     mode_rowid: i64,
     definition_json: String,
@@ -214,6 +215,27 @@ pub(super) async fn owned_by(
     .collect()
 }
 
+/// The IDs of `owner`'s Bedrock accounts' bots, in ID order.
+pub(super) async fn bedrock_owned_by(
+    conn: &mut SqliteConnection,
+    owner: UserId,
+) -> Result<Vec<BotId>, StoreError> {
+    let owner = id_text(owner);
+    sqlx::query!(
+        r#"SELECT b.rowid AS "rowid!: i64", b.id AS "id!"
+           FROM bots b JOIN mc_accounts a ON a.id = b.account_id
+           WHERE a.owner_user_id = ? AND a.edition = 'bedrock'
+           ORDER BY b.id"#,
+        owner
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(store_error)?
+    .iter()
+    .map(|row| bot_id(row.rowid, &row.id))
+    .collect()
+}
+
 /// The IDs of the bots assigned to `agent`, in ID order.
 pub(super) async fn assigned_to(
     conn: &mut SqliteConnection,
@@ -303,7 +325,8 @@ where
                   a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.edition AS "edition!",
                   a.mc_uuid AS "mc_uuid?", a.mc_name AS "mc_name!", a.status AS "status!",
                   a.status_reason AS "status_reason?",
-                  u.rowid AS "owner_rowid!: i64", u.disabled AS "owner_disabled!: i64",
+                  u.rowid AS "owner_rowid!: i64", u.role AS "owner_role!",
+                  u.disabled AS "owner_disabled!: i64",
                   m.rowid AS "mode_rowid!: i64", m.definition_json AS "definition_json!"
            FROM bots b
            JOIN mc_accounts a ON a.id = b.account_id
@@ -340,7 +363,8 @@ where
                   a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.edition AS "edition!",
                   a.mc_uuid AS "mc_uuid?", a.mc_name AS "mc_name!", a.status AS "status!",
                   a.status_reason AS "status_reason?",
-                  u.rowid AS "owner_rowid!: i64", u.disabled AS "owner_disabled!: i64",
+                  u.rowid AS "owner_rowid!: i64", u.role AS "owner_role!",
+                  u.disabled AS "owner_disabled!: i64",
                   m.rowid AS "mode_rowid!: i64", m.definition_json AS "definition_json!"
            FROM bots b
            JOIN mc_accounts a ON a.id = b.account_id
@@ -527,7 +551,8 @@ pub(super) async fn fleet(pool: &sqlx::SqlitePool) -> Result<Fleet, StoreError> 
                   a.rowid AS "account_rowid!: i64", a.kind AS "kind!", a.edition AS "edition!",
                   a.mc_uuid AS "mc_uuid?", a.mc_name AS "mc_name!", a.status AS "status!",
                   a.status_reason AS "status_reason?",
-                  u.rowid AS "owner_rowid!: i64", u.disabled AS "owner_disabled!: i64",
+                  u.rowid AS "owner_rowid!: i64", u.role AS "owner_role!",
+                  u.disabled AS "owner_disabled!: i64",
                   m.rowid AS "mode_rowid!: i64", m.definition_json AS "definition_json!"
            FROM bots b
            JOIN mc_accounts a ON a.id = b.account_id
@@ -1114,6 +1139,7 @@ fn listed_bot_from_row(row: &ListedBotRow) -> Result<ListedBot, StoreError> {
         status: row.status.clone(),
         status_reason: row.status_reason.clone(),
         owner_rowid: row.owner_rowid,
+        owner_role: row.owner_role.clone(),
         owner_disabled: row.owner_disabled,
         mode_rowid: row.mode_rowid,
         definition_json: row.definition_json.clone(),
@@ -1168,17 +1194,17 @@ fn record_from_row(row: &RecordRow) -> Result<BotRecord, StoreError> {
         Player::Bedrock(_) => BotAccount::Bedrock(bot.account),
         Player::Offline => BotAccount::Offline(offline_name(&row.mc_name).map_err(account)?),
     };
+    let owner = |column| StoreError::Corrupt {
+        table: "users",
+        column,
+        rowid: row.owner_rowid,
+    };
     let owner_enabled = match row.owner_disabled {
         0 => true,
         1 => false,
-        _ => {
-            return Err(StoreError::Corrupt {
-                table: "users",
-                column: "disabled",
-                rowid: row.owner_rowid,
-            });
-        }
+        _ => return Err(owner("disabled")),
     };
+    let owner_role = row.owner_role.parse::<Role>().map_err(|_| owner("role"))?;
     let mode = stored_mode(&row.definition_json).ok_or(StoreError::Corrupt {
         table: "modes",
         column: "definition_json",
@@ -1191,6 +1217,7 @@ fn record_from_row(row: &RecordRow) -> Result<BotRecord, StoreError> {
         kind: player.kind(),
         status,
         owner_enabled,
+        owner_role,
         mode,
     })
 }

@@ -26,7 +26,11 @@
 //!   Minecraft's services answer, and the token at its end (P18.54);
 //! - [`gate`]: the gate to a Bedrock server: a server's answer and the
 //!   translator's offer (P18.55, ADR-0073);
-//! - [`metrics`]: the agent's metrics responder.
+//! - [`metrics`]: the agent's metrics responder;
+//! - [`textures`]: a Minecraft client jar, what the app stores of one, and
+//!   block states' names (ADR-0077);
+//! - [`live_view`]: the live view's messages, as a viewer takes them
+//!   (ADR-0076).
 //!
 //! [`TARGETS`] names them all; `fuzz/`'s targets are checked against it
 //! (`just scripts-test`). [`kept`] keeps the input a target fails on, which
@@ -35,6 +39,7 @@
 pub mod bedrock;
 pub mod gate;
 pub mod kept;
+pub mod live_view;
 pub mod menu;
 pub mod metrics;
 pub mod minecraft;
@@ -42,6 +47,7 @@ pub mod mode;
 pub mod script;
 pub mod seeds;
 pub mod text;
+pub mod textures;
 pub mod vault;
 pub mod wire;
 
@@ -51,7 +57,7 @@ use std::borrow::Cow;
 pub type Target = (&'static str, fn(&[u8]));
 
 /// Every target.
-pub const TARGETS: [Target; 24] = [
+pub const TARGETS: [Target; 26] = [
     ("value_objects", text::value_objects),
     ("chat_sanitizer", text::chat_sanitizer),
     ("chat_formats", text::chat_formats),
@@ -76,6 +82,8 @@ pub const TARGETS: [Target; 24] = [
     ("gate_answer", gate::gate_answer),
     ("gate_offer", gate::gate_offer),
     ("agent_metrics", metrics::agent_metrics),
+    ("textures_jar", textures::textures_jar),
+    ("live_view_message", live_view::live_view_message),
 ];
 
 /// `data` as text: its UTF-8, each invalid sequence replaced, so no input

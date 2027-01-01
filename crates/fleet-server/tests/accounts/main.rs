@@ -4,6 +4,8 @@
 //! - [`support`]: the fake [`MicrosoftAuthProvider`](fleet_server::ports::msauth::MicrosoftAuthProvider),
 //!   and the session-token service's setup.
 //! - [`msauth_fake`]: the fake's own behavior.
+//! - [`bedrock_fake`]: the same for a Bedrock account's sign-in (ADR-0072).
+//! - [`bedrock_rules`]: what a host allows a Bedrock account (ADR-0074).
 //! - [`session_tokens`]: the session-token service (P9.5).
 //! - [`pace_fake`]: the pacing fake's own behavior.
 //! - [`link_flows`]: the link flows and their routes (P9.4).
@@ -28,6 +30,8 @@
 mod at_rest;
 mod authz_matrix;
 mod bedrock_check;
+mod bedrock_fake;
+mod bedrock_rules;
 mod delete;
 mod grant_candidates;
 mod grants;

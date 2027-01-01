@@ -26,6 +26,8 @@ import {
   SERVER_ADDRESS_MAX_CHARS,
   SERVER_SETTINGS_PAGE_MAX,
   SERVER_URL_MAX_BYTES,
+  TEXTURE_STATE_MAX_BYTES,
+  TEXTURE_STATES_MAX,
   TOKEN_MAX_CHARS,
   USERNAME_MAX_CHARS,
   USERNAME_MIN_CHARS,
@@ -468,6 +470,29 @@ export const scriptCheckRequest = z.strictObject({
 /** A step mode's steps to convert to a script, under the same rules as a mode's (ADR-0046). */
 export const scriptConvertRequest = z.strictObject({
   steps: modeSteps,
+});
+
+/** What the person wants done about the live view's textures (ADR-0079). */
+export const texturesChange = z.enum([
+  "accept",
+  "decline",
+  "download",
+  "cancel_download",
+  "choose_file",
+]);
+
+/** The block states a pack of textures is for, within the live view's own bounds (ADR-0079). */
+export const texturePackRequest = z.strictObject({
+  states: z
+    .array(
+      z
+        .string()
+        .refine(
+          (name) => bytes(name) <= TEXTURE_STATE_MAX_BYTES,
+          `length must be at most ${TEXTURE_STATE_MAX_BYTES} bytes`,
+        ),
+    )
+    .max(TEXTURE_STATES_MAX),
 });
 
 /** One bot of a watch of live facts, with its parts: one to three, each once (ADR-0063). */

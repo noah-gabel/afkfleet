@@ -63,6 +63,10 @@ pub enum Permission {
     // Fleet-wide (`ResourceContext::Global`).
     /// Link a new Microsoft account (every role; P9.4 checks the quota).
     LinkAccount,
+    /// Link a Bedrock account, or one again (Admin+; ADR-0067, ADR-0074).
+    /// Nobody else learns that there are any, so a Member's denial is
+    /// [`AuthzError::NotFound`](super::AuthzError::NotFound).
+    LinkBedrockAccount,
     /// Create a mode (steps, private: every role; steps, shared: Admin+; a
     /// script: Admin+, ADR-0036, D15).
     CreateMode {

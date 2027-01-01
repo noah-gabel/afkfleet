@@ -94,6 +94,18 @@ impl JarIdentity {
         self.open_cache_within(file, &Limits::SHIPPED)
     }
 
+    /// A stored form of this jar with `files`, the count in front of them
+    /// included, between the right head and the right hash: what whoever can
+    /// write the app's folder may leave there. For a test or a fuzz target.
+    #[cfg(any(test, feature = "fuzzing"))]
+    #[must_use]
+    pub fn sealed(&self, files: &[u8]) -> Vec<u8> {
+        let head = [&MARK[..], &FORM.to_le_bytes(), &self.sha256].concat();
+        let content = [&head, files].concat();
+        let hash = Sha256::digest(&content);
+        [&content[..], &hash].concat()
+    }
+
     pub(crate) fn open_cache_within(
         &self,
         file: impl Read,

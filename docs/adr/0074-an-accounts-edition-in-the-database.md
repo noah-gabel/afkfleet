@@ -1,11 +1,11 @@
 # 0074. An account's edition in the database, and the agents a Bedrock bot may go to
 
 - **Status:** Accepted
-- **Date:** 2026-12-31
+- **Date:** 2026-12-31; amended on 2027-01-01 (E11 to E18: who links a Bedrock account, and where its bot plays)
 - **Related:** P18.56; [ADR-0067](0067-bedrock-accounts-through-a-translator.md) (the plan: the first piece of its part E1), [ADR-0071](0071-the-wire-for-bedrock-accounts.md) (the wire, and the rule it left to this part), [ADR-0015](0015-fleet-server-conventions-and-phase-6-refinements.md) (migrations), [ADR-0018](0018-microsoft-accounts-and-vault-conventions-and-phase-9-refinements.md) (the vault)
 
 ## Context
-The server is to know Bedrock accounts before anybody can link one. Two things can go badly wrong: a migration that loses what hangs on an account, and an agent that's sent a Bedrock bot it can't read, which ends its stream for all its bots, over and over (ADR-0071). **Nothing here makes a Bedrock account:** the configuration, the linking and the screens come later.
+The server is to know Bedrock accounts before anybody can link one. Two things can go badly wrong: a migration that loses what hangs on an account, and an agent that's sent a Bedrock bot it can't read, which ends its stream for all its bots, over and over (ADR-0071). **E1 to E10 make no Bedrock account.** E11 to E18 are the second piece: the host's configuration, the route and the link. The screens come with the third.
 
 ## Decisions
 ### The database
@@ -29,6 +29,16 @@ The server is to know Bedrock accounts before anybody can link one. Two things c
 | The placement's fence | The registry refused every message with the bot in it, the Java bots' reconcile too. The old agent's stream lived, but its Java bots waited, so the tests fail |
 | Both | The old agent was sent the Bedrock bot and ended its stream |
 | The registry's fence | Nothing over the port, since the placement holds. Its own unit test fails |
+
+### Who links one, and where its bot plays
+- **E11. `[bedrock]` in the host's files, off by default:** `enabled`, and `servers`, the only ones a Bedrock bot joins. Host and port must be the entry's, 19132 where none is said; no name stands for its address or for the names under it. No route reads or writes it. One `PlacePolicy` carries it, with `allow_offline`, to everything that decides about a place.
+- **E12. The list is asked twice:** where a bot's server is set (422), and each time a bot is placed, kept or given a login. So a server taken off the list stops its bots at the next start.
+- **E13. Linking has a route of its own,** `POST /accounts/link/bedrock`, for an Admin and the Owner (`LinkBedrockAccount`). An older server answers 405 there, where it would have ignored a new field of today's route and linked a Java account. It asks for no password again (ADR-0028).
+- **E14. Off is as if it weren't there, and a Member never learns which it is.** The route's 404 is that of any unknown path. `/me` says `may_link_bedrock` only as `true`, and only to who may. A Member can still own a Bedrock account, from before a demotion: every server is refused for its bot, linking it again is 403, and its bot waits for `owner_not_admin`, on and off. So the owner's role is asked before the switch.
+- **E15. The link keeps one device,** drawn once for a flow and stored with the refresh token it came to. Only the multiplayer token says whose account it is, so the link asks for one and throws it away; no server is contacted. The role is asked again where the account is stored.
+- **E16. What the sign-in's ends become:** no player, or a deleted one, is `no_bedrock_player`; a ban from the game is `bedrock_banned`; Xbox's refusals are today's. What may pass is tried again for 5 minutes. Whatever nobody knows is `failed` with an error line, never "no player". **If PlayFab says that it made a player, the flow fails before anything else it said counts.**
+- **E17. A Bedrock account isn't shared,** until part E2: a new grant and a raised one are 409. Lowering and revoking work.
+- **E18. A demoted Admin's Bedrock bot stops at once:** the role's change tells the reconciler. The account stays theirs to see and to delete.
 
 ## Consequences
 - **Going back to 0.5.1 needs a restore.** An older server refuses a database a newer one migrated, on every host, with Bedrock or without. What happened after the backup is lost, and an account whose token Microsoft has renewed since may have to be linked again. The runbook says so first. Accepted by the orchestrator: no command takes the column back without loss.

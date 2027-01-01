@@ -19,7 +19,7 @@ use fleet_core::bot::{
 use fleet_core::disconnect::ConflictKind;
 use fleet_core::id::BotId;
 use fleet_core::mode::ModeDefinition;
-use fleet_core::placement::Unplaced;
+use fleet_core::placement::{PlacePolicy, Unplaced};
 use fleet_core::system::Clock as _;
 use fleet_proto::control::{Assignment, LifecycleCommand, ServerMessage};
 use fleet_server::app::agents::{AgentService, Releaser};
@@ -409,7 +409,10 @@ async fn a_bot_whose_agent_went_quiet_reads_unknown_and_stays_assigned(
         Arc::new(port.db.clone()),
         Arc::new(port.registry.clone()),
         port.events.clone(),
-        true,
+        fleet_core::placement::PlacePolicy {
+            allow_offline: true,
+            ..fleet_core::placement::PlacePolicy::default()
+        },
     )
     .view(
         &fleet_core::authz::Actor {
@@ -472,7 +475,7 @@ async fn an_offline_bot_is_never_placed_while_offline_accounts_are_off(
     let port = start(
         options,
         Settings {
-            allow_offline: false,
+            policy: PlacePolicy::default(),
             ..Settings::reconciling()
         },
     )

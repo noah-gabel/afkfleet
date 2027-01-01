@@ -6,10 +6,15 @@
 //! otherwise, ADR-0036, D13).
 //!
 //! Where an address points isn't checked here: the agent checks the address
-//! it resolves before it connects (S46).
+//! it resolves before it connects (S46). A Bedrock account's bot is pointed
+//! only at a server the host's files list (`[bedrock] servers`; ADR-0074), at
+//! none while Bedrock is off, and by a Member, who may still own one from
+//! before a demotion, at none at all: what they're told says nothing of the
+//! host's `[bedrock]`.
 
+use fleet_core::account::Edition;
 use fleet_core::audit::{AuditAction, AuditError, AuditMetadata};
-use fleet_core::authz::{AuthzError, Permission, ResourceContext, UserRef, authorize};
+use fleet_core::authz::{AuthzError, Permission, ResourceContext, Role, UserRef, authorize};
 use fleet_core::id::{BotId, ModeId};
 use fleet_core::value::{Host, ServerAddress};
 use tracing::{debug, info};
@@ -33,7 +38,8 @@ impl BotService {
     ///
     /// # Errors
     /// [`BotWriteError::SessionGone`], [`BotWriteError::NotFound`],
-    /// [`BotWriteError::Denied`], and the server's failures.
+    /// [`BotWriteError::Denied`], [`BotWriteError::ServerNotListed`], and the
+    /// server's failures.
     pub async fn set_server(
         &self,
         by: &ActingUser,
@@ -44,6 +50,14 @@ impl BotService {
         let (Rechecked { actor, .. }, bot, account) = reread(tx.as_mut(), by, id).await?;
         authorize(&actor, Permission::ConfigureBot, &account.context())
             .map_err(BotWriteError::Denied)?;
+        // Also for the address it has: one that's no longer listed is no
+        // place for it, and the answer says so.
+        if account.player.edition() == Edition::Bedrock
+            && (actor.role < Role::Admin || !self.policy.lists(&server))
+        {
+            debug!(user_id = %by.actor.id, bot_id = %id, "a Bedrock bot's server address was refused");
+            return Err(BotWriteError::ServerNotListed);
+        }
         if bot.server.as_ref() == Some(&server) || !tx.bots().set_server(id, &server).await? {
             // Nothing changed; dropping the transaction writes nothing.
             return Ok(Configured::Unchanged);

@@ -5,6 +5,7 @@
 !keeper/Cargo.lock
 !keeper/src/
 !planted/
+!protocol/
 !log4j2.xml
 !NOTICES.md
 !viabedrock.yml

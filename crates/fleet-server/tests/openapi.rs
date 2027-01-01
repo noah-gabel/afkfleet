@@ -391,6 +391,7 @@ async fn the_document_lists_exactly_the_api_routes(
             ("/api/v1/accounts", "get"),
             ("/api/v1/accounts/awaiting-approval", "get"),
             ("/api/v1/accounts/link", "post"),
+            ("/api/v1/accounts/link/bedrock", "post"),
             ("/api/v1/accounts/link/{flow_id}", "get"),
             ("/api/v1/accounts/offline", "post"),
             ("/api/v1/accounts/{id}", "delete"),
@@ -560,6 +561,7 @@ fn idle_link_flows(
     LinkFlowService::new(
         LinkFlowPorts {
             live_hints: std::sync::Arc::new(fleet_server::ports::live_hints::NoLiveHints),
+            bedrock: None,
             microsoft: Arc::new(
                 fleet_server::infra::msauth::ReqwestMicrosoftAuth::new(Arc::clone(&clock)).unwrap(),
             ),
@@ -634,7 +636,7 @@ fn idle_bots(db: &fleet_server::infra::sqlite::Database) -> fleet_server::app::b
         Arc::new(db.clone()),
         Arc::new(fleet_server::grpc::registry::AgentRegistry::new(clock)),
         fleet_server::app::events::EventBus::new(),
-        false,
+        fleet_core::placement::PlacePolicy::default(),
     )
 }
 

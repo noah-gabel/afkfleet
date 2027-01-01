@@ -18,12 +18,13 @@ use fleet_core::auth::{InviteTtl, LockoutPolicy, SessionPolicy};
 use fleet_core::authz::{CommandAllowlist, CommandAllowlistError};
 use fleet_core::backup::BackupPolicy;
 use fleet_core::chat::ChatRate;
+use fleet_core::placement::{BedrockServers, BedrockServersError, PlacePolicy};
 use fleet_core::retention::{AuditRetention, ChatBound, ChatRetention};
 use fleet_server::config::{
-    AccountsConfig, Argon2Params, AuditConfig, AuthConfig, BackupConfig, ChatConfig, ConfigError,
-    DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, LinkFlowLimits, LogConfig, LogFilterError,
-    LogFormat, ParseError, ParseProblem, ParseSource, PkiPaths, ProblemKind, Problems, Rate,
-    RateLimitConfig, ServerConfig, UnknownLogFormatError, VaultConfig, load,
+    AccountsConfig, Argon2Params, AuditConfig, AuthConfig, BackupConfig, BedrockConfig, ChatConfig,
+    ConfigError, DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, LinkFlowLimits, LogConfig,
+    LogFilterError, LogFormat, ParseError, ParseProblem, ParseSource, PkiPaths, ProblemKind,
+    Problems, Rate, RateLimitConfig, ServerConfig, UnknownLogFormatError, VaultConfig, load,
 };
 use fleet_server::http::rate_limit::{IpNet, IpNetError, TrustedProxies};
 use fleet_startup::telemetry::{NoRules, layer_with};
@@ -202,6 +203,7 @@ fn only_the_database_path_and_the_vault_are_required() {
                 rate_limits: RateLimitConfig::default(),
                 accounts: AccountsConfig::default(),
                 chat: ChatConfig::default(),
+                bedrock: BedrockConfig::default(),
                 audit: AuditConfig::default(),
                 grpc: None,
                 metrics: None,
@@ -577,6 +579,7 @@ fn an_unknown_section_names_every_known_one() {
                     "vault",
                     "rate_limits",
                     "accounts",
+                    "bedrock",
                     "chat",
                     "audit",
                     "grpc",
@@ -1266,6 +1269,127 @@ fn an_allowlist_of_more_than_64_entries_is_refused() {
             [ProblemKind::CommandAllowlist(
                 CommandAllowlistError::TooMany { count: 65 }
             )]
+        );
+    });
+}
+
+#[test]
+fn every_bedrock_key_maps_to_its_setting() {
+    in_jail(|jail| {
+        let toml = format!(
+            "{}\n[bedrock]\nenabled = true\nservers = [\"play.example.com\", \"mc.example.com:19133\"]\n",
+            minimal(jail)
+        );
+
+        let config = load_toml(jail, &toml).unwrap();
+
+        let servers =
+            BedrockServers::try_new(&["play.example.com", "mc.example.com:19133"]).unwrap();
+        assert_eq!(
+            config.bedrock,
+            BedrockConfig {
+                enabled: true,
+                servers: servers.clone(),
+            }
+        );
+        assert_eq!(
+            config.place_policy(),
+            PlacePolicy {
+                allow_offline: config.accounts.allow_offline,
+                bedrock: Some(servers),
+            }
+        );
+    });
+}
+
+/// `[bedrock]` (P18.56, ADR-0074): off and empty by default, and a server
+/// list alone turns nothing on.
+#[test]
+fn bedrock_is_off_until_the_host_turns_it_on() {
+    in_jail(|jail| {
+        let base = minimal(jail);
+
+        let missing = load_toml(jail, &base).unwrap();
+        let listed = load_toml(
+            jail,
+            &format!("{base}\n[bedrock]\nservers = [\"play.example.com\"]\n"),
+        )
+        .unwrap();
+
+        assert_eq!(missing.bedrock, BedrockConfig::default());
+        assert_eq!(missing.place_policy(), PlacePolicy::default());
+        assert!(!listed.bedrock.enabled);
+        assert_eq!(listed.place_policy().bedrock, None);
+    });
+}
+
+/// The same as a container sets it, list and all.
+#[test]
+fn the_environment_turns_bedrock_on() {
+    in_jail(|jail| {
+        let base = minimal(jail);
+        jail.set_env("AFKFLEET_SERVER__BEDROCK__ENABLED", "true");
+        jail.set_env(
+            "AFKFLEET_SERVER__BEDROCK__SERVERS",
+            r#"["play.example.com"]"#,
+        );
+
+        let config = load_toml(jail, &base).unwrap();
+
+        assert_eq!(
+            config.place_policy().bedrock,
+            Some(BedrockServers::try_new(&["play.example.com"]).unwrap())
+        );
+    });
+}
+
+/// A wrong entry stops the start, whether it's on or off, and is named by
+/// its place: the log never shows what was written there.
+#[rstest]
+#[case::off(false)]
+#[case::on(true)]
+fn a_bad_bedrock_server_is_reported_under_its_index_without_its_text(#[case] enabled: bool) {
+    in_jail(|jail| {
+        let toml = format!(
+            "{}\n[bedrock]\nenabled = {enabled}\nservers = [\"play.example.com\", \"secret host\"]\n",
+            minimal(jail)
+        );
+
+        let problems = invalid(load_toml(jail, &toml));
+
+        assert_eq!(keys(&problems), ["bedrock.servers[1]"]);
+        assert!(
+            matches!(
+                kinds(&problems).as_slice(),
+                [ProblemKind::BedrockServers(BedrockServersError::Invalid {
+                    index: 1,
+                    ..
+                })]
+            ),
+            "{problems}"
+        );
+        assert!(!problems.to_string().contains("secret"), "{problems}");
+    });
+}
+
+#[test]
+fn more_than_64_bedrock_servers_are_refused() {
+    in_jail(|jail| {
+        let entries: Vec<String> = (0..65).map(|n| format!("\"s{n}.example.com\"")).collect();
+        let toml = format!(
+            "{}\n[bedrock]\nservers = [{}]\n",
+            minimal(jail),
+            entries.join(", ")
+        );
+
+        let problems = invalid(load_toml(jail, &toml));
+
+        assert_eq!(keys(&problems), ["bedrock.servers"]);
+        assert_eq!(
+            kinds(&problems),
+            [ProblemKind::BedrockServers(BedrockServersError::TooMany {
+                len: 65
+            })]
         );
     });
 }
@@ -2318,6 +2442,7 @@ fn the_dod_config_loads_with_exactly_each_dod_recipes_exports(
 
         assert!(!config.dev_mode);
         assert!(!config.accounts.allow_offline);
+        assert_eq!(config.bedrock, BedrockConfig::default());
         assert_eq!(config.http.bind.to_string(), "127.0.0.1:8090");
         assert_eq!(config.log.format, format);
         assert_eq!(config.log.filter.as_str(), "info");

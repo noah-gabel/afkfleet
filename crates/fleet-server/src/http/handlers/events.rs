@@ -892,7 +892,10 @@ mod tests {
             Arc::clone(&store),
             Arc::new(AgentRegistry::new(clock.clone())),
             EventBus::new(),
-            true,
+            fleet_core::placement::PlacePolicy {
+                allow_offline: true,
+                ..fleet_core::placement::PlacePolicy::default()
+            },
         );
         let modes = ModeService::new(clock.clone(), random, Arc::clone(&store));
         let facts = LiveFactsService::new(clock.clone(), Arc::new(AgentRegistry::new(clock)));
