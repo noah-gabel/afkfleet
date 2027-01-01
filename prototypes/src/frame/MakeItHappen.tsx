@@ -14,11 +14,14 @@ import { cannotMakeChat, type MadeChat } from "../shared/world/room";
 import { cannotMakeView, comesUp, type MadeView, PLAYED } from "../shared/world/viewing";
 import { useWorld } from "../shared/world/world";
 import {
+  cannotMakeToAdmin,
   cannotMakeToBot,
   cannotMakeToFleet,
   isNextForBot,
+  makeToAdmin,
   makeToBot,
   makeToFleet,
+  TO_ADMIN,
   TO_BOT,
   TO_FLEET,
 } from "../today/make";
@@ -308,6 +311,19 @@ export function MakeItHappen({
               setOpen(false);
             }}
           />
+          {world.persona !== "admin" ? null : (
+            <>
+              <span className="px-2 py-1 text-frame-muted">What an admin sees</span>
+              <Entries
+                all={TO_ADMIN}
+                why={(what) => cannotMakeToAdmin(world, what, now)}
+                onMake={(what) => {
+                  makeToAdmin(what, world.clock, act);
+                  setOpen(false);
+                }}
+              />
+            </>
+          )}
           {world.bedrock === null ? null : (
             <>
               <span className="px-2 py-1 text-frame-muted">To Bedrock accounts</span>

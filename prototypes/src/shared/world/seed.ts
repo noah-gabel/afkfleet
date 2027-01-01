@@ -304,10 +304,31 @@ const STAR_COLLECTOR: Bot = {
 };
 
 const PEOPLE: readonly Person[] = [
-  { name: "alex", role: "Owner", seenAt: null },
-  { name: "sam", role: "Admin", seenAt: at(14, 12) },
-  { name: "kim", role: "Member", seenAt: at(21, 48) - 24 * 3600 },
-  { name: "robin", role: "Member", seenAt: at(14, 14) },
+  { name: "alex", role: "Owner", seenAt: null, joined: "18 December" },
+  { name: "sam", role: "Admin", seenAt: at(14, 12), joined: "18 December", invitedBy: "alex" },
+  {
+    name: "kim",
+    role: "Member",
+    seenAt: at(21, 48) - 24 * 3600,
+    joined: "18 December",
+    invitedBy: "sam",
+  },
+  {
+    name: "robin",
+    role: "Member",
+    seenAt: at(14, 14),
+    joined: "23 December",
+    invitedBy: "alex",
+  },
+  // They made a password and never came back for the six digits.
+  {
+    name: "mia",
+    role: "Member",
+    seenAt: at(19, 10) - 24 * 3600,
+    joined: "22 December",
+    invitedBy: "sam",
+    hasNoCodes: true,
+  },
 ];
 
 /** The account of `bot`, linked. */
@@ -340,14 +361,21 @@ export function seed(persona: Persona): World {
     persona === "new"
       ? []
       : [
-          accountOf(BERRY_BOT, { sharedWith: [{ who: "robin", may: "control" }] }),
+          accountOf(BERRY_BOT, {
+            sharedWith: [{ who: "robin", may: "control", on: "23 December" }],
+          }),
           // It stays online until it has to sign in again: the one thing here that needs its person.
           accountOf(AFK_BOT, { state: "sign-in" }),
           accountOf(SPARE_ALT),
           ...(persona === "admin"
             ? [
                 accountOf(MINER),
-                accountOf(STAR_COLLECTOR, { sharedWith: [{ who: "kim", may: "view" }] }),
+                accountOf(STAR_COLLECTOR, {
+                  sharedWith: [
+                    { who: "kim", may: "view", on: "21 December" },
+                    { who: "sam", may: "manage", on: "21 December" },
+                  ],
+                }),
               ]
             : [waits]),
         ];

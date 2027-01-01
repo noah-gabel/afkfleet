@@ -55,7 +55,7 @@ import {
 } from "./suggest";
 import { askedNow, withPlan } from "./turns";
 import type { Plan } from "./turnTypes";
-import type { ActionId, Bot, Edition, JobId, ServerId, World } from "./types";
+import type { ActionId, Bot, Edition, EventKind, JobId, ServerId, World } from "./types";
 import { fleetTurned, stoppedGame, type ViewAction, viewDone } from "./viewing";
 
 /** Everything the screens can make happen. */
@@ -77,6 +77,9 @@ export type Action =
   /** D7: it leaves its server and joins again at once. */
   | { type: "restart"; bot: string }
   /** Something about a bot is so now: its server was changed, or the bar says so. `phrase` is for the timeline. */
+  | { type: "machine-off"; machine: string }
+  /** What the person did that only the audit log tells. */
+  | { type: "said-so"; kind: EventKind; phrase: string }
   | {
       type: "bot-is";
       bot: string;
@@ -364,6 +367,14 @@ function reduce(world: World, action: Action): World {
         { kind: "account", phrase: `${verb} ${approval.by}'s account ${approval.name}`, bot: null },
       );
     }
+    case "said-so":
+      return happened(world, { kind: action.kind, phrase: action.phrase, bot: null });
+    case "machine-off":
+      return happened(world, {
+        kind: "agent",
+        phrase: `switched ${action.machine} off for good`,
+        bot: null,
+      });
     case "take-back":
       return happened(
         { ...world, invites: world.invites.filter((invite) => invite.id !== action.invite) },

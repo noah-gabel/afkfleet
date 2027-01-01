@@ -46,6 +46,74 @@ export const TO_FLEET: readonly { what: MadeToFleet; label: string }[] = [
   { what: "no-offline", label: "The host doesn't allow them any more" },
 ];
 
+export type MadeToAdmin =
+  | "admin"
+  | "owner"
+  | "joins"
+  | "no-machine"
+  | "ends-soon"
+  | "ended"
+  | "decided"
+  | "clash";
+export const TO_ADMIN: readonly { what: MadeToAdmin; label: string }[] = [
+  { what: "admin", label: "sam owns the fleet, and you're an Admin" },
+  { what: "owner", label: "You own the fleet again" },
+  { what: "decided", label: "Somebody else decides what waits for approval" },
+  { what: "joins", label: "A new machine joins" },
+  { what: "ends-soon", label: "machine-1's certificate doesn't renew itself" },
+  { what: "ended", label: "machine-2's certificate ends" },
+  { what: "no-machine", label: "The fleet has no machine yet" },
+  { what: "clash", label: "Somebody else changes the server you look at" },
+];
+export function cannotMakeToAdmin(world: World, what: MadeToAdmin, now: Now): string | null {
+  switch (what) {
+    case "owner":
+      return world.setup?.role === "Owner" ? "You do" : null;
+    case "admin":
+      return world.setup?.role === "Admin" || !world.people.some(({ name }) => name === "sam")
+        ? "It is so"
+        : null;
+    case "decided":
+      return world.approvals.length === 0 ? "Nothing waits" : null;
+    case "joins":
+      return now.joined.length > 0 ? "It did" : null;
+    case "no-machine":
+      return now.hasNoMachine ? "It is so" : null;
+    case "ends-soon":
+      return now.endsSoon === null ? null : "It is so";
+    case "ended":
+      return now.machines["machine-2"] === undefined ? null : "It's over for that one";
+    case "clash":
+      return now.clash ? "They do" : null;
+  }
+}
+export function makeToAdmin(what: MadeToAdmin, clock: number, act: (action: Action) => void): void {
+  const { machines, joined } = readNow();
+  switch (what) {
+    case "owner":
+    case "admin":
+      act({ type: "people", step: { do: "own", is: what === "owner", other: "sam" } });
+      return;
+    case "decided":
+      setNow({ isDecided: true });
+      return;
+    case "joins":
+      setNow({ joined: [...joined, { name: "machine-3", since: clock }], hasNoMachine: false });
+      return;
+    case "no-machine":
+      setNow({ hasNoMachine: true, joined: [] });
+      return;
+    case "ends-soon":
+      setNow({ endsSoon: "machine-1" });
+      return;
+    case "ended":
+      setNow({ machines: { ...machines, "machine-2": "expired" } });
+      return;
+    case "clash":
+      setNow({ clash: true });
+  }
+}
+
 /** Why it can't be made to happen now; null if it can. */
 export function cannotMakeToFleet(world: World, what: MadeToFleet, now: Now): string | null {
   const isGone = isLost(world) || now.link !== "ok";

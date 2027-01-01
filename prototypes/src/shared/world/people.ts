@@ -1,10 +1,13 @@
 // The people of the fleet: which bots each has, what an admin changes about a person, and who else may use a bot.
 // Whose a bot is and who it's shared with stands on the account, and everything said of a person is read there.
 import { happened } from "./change";
+import { dateOf } from "./events";
 import type { Account, Person, Right, World } from "./types";
 
 export type PeopleAction =
   | { do: "role"; who: string; role: "Admin" | "Member" }
+  /** The prototype's bar alone: somebody else owns the fleet, and the person is an Admin; or back again. */
+  | { do: "own"; is: boolean; other: string }
   /** Whether the person can sign in. */
   | { do: "access"; who: string; isOff: boolean }
   /** `account`'s bot with `who`, or what they may do with it changed. */
@@ -45,24 +48,56 @@ const withAccount = (world: World, name: string, sharedWith: Account["sharedWith
   accounts: world.accounts.map((one) => (one.name === name ? { ...one, sharedWith } : one)),
 });
 
+/** Who can't invite any more has no open invites: what they made ends with it. */
+const withoutInvites = (world: World, who: string, ends: boolean): World =>
+  ends ? { ...world, invites: world.invites.filter(({ by }) => by !== who) } : world;
+
 export function peopleDone(world: World, action: PeopleAction): World {
   switch (action.do) {
+    case "own":
+      return {
+        ...world,
+        setup:
+          world.setup === null ? null : { ...world.setup, role: action.is ? "Owner" : "Admin" },
+        people: world.people.map((one) =>
+          one.name === world.me || one.name === action.other
+            ? { ...one, role: (one.name === world.me) === action.is ? "Owner" : "Admin" }
+            : one,
+        ),
+      };
     case "role":
-      return happened(withPerson(world, action.who, { role: action.role }), {
-        kind: "people",
-        phrase: `made ${action.who} ${action.role === "Admin" ? "an Admin" : "a Member"}`,
-        bot: null,
-      });
+      return happened(
+        withPerson(withoutInvites(world, action.who, action.role === "Member"), action.who, {
+          role: action.role,
+        }),
+        {
+          kind: "people",
+          phrase: `made ${action.who} ${action.role === "Admin" ? "an Admin" : "a Member"}`,
+          bot: null,
+        },
+      );
     case "access":
-      return happened(withPerson(world, action.who, { isOff: action.isOff }), {
-        kind: "people",
-        phrase: `switched ${action.who}'s access ${action.isOff ? "off" : "on again"}`,
-        bot: null,
-      });
+      return happened(
+        withPerson(withoutInvites(world, action.who, action.isOff), action.who, {
+          isOff: action.isOff,
+        }),
+        {
+          kind: "people",
+          phrase: `switched ${action.who}'s access ${action.isOff ? "off" : "on again"}`,
+          bot: null,
+        },
+      );
     case "share": {
       const before = world.accounts.find(({ name }) => name === action.account)?.sharedWith ?? [];
       const isNew = !before.some(({ who }) => who === action.who);
-      const grant = { who: action.who, may: action.may };
+      const old = before.find(({ who }) => who === action.who);
+      const grant = {
+        by: world.me,
+        on: dateOf(world.clock),
+        ...old,
+        who: action.who,
+        may: action.may,
+      };
       return happened(
         withAccount(
           world,

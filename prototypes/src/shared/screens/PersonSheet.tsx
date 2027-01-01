@@ -1,9 +1,11 @@
 // A person of the fleet, for an admin (D5-16): their role, their accounts and how many they may have, what others
 // let them use, and whether they can sign in. What's pressed here counts at once, and what would surprise
 // somebody is asked first, right there.
+import { ScrollTextIcon } from "lucide-react";
 import { useState } from "react";
 import { Raise } from "../../d6/Limit";
 import { Confirm } from "../../d9/Confirm";
+import { setNow } from "../../today/now";
 import { BotTile } from "../icons";
 import { Sheet } from "../Sheet";
 import { useShell } from "../shell";
@@ -25,16 +27,29 @@ const ROLE_MEANS = {
 
 export function PersonSheet({ person, onClose }: { person: Person; onClose: () => void }) {
   const { world, act } = useWorld();
+  const { openPlace } = useShell();
   const [asked, setAsked] = useState<Asked>(null);
-  const { name, role, isOff = false } = person;
+  const { name, role, isOff = false, joined, invitedBy, hasNoCodes = false } = person;
   const isMe = name === world.me;
   const isOwner = world.setup?.role === "Owner";
   // The Owner changes roles and everybody's access, an Admin a Member's access alone.
   const canSwitch = !isMe && role !== "Owner" && (isOwner || role === "Member");
   const done = () => setAsked(null);
+  const invites = world.invites.filter(({ by }) => by === name).length;
+  const invitesEnd =
+    invites === 0
+      ? ""
+      : ` ${invites === 1 ? "The open invite they made ends" : `The ${invites} open invites they made end`}.`;
   return (
     <Sheet name="person-sheet" title={name} mark={role} onClose={onClose}>
-      <p className="text-note text-muted-foreground">{seenWords(person, world.clock)}</p>
+      <p className="text-note text-muted-foreground">
+        {seenWords(person, world.clock)}
+        {joined === undefined
+          ? ""
+          : invitedBy === undefined
+            ? ` · Set the fleet up on ${joined}`
+            : ` · Joined on ${joined}, invited by ${invitedBy}`}
+      </p>
       <Block
         name="person-role"
         title="Role"
@@ -71,7 +86,7 @@ export function PersonSheet({ person, onClose }: { person: Person; onClose: () =
           >
             {role === "Member"
               ? `${name} can then start, stop, change and play as every Member's bot. They have to sign in again.`
-              : `${name} keeps their own bots and loses the rest. They have to sign in again.`}
+              : `${name} keeps their own bots and what others share with them, and loses the rest. They have to sign in again.${invitesEnd}`}
           </Confirm>
         )}
       </Block>
@@ -80,7 +95,7 @@ export function PersonSheet({ person, onClose }: { person: Person; onClose: () =
       {canSwitch ? (
         <Block
           name="person-access"
-          title="Access"
+          title="Sign-in"
           aside={
             <Button
               data-name="switch-access"
@@ -97,7 +112,11 @@ export function PersonSheet({ person, onClose }: { person: Person; onClose: () =
           }
         >
           <p className="text-muted-foreground">
-            {isOff ? `${name} can't sign in. Their bots go on.` : `${name} can sign in.`}
+            {isOff
+              ? `${name} can't sign in. Their bots go on.`
+              : hasNoCodes
+                ? `${name} made a password, but hasn't set up the six digits yet. Whoever signs in with that password next sets them up, so remind them, or switch it off.`
+                : `${name} signs in with a password and six digits.`}
           </p>
           {asked !== "access" ? null : (
             <Confirm
@@ -110,11 +129,25 @@ export function PersonSheet({ person, onClose }: { person: Person; onClose: () =
               }}
             >
               {name} is signed out everywhere and can't sign in until you let them in again. Their
-              bots go on.
+              bots go on.{invitesEnd}
             </Confirm>
           )}
         </Block>
       ) : null}
+      <Button
+        data-name="what-they-did"
+        variant="ghost"
+        size="sm"
+        className="mt-auto self-start"
+        onClick={() => {
+          setNow({ auditOf: { who: name } });
+          onClose();
+          openPlace("admin", "audit");
+        }}
+      >
+        <ScrollTextIcon aria-hidden />
+        {isMe ? "What you did" : `What ${name} did`}
+      </Button>
     </Sheet>
   );
 }

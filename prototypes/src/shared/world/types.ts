@@ -161,13 +161,22 @@ export type AccountState = "linked" | "sign-in" | "approval" | "refused";
 /** What somebody may do with a bot that isn't theirs: see it, control it, or manage it. */
 export type Right = "view" | "control" | "manage";
 
+/** Somebody who may use an account that isn't theirs. */
+export interface Grant {
+  who: string;
+  may: Right;
+  /** Who shared it, and on which day. */
+  by?: string;
+  on?: string;
+}
+
 export interface Account {
   name: string;
   edition: Edition;
   tile: TileColour;
   state: AccountState;
   sharedBy: string | null;
-  sharedWith: readonly { who: string; may: Right }[];
+  sharedWith: readonly Grant[];
   /** It has no Microsoft account: a name alone. */
   isOffline?: true;
   /** The day it was last signed in. */
@@ -209,7 +218,9 @@ export type EventKind =
   | "preset"
   | "agent"
   | "script"
-  | "sign-in";
+  | "sign-in"
+  /** What the server did or refused by itself to keep the fleet safe. */
+  | "safety";
 
 /** Something that happened, one plain sentence: `subject` and `phrase` together. */
 export interface FleetEvent {
@@ -224,6 +235,8 @@ export interface FleetEvent {
   /** The app user behind it; null for what a bot or an agent did by itself. */
   who: string | null;
   bot: string | null;
+  /** How it ended, where it wasn't simply done. */
+  ended?: "failed" | "denied";
   /** What's sold in an hour that isn't over: one line that goes on. `last`: when the latest was. */
   sums?: { from: number; what: string; count: number; money: number; last: number };
 }
@@ -244,6 +257,11 @@ export interface Person {
   role: "Owner" | "Admin" | "Member";
   /** When they were here last, on the world's clock; null for the person themselves. */
   seenAt: number | null;
+  /** The day they joined, and with whose invite; the Owner set the fleet up. */
+  joined?: string;
+  invitedBy?: string;
+  /** They haven't set up the six digits yet. */
+  hasNoCodes?: boolean;
   /** They can't sign in. */
   isOff?: boolean;
 }

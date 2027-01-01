@@ -55,6 +55,9 @@ export function ToPlayerLines({ server }: { server: ServerId }) {
   );
 }
 
+/** So many forms a server can have; the first that fits names the player. */
+const MOST_FORMS = 8;
+
 type Asked = { is: "add"; pattern: string } | { is: "remove"; rule: ChatRule };
 
 export function PlayerLines({ server }: { server: ServerId }) {
@@ -100,6 +103,7 @@ function Forms({ server, bot }: { server: ServerId; bot: Bot }) {
             data-name="add-form"
             variant="outline"
             size="sm"
+            disabled={forms.length >= MOST_FORMS}
             onClick={() => setAsked({ is: "add", pattern: "" })}
           >
             <PlusIcon aria-hidden />
@@ -142,6 +146,7 @@ function Forms({ server, bot }: { server: ServerId; bot: Bot }) {
           </Rows>
         )}
       </Panel>
+      <TryLine server={server} bot={bot} />
       {maybe.length === 0 ? null : (
         <Panel name="maybe-forms" title="These may be players' lines too">
           <p className="mb-2 text-muted-foreground">
@@ -185,6 +190,49 @@ function Forms({ server, bot }: { server: ServerId; bot: Bot }) {
         />
       )}
     </>
+  );
+}
+
+/** Any line, pasted in: who afkfleet takes for its writer, and by which form. */
+function TryLine({ server, bot }: { server: ServerId; bot: Bot }) {
+  const { world } = useWorld();
+  const [typed, setTyped] = useState("");
+  const set = setOf(world, server);
+  const text = typed.trim();
+  const [read] = readAll([{ id: -1, at: 0, real: 0, time: "", kind: "system", from: null, text }], {
+    set,
+    edition: bot.edition,
+    bot: bot.name,
+  });
+  return (
+    <Panel name="try-line" title="Try a line">
+      <div className="flex flex-col gap-2">
+        <label htmlFor="try-line-field" className="text-muted-foreground">
+          Paste one from the server's chat, and see who counts as its writer.
+        </label>
+        <input
+          id="try-line-field"
+          data-name="try-line-field"
+          autoComplete="off"
+          spellCheck={false}
+          value={typed}
+          placeholder="(Trade) Pebble: anyone got glass?"
+          onChange={({ currentTarget }) => setTyped(currentTarget.value)}
+          className={cx(INPUT, "font-mono")}
+        />
+        <output data-name="try-line-says" className="min-h-[1lh]">
+          {text === "" || read === undefined ? null : read.writer === "form" &&
+            read.rule !== null ? (
+            <>
+              <span className="font-semibold">{read.sender ?? "A player"}</span> wrote it, by the
+              form <span className="font-mono">{inWords(read.rule.pattern)} …</span>
+            </>
+          ) : (
+            "No form fits: it counts as the server's own, unless the game says who wrote it."
+          )}
+        </output>
+      </div>
+    </Panel>
   );
 }
 

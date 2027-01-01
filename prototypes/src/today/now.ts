@@ -12,6 +12,13 @@ export type NextSay = "fast" | "signed" | "gone" | "slow" | null;
 /** What the door, or the app before it, says first. */
 export type AtDoor = "tries" | "ended" | "codes" | "silent" | null;
 
+export interface PastInvite {
+  role: "Admin" | "Member";
+  by: string;
+  /** What became of it, and when. */
+  how: string;
+}
+
 export interface Entry {
   name: string;
   address: string;
@@ -37,9 +44,18 @@ export interface Now {
   offline: boolean;
   /** Machines that were switched off for good, or whose certificate ran out. */
   machines: Readonly<Record<string, "off" | "released" | "expired">>;
-  /** Servers an admin added, and what they're called and where they are since somebody changed it, by name. */
+  /** The ones that joined since, and the one whose certificate doesn't renew itself. */
+  joined: readonly { name: string; since: number }[];
+  hasNoMachine: boolean;
+  endsSoon: string | null;
+  /** Invites that were taken back here. */
+  takenBack: readonly PastInvite[];
+  /** Who was approved or declined by somebody else a moment ago. */
+  isDecided: boolean;
+  /** What the audit log is to show when it opens. */
+  auditOf: { who?: string; bot?: string } | null;
+  /** Servers an admin added, by their address, and those that were removed again. */
   servers: readonly Entry[];
-  changed: Readonly<Record<string, Entry>>;
   gone: readonly string[];
   /** What a server says when somebody else joined with the account, by the server's name. */
   kicks: Readonly<Record<string, readonly string[]>>;
@@ -61,10 +77,15 @@ const START: Now = {
   atDoor: null,
   offline: false,
   machines: {},
-  servers: [{ name: "Skyblock Isles", address: "play.skyblock.example.com" }],
-  changed: {},
+  joined: [],
+  hasNoMachine: false,
+  endsSoon: null,
+  takenBack: [],
+  isDecided: false,
+  auditOf: null,
+  servers: [{ name: "skyblock.example.com", address: "skyblock.example.com" }],
   gone: [],
-  kicks: { "Example Survival": ["You logged in from another location"] },
+  kicks: { "Example Survival": ["This account is already playing"] },
   clash: false,
 };
 let now = START;

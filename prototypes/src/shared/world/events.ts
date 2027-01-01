@@ -21,6 +21,18 @@ function own(day: number, time: string, kind: EventKind, bot: string, phrase: st
   return { day, time, kind, subject: bot, phrase, who: null, bot };
 }
 
+/** What the fleet's server did by itself. */
+const server = (day: number, time: string, phrase: string, ended?: "denied"): Draft => ({
+  day,
+  time,
+  kind: "safety",
+  subject: "The server",
+  phrase,
+  who: null,
+  bot: null,
+  ...(ended === undefined ? {} : { ended }),
+});
+
 /** What happened to the person's own three bots; `me` is the person. */
 function ownBots(me: string): Draft[] {
   return [
@@ -97,9 +109,22 @@ const WHOLE_FLEET: readonly Draft[] = [
   by(0, "10:31", "people", "alex", "invited someone as a Member"),
   by(0, "08:00", "sign-in", "alex", "signed in"),
   by(1, "21:48", "sign-in", "kim", "signed in"),
-  by(1, "21:47", "sign-in", "kim", "entered a wrong 2FA code"),
+  { ...by(1, "21:47", "sign-in", "kim", "entered a wrong 2FA code"), ended: "failed" },
   by(1, "16:20", "server", "sam", "added the server Example Creative"),
-  by(1, "16:02", "people", "sam", "made alex an Admin"),
+  by(1, "19:10", "people", "mia", "joined with sam's invite"),
+  by(1, "18:40", "people", "sam", "invited someone as a Member"),
+  by(5, "17:09", "people", "alex", "made sam an Admin"),
+  by(5, "17:06", "people", "sam", "joined with alex's invite"),
+  by(5, "17:02", "people", "alex", "invited someone as a Member"),
+  {
+    ...by(0, "11:02", "bot", "kim", "tried to stop StarCollector", "StarCollector"),
+    ended: "denied",
+  },
+  server(0, "03:30", "deleted 1.204 lines of chat older than 30 days"),
+  server(1, "02:14", "signed kim out of every PC: an old sign-in was used again", "denied"),
+  server(2, "23:05", "let nobody in as kim for 15 minutes: ten wrong passwords", "denied"),
+  server(3, "18:58", "turned a machine away that it doesn't know", "denied"),
+  server(4, "11:20", "began to use a new key for what it keeps secret"),
   by(1, "12:30", "script", "alex", "changed the script “Collect stars”"),
   by(2, "21:10", "access", "alex", "let kim see StarCollector", "StarCollector"),
   by(2, "17:00", "script", "alex", "added the script “Collect stars”"),
@@ -155,5 +180,10 @@ export function sentence(event: FleetEvent): string {
  * is told to type is among them, whoever changed it.
  */
 export function isAudited(event: FleetEvent): boolean {
-  return event.who !== null || event.kind === "agent" || event.kind === "preset";
+  return (
+    event.who !== null ||
+    event.kind === "agent" ||
+    event.kind === "preset" ||
+    event.kind === "safety"
+  );
 }

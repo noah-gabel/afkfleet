@@ -13,16 +13,20 @@ import {
   PlugZapIcon,
   ServerIcon,
   Share2Icon,
+  ShieldIcon,
   UsersRoundIcon,
   WalletIcon,
   WorkflowIcon,
 } from "lucide-react";
+import { useLayoutEffect, useState } from "react";
+import { AuditEntry, ENDED } from "../../today/AuditEntry";
+import { setNow, useNow } from "../../today/now";
 import { useEventWords } from "../bot/wording";
 import { plural } from "../format";
 import { Moves } from "../motion/Moves";
 import { PauseUpdates, useUpdates } from "../pause";
 import { useKept, useShell } from "../shell";
-import { Button, Select } from "../ui";
+import { Button, cx, Select, StatusLine } from "../ui";
 import { dayName } from "../world/events";
 import type { EventKind, FleetEvent } from "../world/types";
 import { useWorld } from "../world/world";
@@ -41,6 +45,7 @@ const KINDS: Record<EventKind, { name: string; icon: LucideIcon }> = {
   agent: { name: "Machines", icon: CpuIcon },
   script: { name: "Scripts", icon: CodeXmlIcon },
   "sign-in": { name: "Sign-ins", icon: LogInIcon },
+  safety: { name: "Safety", icon: ShieldIcon },
 };
 
 /** An event's kind as its icon. The sentence beside it says the same, so it's decorative. */
@@ -50,7 +55,7 @@ export function EventIcon({ kind }: { kind: EventKind }) {
 }
 
 /** What `event` says, its bot's name as the way to that bot where the person has it. */
-function Sentence({ event }: { event: FleetEvent }) {
+function Sentence({ event, isPlain }: { event: FleetEvent; isPlain: boolean }) {
   const { world } = useWorld();
   const { openBot } = useShell();
   const phrase = useEventWords()(event);
@@ -64,7 +69,7 @@ function Sentence({ event }: { event: FleetEvent }) {
       {name}
     </button>
   );
-  const link = world.bots.some((one) => one.name === bot) ? bot : null;
+  const link = !isPlain && world.bots.some((one) => one.name === bot) ? bot : null;
   // The name stands in the phrase, unless the bot is the subject itself.
   const [before = "", ...after] = link === null ? [phrase] : phrase.split(link);
   return (
@@ -76,8 +81,17 @@ function Sentence({ event }: { event: FleetEvent }) {
   );
 }
 
+const ROW = "flex min-h-9 w-full items-start gap-2.5 px-3 py-2 text-left";
+
 /** `events`, the latest first, under their days. */
-export function EventTimeline({ events }: { events: readonly FleetEvent[] }) {
+export function EventTimeline({
+  events,
+  onOpen,
+}: {
+  events: readonly FleetEvent[];
+  /** Each opens in a window of its own; its bot is reached from there. */
+  onOpen?: (event: FleetEvent) => void;
+}) {
   const { world } = useWorld();
   const days = [...new Set(events.map((event) => event.day))];
   return (
@@ -91,18 +105,34 @@ export function EventTimeline({ events }: { events: readonly FleetEvent[] }) {
             {events
               .filter((event) => event.day === day)
               .map((event) => {
-                return (
-                  <li
-                    data-name="event"
-                    key={event.id}
-                    data-key={event.id}
-                    className="flex min-h-9 items-start gap-2.5 px-3 py-2"
-                  >
+                const line = (
+                  <>
                     <EventIcon kind={event.kind} />
-                    <Sentence event={event} />
+                    <Sentence event={event} isPlain={onOpen !== undefined} />
+                    {event.ended === undefined ? null : (
+                      <StatusLine tone={ENDED[event.ended].tone} bare>
+                        {ENDED[event.ended].word}
+                      </StatusLine>
+                    )}
                     <time className="shrink-0 font-mono text-xs leading-5 text-muted-foreground">
                       {event.time}
                     </time>
+                  </>
+                );
+                return (
+                  <li data-name="event" key={event.id} data-key={event.id}>
+                    {onOpen === undefined ? (
+                      <div className={ROW}>{line}</div>
+                    ) : (
+                      <button
+                        type="button"
+                        data-name="open-entry"
+                        onClick={() => onOpen(event)}
+                        className={cx(ROW, "-outline-offset-2 hover:bg-accent")}
+                      >
+                        {line}
+                      </button>
+                    )}
                   </li>
                 );
               })}
@@ -114,6 +144,8 @@ export function EventTimeline({ events }: { events: readonly FleetEvent[] }) {
 }
 
 const ANY = "";
+/** So many stand there at first, and as many more at each press. */
+const PAGE = 30;
 
 /** The events `isShown` lets through, with filters for the person, the bot and the kind. */
 export function FilteredEvents({ isShown }: { isShown: (event: FleetEvent) => boolean }) {
@@ -122,6 +154,18 @@ export function FilteredEvents({ isShown }: { isShown: (event: FleetEvent) => bo
   const [who, setWho] = useKept("who", ANY);
   const [bot, setBot] = useKept("bot", ANY);
   const [kind, setKind] = useKept("kind", ANY);
+  const [open, setOpen] = useState<FleetEvent | null>(null);
+  const [many, setMany] = useState(PAGE);
+  // Somebody came for one person's entries, from that person's window or from an entry.
+  const { auditOf } = useNow();
+  useLayoutEffect(() => {
+    if (auditOf !== null) {
+      setWho(auditOf.who ?? ANY);
+      setBot(auditOf.bot ?? ANY);
+      setKind(ANY);
+      setNow({ auditOf: null });
+    }
+  }, [auditOf, setWho, setBot, setKind]);
   const people = [...new Set(events.flatMap((event) => event.who ?? []))].toSorted();
   const bots = [...new Set(events.flatMap((event) => event.bot ?? []))].toSorted();
   const kinds = [...new Set(events.map((event) => event.kind))].toSorted((one, other) =>
@@ -177,8 +221,19 @@ export function FilteredEvents({ isShown }: { isShown: (event: FleetEvent) => bo
           Nothing matches these filters.
         </p>
       ) : (
-        <EventTimeline events={shown} />
+        <EventTimeline events={shown.slice(0, many)} onOpen={setOpen} />
       )}
+      {shown.length <= many ? null : (
+        <Button
+          data-name="show-older"
+          variant="outline"
+          className="self-center"
+          onClick={() => setMany(many + PAGE)}
+        >
+          Show older
+        </Button>
+      )}
+      {open === null ? null : <AuditEntry event={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }
