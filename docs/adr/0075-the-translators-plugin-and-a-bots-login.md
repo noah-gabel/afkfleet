@@ -1,8 +1,8 @@
 # 0075. The translator's plugin: a bot's login, and who gets through
 
-- **Status:** Accepted. Built and tried in the image's build and in the spike's rig; no agent speaks it before ADR-0067's part G1
+- **Status:** Accepted. Built and tried in the image's build and in the spike's rig; no agent speaks it before ADR-0067's part G1. Amended the same day with the play, L13 to L18
 - **Date:** 2027-01-01
-- **Related:** task P18.52; [ADR-0067](0067-bedrock-accounts-through-a-translator.md) (the plan; this is the first half of its part B), [ADR-0070](0070-the-translator-as-a-third-image.md) (the image and its cage), [ADR-0071](0071-the-wire-for-bedrock-accounts.md) (the login for one connection), [ADR-0073](0073-the-gate-to-a-bedrock-server.md) (the gate); [the protocol](../../translator/protocol/README.md)
+- **Related:** task P18.52; [ADR-0067](0067-bedrock-accounts-through-a-translator.md) (the plan; this is its part B), [ADR-0070](0070-the-translator-as-a-third-image.md) (the image and its cage), [ADR-0071](0071-the-wire-for-bedrock-accounts.md) (the login for one connection), [ADR-0073](0073-the-gate-to-a-bedrock-server.md) (the gate); [the protocol](../../translator/protocol/README.md)
 
 ## Context
 A Bedrock bot joins through ViaProxy, which has no idea of our accounts: it joins one server with one account of its own, or with one it makes up. The plugin has to give each connection the login that fleet-server made for it, for the server that bot is meant for, and to nobody else. And ViaProxy goes on when a plugin fails: it writes the fault down and lets the bot through.
@@ -22,7 +22,19 @@ A Bedrock bot joins through ViaProxy, which has no idea of our accounts: it join
 - **L11. A kick has Java's key where the server names a reason that fleet-core knows:** by Bedrock's number, by a key of Bedrock's own or in words. Somebody else's login counts if any of the three names it, and inside a proxy's sentence too. That's wider than ADR-0066 is for Java, because only words are left here, and a bot that waits without need harms nobody. Where other reasons contradict each other, the one that stops the bot counts, as the user decided for Bedrock kicks (ADR-0067, F).
 - **L12. A transfer ends the connection in every state,** from the login on, and the agent is told the address. ViaBedrock hears one only once the bot is in a world. Before that the bot would hear nothing and come back again and again.
 
+### The play (the amendment)
+What G1 builds on. How each of it works is in the code, and nothing of it is hard to change later.
+
+- **L13. What the agent reads of a menu is the server's word, or the menu closes.** A request that Geyser refuses is taken back slot by slot, but not where something newer was said of the slot. A content that doesn't fit its window closes the menu. An inventory of the bot's own that doesn't fit, or a packet of a menu that can't be read, ends the connection.
+- **L14. A click's answer is its own.** The plugin asks the server behind each click with a view distance of that click's alone, so a late reply never counts for a newer one. A server that doesn't answer it is asked with a command of Geyser's instead. That command would close the menu, so while the bot's items lie in one that keeps them, the question waits for the close. The agent's own rules then make `unanswered` and `replaced` of such a click, and never `ok`.
+- **L15. A batch ends where a stack can't be put down.** The stack goes back to its slot, or to the first free one; with none free it stays on the cursor. The agent reads `rejected`. A stack costs two clicks, and the agent says before a batch how many fit in a tick (the channel's one message to the plugin); without it, it's one stack a tick.
+- **L16. A move behind the same proxy is told, not hidden.** The plugin says it right before the new world comes, throws away what still waited for the old server, and answers every question that was asked. What waits in the agent is the agent's: from that message on it must not send it. **A transfer is another thing:** it ends the connection (L12).
+- **L17. What a bot has no use for is dropped unread,** seven kinds of packets (sounds, particles, skins, paintings). Nine more kinds may be left out one at a time where one can't be read. Any other that can't ends the connection. All are counted, and the agent is told once a minute at most.
+- **L18. A drop goes only from the slot and of the item that the bot had in its hand as it pressed the key.** Otherwise nothing is dropped, and the bot is told what it holds.
+
 ## Consequences
+- **Two answers can come too early.** A server that by itself sets exactly the view distance asked for, and one that corrects the same slot twice, each count for a click that it may not have read yet. What the menu shows then is still the server's.
+- **A request of Bedrock's doesn't name its menu.** Where the server swaps one menu for another in the middle of a batch, the stacks already on their way land in the new one.
 - **Words can name a reason that isn't one.** An operator's kick in exactly Mojang's or Bedrock's words for a ban reads as a ban. The reason behind a real ban isn't passed on, because it's a server's words.
 - **Plain TCP between the agent and the translator.** Whoever sits on their network is one of the two (ADR-0070, A4), and the bot's game crosses it in the clear anyway.
 - **Freed isn't wiped.** The plugin overwrites its own bytes. Java's texts and numbers, and the network's buffers, can only be let go: until that memory is used again, a login can still be found in it. The image writes no core file and no crash report and lets nobody attach (ADR-0070).
