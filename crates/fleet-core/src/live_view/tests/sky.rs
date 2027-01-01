@@ -216,6 +216,46 @@ fn a_sky_that_isnt_looked_at_to_its_end_is_closed() {
     assert_eq!(lit(&rig, 5, 5), [HIDDEN, Block::Air, Block::Air]);
 }
 
+/// So much changes at once that there's no time to look at all of it: light ends at the first
+/// section nobody looked at, or what a new roof hides would go on being told.
+#[test]
+fn light_ends_where_nobody_had_time_to_look() {
+    let mut world = World::of_air(2);
+    dig(&mut world, ((0, 63, 0), (2, 66, 2)), rock(0));
+    dig(&mut world, ((1, 64, 1), (1, 65, 1)), Block::Air);
+    world.walk_to(1.5, 64.0, 1.5);
+    let mut rig = Rig::told(world, Radius::Two);
+    let (corner, under) = (chunk(-2, -2), block(-25, 100, -25));
+    let others = || {
+        let all = cuboid((-2, 0, -2), (2, 0, 2)).map(|at| chunk(at.x, at.z));
+        all.filter(|at| *at != corner)
+    };
+    // From now on the corner waits longest of all.
+    for at in others() {
+        rig.change(block(at.x() * 16, 200, at.z() * 16), state(1));
+        rig.tell();
+        rig.pass(1000);
+    }
+    rig.pass(10_000);
+
+    cuboid((-32, 300, -32), (-17, 300, -17)).for_each(|at| rig.change(at, rock(4)));
+    rig.change(under, rock(7));
+    for (chunk, y) in others().flat_map(|at| (0..20).map(move |y| (at, y))) {
+        let section = SectionPos { chunk, y };
+        let cells = Cell::all().take(300);
+        cells.for_each(|cell| rig.encoder.mark_block(section.block(cell)));
+    }
+    rig.encoder.settle();
+    for _ in 0..40 {
+        rig.tell();
+        assert_eq!(rig.sees(under), Block::Air);
+        rig.pass(50);
+    }
+
+    rig.tell_all();
+    assert_eq!(rig.sees(under), HIDDEN);
+}
+
 /// A cell in the light is open, but no way goes on from it until the bot stands in it.
 #[test]
 fn a_bot_thats_put_into_the_light_sees_what_is_beside_it() {
