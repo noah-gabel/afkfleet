@@ -560,4 +560,77 @@ Decided from 2026-12-30 to 2027-01-01 (D8-1 to D8-10): option C, "What works her
 - Whether the sign-in can tell that an account doesn't own Bedrock Edition. Until then the app never says that an account owns it.
 - Whether the name a server shows for the bot can be read (D8-5).
 - Whether dropping items and riding minecarts work on a Bedrock bot.
-- Who writes down that a job was tried with a Bedrock bot: the build track before a release, or each fleet for itself as for a server (D8-9, D8-10).
+- **Answered since (D8-11):** that a job was tried with a Bedrock bot is the fleet's own record, as for a server: per job and edition, set when a bot of the fleet has done it. A release never says it.
+
+## D10: making a job
+Two options are built and the user plays them next ([D10](D10-making-a-job.md)). **What's here is the same for both:** they differ in the app alone. What a job declares is D3's ("What a script declares", "The ten controls"); this is what making one adds to it. "Today" is today's modes ([ADR-0036](../adr/0036-scripted-modes.md)).
+
+### A job as the server keeps it
+| What | Needs | Today |
+|---|---|---|
+| What friends see of it | Stored with the job and sent to everybody who may pick it: name, one sentence, a picture (an item's ID, checked against the version's table), the settings in their order, the quick actions, the keys of the background tasks that may run beside it, its sentences and its counters | The name. **The rest is new** |
+| A setting | Its key, label, help text, kind, limits, default, whether something must be picked, "only while another setting is …", and whether only the owner (and Manage) changes it. A bound on how many (say 20) and on every text | **New** |
+| A quick action | Its key, words (24 characters), one of thirteen pictures by name, what it runs (the script's part, one message, a background task), the reasons it's off, whether it gives something away | **New** |
+| A background task of the fleet's own | The same type as a job, with when it wants its turn: every so often, at a time, when the inventory is full, or only when asked. Its turn has an end and a longest time | **New** (D3: "a job, a background task and a quick action are scripts") |
+| Who may pick it | "Only you" or everybody | `visibility` |
+| Who changes it | Whoever made it while they're an Admin, and the Owner. Anybody else who may see it in the Workshop reads, tries and copies it | As today (`editable`, `deletable`) |
+| A Member makes none | The user's word, D10-1. Today a Member can make a private list of steps | **Changes,** if the user confirms it: a Member's own stay with their bots, and nobody makes new ones |
+| Two at once | The version that was read goes with the save; another one is refused, told apart from a name that's taken | `version`, 409 `mode_changed` |
+| The last version | One version back, kept with the job, so "Go back to the last version" works after a restart | **New** |
+| A draft | Kept so that nothing is lost when the app closes. On the PC is enough; it holds no secret. It never reaches a bot or another person | **New,** in the app alone |
+| Which bots have it | For the Workshop's rows, the page and the window before a save: how many, and the names of those the person may view. For all others only that there are some | The refusal alone (409 `mode_in_use`, `mode_in_use_by_others`) |
+
+### Before a save
+- **What becomes of each bot's values:** the server works it out with the same code that applies it, and the app shows it: a setting that's gone (the value stays kept, so going back brings it back), a new one with its default, a value that doesn't fit the new limits and what it becomes, and a needed setting without a value, where the bot's job waits and says so. Asked as "what would this save do", it changes nothing.
+- **A change is refused while a bot has the job that the person may not change,** as today, naming no bot. The app then offers a copy.
+- **What's checked at a save** is the server's word, always: every declared part against its rules; the script compiled and not run; each `settings.`, message, chat line, sign, sentence and counter that the script names exists; the bound on how long a part can take. Each problem comes with the part or with the line and the column.
+- **What gives something away is found by the server** (D3-15): a message with a player, an amount or a price out of the settings, and a payout run by a button, are always Manage's. The maker's own switch can only add to that.
+- **An audit entry** names the job, what kind of part changed, and how many bots have it. Never the script's text.
+
+### What the script gets
+| New in the script API | What it does |
+|---|---|
+| `settings.<key>` | What the bot's person set, as a value of the setting's kind, read only. A player's name and an amount never come into the script as text it could send: they're filled into the declared message by the engine (D3) |
+| `status.show(key, values)` | Shows one of the job's declared sentences. Each gap has a kind (number, money, item, a time counting down), and the app draws it |
+| `count.add(key, more)` | Adds to one of the declared numbers of today, which the server keeps (D3, "Counters") |
+| `fn on_press(key)` | Somebody pressed a quick action that runs the script's part |
+| `fn on_pause()`, `fn on_resume()` | A background task takes over, and is done |
+| `fn on_run()`, `task.done()`, `task.fail(why)` | A background task's turn, and its two ends |
+
+All of it is a new API level: a job that uses it isn't offered to a bot on an older machine, with that reason. The editor's description of the API (`script_api.rs`, `just gen`) has them, so completion, explanations and "Look it up" come by themselves.
+
+### "Try it"
+| What | Needs |
+|---|---|
+| A try on one's own bot | A message to the agent with the unsaved job and its settings, for one bot the person owns. The bot's own job gets a pause as from a background task, and goes on when the try ends, at any end: stopped, a mistake, the app closed, the connection lost, a longest time (say 30 minutes). One try per bot and person |
+| Nothing is kept of it | The unsaved job isn't stored as the bot's. After a kick or a restart of the agent the bot has its own job |
+| What it may do | Exactly what it may once it's saved: the same limits, the same declared messages, the same rights. It really types, clicks and pays. The app says so before it starts |
+| The log | Today's live log of a script (sent, read, clicked, waiting, refused, a mistake with its line), to the one who tries it |
+| For others on the bot's page | That somebody tries a job there, and that its own goes on afterwards |
+| An audit entry | Who tried a job on which bot, and when |
+
+### Found out by the app and the server
+- **What a job needs on Bedrock** (D8-9): the check at a save reports which windows the script opens, as far as its text tells: a sign, an anvil, another window that isn't a chest, or "can't be told". Never declared by hand.
+- **A mistake in a running job** has an error ID (D3-12). For whoever may read the script, the ID leads to the job's version, the part and the line. If the job was changed since, the page says that the line is from the version before.
+
+### In the app alone
+- The preview: drawn by the same parts that draw the job for a friend, never by a copy of them.
+- The key of a setting, made from its name. Once the script uses it, it stays.
+- Steps turned into a script: the app writes it from the steps, and the server checks it like every other. There's no way back.
+- "From one of our jobs" opens what ours declare and the script behind them. So our six jobs are written with the same API as everybody's, without a door of their own. Whatever a preset fills in (commands, titles, replies, D9) stays the preset's in the copy.
+
+## What today's app had
+[from-todays-app.md](from-todays-app.md) lists where each part of today's app is. Nearly all of it uses what the server has already. What's new:
+
+| What the screen shows | Needs | Today |
+|---|---|---|
+| "Starts once its machine answers", and why a bot isn't placed | The reasons told apart, each in a form the app can word. A Member gets whom to ask and no machine's name | Most exist (`unplaced`, `LastDisconnect`, the bot's state). To check, one by one, against the list "Why it isn't online" in the prototype (`src/today/hitch.ts`) |
+| One state "Stopped" for "Paused" and "Failed" | Nothing: Start does what "Resume" and "Reset" do today | App only |
+| "It said lately:" at a server's kick messages | The last kick texts of the fleet's bots on that server, for Admins, cleaned and bounded like every text from a server | The last disconnect of each single bot |
+| "Who may use whose bots" | Every right given in the fleet, by bot and by person, with who gave it, when, and whether it counts now. Admins see those of Members, the Owner all | The list per account, and for one person at a change of role (`HeldGrantResponse`) |
+| A person's window: joined when and with whose invite, 2FA set up or not, what they did | Who invited them, kept with the person. The audit log's filter by person (D1) | The invite keeps who made it and who used it. The filter is new |
+| An audit entry's window: before and after | What the entry's details hold. An address only for Admins, as today | The entry and its details |
+| Six digits not set up yet | Whether a person has finished their setup, for Admins | To check |
+| "Like Windows" | The theme Windows has, and its change | Exists |
+| "Was that you?" and the few recovery codes | The two facts on the person's own account | Exists |
+| The gap in a bot's timeline | When the live updates were away | App only |

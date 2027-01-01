@@ -33,5 +33,7 @@ The maintainer's rules (2026-12-23): ask once; then only the known places of the
 ## Alternatives considered
 - **Keeping the downloaded jar** in the app's data folder, where the maintainer's rules would have it: a later app that needs another file of it wouldn't download again. 43 MB on everyone's disk for that, and a second file whose state can go wrong.
 - **A command for each of the five words:** the same again in six commands. Each command makes the frame in which Tauri builds its context about 1.1 KB larger, and clippy's limit for one (512,000 bytes, `large_unopt_stack_frames`) is reached at 80 commands when the whole workspace is linted. The frame has an 8 MiB stack of its own, so it's no danger, but the limit is a gate, and the next commands of the app will meet it.
+
+  > Note (2027-01-01; P18.9): **a bot's five acts are two commands since,** each with a word for the act: `set_bot_running` (start, stop) and `send_bot_lifecycle` (restart, reset, resume). Measured again with the whole workspace linted: 508,219 bytes at 79 commands, 501,289 at 76, so about 2.3 KB a command rather than 1.1. The 80th still fits (510,533), the 81st doesn't (512,841).
 - **Progress through a channel:** smoother by a little, and a second thing to end and to get wrong beside the state.
 - **The page fetching the jar:** a remote origin in the CSP, and the bytes in the webview.
