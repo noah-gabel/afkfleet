@@ -1050,6 +1050,10 @@ impl Bot {
         tokio::time::sleep(Duration::from_millis(100)).await;
         let (mark, wire, asked) = (self.mark(), self.wire.len(), Instant::now());
         self.chat(&format!("/server {onto}")).await;
+        if what == "click" {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            self.s7("delay 0").await;
+        }
         // From here on the rig asks the other server.
         ON_SECOND.fetch_xor(true, Relaxed);
         self.logged.store(server_log().await.lines().count(), Relaxed);
@@ -1667,6 +1671,7 @@ async fn main() {
             "drops" => bot.drops().await,
             "cart" => bot.cart(&connector, &address).await,
             "press" => bot.press(number).await,
+            "second" => bot.second(number.parse().unwrap_or(5)).await,
             "tick" => bot.tick(number.parse().unwrap()).await,
             "noise" => bot.noise(number).await,
             "transfer" => bot.transfer(number).await,

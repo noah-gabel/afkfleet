@@ -233,6 +233,23 @@ public final class Menus extends JavaPlugin implements Listener {
                 final int slot = event.getSlot();
                 Bukkit.getScheduler().runTask(this, () -> this.moves(event.getWhoClicked(), holder.inventory, clicked, slot, raw));
             }
+            // A click leads to a second menu: put straight in the first one's place, a tick later behind a close, or both at once.
+            case "asks", "askslater", "askscloses" -> {
+                event.setCancelled(true);
+                if (event.getWhoClicked() instanceof Player player) {
+                    final Runnable next = () -> {
+                        if (!holder.kind.equals("asks")) {
+                            player.closeInventory();
+                        }
+                        this.open(player, "six");
+                    };
+                    if (holder.kind.equals("askslater")) {
+                        Bukkit.getScheduler().runTask(this, next);
+                    } else {
+                        next.run();
+                    }
+                }
+            }
             case "again" -> {
                 event.setCancelled(true);
                 if (event.getWhoClicked() instanceof Player player) {

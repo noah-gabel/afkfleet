@@ -34,6 +34,7 @@ fn on_timer(name) {
         state.seen = "";
         state.puts = 0;
         state.step = "before";
+        timer.after(40000, "stuck");
         if state.way == "stands" {
             log.info("move me");
         } else if state.way == "tpa" {
@@ -58,6 +59,9 @@ fn on_timer(name) {
         }
     } else if name == "press" {
         act(mine());
+    } else if name == "stuck" {
+        note("STUCK in_" + state.step);
+        over();
     } else if name == "look" {
         state.step = "after";
         ask();
@@ -106,11 +110,17 @@ fn on_click(result) {
 fn on_menu_close() {
     note("closed");
     if state.step == "after" {
-        state.step = "rest";
-        log.info("round " + (state.round + 1) + " " + state.way + ":" + state.seen + " | joins " + state.joins + ", worlds " + state.worlds);
-        state.round += 1;
-        timer.after(1500, "next");
+        over();
     }
+}
+
+// A standalone bot may say a line every three seconds, and a round has three.
+fn over() {
+    state.step = "rest";
+    timer.cancel("stuck");
+    log.info("round " + (state.round + 1) + " " + state.way + ":" + state.seen + " | joins " + state.joins + ", worlds " + state.worlds);
+    state.round += 1;
+    timer.after(6000, "next");
 }
 
 // Twice for one move into a world of the same kind.

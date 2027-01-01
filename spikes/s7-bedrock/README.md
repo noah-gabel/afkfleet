@@ -78,6 +78,7 @@ The variants:
   ```sh
   bash moves.sh chain                    # a script goes on while the proxy moves its bot: six ways, ten times each
   $bot chain 127.0.0.1:25581 .AfkBot1 tick:10 quick:cancel noise:5/60   # a batch's pace; packets dropped unread
+  $bot chain 127.0.0.1:25581 .AfkBot1 second:5                          # a click in one menu opens another
   $bot chain 127.0.0.1:25581 .AfkBot1 transfer:mc.example.com           # ends its session, as the next one does
   $bot chain 127.0.0.1:25581 .AfkBot1 transfer:plain.example.com        # the same without an add-on: Geyser kicks
   ```

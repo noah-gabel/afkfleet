@@ -71,6 +71,30 @@ impl Bot {
         self.say(&format!("dropped as the translator counts them: {sum}, in {} messages: {told:?}; afterwards {}", told.len(), stats().await));
     }
 
+    /// `second:<rounds>`: a click in one menu opens another, as a sell menu with a confirmation does. Is the
+    /// second one the bot's, with the server's content, and does a click in it hear its answer?
+    pub async fn second(&self, rounds: usize) {
+        self.clean().await;
+        self.stock_some().await;
+        for kind in ["asks", "askslater", "askscloses"] {
+            for round in 1..=rounds {
+                let Some(first) = self.open(&format!("/menu {kind}"), &format!("Menu {kind}")).await else { continue };
+                let clicked = Instant::now();
+                let fate = self.fate(MenuAction::Click(Click::on(&first, ClickKind::Left, 4).unwrap())).await;
+                let (there, next) = self.screen_where(|screen| screen.title().as_str() == "Menu six" && filled(screen.own()).0 == 54).await;
+                let took = clicked.elapsed();
+                let Some(next) = next.filter(|_| there) else {
+                    self.say(&format!("second {kind} {round}: THE SECOND MENU ISN'T THERE after {took:.0?}, the click {fate}"));
+                    continue;
+                };
+                self.say(&format!("second {kind} {round}: there after {took:.0?}, the click in the first {fate}"));
+                self.view(&format!("second-{kind}"), &next).await;
+                let inside = self.fate(MenuAction::Click(Click::on(&next, ClickKind::Left, 7).unwrap())).await;
+                self.close(&format!("second {kind} {round}: the click in it {inside}")).await;
+            }
+        }
+    }
+
     /// `transfer:<host>`: the server sends the player to another address. With `plain.` before it, the rig's
     /// Geyser has no add-on for it and kicks.
     pub async fn transfer(&self, host: &str) {
