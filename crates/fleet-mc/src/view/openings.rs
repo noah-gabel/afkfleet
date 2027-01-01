@@ -12,6 +12,7 @@
 //! **A silent server proves nothing,** and what it said last waits with it: a second as a rule,
 //! since a server tells the time that often, and a keep-alive's pause at most.
 
+use core::ops::Bound;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use azalea::block::BlockState;
@@ -125,6 +126,9 @@ pub(super) enum Before<'a> {
 pub(super) struct Openings {
     sections: BTreeMap<SectionPos, Held>,
     cells: usize,
+    /// The sections in which something may still become whole: each tick looks at these alone.
+    /// What's in doubt for good piles up as a server likes.
+    waiting: BTreeSet<SectionPos>,
 }
 
 /// What is told from now on.
@@ -135,11 +139,20 @@ pub(super) struct Told {
     pub(super) chunks: Vec<ChunkPos>,
 }
 
+/// A section is looked at. How many there are is a server's choice, so the tests count it.
+fn look() {
+    #[cfg(test)]
+    tests::LOOKS.with(|looks| looks.set(looks.get() + 1));
+}
+
 impl Openings {
     /// The block `at` was `old` and made room `now`. A block that opens again before it was
     /// told stays as it was first. Whether the whole section is missing from now on.
     pub(super) fn open(&mut self, at: BlockPosition, old: BlockState, now: Moment) -> bool {
         let section = SectionPos::holding(at);
+        if now != Moment::NEVER {
+            self.waiting.insert(section);
+        }
         let is_full = self.cells >= MOST_CELLS;
         match self
             .sections
@@ -195,25 +208,52 @@ impl Openings {
     /// Lets go of whatever the server has said all of by now.
     pub(super) fn tell(&mut self, arrivals: &Arrivals) -> Told {
         let mut told = Told::default();
-        self.sections.retain(|section, held| match held {
-            Held::Whole(last) if arrivals.is_whole(*last) => {
-                told.chunks.push(section.chunk);
-                false
+        let mut waiting = core::mem::take(&mut self.waiting);
+        waiting.retain(|section| {
+            look();
+            // What has closed or is gone waits no more.
+            let Some(held) = self.sections.get_mut(section) else {
+                return false;
+            };
+            let (is_told, waits) = match held {
+                Held::Whole(last) if arrivals.is_whole(*last) => {
+                    told.chunks.push(section.chunk);
+                    (true, false)
+                }
+                Held::Whole(last) => (false, *last != Moment::NEVER),
+                Held::Cells(cells) => {
+                    cells.retain(|cell, (_, last)| {
+                        let is_whole = arrivals.is_whole(*last);
+                        if is_whole {
+                            told.blocks.push(section.block(*cell));
+                        }
+                        !is_whole
+                    });
+                    let mut left = cells.values();
+                    (
+                        cells.is_empty(),
+                        left.any(|(_, last)| *last != Moment::NEVER),
+                    )
+                }
+            };
+            if is_told {
+                self.sections.remove(section);
             }
-            Held::Whole(_) => true,
-            Held::Cells(cells) => {
-                cells.retain(|cell, (_, last)| {
-                    let is_whole = arrivals.is_whole(*last);
-                    if is_whole {
-                        told.blocks.push(section.block(*cell));
-                    }
-                    !is_whole
-                });
-                !cells.is_empty()
-            }
+            waits
         });
+        self.waiting = waiting;
         self.cells -= told.blocks.len();
         told
+    }
+
+    /// What waits in `chunk`, or anywhere.
+    fn held(&self, chunk: Option<ChunkPos>) -> impl Iterator<Item = (&SectionPos, &Held)> {
+        let bound = |chunk, y| Bound::Included(SectionPos { chunk, y });
+        let range = match chunk {
+            Some(chunk) => (bound(chunk, i32::MIN), bound(chunk, i32::MAX)),
+            None => (Bound::Unbounded, Bound::Unbounded),
+        };
+        self.sections.range(range).inspect(|_| look())
     }
 
     /// What of `section` isn't told yet.
@@ -227,12 +267,15 @@ impl Openings {
     /// A packet nobody could read came, and it may have told what's behind any of these: they
     /// stay as they were until they close, or their chunk or the whole world goes.
     pub(super) fn doubt(&mut self) {
-        for held in self.sections.values_mut() {
-            match held {
-                Held::Whole(last) => *last = Moment::NEVER,
-                Held::Cells(cells) => cells
+        // Whatever doesn't wait is in doubt already.
+        for section in core::mem::take(&mut self.waiting) {
+            look();
+            match self.sections.get_mut(&section) {
+                Some(Held::Whole(last)) => *last = Moment::NEVER,
+                Some(Held::Cells(cells)) => cells
                     .values_mut()
                     .for_each(|(_, last)| *last = Moment::NEVER),
+                None => {}
             }
         }
     }
@@ -243,10 +286,7 @@ impl Openings {
     pub(super) fn doubted(&self, chunk: Option<ChunkPos>) -> BTreeSet<ChunkPos> {
         let is_lost = |last: &Moment| *last == Moment::NEVER;
         let mut doubted = BTreeSet::new();
-        let sections = self.sections.iter();
-        for (section, held) in
-            sections.filter(|(section, _)| chunk.is_none_or(|chunk| section.chunk == chunk))
-        {
+        for (section, held) in self.held(chunk) {
             match held {
                 Held::Whole(last) if is_lost(last) => {
                     let corner = Cell::all().next().map(|cell| section.block(cell));
@@ -264,14 +304,12 @@ impl Openings {
 
     /// The bot has forgotten `chunk`, and nothing of it is told.
     pub(super) fn forget(&mut self, chunk: ChunkPos) {
-        let cells = &mut self.cells;
-        self.sections.retain(|section, held| {
-            let stays = section.chunk != chunk;
-            if let (false, Held::Cells(gone)) = (stays, held) {
-                *cells -= gone.len();
+        let gone: Vec<SectionPos> = self.held(Some(chunk)).map(|(at, _)| *at).collect();
+        for section in gone {
+            if let Some(Held::Cells(cells)) = self.sections.remove(&section) {
+                self.cells -= cells.len();
             }
-            stays
-        });
+        }
     }
 
     /// Nothing waits any more: the bot is in another world.
@@ -334,10 +372,17 @@ impl Newcomers {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell as Count;
+
     use azalea::registry::builtin::BlockKind;
     use rstest::rstest;
 
     use super::*;
+
+    thread_local! {
+        /// How many sections this test has looked at.
+        pub(super) static LOOKS: Count<usize> = const { Count::new(0) };
+    }
 
     fn at(x: i32, y: i32, z: i32) -> BlockPosition {
         BlockPosition { x, y, z }
@@ -509,11 +554,38 @@ mod tests {
 
         let whole = |last| Openings {
             sections: BTreeMap::from([(SectionPos::holding(at(40, 0, 40)), Held::Whole(last))]),
-            cells: 0,
+            ..Openings::default()
         };
         assert_eq!(chunks(&whole(Moment(3)), None), []);
         let around = [(1, 2), (2, 1), (2, 2), (2, 3), (3, 2)];
         assert_eq!(chunks(&whole(Moment::NEVER), None), around);
+    }
+
+    /// A server may open something in every section the bot knows, and lose the rest of the word.
+    /// What waits for nothing any more isn't looked at each tick, and a chunk that goes is a look
+    /// at its own sections: 4,000 chunks took 0.7 s.
+    #[test]
+    fn what_piles_up_in_doubt_isnt_looked_at_again_and_again() {
+        const CHUNKS: i32 = 50;
+        const SECTIONS: usize = 50 * 20;
+        let (mut arrivals, mut openings) = (Arrivals::default(), Openings::default());
+        for (x, y) in (0..CHUNKS).flat_map(|x| (0..20).map(move |y| (x, y))) {
+            openings.open(at(16 * x, 16 * y, 0), stone(), arrivals.now());
+        }
+        openings.doubt();
+        for _ in 0..100 {
+            pass(&mut arrivals, &[true]);
+            assert_eq!(openings.tell(&arrivals), Told::default());
+        }
+        for x in 0..CHUNKS {
+            let chunk = ChunkPos::new(x, 0).unwrap();
+            assert!(openings.doubted(Some(chunk)).contains(&chunk));
+            openings.forget(chunk);
+        }
+
+        assert_eq!((openings.cells, openings.sections.len()), (0, 0));
+        let looked_at = LOOKS.get();
+        assert!(looked_at <= 4 * SECTIONS, "{looked_at}");
     }
 
     /// A server that opens everything costs so much and no more, and what there's no room for
