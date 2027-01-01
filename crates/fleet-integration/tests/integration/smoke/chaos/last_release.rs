@@ -42,13 +42,16 @@
 //! - its live facts are a question it reads: a watch of its bot is answered
 //!   `watching`, and the facts come whole, the place too for whoever manages
 //!   the bot (Plan.md P18.7; ADR-0063);
-//! - a Bedrock bot is one it can't read (P18.56; ADR-0071, ADR-0074):
-//!   nothing makes one yet, so its account is written into the database
-//!   while the server is stopped. The server that comes back shows that the
-//!   bot waits for an agent with a translator, and the old agent, on one
-//!   stream from then on, runs its Java bots and hears of no other. It's the
-//!   real agent's side of what fleet-server's `grpc_control::bedrock` holds
-//!   with a reader of the last release's rules.
+//! - a Bedrock bot is one it can't read (P18.56; ADR-0071, ADR-0074).
+//!   Linking its account takes a person's sign-in at Microsoft, so the
+//!   account is written into the database while the server is stopped. The
+//!   server that comes back has Bedrock off, as every other stack does, and
+//!   refuses the bot its server. Then this host allows it, by the two lines
+//!   the runbook puts into `.env`, with the stack's Minecraft server on the
+//!   list: the bot waits for an agent with a translator, and the old agent,
+//!   on one stream from then on, runs its Java bots and hears of no other.
+//!   It's the real agent's side of what fleet-server's
+//!   `grpc_control::bedrock` holds with a reader of the last release's rules.
 //!
 //! And for v0.3.0's alone:
 //! - its live facts are a question it can't read, so it's never asked: a
@@ -58,10 +61,9 @@
 //!   nothing changed), and a new bot on it waits for a newer agent and is
 //!   never placed on the old one; what that bot sees is `offline`.
 //!
-//! The old agent's stream never ends meanwhile, but for that one stop of the
-//! server, and its log holds no
-//! warning and no error: it refused nothing it was sent, because it was
-//! sent nothing it can't read.
+//! The old agent's stream never ends meanwhile, but for those two stops of
+//! the server, and its log holds no warning and no error: it refused nothing
+//! it was sent, because it was sent nothing it can't read.
 //!
 //! `just test-slow` and `just test-stack` run both (the Stack workflow
 //! nightly), beside the smoke tests; their names say so.
@@ -109,6 +111,8 @@ const BELOW_NET: u8 = 150;
 const BATCH: &str = "fn on_menu_open() {\n    menu.shift_click_all(0);\n}\n";
 /// A script of level 2 that stays quiet on a server that opens no screen.
 const SCREENS: &str = "fn on_menu_open() {\n    menu.close();\n}\n";
+/// Why a host refuses a Bedrock bot a server it doesn't list.
+const NOT_LISTED: &str = "This host allows Bedrock bots only on the servers in its configuration.";
 /// How long the server may take to say what a bot sees: its own bound
 /// (fleet-server's `SCREEN_WAIT`).
 const SCREEN_BOUND: Duration = Duration::from_secs(5);
@@ -160,8 +164,15 @@ async fn slow_smoke_an_agent_of_the_last_release_sends_its_live_facts_and_refuse
 
     refused_nothing(&chaos, &old).await;
 
-    // A Bedrock bot in the fleet: the old agent never hears of it.
+    // A Bedrock bot in the fleet, on a host that doesn't allow them.
     let bedrock = a_bedrock_bot_is_stored(&mut chaos).await;
+    every_bot_back_on_the_old_agent(&chaos).await;
+    is_refused_its_server(&chaos, bedrock).await;
+
+    // The host allows them, and the old agent never hears of the bot.
+    the_host_allows_bedrock(&mut chaos);
+    is_sent_and_started(&chaos, bedrock).await;
+    waits_for_a_translator(&chaos, bedrock).await;
     let old = every_bot_back_on_the_old_agent(&chaos).await;
     waits_for_a_translator(&chaos, bedrock).await;
     // The server goes on writing to the old agent about its own bots.
@@ -276,9 +287,8 @@ async fn beside(released: &Released, project: &'static str, net: u8) -> (Chaos, 
 }
 
 /// Stops the server, writes a Bedrock account of the Owner's and its bot
-/// into the database, starts the server on it, and sends and starts the bot
-/// as any other. The sign-in is no envelope any key opens: nothing may ask
-/// for it.
+/// into the database, and starts the server on it. The sign-in is no
+/// envelope any key opens: nothing may ask for it.
 async fn a_bedrock_bot_is_stored(chaos: &mut Chaos) -> BotId {
     let owner = chaos.owner.client.me().await.unwrap().id;
     let now = SystemClock.now();
@@ -323,20 +333,54 @@ async fn a_bedrock_bot_is_stored(chaos: &mut Chaos) -> BotId {
         .await;
     chaos.bring_up("server");
 
-    let client = &chaos.owner.client;
-    let shown = client.bot(bot.id).await.unwrap();
+    let shown = chaos.owner.client.bot(bot.id).await.unwrap();
     assert_eq!(shown.account.edition.known(), Some(Edition::Bedrock));
-    client
-        .patch_bot(
-            bot.id,
-            &BotPatchRequest {
-                server_address: MINECRAFT.to_owned(),
-            },
-        )
-        .await
-        .unwrap();
-    client.start_bot(bot.id).await.unwrap();
     bot.id
+}
+
+/// Sends `bot` to the stack's Minecraft server, as its owner does.
+async fn sent_to_minecraft(chaos: &Chaos, bot: BotId) -> Result<(), ClientError> {
+    let patch = BotPatchRequest {
+        server_address: MINECRAFT.to_owned(),
+    };
+    chaos.owner.client.patch_bot(bot, &patch).await.map(|_| ())
+}
+
+/// Asserts that the host, with Bedrock off, refuses the Bedrock bot `bot`
+/// the server its Java bots play on.
+async fn is_refused_its_server(chaos: &Chaos, bot: BotId) {
+    match sent_to_minecraft(chaos, bot).await {
+        Err(ClientError::Api(failure)) => {
+            assert_eq!(failure.status, 422, "{failure:?}");
+            let said: Vec<(&str, &str)> = failure
+                .fields
+                .iter()
+                .map(|field| (field.path.as_str(), field.message.as_str()))
+                .collect();
+            assert_eq!(said, [("server_address", NOT_LISTED)], "{failure:?}");
+        }
+        other => panic!("a host with Bedrock off sent a Bedrock bot somewhere: {other:?}"),
+    }
+}
+
+/// Allows Bedrock bots on the stack's Minecraft server alone, as the runbook
+/// tells a host to: both lines into `.env`, and the server made anew, which
+/// reads them.
+fn the_host_allows_bedrock(chaos: &mut Chaos) {
+    chaos
+        .stack
+        .add_to_env("AFKFLEET_SERVER__BEDROCK__ENABLED=true");
+    chaos.stack.add_to_env(&format!(
+        r#"AFKFLEET_SERVER__BEDROCK__SERVERS=["{MINECRAFT}"]"#
+    ));
+    chaos.bring_up("server");
+}
+
+/// Sends the Bedrock bot `bot` to the server the host now lists, and starts
+/// it.
+async fn is_sent_and_started(chaos: &Chaos, bot: BotId) {
+    sent_to_minecraft(chaos, bot).await.unwrap();
+    chaos.owner.client.start_bot(bot).await.unwrap();
 }
 
 /// Waits until the server that came back shows every Java bot online on the
@@ -348,7 +392,8 @@ async fn every_bot_back_on_the_old_agent(chaos: &Chaos) -> AgentResponse {
 }
 
 /// Waits until the server says that `bot` waits for an agent with a
-/// translator, on no agent.
+/// translator. A bot that's on an agent fails at once: no agent here has
+/// one, and the old one would end its stream at the bot, over and over.
 async fn waits_for_a_translator(chaos: &Chaos, bot: BotId) {
     until(
         &chaos.stack.compose,
@@ -356,10 +401,11 @@ async fn waits_for_a_translator(chaos: &Chaos, bot: BotId) {
         "the Bedrock bot waiting for a translator",
         async || {
             let shown = chaos.shown(bot).await?;
+            let agent = shown.agent.as_ref().map(|agent| agent.name.as_str());
+            assert_eq!(agent, None, "the Bedrock bot is on an agent");
             (shown.status.kind.known() == Some(BotStatusKind::Unplaced)
                 && shown.status.why.as_ref().and_then(Open::known)
-                    == Some(UnplacedReason::NoTranslator)
-                && shown.agent.is_none())
+                    == Some(UnplacedReason::NoTranslator))
             .then_some(())
         },
     )
