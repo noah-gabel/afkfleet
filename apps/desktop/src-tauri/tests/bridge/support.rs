@@ -632,6 +632,7 @@ fn config(dir: &TempDir) -> ServerConfig {
         },
         chat: ChatConfig::default(),
         bedrock: fleet_server::config::BedrockConfig::default(),
+        live_view: fleet_server::config::LiveViewConfig::default(),
         audit: AuditConfig::default(),
         grpc: None,
         metrics: None,
