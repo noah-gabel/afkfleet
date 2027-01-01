@@ -36,11 +36,11 @@ use crate::accounts::{
 };
 use crate::agents::{AgentPage, AgentResponse, AgentStatus};
 use crate::app::{
-    AppVersion, BotCommandResponse, ConversionNote, ConversionNoteKind, LiveUpdateMessage,
-    LiveViewAct, LiveViewNews, LoginStepResponse, LogoutResponse, ScriptCheck, ScriptCheckRequest,
-    ScriptConversion, ScriptConvertRequest, ServerProfileRequest, ServerProfileResponse,
-    ServerProfileState, SetupStepResponse, TexturePackRequest, TexturesChange, TexturesStatus,
-    UpdateCheck, WindowTheme,
+    AppVersion, BotCommandResponse, BotLifecycleAct, BotRunAct, ConversionNote, ConversionNoteKind,
+    LiveUpdateMessage, LiveViewAct, LiveViewNews, LoginStepResponse, LogoutResponse, ScriptCheck,
+    ScriptCheckRequest, ScriptConversion, ScriptConvertRequest, ServerProfileRequest,
+    ServerProfileResponse, ServerProfileState, SetupStepResponse, TexturePackRequest,
+    TexturesChange, TexturesStatus, UpdateCheck, WindowTheme,
 };
 use crate::audit::AuditPage;
 use crate::auth::{
@@ -278,6 +278,8 @@ fn write_app(config: &Config) -> Result<(), TypeScriptError> {
     LiveViewAct::export_all(config).map_err(TypeScriptError::Export)?;
     LiveViewNews::export_all(config).map_err(TypeScriptError::Export)?;
     BotCommandResponse::export_all(config).map_err(TypeScriptError::Export)?;
+    BotRunAct::export_all(config).map_err(TypeScriptError::Export)?;
+    BotLifecycleAct::export_all(config).map_err(TypeScriptError::Export)?;
     ScriptCheckRequest::export_all(config).map_err(TypeScriptError::Export)?;
     ScriptCheck::export_all(config).map_err(TypeScriptError::Export)?;
     ScriptConvertRequest::export_all(config).map_err(TypeScriptError::Export)?;

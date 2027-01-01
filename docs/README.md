@@ -17,7 +17,7 @@ Start with the repository's [README](../README.md). What's being worked on is in
 
 ## Folders
 - [`adr/`](adr/): the architecture decision records, one decision each, numbered in the order they were made. An accepted one is never rewritten: a later one supersedes it. A new one is written only for security or for what's hard to undo, on one page at most, from [the template](adr/0000-template.md).
-- [`design/`](design/): the design track's documents: [the decisions](design/decisions.md), [what the approved screens need](design/needs.md), and one document for each topic (D1, D2, …).
+- [`design/`](design/): the design track's documents: [the decisions](design/decisions.md), [what the approved screens need](design/needs.md), [where each part of today's app is in the new one](design/from-todays-app.md), and one document for each topic (D1, D2, …).
 - [`spikes/`](spikes/): each spike's answer (S1, S2, …): one question, tried with throwaway code in `spikes/` at the root, answered yes, no or partly.
 - [`dod/`](dod/): the kit for checking a release on your own host.
 - [`archive/`](archive/): what is kept and no longer kept current: the plan as it was until 2026-12-31 ([`Plan-2026-12-31.md`](archive/Plan-2026-12-31.md), which the task numbers in code comments and older documents refer to), and [where each part of the Bedrock early version stood](archive/2026-12-31-bedrock-handover/README.md) that day.

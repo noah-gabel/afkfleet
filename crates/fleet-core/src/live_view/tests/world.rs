@@ -334,6 +334,17 @@ pub(super) fn assert_true(
     world: &World,
     blocks: impl IntoIterator<Item = BlockPosition>,
 ) {
+    let truth = Truth::of(world, &viewer.area().unwrap());
+    assert_true_to(&truth, viewer, world, blocks);
+}
+
+/// The same, where what's to be seen of the viewer's area is known already.
+pub(super) fn assert_true_to(
+    truth: &Truth,
+    viewer: &Viewer,
+    world: &World,
+    blocks: impl IntoIterator<Item = BlockPosition>,
+) {
     assert_eq!(viewer.standing(), Standing::Following);
     assert_eq!(viewer.dimension(), Some(&world.dimension));
     assert_eq!(viewer.bot(), world.bot);
@@ -354,7 +365,6 @@ pub(super) fn assert_true(
             assert!(area.has_chunk(at) || !viewer.has_chunk(at), "{at:?}");
         }
     }
-    let truth = Truth::of(world, &area);
     for at in blocks {
         let section = SectionPos::holding(at);
         let shown = area.has_section(section) && world.chunks.contains_key(&section.chunk);
@@ -416,6 +426,8 @@ pub(super) struct Truth {
     open: Vec<bool>,
     /// The same as a list.
     reached: Vec<usize>,
+    /// What [`Self::sees`] says of each, once [`Self::worked_out`] has asked it.
+    seen: Option<Vec<bool>>,
 }
 
 impl Truth {
@@ -432,6 +444,7 @@ impl Truth {
             size: [side * 16 + 2, (top - bottom + 1) * 16 + 2, side * 16 + 2],
             open: Vec::new(),
             reached: Vec::new(),
+            seen: None,
         };
         let [width, height, depth] = truth.size;
         let whole = |number: i32| usize::try_from(number).unwrap();
@@ -545,6 +558,17 @@ impl Truth {
         inside.then(|| usize::try_from(index).unwrap())
     }
 
+    /// The same with its answers ready, for whoever asks of very many blocks: working them out
+    /// costs more than a few answers do.
+    pub(super) fn worked_out(mut self) -> Self {
+        let mut seen = vec![false; self.open.len()];
+        for index in self.seen().filter_map(|at| self.index(at)) {
+            seen[index] = true;
+        }
+        self.seen = Some(seen);
+        self
+    }
+
     /// Every block that's to be seen, some of them twice.
     pub(super) fn seen(&self) -> impl Iterator<Item = BlockPosition> {
         let [width, _, depth] = self.size;
@@ -568,6 +592,9 @@ impl Truth {
 
     /// Whether the block is in the picture, and open or beside an open cell.
     pub(super) fn sees(&self, at: BlockPosition) -> bool {
+        if let Some(seen) = &self.seen {
+            return self.index(at).is_some_and(|index| seen[index]);
+        }
         let inside = |at: i32, way: usize| (1..self.size[way] - 1).contains(&(at - self.from[way]));
         inside(at.x, 0)
             && inside(at.y, 1)
