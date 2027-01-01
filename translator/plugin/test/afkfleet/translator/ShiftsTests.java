@@ -1,0 +1,274 @@
+package afkfleet.translator;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import afkfleet.translator.Play.Stack;
+
+import static afkfleet.translator.Tests.same;
+import static afkfleet.translator.Tests.test;
+
+/** The bot's shift-clicks: how its stacks go, and that a batch ends at the first doubt. */
+final class ShiftsTests {
+    private ShiftsTests() {
+    }
+
+    static void add() {
+        test("slot to slot, one request a stack", () -> {
+            final Play play = batch(Play.answering(), 3);
+            same(List.of("-1: take 64 own 9 > cursor 0"), requests(play));
+            play.accepts(-1);
+            play.follows();
+            same(List.of("-3: put 64 cursor 0 > menu 0"), requests(play));
+            play.passes(50);
+            same(List.of("-5: put 64 own 10 > menu 1"), requests(play));
+            play.passes(50);
+            same(List.of("-7: put 64 own 11 > menu 2"), requests(play));
+            play.passes(100);
+            same(List.of(), play.told());
+            play.follows();
+            same(List.of("answer"), play.told());
+        });
+        test("a menu that puts a stack back gets one click for each, and the next one waits for the answer", () -> {
+            final Play play = batch(Play.answering(), 2);
+            for (int stack = 0; stack < 2; stack++) {
+                same(List.of((-1 - 2 * stack) + ": take 64 own " + (9 + stack) + " > cursor 0"), requests(play));
+                play.accepts(-1 - 2 * stack);
+                play.passes(200);
+                same(List.of(), requests(play));
+                play.ownSlot(9 + stack, null); // it has sold it
+                play.cursor(null);
+                play.follows();
+                play.passes(50);
+            }
+            same(List.of(), requests(play));
+            same(List.of("all", "answer"), play.told()); // not where the bot saw them go
+        });
+        test("untold, one stack a tick", () -> same(List.of(1, 1, 1, 1, 1, 1), paces(0, 7)));
+        test("a batch keeps to the clicks a tick it was told", () -> {
+            same(List.of(3, 3), paces(6, 7));
+            same(List.of(3, 3), paces(7, 7));
+            same(List.of(1, 1), paces(2, 3));
+            same(List.of(18, 8), paces(36, 27));
+        });
+        test("never two stacks in one request", () -> {
+            final Play play = batch(Play.answering(), 27);
+            play.tells("0124");
+            play.follows();
+            play.passes(200);
+            for (final String request : requests(play)) {
+                same(request + " once", request + (request.contains(",") ? " more than once" : " once"));
+            }
+        });
+        test("a stack goes to more than one slot as the bot sees it, and what has no room stays", () -> {
+            final Play play = Play.answering();
+            final Stack some = play.diamonds(50);
+            play.gives(Map.of(9, play.diamonds(1), 10, some));
+            play.opens(Map.of(0, play.diamonds(44), 1, play.diamonds(54)));
+            play.shifts(27, 0, new Stack(7, 45, 0));
+            play.clicks(28, 0, 1, new TreeMap<>(Map.of(0, new Stack(7, 64, 0), 1, new Stack(7, 64, 0), 28, some.with(21))), Play.NOTHING);
+            play.asks();
+            play.passes(10);
+            play.follows();
+            play.passes(50);
+            same(List.of("-1: take 1 own 9 > cursor 0", "-3: put 1 cursor 0 > menu 0", "-5: put 19 own 10 > menu 0, put 10 own 10 > menu 1"), requests(play));
+            play.follows();
+            same("answer", last(play.told()));
+            same(true, play.held().startsWith("0:64#-5 1:64#-5 28:21#-5"));
+        });
+        test("a refused putting down ends the batch and the stack goes back", () -> {
+            final Play play = batch(Play.answering(), 5);
+            play.follows();
+            play.passes(50);
+            same(3, requests(play).size());
+            play.menuSlot(1, null);
+            play.cursor(play.diamonds(64)); // the second one's
+            play.passes(200);
+            same(List.of(), requests(play));
+            play.follows();
+            same(List.of("-7: put 64 cursor 0 > own 10"), requests(play));
+            same(0, play.answers());
+            play.follows();
+            play.passes(200);
+            same(List.of(), requests(play));
+            same(List.of("all 0:64 28:64 29:64 30:64 31:64", "answer"), play.told());
+        });
+        test("one whose own slot is taken meanwhile goes to the first that's free", () -> {
+            final Play play = batch(Play.answering(), 3);
+            play.follows();
+            play.passes(50);
+            play.cursor(play.diamonds(64));
+            for (int slot = 9; slot < 20; slot++) {
+                play.ownSlot(slot, play.gold(1));
+            }
+            requests(play);
+            play.follows();
+            same(List.of("-7: put 64 cursor 0 > own 20"), requests(play));
+        });
+        test("with no slot free it stays on the cursor", () -> {
+            final Play play = batch(Play.answering(), 3);
+            play.follows();
+            play.passes(50);
+            play.cursor(play.diamonds(64));
+            final Map<Integer, Stack> full = new HashMap<>();
+            for (int slot = 0; slot < 36; slot++) {
+                full.put(slot, play.gold(1));
+            }
+            play.gives(full);
+            requests(play);
+            play.told();
+            play.follows();
+            play.passes(1000);
+            same(List.of(), requests(play));
+            same(true, play.told().get(0).endsWith(" cursor:64"));
+        });
+        test("a stack that turns up on the cursor again and again is left there", () -> {
+            final Play play = batch(Play.answering(), 2);
+            play.follows();
+            play.passes(50);
+            requests(play);
+            for (int time = 0; time < 3; time++) {
+                play.cursor(play.diamonds(64));
+                play.follows();
+                same(1, requests(play).size());
+            }
+            play.cursor(play.diamonds(64));
+            play.follows();
+            play.passes(1000);
+            same(List.of(), requests(play));
+            same("answer", last(play.told()));
+        });
+        test("a closed menu ends the batch", () -> {
+            final Play play = batch(Play.answering(), 5);
+            play.follows();
+            play.passes(50);
+            same(3, requests(play).size());
+            play.closes();
+            play.passes(1000);
+            same(List.of(), requests(play));
+            play.follows();
+            same(1, play.answers());
+        });
+        test("a stack that Geyser refuses stays, the others go on, and the bot reads no \"ok\"", () -> {
+            final Play play = batch(Play.answering(), 4);
+            play.follows();
+            play.passes(50);
+            play.refuses(-5);
+            play.passes(100);
+            same(5, requests(play).size());
+            play.follows();
+            same(List.of("all 0:64 2:64 3:64 28:64", "answer"), play.told());
+        });
+        test("nothing goes out any more once the bot has stopped waiting", () -> {
+            final Play play = batch(Play.answering(), 3);
+            requests(play);
+            play.passes(5000);
+            play.follows();
+            play.passes(1000);
+            same(List.of(), requests(play));
+            same(List.of("all 28:64 29:64 cursor:64", "answer"), play.told());
+        });
+        test("a stack that lay on the bot's cursor before stays there", () -> {
+            final Play play = batch(Play.answering(), 0);
+            final Stack stack = play.diamonds(5);
+            play.menuSlot(3, stack);
+            play.told();
+            play.takes(3, stack);
+            play.ownSlot(9, play.diamonds(1));
+            play.shifts(27, 3, play.diamonds(1));
+            play.asks();
+            play.passes(100);
+            play.follows();
+            same(List.of("-1: take 5 menu 3 > cursor 0"), requests(play));
+            same(List.of("all 27:1 cursor:5", "answer"), play.told());
+        });
+        test("whether a menu lets a stack out says nothing of one that goes in", () -> {
+            final Play play = batch(Play.answering(), 2);
+            play.menuSlot(20, play.gold(1));
+            play.shifts(20, 40, play.gold(1));
+            play.follows();
+            play.passes(100);
+            play.follows();
+            play.passes(10);
+            same(List.of("-1: take 64 own 9 > cursor 0", "-3: put 64 cursor 0 > menu 0", "-5: put 64 own 10 > menu 1", "-7: take 1 menu 20 > cursor 0"), requests(play));
+        });
+        test("where only the statistics are left, a second of silence is enough to put a stack down", () -> {
+            final Play play = batch(Play.silent(), 2);
+            play.accepts(-1);
+            play.passes(980);
+            same(List.of("-1: take 64 own 9 > cursor 0"), requests(play));
+            play.passes(20);
+            same(List.of("-3: put 64 cursor 0 > menu 0"), requests(play));
+            play.passes(50);
+            same(List.of("-5: put 64 own 10 > menu 1"), requests(play));
+        });
+        test("any word of the cursor after that ends the batch", () -> {
+            final Play play = batch(Play.silent(), 5);
+            play.passes(1000);
+            same(2, requests(play).size());
+            play.cursor(null);
+            play.passes(1000);
+            same(List.of(), requests(play));
+        });
+        test("a batch has no more stacks than there are slots", () -> {
+            final Play play = batch(Play.answering(), 1);
+            for (int click = 0; click < 1000; click++) {
+                play.shifts(28, 1, play.diamonds(1));
+            }
+            same(63, ((Shifts) play.session.last).left());
+        });
+    }
+
+    /** How many stacks go out in each tick after the first one, if the agent said so many clicks. */
+    private static List<Integer> paces(final int clicks, final int stacks) throws Exception {
+        final Play play = Play.answering();
+        play.tells("01" + String.format("%02x", clicks));
+        batch(play, stacks);
+        play.follows();
+        requests(play);
+        final Map<Integer, Integer> ticks = new TreeMap<>();
+        for (int tick = 1; tick <= 20; tick++) {
+            play.passes(40);
+            same(0, requests(play).size());
+            play.passes(10);
+            final int sent = requests(play).size();
+            if (sent > 0) {
+                ticks.put(tick, sent);
+            }
+        }
+        for (int tick = 1; tick <= ticks.size(); tick++) {
+            same(true, ticks.containsKey(tick)); // and no tick without one
+        }
+        return List.copyOf(ticks.values());
+    }
+
+    /** An open chest of 27, and a batch: so many of the bot's stacks, each to the chest's next slot. */
+    private static Play batch(final Play play, final int stacks) throws Exception {
+        final Map<Integer, Stack> own = new HashMap<>();
+        for (int stack = 0; stack < stacks; stack++) {
+            own.put(9 + stack, play.diamonds(64));
+        }
+        play.gives(own);
+        play.opens(Map.of());
+        play.sent();
+        play.told();
+        for (int stack = 0; stack < stacks; stack++) {
+            play.shifts(27 + stack, stack, own.get(9 + stack));
+        }
+        if (stacks > 0) {
+            play.asks();
+        }
+        play.passes(10);
+        return play;
+    }
+
+    private static List<String> requests(final Play play) {
+        return play.sent().stream().filter(line -> line.startsWith("-")).toList();
+    }
+
+    private static String last(final List<String> lines) {
+        return lines.get(lines.size() - 1);
+    }
+}

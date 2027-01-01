@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
@@ -183,9 +184,29 @@ final class Answers {
         return this.through < this.sent;
     }
 
-    /** Runs `then` once the server has answered for all that was sent, however late that is. */
-    void await(final Runnable then) {
-        this.waits(new Waiting(this.sent, 0, 1, then));
+    /**
+     * Runs `then` once the server has answered for all that was sent. Where only the statistics are left, asking would
+     * close the menu: there a second without a word of the server's is enough, and `then` is told that it's no answer.
+     */
+    void await(final Consumer<Boolean> then) {
+        final boolean[] ran = new boolean[1];
+        final boolean full = this.waiting.size() >= OWED;
+        if (!full) {
+            this.waits(new Waiting(this.sent, 0, 1, () -> {
+                if (!ran[0]) {
+                    ran[0] = true;
+                    then.accept(true);
+                }
+            }));
+        }
+        if (!ran[0] && (full || !this.byDistance())) {
+            this.session.later(SILENCE_MS, () -> {
+                if (!ran[0]) {
+                    ran[0] = true;
+                    then.accept(false);
+                }
+            });
+        }
     }
 
     private void waits(final Waiting one) {
@@ -223,10 +244,16 @@ final class Answers {
         }
         if (this.byDistance()) {
             this.askForDistance();
-        } else if (this.session.menu() == null) {
+            return;
+        }
+        final Waiting bots = this.waiting.stream().filter(one -> one.ask() > 0).findFirst().orElse(null);
+        if (bots == null) {
+            return;
+        }
+        if (this.session.menu() == null) {
             this.askForStatistics();
-        } else if (this.silent != this.waiting.peek().behind()) {
-            final int behind = this.waiting.peek().behind();
+        } else if (this.silent != bots.behind()) {
+            final int behind = bots.behind();
             this.silent = behind;
             this.session.later(SILENCE_MS, () -> {
                 if (this.silent != behind) {

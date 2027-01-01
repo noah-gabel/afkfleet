@@ -45,6 +45,7 @@ public final class Tests {
         QuestionTests.add();
         AnswersTests.add();
         ClicksTests.add();
+        ShiftsTests.add();
         EndingTests.add();
         Gate.protocol = Path.of(args[0]);
         LoginTests.add(Gate.protocol);

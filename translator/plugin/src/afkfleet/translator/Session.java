@@ -21,6 +21,7 @@ import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
 final class Session implements StorableObject {
     /** How long a batch may hold the acts behind it: as long as the bot itself waits for an answer. */
     static final long PATIENCE_MS = 5000;
+    private static final long TICK_MS = 50;
     private static final int NONE = -1;
 
     /** What the bot expects in a slot, and which of its questions stands behind the click. */
@@ -48,9 +49,10 @@ final class Session implements StorableObject {
     Consumer<Runnable> last;
     /** How many clicks a tick may take, as the agent said last. 0: it said nothing of it. */
     int clicksATick;
-    /** When the last stacks of a batch went out, and when the last shift-click came in. */
-    long groupSent;
-    long shiftCame;
+    /** The batch of shift-clicks that's at work, or null, and whether it has to wait for the next tick. */
+    Shifts batch;
+    boolean resting;
+    private int rests;
     private boolean busy;
     final Answers answers = new Answers(this);
     final Undo undo = new Undo();
@@ -77,6 +79,20 @@ final class Session implements StorableObject {
 
     void later(final long millis, final Runnable what) {
         this.user.getChannel().eventLoop().schedule(what, millis, TimeUnit.MILLISECONDS);
+    }
+
+    /** A tick's clicks are out: a batch goes on in the next one. */
+    void rest() {
+        this.resting = true;
+        final int rest = ++this.rests;
+        this.later(TICK_MS, () -> {
+            if (rest == this.rests) {
+                this.resting = false;
+                if (this.batch != null) {
+                    this.batch.go();
+                }
+            }
+        });
     }
 
     /** What the bot expects of a click. The question behind it is the one that comes next. */

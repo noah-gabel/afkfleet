@@ -15,8 +15,9 @@ final class Menu extends Container {
      * the bot's own inventory, and sends the bot all of that anew each time it's told.
      */
     final Container cursor;
-    /** The first shift-click here showed that the menu lets a stack go, and doesn't put it back. */
-    boolean lets;
+    /** A shift-click here showed that the menu lets a stack out, or in, and doesn't put it back. */
+    boolean letsOut;
+    boolean letsIn;
 
     Menu(final UserConnection user, final byte id, final TextComponent title, final BlockPosition position, final int size) {
         super(user, id, ContainerType.CONTAINER, title, position, size);

@@ -260,6 +260,9 @@ final class Screens {
                     out.send(BedrockProtocol.class);
                 }
                 session.answers.cursorCame();
+                if (session.batch != null) {
+                    session.batch.look();
+                }
                 return;
             }
             wrapper.resetReader();

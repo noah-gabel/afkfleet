@@ -147,7 +147,7 @@ final class Clicks {
                 && one.blockRuntimeId() == other.blockRuntimeId() && Objects.equals(one.tag(), other.tag());
     }
 
-    private static boolean move(final Session session, final int action, final int count, final Place from, final Place to) {
+    static boolean move(final Session session, final int action, final int count, final Place from, final Place to) {
         // Part of the cursor's stack is a right-click for each item, everything else one click.
         final boolean part = action == PUT && count < from.item().amount();
         move(session, List.of(new Move(action, count, from, to)), part ? count : 1);
@@ -282,6 +282,9 @@ final class Clicks {
             }
             if (request != null) {
                 session.answers.taken(request, refused);
+            }
+            if (refused && session.batch != null) {
+                session.batch.look();
             }
         }
     }
