@@ -97,6 +97,9 @@ describe("a bot's reason", () => {
     ["awaiting_agent", "No agent with room yet"],
     ["agent_too_old", "Waiting for an updated agent"],
     ["no_translator", "No agent with a Bedrock translator"],
+    ["bedrock_not_allowed", "Bedrock accounts not allowed"],
+    ["owner_not_admin", "Its owner isn't an Admin any more"],
+    ["server_not_listed", "Server not on the host's Bedrock list"],
     ["a_newer_why", "a_newer_why"],
   ] as [BotStatus["why"] & string, string][])("not running for %s reads %s", (why, text) => {
     expect(unplacedText(why)).toBe(text);

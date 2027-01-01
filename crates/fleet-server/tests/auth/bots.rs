@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use chrono::TimeDelta;
+use fleet_core::account::AccountStatus;
 use fleet_core::audit::{
     AuditAction, AuditMetadata, AuditOutcome, AuditTarget, RecordedMetadata, RecordedTarget,
 };
@@ -19,7 +20,7 @@ use fleet_core::id::{AccountId, AgentId, BotId, ModeId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
 use fleet_core::system::Clock as _;
-use fleet_core::value::{AgentName, McUsername};
+use fleet_core::value::{AccountName, AgentName, Gamertag, McUsername, Xuid};
 use fleet_proto::control::{AgentMessage, LifecycleCommand, ServerMessage};
 use fleet_server::config::{Rate, RateLimitConfig};
 use fleet_server::grpc::registry::{Hold, HoldEntry, Lease};
@@ -89,6 +90,31 @@ impl Setup {
     /// The offline account `AfkBot<n>` of `owner`, created now, with its bot
     /// (no server, `afk`, stopped).
     pub(super) async fn bot_of(&self, owner: UserId, n: u8) -> (AccountId, BotId) {
+        let name = format!("AfkBot{n}").parse::<McUsername>().unwrap();
+        self.bot_playing(owner, n, name.into(), AccountCredential::Offline)
+            .await
+    }
+
+    /// The same with a Bedrock account, `Afk Bot#<n>`, whose envelope is
+    /// never opened.
+    pub(super) async fn bedrock_bot_of(&self, owner: UserId, n: u8) -> (AccountId, BotId) {
+        let name = Gamertag::try_from(format!("Afk Bot#{n}").as_str()).unwrap();
+        let credential = AccountCredential::Bedrock {
+            xuid: Xuid::try_from(2_535_285_000_000_000 + u64::from(n)).unwrap(),
+            sign_in_envelope: vec![n; 64],
+            status: AccountStatus::Active,
+        };
+        self.bot_playing(owner, n, name.into(), credential).await
+    }
+
+    /// Account `n` of `owner`, named `name`, with `credential`, and its bot.
+    async fn bot_playing(
+        &self,
+        owner: UserId,
+        n: u8,
+        name: AccountName,
+        credential: AccountCredential,
+    ) -> (AccountId, BotId) {
         let account = AccountId::new_v7(at(T0 + i64::from(n)), [n; 10]).unwrap();
         // Minted right after its account's, as every bot is (S35).
         let bot = BotId::new_v7(at(T0 + i64::from(n)), [n.wrapping_add(100); 10]).unwrap();
@@ -97,9 +123,9 @@ impl Setup {
             .insert(&McAccount {
                 id: account,
                 owner,
-                name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
+                name,
                 created_at: at(T0 + i64::from(n)),
-                credential: AccountCredential::Offline,
+                credential,
             })
             .await
             .unwrap();

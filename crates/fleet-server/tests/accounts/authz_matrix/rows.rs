@@ -104,6 +104,10 @@ pub(crate) enum People {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Account {
     StartLink,
+    /// On a host whose `[bedrock]` is on, or off (P18.56).
+    StartBedrockLink {
+        on: bool,
+    },
     MyLinkFlow,
     HoldersLinkFlow,
     Offline,
@@ -112,8 +116,15 @@ pub(crate) enum Account {
     /// A link of the holder's that awaits its approval.
     Pending,
     Relink,
+    /// A Bedrock account of the cast's own; a Member has one from before
+    /// their demotion.
+    RelinkMyBedrock {
+        on: bool,
+    },
     GrantCandidates,
     ShareWithFriend,
+    /// A Bedrock account of the holder's.
+    ShareBedrockWithFriend,
     /// The friend holds View; this body changes it.
     ChangeFriendsGrant(&'static str),
     RevokeFriendsGrant,
@@ -181,6 +192,29 @@ pub(crate) enum Whose {
     HoldersShared,
     /// The holder's, private.
     HoldersPrivate,
+}
+
+impl Row {
+    /// Whether the row's host allows Bedrock accounts.
+    pub(crate) const fn allows_bedrock(&self) -> bool {
+        matches!(
+            self.scenario,
+            Scenario::Account(
+                Account::StartBedrockLink { on: true }
+                    | Account::RelinkMyBedrock { on: true }
+                    | Account::ShareBedrockWithFriend
+            )
+        )
+    }
+
+    /// Whether the row is about an account of the cast's own, which no
+    /// grant on the holder's says anything about.
+    pub(crate) const fn about_the_casts_own(&self) -> bool {
+        matches!(
+            self.scenario,
+            Scenario::Account(Account::RelinkMyBedrock { .. })
+        )
+    }
 }
 
 impl From<Session> for Scenario {
@@ -372,6 +406,10 @@ async fn account(case: Account, path: &str, world: &mut World) -> Call {
             world.expect_link();
             Call::to(path)
         }
+        Account::StartBedrockLink { .. } => {
+            world.expect_bedrock_link();
+            Call::to(path)
+        }
         Account::MyLinkFlow => {
             let starter = match &world.me {
                 Some(me) => me.access.clone(),
@@ -392,9 +430,18 @@ async fn account(case: Account, path: &str, world: &mut World) -> Call {
             world.expect_link();
             Call::to(holders)
         }
+        Account::RelinkMyBedrock { .. } => {
+            world.expect_bedrock_link();
+            let mine = world.bedrock_account(world.me_or_holder()).await;
+            Call::to(at_id(path, &mine))
+        }
         Account::GrantCandidates => Call::to(format!("{holders}?q=fri")),
         Account::ShareWithFriend => {
             Call::to(holders).with(json!({ "username": "friend", "level": "view" }))
+        }
+        Account::ShareBedrockWithFriend => {
+            let bedrock = world.bedrock_account(world.holder).await;
+            Call::to(at_id(path, &bedrock)).with(json!({ "username": "friend", "level": "view" }))
         }
         Account::ChangeFriendsGrant(body) => {
             world.share(world.friend, GrantLevel::View).await;
@@ -604,6 +651,8 @@ fn people_and_account_rows() -> Vec<Row> {
         GET "/api/v1/invites" "" => Plain;
         DELETE "/api/v1/invites/{id}" "an Admin's, for a Member" => P::RevokeInvite;
         POST "/api/v1/accounts/link" "" => A::StartLink;
+        POST "/api/v1/accounts/link/bedrock" "a host without Bedrock" => A::StartBedrockLink { on: false };
+        POST "/api/v1/accounts/link/bedrock" "a host that allows it" => A::StartBedrockLink { on: true };
         GET "/api/v1/accounts/link/{flow_id}" "the caller's own flow" => A::MyLinkFlow;
         GET "/api/v1/accounts/link/{flow_id}" "another user's flow" => A::HoldersLinkFlow;
         POST "/api/v1/accounts/offline" "" => A::Offline;
@@ -614,9 +663,12 @@ fn people_and_account_rows() -> Vec<Row> {
         POST "/api/v1/accounts/{id}/approve" "a pending link" => A::Pending;
         POST "/api/v1/accounts/{id}/refuse" "a pending link" => A::Pending;
         POST "/api/v1/accounts/{id}/relink" "" => A::Relink;
+        POST "/api/v1/accounts/{id}/relink" "the caller's own Bedrock account, a host without Bedrock" => A::RelinkMyBedrock { on: false };
+        POST "/api/v1/accounts/{id}/relink" "the caller's own Bedrock account, a host that allows it" => A::RelinkMyBedrock { on: true };
         GET "/api/v1/accounts/{id}/grants" "" => A::Holders;
         GET "/api/v1/accounts/{id}/grant-candidates" "" => A::GrantCandidates;
         POST "/api/v1/accounts/{id}/grants" "View for a Member" => A::ShareWithFriend;
+        POST "/api/v1/accounts/{id}/grants" "a Bedrock account, View for a Member" => A::ShareBedrockWithFriend;
         PUT "/api/v1/accounts/{id}/grants/{user}" "a Member's View to Control" => A::ChangeFriendsGrant(r#"{ "level": "control" }"#);
         PUT "/api/v1/accounts/{id}/grants/{user}" "a Member's View to Manage" => A::ChangeFriendsGrant(r#"{ "level": "manage" }"#);
         DELETE "/api/v1/accounts/{id}/grants/{user}" "a Member's" => A::RevokeFriendsGrant;

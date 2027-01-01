@@ -405,8 +405,8 @@ mod tests {
 
     use super::*;
     use crate::config::{
-        AccountsConfig, AuditConfig, AuthConfig, ChatConfig, DatabaseConfig, HttpConfig,
-        VaultConfig,
+        AccountsConfig, AuditConfig, AuthConfig, BedrockConfig, ChatConfig, DatabaseConfig,
+        HttpConfig, VaultConfig,
     };
     use crate::infra::crypto::passwords::Argon2Passwords;
     use crate::infra::sqlite::{self, DatabaseOptions};
@@ -439,6 +439,7 @@ mod tests {
             },
             accounts: AccountsConfig::default(),
             chat: ChatConfig::default(),
+            bedrock: BedrockConfig::default(),
             audit: AuditConfig::default(),
             grpc: None,
             metrics: None,

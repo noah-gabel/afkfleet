@@ -283,6 +283,10 @@ impl AccountReads for FlakyStore {
         self.inner.accounts().count_offline().await
     }
 
+    async fn count_bedrock(&self) -> Result<u64, StoreError> {
+        self.inner.accounts().count_bedrock().await
+    }
+
     async fn listed(
         &self,
         id: AccountId,

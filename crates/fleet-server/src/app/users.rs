@@ -683,18 +683,18 @@ impl UserService {
             debug!(user_id = %by.actor.id, target = %target, "an admin's change was refused");
             SetUserError::Denied(error)
         })?;
-        // Whether the user's bots may run changes with it.
-        let hint = matches!(change, UserChange::Disabled(_));
         // Told only after a commit, which only a real change makes.
         let role_changed = matches!(change, UserChange::Role(_));
-        // The bots whose owner's flag a change sets: what they read as
-        // follows it (S42).
+        // The user's bots that may run or not with it, and read as something
+        // else then (S42): every one with the flag, the Bedrock accounts'
+        // alone with the role (ADR-0074).
         let mut owned = Vec::new();
         let entry = match change {
             UserChange::Role(role) if role == user.role => None,
             UserChange::Disabled(disabled) if disabled == user.disabled => None,
             UserChange::Role(role) => {
                 tx.users().set_role(target, role).await?;
+                owned = tx.bots().bedrock_owned_by(target).await?;
                 let revoked = tx.sessions().revoke_all_for_user(target, None, now).await?;
                 if role == Role::Member {
                     self.revoke_invites(tx.as_mut(), by, target, CreatorChange::Demoted, now)
@@ -736,7 +736,7 @@ impl UserService {
                     .target(AuditTarget::User(target)),
             )
             .await?;
-            if hint {
+            if !role_changed || !owned.is_empty() {
                 self.reconcile.changed(Change::Store);
             }
             if role_changed {
