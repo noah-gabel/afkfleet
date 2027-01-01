@@ -822,6 +822,10 @@ impl BotWrites for SqliteWriteTx {
         bots::owned_by(&mut self.tx, owner).await
     }
 
+    async fn bedrock_owned_by(&mut self, owner: UserId) -> Result<Vec<BotId>, StoreError> {
+        bots::bedrock_owned_by(&mut self.tx, owner).await
+    }
+
     async fn assigned_to(&mut self, agent: AgentId) -> Result<Vec<BotId>, StoreError> {
         bots::assigned_to(&mut self.tx, agent).await
     }

@@ -473,6 +473,10 @@ impl BotWrites for FailingTx {
         self.inner.bots().owned_by(owner).await
     }
 
+    async fn bedrock_owned_by(&mut self, owner: UserId) -> Result<Vec<BotId>, StoreError> {
+        self.inner.bots().bedrock_owned_by(owner).await
+    }
+
     async fn assigned_to(&mut self, agent: AgentId) -> Result<Vec<BotId>, StoreError> {
         self.inner.bots().assigned_to(agent).await
     }

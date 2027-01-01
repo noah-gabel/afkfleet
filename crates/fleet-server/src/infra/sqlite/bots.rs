@@ -215,6 +215,27 @@ pub(super) async fn owned_by(
     .collect()
 }
 
+/// The IDs of `owner`'s Bedrock accounts' bots, in ID order.
+pub(super) async fn bedrock_owned_by(
+    conn: &mut SqliteConnection,
+    owner: UserId,
+) -> Result<Vec<BotId>, StoreError> {
+    let owner = id_text(owner);
+    sqlx::query!(
+        r#"SELECT b.rowid AS "rowid!: i64", b.id AS "id!"
+           FROM bots b JOIN mc_accounts a ON a.id = b.account_id
+           WHERE a.owner_user_id = ? AND a.edition = 'bedrock'
+           ORDER BY b.id"#,
+        owner
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(store_error)?
+    .iter()
+    .map(|row| bot_id(row.rowid, &row.id))
+    .collect()
+}
+
 /// The IDs of the bots assigned to `agent`, in ID order.
 pub(super) async fn assigned_to(
     conn: &mut SqliteConnection,

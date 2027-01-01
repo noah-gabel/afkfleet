@@ -369,6 +369,13 @@ pub trait BotWrites: Send {
     /// [`StoreError`], including [`StoreError::Corrupt`].
     async fn owned_by(&mut self, owner: UserId) -> Result<Vec<BotId>, StoreError>;
 
+    /// The IDs of `owner`'s Bedrock accounts' bots, in ID order, read in this
+    /// transaction: the ones their owner's role decides about (ADR-0074).
+    ///
+    /// # Errors
+    /// [`StoreError`], including [`StoreError::Corrupt`].
+    async fn bedrock_owned_by(&mut self, owner: UserId) -> Result<Vec<BotId>, StoreError>;
+
     /// The IDs of the bots whose rows assign them to `agent`, in ID order,
     /// read in this transaction (S42).
     ///

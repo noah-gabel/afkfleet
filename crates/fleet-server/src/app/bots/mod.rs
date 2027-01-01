@@ -124,6 +124,10 @@ pub enum BotWriteError {
     /// script API level than the mode needs (ADR-0036, D13).
     #[error("the bot's agent doesn't run the mode's script API level")]
     AgentTooOld,
+    /// A server the host's `[bedrock]` doesn't list, for a Bedrock account's
+    /// bot; while it's off, every one, and for a Member always (ADR-0074).
+    #[error("the host doesn't list the server for Bedrock bots")]
+    ServerNotListed,
     /// A restart, reset or resume that can't act on the bot now.
     #[error(transparent)]
     Refused(CommandRefusal),

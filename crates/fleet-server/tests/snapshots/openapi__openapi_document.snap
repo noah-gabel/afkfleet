@@ -4865,7 +4865,7 @@ expression: document
                 }
               }
             },
-            "description": "The user holds a grant on the account already (change it instead), or the account is pending."
+            "description": "The user holds a grant on the account already (change it instead), or the account is pending or plays Bedrock."
           },
           "415": {
             "content": {
@@ -5208,7 +5208,7 @@ expression: document
                 }
               }
             },
-            "description": "A raise on a pending account, or for a user who has access through their role by now."
+            "description": "A raise on a pending account or a Bedrock one, or for a user who has access through their role by now."
           },
           "415": {
             "content": {
@@ -6681,7 +6681,7 @@ expression: document
                 }
               }
             },
-            "description": "An address that isn't a host and an optional port."
+            "description": "An address that isn't a host and an optional port, or, for a Bedrock account's bot, a server the host doesn't list."
           },
           "429": {
             "content": {

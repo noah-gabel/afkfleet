@@ -157,6 +157,49 @@ async fn disabling_or_enabling_a_user_hints_their_bots_after_its_commit(
     }
 }
 
+/// A Bedrock bot runs for an Admin or the Owner alone (ADR-0074), so a role
+/// change changes what such a bot reads as. A Java bot's reads the same. That
+/// the reconciler hears of it too is the control plane's test
+/// (`a_demoted_admins_bedrock_bot_stops_at_once`).
+#[sqlx::test(migrations = false)]
+async fn a_role_change_hints_the_users_bedrock_bots_after_its_commit(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = setup(options).await;
+    let the_owner = setup.person(6, "theowner", Role::Owner).await;
+    let both = setup.person(2, "both", Role::Admin).await;
+    let java = setup.person(3, "java", Role::Admin).await;
+    setup.bot_of(both.id, 10).await;
+    let (_, bedrock) = setup.bedrock_bot_of(both.id, 11).await;
+    setup.bot_of(java.id, 12).await;
+    setup.heard.take();
+
+    let mut steps = Vec::new();
+    for (name, user, role, bots) in [
+        ("demoted", both.id, "member", &[bedrock][..]),
+        ("the same role", both.id, "member", &[]),
+        ("promoted", both.id, "admin", &[bedrock]),
+        ("with a Java bot alone", java.id, "member", &[]),
+    ] {
+        let seen = setup
+            .patch(
+                &format!("{USERS}/{user}"),
+                Some(&the_owner.token),
+                json!({ "role": role }),
+            )
+            .await;
+        assert_eq!(seen.status, 200, "{name}: {}", seen.text);
+        let (mut heard, expected) = heard_after(&setup, bots);
+        heard.retain(|(_, hint)| !matches!(hint, Hint::RoleChanged(_)));
+        steps.push((name, heard, expected));
+    }
+
+    for (name, heard, expected) in steps {
+        assert_eq!(heard, expected, "{name}");
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn disabling_an_agent_hints_its_bots_after_its_commit(
     _pool: SqlitePoolOptions,

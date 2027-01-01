@@ -204,21 +204,25 @@ impl Server {
         ports: ServerPorts,
         ca: Option<CertificateAuthority>,
     ) -> Self {
+        let grpc = ca.as_ref().map(|_| control_plane());
+        Self::start_on(options, &config(limits, accounts, grpc), key, ports, ca).await
+    }
+
+    /// [`Server::start_with`] over `config` as it is.
+    async fn start_on(
+        options: SqliteConnectOptions,
+        config: &ServerConfig,
+        key: &SecretBox<[u8; 32]>,
+        ports: ServerPorts,
+        ca: Option<CertificateAuthority>,
+    ) -> Self {
         let passwords = Argon2Passwords::new(Argon2Params::default(), Arc::clone(&ports.random))
             .await
             .unwrap();
-        let grpc = ca.as_ref().map(|_| control_plane());
-        Self::start_from(
-            options,
-            &config(limits, accounts, grpc),
-            key,
-            (ports, Arc::new(passwords)),
-            ca,
-        )
-        .await
+        Self::start_from(options, config, key, (ports, Arc::new(passwords)), ca).await
     }
 
-    /// [`Server::start_with`] over `config` as it is, logging in through
+    /// [`Server::start_on`], logging in through
     /// `passwords`: a harness that starts many servers shares one, whose
     /// start hashes once (the authorization matrix, P13.1).
     pub(crate) async fn start_from(
@@ -632,7 +636,19 @@ impl HttpSetup {
         limits: &RateLimitConfig,
         accounts: AccountsConfig,
     ) -> Self {
-        Self::with_ca(options, limits, accounts, None).await
+        Self::on(options, config(limits, accounts, None), None).await
+    }
+
+    /// The default setup on a host with this `[bedrock]`.
+    pub(crate) async fn with_bedrock(
+        options: SqliteConnectOptions,
+        bedrock: BedrockConfig,
+    ) -> Self {
+        let config = ServerConfig {
+            bedrock,
+            ..config(&RateLimitConfig::default(), AccountsConfig::default(), None)
+        };
+        Self::on(options, config, None).await
     }
 
     /// The default setup with its control plane on over `ca`.
@@ -640,19 +656,17 @@ impl HttpSetup {
         options: SqliteConnectOptions,
         ca: CertificateAuthority,
     ) -> Self {
-        Self::with_ca(
-            options,
+        let config = config(
             &RateLimitConfig::default(),
             AccountsConfig::default(),
-            Some(ca),
-        )
-        .await
+            Some(control_plane()),
+        );
+        Self::on(options, config, Some(ca)).await
     }
 
-    async fn with_ca(
+    async fn on(
         options: SqliteConnectOptions,
-        limits: &RateLimitConfig,
-        accounts: AccountsConfig,
+        config: ServerConfig,
         ca: Option<CertificateAuthority>,
     ) -> Self {
         let clock = ManualClock::new(at(T0));
@@ -669,9 +683,9 @@ impl HttpSetup {
             metrics: Metrics::prometheus(),
         };
         Self {
-            server: Server::start_with(
+            server: Server::start_on(
                 options,
-                (limits, accounts),
+                &config,
                 &SecretBox::new(Box::new([0x21; 32])),
                 ports,
                 ca,

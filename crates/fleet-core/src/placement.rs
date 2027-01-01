@@ -169,9 +169,11 @@ pub struct PlaceFacts<'a> {
 /// Whether a bot may run on an agent, as `policy` has it: a server address,
 /// desired Running, an enabled owner, and an active Microsoft account or an
 /// offline one while offline accounts are allowed. A Bedrock account's bot
-/// runs only while the host allows them, while its owner is an Admin or the
-/// Owner, and on a server the host lists. The checks run in that order, a
-/// Bedrock account's own before its status.
+/// runs only while its owner is an Admin or the Owner, while the host allows
+/// them, and on a server the host lists. The checks run in that order, a
+/// Bedrock account's own before its status. The owner's role comes first of
+/// those three, so that a demoted owner reads the same whether the host
+/// allows Bedrock or not (ADR-0074).
 ///
 /// # Errors
 /// The first [`Unplaced`] reason that applies.
@@ -184,11 +186,11 @@ pub fn placeable(facts: &PlaceFacts<'_>, policy: &PlacePolicy) -> Result<(), Unp
         return Err(Unplaced::OwnerDisabled);
     }
     if matches!(facts.edition, Edition::Bedrock) {
-        if policy.bedrock.is_none() {
-            return Err(Unplaced::BedrockNotAllowed);
-        }
         if facts.owner_role < Role::Admin {
             return Err(Unplaced::OwnerNotAdmin);
+        }
+        if policy.bedrock.is_none() {
+            return Err(Unplaced::BedrockNotAllowed);
         }
         if !policy.lists(server) {
             return Err(Unplaced::ServerNotListed);
@@ -1354,10 +1356,13 @@ mod tests {
             ..an_admins_bedrock()
         };
 
-        for facts in [an_admins_bedrock(), a_members] {
-            for off in [&PlacePolicy::default(), &allows_offline] {
-                assert_eq!(placeable(&facts, off), Err(Unplaced::BedrockNotAllowed));
-            }
+        for off in [&PlacePolicy::default(), &allows_offline] {
+            assert_eq!(
+                placeable(&an_admins_bedrock(), off),
+                Err(Unplaced::BedrockNotAllowed)
+            );
+            // Who was demoted reads the same as while it's on.
+            assert_eq!(placeable(&a_members, off), Err(Unplaced::OwnerNotAdmin));
         }
         assert_eq!(
             placeable(&an_admins_bedrock(), &lists_none),
