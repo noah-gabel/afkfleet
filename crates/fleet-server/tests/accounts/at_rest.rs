@@ -26,6 +26,7 @@ use fleet_core::id::{AccountId, LinkFlowId};
 use fleet_server::app::link_flows::LinkFlowStatus;
 use fleet_server::app::session_tokens::{SessionTokenPorts, SessionTokenService};
 use fleet_server::config::DatabaseConfig;
+use fleet_server::infra::crypto::bedrock_record::VaultBedrockRecords;
 use fleet_server::infra::crypto::vault::{VaultKeys, XChaChaVault};
 use fleet_server::infra::sqlite::backup;
 use fleet_server::infra::sqlite::{self, Database, DatabaseOptions};
@@ -38,6 +39,7 @@ use secrecy::{ExposeSecret as _, SecretBox};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use tokio_util::sync::CancellationToken;
 
+use crate::support::bedrock::{CountedKeys, FakeBedrockAuth};
 use crate::support::http::{HttpSetup, Person, Seen};
 use crate::support::msauth::{Call, Script, device_flow, session, tokens};
 use crate::support::service::{DAY, PROFILE, T0, at, bounded};
@@ -158,12 +160,16 @@ fn opened(vault: &XChaChaVault, account: AccountId, envelope: &[u8]) -> String {
 
 /// The session-token service over `db`, sealing and opening with `vault`.
 fn tokens_over(setup: &HttpSetup, db: &Database, vault: XChaChaVault) -> SessionTokenService {
+    let vault = Arc::new(vault);
     SessionTokenService::new(
         SessionTokenPorts {
             clock: Arc::new(setup.clock.clone()),
             store: Arc::new(db.clone()),
-            vault: Arc::new(vault),
+            vault: vault.clone(),
             microsoft: setup.fake.clone(),
+            bedrock_records: Arc::new(VaultBedrockRecords::new(vault)),
+            bedrock: Arc::new(FakeBedrockAuth::new()),
+            bedrock_keys: Arc::new(CountedKeys::new(23)),
             live_hints: std::sync::Arc::new(fleet_server::ports::live_hints::NoLiveHints),
         },
         &CancellationToken::new(),

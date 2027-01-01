@@ -54,7 +54,8 @@ pub const MAX_BOXES: usize = 16;
 pub const MAX_ENTITIES: usize = 512;
 
 /// The most block entities in a picture, the nearest first: a storage hall's chests and signs.
-/// The rest are counted.
+/// The rest are counted as far as one look finds them ([`WORK_A_LOOK`]), from the bot outwards:
+/// about 190 sections with any.
 pub const MAX_BLOCK_ENTITIES: usize = 2048;
 
 /// The longest name of an entity, in characters. A player's has 16; what a server writes over a

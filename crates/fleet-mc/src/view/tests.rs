@@ -8,10 +8,11 @@ use std::sync::Arc;
 use azalea::app::App;
 use azalea::block::BlockState;
 use azalea::buf::{AzBuf as _, Ctx};
+use azalea::connection::RawConnection;
 use azalea::core::delta::LpVec3;
 use azalea::core::entity_id::MinecraftEntityId;
 use azalea::core::game_type::GameMode;
-use azalea::core::position::{ChunkPos as AzaleasChunkPos, ChunkSectionBlockPos};
+use azalea::core::position::{ChunkPos as AzaleasChunkPos, ChunkSectionBlockPos, ChunkSectionPos};
 use azalea::entity::metadata::PlayerMetadataBundle;
 use azalea::entity::{
     EntityBundle, EntityDataItem, EntityDataValue, EntityMetadataItems, HasClientLoaded,
@@ -24,18 +25,23 @@ use azalea::protocol::packets::game::c_level_chunk_with_light::ClientboundLevelC
 use azalea::protocol::packets::game::c_light_update::ClientboundLightUpdatePacketData;
 use azalea::protocol::packets::game::{
     ClientboundAddEntity, ClientboundBlockChangedAck, ClientboundBlockUpdate,
-    ClientboundForgetLevelChunk, ClientboundLevelChunkWithLight, ClientboundSetEntityData,
+    ClientboundForgetLevelChunk, ClientboundLevelChunkWithLight, ClientboundSectionBlocksUpdate,
+    ClientboundSetEntityData, ClientboundStartConfiguration,
 };
+use azalea::protocol::packets::{ConnectionProtocol, ProtocolPacket as _};
 use azalea::registry::builtin::{BlockKind, EntityKind};
 use azalea::registry::holder::default::VANILLA_REGISTRIES;
 use azalea::world::palette::Palette;
 use azalea::world::{Section, Worlds};
 use azalea::{BlockPos, ClientInformation, JoinedClientBundle, Vec3};
-use fleet_core::live_view::caps::MAX_BLOCK_ENTITIES;
-use fleet_core::live_view::{Angle, Fate, Radius, Seen, Spot, Ticket, Viewer};
+use fleet_core::live_view::caps::{MAX_BLOCK_ENTITIES, MAX_IN_FLIGHT};
+use fleet_core::live_view::{Angle, Block, Fate, Radius, Scene as _, Seen, Spot, Ticket, Viewer};
+use fleet_testkit::log_capture;
 use fleet_testkit::stopwatch::ManualStopwatch;
 use rstest::rstest;
+use tracing::Level;
 
+use super::doubts::{FLAGS, LostLooks};
 use super::*;
 use crate::testing::{login, passengers, receive, removed, respawn, teleport};
 
@@ -90,6 +96,30 @@ fn chunk(x: i32, z: i32, blocks: &[(At, BlockKind)]) -> ClientboundGamePacket {
     })
 }
 
+/// A chunk of one kind of block and nothing else.
+fn chunk_of(kind: BlockKind) -> ClientboundLevelChunkWithLight {
+    let mut section = Section::default();
+    section.states.palette = Palette::SingleValue(kind.into());
+    section.block_count = 4096;
+    let mut buffer = Vec::new();
+    let ctx = Ctx::new(&*VANILLA_REGISTRIES);
+    section.azalea_write(ctx, &mut buffer).unwrap();
+    let ClientboundGamePacket::LevelChunkWithLight(mut chunk) = chunk(0, 0, &[]) else {
+        unreachable!("a chunk");
+    };
+    chunk.chunk_data.buffer = Arc::new(buffer.repeat(24).into_boxed_slice());
+    chunk
+}
+
+/// The same chunk elsewhere.
+fn at_chunk(chunk: &ClientboundLevelChunkWithLight, x: i32, z: i32) -> ClientboundGamePacket {
+    ClientboundGamePacket::LevelChunkWithLight(ClientboundLevelChunkWithLight {
+        x,
+        z,
+        ..chunk.clone()
+    })
+}
+
 fn update(at: At, kind: BlockKind) -> ClientboundGamePacket {
     ClientboundGamePacket::BlockUpdate(ClientboundBlockUpdate {
         pos: pos(at),
@@ -129,6 +159,51 @@ fn flags(id: i32, flags: u8) -> ClientboundGamePacket {
 
 const INVISIBLE: u8 = 0x20;
 
+/// A packet azalea can't read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lost {
+    /// One it has no name for.
+    Nameless,
+    /// A block, one or some of a section.
+    Block,
+    Blocks,
+    /// What changed of an entity's looks.
+    Looks,
+    /// A chunk.
+    Chunk,
+    /// Where the bot was put, or that it's in another world.
+    Place,
+    World,
+}
+
+impl Lost {
+    /// As the server sends it: its number, and nothing behind it.
+    fn bytes(self) -> Vec<u8> {
+        let packet = match self {
+            Self::Nameless => return vec![0xff, 0x7f],
+            Self::Block => update(TOP, BlockKind::Air),
+            Self::Blocks => {
+                ClientboundGamePacket::SectionBlocksUpdate(ClientboundSectionBlocksUpdate {
+                    section_pos: ChunkSectionPos::new(0, 3, 0),
+                    states: Vec::new(),
+                })
+            }
+            Self::Looks => data(20, FLAGS, EntityDataValue::Byte(0)),
+            Self::Chunk => chunk(0, 0, &[]),
+            Self::Place => teleport(FEET),
+            Self::World => respawn(),
+        };
+        let (id, mut bytes) = (packet.id(), Vec::new());
+        if id > 0x7f {
+            bytes.push(u8::try_from(id & 0x7f).unwrap() | 0x80);
+            bytes.push(u8::try_from(id >> 7).unwrap());
+        } else {
+            bytes.push(u8::try_from(id).unwrap());
+        }
+        bytes
+    }
+}
+
 /// A bot on a session's real App, and somebody who watches it as the app does.
 struct Stage {
     app: App,
@@ -165,6 +240,7 @@ impl Stage {
                 HasClientLoaded,
                 GameProfileComponent(any_profile()),
                 ClientInformation::default(),
+                RawConnection::new_networkless(ConnectionProtocol::Game),
             ))
             .id();
         app.world_mut()
@@ -221,13 +297,47 @@ impl Stage {
     }
 
     /// A packet comes that azalea can't read.
-    fn unread(&mut self, name: Option<&str>) {
-        let known: Vec<i32> = {
-            let world = self.app.world().get::<WorldHolder>(self.bot).unwrap();
-            let world = world.shared.read();
-            world.entity_by_id.keys().map(|id| **id).collect()
-        };
-        self.watch().lose(name, known.into_iter());
+    fn unread(&mut self, lost: Lost) {
+        self.frame_without(lost, []);
+    }
+
+    /// The server's packets come, and among them one that azalea can't read: its own reader says
+    /// so.
+    fn frame_without(
+        &mut self,
+        lost: Lost,
+        packets: impl IntoIterator<Item = ClientboundGamePacket>,
+    ) {
+        let mut connection = self
+            .app
+            .world_mut()
+            .get_mut::<RawConnection>(self.bot)
+            .unwrap();
+        connection
+            .injected_clientbound_packets
+            .push(lost.bytes().into_boxed_slice());
+        self.frame(packets);
+        let heard = self.app.world().resource::<Unread>().counts().count();
+        assert_eq!(heard, 1);
+    }
+
+    /// Nobody looks for so long that the watch ends, with a busy server.
+    fn rests(&mut self) {
+        for _ in 0..=LEASE {
+            self.frame([ack(0)]);
+            self.app.world_mut().run_schedule(GameTick);
+        }
+        assert!(self.app.world().get::<Watch>(self.bot).is_none());
+        self.viewer = Viewer::new();
+        self.ask.watch += 1;
+        self.ask.fates.clear();
+    }
+
+    /// Whether anything in the App is in doubt.
+    fn doubts(&mut self) -> bool {
+        let world = self.app.world_mut();
+        world.get::<LostBlocks>(self.bot).is_some()
+            || world.query::<&LostLooks>().iter(world).next().is_some()
     }
 
     fn watch(&mut self) -> azalea::ecs::world::Mut<'_, Watch> {
@@ -472,15 +582,15 @@ fn a_block_that_changes_twice_in_a_frame_opens_all_the_same() {
 }
 
 #[rstest]
-#[case::which_one(None)]
-#[case::blocks(Some("section_blocks_update"))]
-fn what_opens_around_something_unreadable_stays_as_it_was(#[case] name: Option<&str>) {
+#[case::which_one(Lost::Nameless)]
+#[case::blocks(Lost::Blocks)]
+fn what_opens_around_something_unreadable_stays_as_it_was(#[case] lost: Lost) {
     let mut stage = Stage::watched(&[(UNDER, BlockKind::DiamondOre)]);
     stage.follow(TOP);
     stage.follow(UNDER);
 
     stage.frame([update(TOP, BlockKind::Air)]);
-    stage.unread(name);
+    stage.unread(lost);
     stage.passes(60);
 
     assert_eq!(stage.followed(TOP), ["stone"]);
@@ -511,7 +621,7 @@ fn what_opens_right_behind_something_unreadable_stays_as_it_was() {
     stage.follow(TOP);
     stage.follow(UNDER);
 
-    stage.unread(Some("block_update"));
+    stage.unread(Lost::Block);
     stage.frame([update(TOP, BlockKind::Air)]);
     stage.passes(60);
 
@@ -638,19 +748,26 @@ fn whoever_comes_waits_until_the_server_has_said_how_they_look() {
 }
 
 #[rstest]
-#[case::which_one(None)]
-#[case::looks(Some("set_entity_data"))]
 fn everybody_waits_behind_something_unreadable_until_their_looks_are_told_again(
-    #[case] name: Option<&str>,
+    #[values(false, true)] rests: bool,
 ) {
     let mut stage = Stage::watched(&[]);
     stage.frame([20, 21, 22].map(|id| entity(id, EntityKind::Cow, (id - 15, 64, 4))));
     stage.passes(20);
     assert_eq!(stage.entities().len(), 3);
+    if rests {
+        stage.rests();
+    }
 
-    stage.unread(name);
-    stage.passes(5);
-    assert_eq!(stage.entities(), []);
+    stage.unread(Lost::Looks);
+    // However long that's ago, and however often somebody began to watch since.
+    for _ in 0..2 {
+        if rests {
+            stage.rests();
+        }
+        stage.passes(A_PICTURE);
+        assert_eq!(stage.entities(), []);
+    }
     stage.frame([
         flags(20, 0),
         removed(&[MinecraftEntityId(21)]),
@@ -662,7 +779,312 @@ fn everybody_waits_behind_something_unreadable_until_their_looks_are_told_again(
 
     assert_eq!(stage.entities(), [(20, None), (21, None)]);
     stage.frame([removed(&[MinecraftEntityId(22)])]);
-    assert!(!stage.watch().newcomers.is_new(22));
+    stage.passes(1);
+    assert!(!stage.doubts(), "whoever is gone is in no doubt");
+}
+
+/// Whose looks nobody could read is in doubt in a crowd too, however long ago it came.
+#[test]
+fn somebody_in_doubt_stays_so_in_a_crowd() {
+    let mut stage = Stage::watched(&[]);
+    stage.frame([entity(20, EntityKind::Player, (4, 64, 4))]);
+    stage.unread(Lost::Looks);
+
+    stage.frame((100..5_200).map(|id| entity(id, EntityKind::Chicken, (200, 64, 8))));
+    stage.frame([entity(21, EntityKind::Cow, (5, 64, 4))]);
+    stage.silent(5);
+    assert_eq!(stage.entities(), [], "all of a crowd wait");
+    stage.passes(30);
+
+    assert_eq!(stage.entities(), [(21, None)]);
+}
+
+/// Somebody comes, and the packet that says they're invisible can't be read: in the same frame
+/// or a later one.
+#[rstest]
+fn whoever_comes_with_looks_nobody_can_read_isnt_told(
+    #[values(false, true)] is_watched: bool,
+    #[values(false, true)] is_later: bool,
+) {
+    let mut stage = if is_watched {
+        Stage::watched(&[])
+    } else {
+        Stage::new(&[])
+    };
+    let comes = [entity(20, EntityKind::Player, (4, 64, 4))];
+
+    if is_later {
+        stage.frame(comes);
+        stage.unread(Lost::Looks);
+    } else {
+        stage.frame_without(Lost::Looks, comes);
+    }
+    stage.passes(A_PICTURE);
+
+    assert!(stage.viewer.is_whole());
+    assert_eq!(stage.entities(), []);
+}
+
+/// A bot that stands still gets no chunk again, so its view lacks them until it reconnects, and
+/// only the log can say why. One line a connection, whether or not anybody watches, and nothing
+/// of what the packet held.
+#[rstest]
+#[case::which_one(Lost::Nameless, "unnamed")]
+#[case::a_block(Lost::Block, "block_update")]
+#[case::some(Lost::Blocks, "section_blocks_update")]
+#[case::a_chunk(Lost::Chunk, "level_chunk_with_light")]
+#[case::where_it_is(Lost::Place, "player_position")]
+#[case::another_world(Lost::World, "respawn")]
+fn what_the_view_lacks_from_then_on_is_warned_of_once_a_connection(
+    #[case] lost: Lost,
+    #[case] packet: &str,
+    #[values(false, true)] is_watched: bool,
+) {
+    const TARGET: &str = "fleet_mc::view::doubts";
+    log_capture::install().unwrap();
+    for connection in 1..=2 {
+        let mut stage = Stage::new(&[]);
+        if is_watched {
+            stage.passes(A_PICTURE);
+        }
+        stage.unread(Lost::Looks);
+        stage.passes(2);
+        assert_eq!(log_capture::count(TARGET, ""), connection - 1);
+
+        for _ in 0..3 {
+            stage.unread(lost);
+            stage.passes(2);
+        }
+        assert_eq!(log_capture::count(TARGET, ""), connection);
+        for part in [
+            "bot_id=018bcfe5-6800-7bab-abab-abababababab ",
+            &format!("packet={packet}"),
+        ] {
+            let said = log_capture::count_at(TARGET, Level::WARN, part);
+            assert_eq!(said, connection, "{part}");
+        }
+    }
+}
+
+/// Nobody watched when a block went and what the server said of the ore behind it couldn't be
+/// read: whoever watches later isn't told of a diamond. What came since is as it is.
+#[rstest]
+#[case::one(Lost::Block)]
+#[case::some(Lost::Blocks)]
+fn a_first_picture_leaves_out_what_was_in_doubt_while_nobody_watched(#[case] lost: Lost) {
+    let mut stage = Stage::new(&[(UNDER, BlockKind::DiamondOre)]);
+    stage.follow(TOP);
+    stage.follow(UNDER);
+    stage.frame([update(TOP, BlockKind::Air)]);
+    stage.unread(lost);
+    let there = (20, 63, 8);
+    stage.frame([chunk(1, 0, &[(there, BlockKind::GoldBlock)])]);
+    for _ in 0..100 {
+        stage.frame([ack(0)]);
+        stage.app.world_mut().run_schedule(GameTick);
+    }
+
+    stage.passes(A_PICTURE);
+    assert!(stage.viewer.is_whole());
+    assert_eq!(stage.followed(UNDER), ["missing"]);
+    assert_eq!(stage.followed(TOP), ["missing"]);
+    assert_eq!(stage.sees(there), "gold_block");
+
+    // The server sends the chunk again, as it's now.
+    stage.frame([chunk(
+        0,
+        0,
+        &[(TOP, BlockKind::Air), (UNDER, BlockKind::Dirt)],
+    )]);
+    stage.passes(A_PICTURE);
+    assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["air", "dirt"]);
+}
+
+/// The watch of who looked when it happened ends, and the doubt doesn't.
+#[test]
+fn what_is_in_doubt_stays_so_for_whoever_watches_next() {
+    let mut stage = Stage::watched(&[(UNDER, BlockKind::DiamondOre)]);
+    stage.frame([update(TOP, BlockKind::Air)]);
+    stage.unread(Lost::Blocks);
+    stage.passes(30);
+    assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["stone", "hidden"]);
+
+    stage.rests();
+    stage.follow(UNDER);
+    stage.passes(A_PICTURE);
+
+    assert!(stage.viewer.is_whole());
+    assert_eq!(stage.followed(UNDER), ["missing"]);
+    assert_eq!(stage.sees((20, 63, 8)), "stone", "only where it was");
+}
+
+/// A block at a chunk's border went, and what the server said of the one behind it, in the next
+/// chunk, couldn't be read. Its own chunk leaves and comes again: that one holds the truth, and
+/// the next one still the fake.
+#[rstest]
+fn a_doubt_about_the_chunk_beside_outlives_the_blocks_own(#[values(false, true)] rests: bool) {
+    let (at_border, behind) = ((15, 63, 8), (16, 63, 8));
+    let blocks = [
+        ((16, 64, 8), BlockKind::Stone),
+        ((16, 63, 7), BlockKind::Stone),
+        (behind, BlockKind::DiamondOre),
+    ];
+    let mut stage = Stage::watched(&blocks);
+    stage.follow(behind);
+    stage.frame([update(at_border, BlockKind::Air)]);
+    stage.unread(Lost::Blocks);
+    stage.passes(10);
+    if rests {
+        stage.rests();
+    }
+
+    let gone = ClientboundForgetLevelChunk {
+        pos: AzaleasChunkPos::new(0, 0),
+    };
+    stage.frame([ClientboundGamePacket::ForgetLevelChunk(gone)]);
+    stage.passes(1);
+    stage.frame([chunk(0, 0, &[(at_border, BlockKind::Air)])]);
+    stage.passes(A_PICTURE);
+
+    assert_eq!(stage.sees(at_border), "air");
+    let seen = stage.followed(behind);
+    assert!(!seen.contains(&"diamond_ore"), "{seen:?}");
+}
+
+/// Somebody begins to watch right between a block that goes and the lost packet about what's
+/// behind it.
+#[test]
+fn a_doubt_about_what_was_said_right_before_the_watch_holds() {
+    let mut stage = Stage::new(&[(UNDER, BlockKind::DiamondOre)]);
+    stage.follow(UNDER);
+    stage.frame([update(TOP, BlockKind::Air)]);
+    stage.silent(1);
+    stage.unread(Lost::Blocks);
+
+    stage.passes(A_PICTURE);
+
+    assert!(stage.viewer.is_whole());
+    assert_eq!(stage.followed(UNDER), ["missing"]);
+}
+
+/// What came again behind a loss is known only until the next one.
+#[test]
+fn a_chunk_that_came_between_two_losses_is_in_doubt_again() {
+    let mut stage = Stage::new(&[]);
+    stage.follow(UNDER);
+    stage.unread(Lost::Blocks);
+    stage.frame([chunk(0, 0, &[(UNDER, BlockKind::DiamondOre)])]);
+    stage.frame([update(TOP, BlockKind::Air)]);
+    stage.unread(Lost::Blocks);
+
+    stage.passes(A_PICTURE);
+
+    assert!(stage.viewer.is_whole());
+    assert_eq!(stage.followed(UNDER), ["missing"]);
+}
+
+/// Also block by block, as the search for the sky reads it.
+#[rstest]
+fn a_chunk_in_doubt_is_missing_block_by_block_too(#[values(false, true)] is_lost: bool) {
+    let stage = Stage::new(&[(TOP, BlockKind::GoldBlock)]);
+    let world = stage.app.world();
+    let holder = world.get::<WorldHolder>(stage.bot).unwrap();
+    let at = block(BlockPos::new(TOP.0, TOP.1, TOP.2));
+    let mut lost = LostBlocks::default();
+    if is_lost {
+        lost.lose(ChunkPos::holding(at));
+    }
+    let scene = Surroundings {
+        world,
+        bot: stage.bot,
+        blocks: &holder.shared.read(),
+        said: std::collections::HashMap::new(),
+        openings: &Openings::default(),
+        newcomers: &Newcomers::default(),
+        lost: &lost,
+        #[cfg(feature = "fault-injection")]
+        nothing_hides: false,
+    };
+    let gold = BlockState::from(BlockKind::GoldBlock);
+    let seen = if is_lost {
+        Block::Missing
+    } else {
+        scene::block_of(gold)
+    };
+    assert_eq!(scene.has_chunk(ChunkPos::holding(at)), !is_lost);
+    assert_eq!(scene.block(at), seen);
+}
+
+/// A chunk that came before something was lost isn't taken for one that came behind it, whoever
+/// begins to watch in between, and whenever a watch ends.
+#[test]
+fn a_chunk_that_came_before_the_loss_is_in_doubt() {
+    let mut stage = Stage::new(&[]);
+    stage.follow(UNDER);
+    stage.frame_without(
+        Lost::Blocks,
+        [chunk(
+            0,
+            0,
+            &[(TOP, BlockKind::Air), (UNDER, BlockKind::DiamondOre)],
+        )],
+    );
+
+    stage.looks();
+    stage.passes(A_PICTURE);
+
+    assert!(stage.viewer.is_whole());
+    assert_eq!(stage.followed(UNDER), ["missing"]);
+}
+
+/// What's said behind a lost packet may belong to it, also to a block that goes once nobody
+/// watches any more.
+#[test]
+fn a_block_that_goes_right_behind_the_watchs_end_is_in_doubt_too() {
+    let mut stage = Stage::watched(&[(UNDER, BlockKind::DiamondOre)]);
+    for _ in 0..LEASE {
+        stage.app.world_mut().run_schedule(GameTick);
+    }
+    stage.unread(Lost::Blocks);
+    stage.app.world_mut().run_schedule(GameTick);
+    assert!(stage.app.world().get::<Watch>(stage.bot).is_none());
+    stage.frame([update(TOP, BlockKind::Air)]);
+
+    stage.viewer = Viewer::new();
+    stage.follow(UNDER);
+    stage.ask.watch += 1;
+    stage.passes(A_PICTURE);
+
+    assert!(stage.viewer.is_whole());
+    assert_eq!(stage.followed(UNDER), ["missing"]);
+}
+
+/// A packet without a name may have been anything, the bot's own place too: nothing at all is
+/// told behind it, until all of another world comes.
+#[rstest]
+fn another_world_is_in_no_doubt(#[values(false, true)] is_watched: bool) {
+    let mut stage = Stage::new(&[]);
+    if is_watched {
+        stage.passes(A_PICTURE);
+    }
+    stage.unread(Lost::Nameless);
+    stage.ask.watch += 1;
+    stage.viewer = Viewer::new();
+    stage.passes(A_PICTURE);
+    assert_eq!(stage.viewer.dimension(), None);
+    for lost in [Lost::Blocks, Lost::Looks] {
+        stage.unread(lost);
+    }
+
+    stage.frame([respawn()]);
+    stage.arrives(&[(TOP, BlockKind::Netherrack)]);
+    stage.frame([entity(20, EntityKind::Cow, (4, 64, 4))]);
+    assert!(!stage.doubts());
+    stage.passes(A_PICTURE);
+
+    assert!(stage.viewer.is_whole());
+    assert_eq!(stage.sees(TOP), "netherrack");
+    assert_eq!(stage.entities(), [(20, None)]);
 }
 
 /// The server says where a boat is, and nothing more of whoever sits in it.
@@ -726,6 +1148,40 @@ fn whatever_is_inside_the_rock_is_neither_told_nor_counted() {
     assert_eq!(stage.viewer.left_out(), (0, 0));
 }
 
+/// A server can fill a world with chests, and looking at each took a quarter of a second, every
+/// second, on the thread the bot plays on.
+#[test]
+fn a_world_of_chests_is_looked_at_only_near_the_bot() {
+    let mut stage = Stage::watched(&[]);
+    let full = chunk_of(BlockKind::Chest);
+    for (x, z) in (-3..=3).flat_map(|x| (-3..=3).map(move |z| (x, z))) {
+        stage.frame([at_chunk(&full, x, z)]);
+    }
+    stage.passes(A_PICTURE);
+
+    assert_eq!(stage.viewer.block_entities().count(), MAX_BLOCK_ENTITIES);
+    // Nine chunks of 24 sections have 880,000 more; those near the 2,048th are found.
+    let (_, left_out) = stage.viewer.left_out();
+    assert!((1..27 * 4096).contains(&left_out), "{left_out}");
+}
+
+/// The bot mines a chest, and the server hasn't said that it's gone: it's still one.
+#[test]
+fn a_chest_the_bot_only_guesses_to_be_gone_is_still_one() {
+    let chest = (8, 64, 9);
+    let mut stage = Stage::watched(&[(chest, BlockKind::Chest)]);
+    let chests = |stage: &Stage| -> usize { stage.viewer.block_entities().count() };
+    assert_eq!(chests(&stage), 1);
+
+    stage.mines(chest);
+    stage.passes(25);
+    assert_eq!((stage.sees(chest).as_str(), chests(&stage)), ("chest", 1));
+
+    stage.frame([update(chest, BlockKind::Air), ack(1)]);
+    stage.passes(25);
+    assert_eq!((stage.sees(chest).as_str(), chests(&stage)), ("air", 0));
+}
+
 /// The bot always sees itself, whatever it's made to look like.
 #[test]
 fn the_bot_itself_is_always_there() {
@@ -768,6 +1224,7 @@ fn a_bot_nobody_watches_has_nothing_to_keep() {
         stage.app.world_mut().run_schedule(GameTick);
     }
     assert!(!is_watched(&stage), "nobody has looked yet");
+    assert!(!stage.doubts());
 
     stage.passes(A_PICTURE);
     assert!(is_watched(&stage) && stage.viewer.is_whole());
@@ -777,7 +1234,7 @@ fn a_bot_nobody_watches_has_nothing_to_keep() {
     assert!(is_watched(&stage), "whoever watches may be slow");
     stage.app.world_mut().run_schedule(GameTick);
 
-    assert!(!is_watched(&stage));
+    assert!(!is_watched(&stage) && !stage.doubts());
 }
 
 /// Another watch begins another picture, and what had to wait still does.
@@ -817,6 +1274,61 @@ fn another_number_begins_another_picture_at_any_moment() {
 
     assert!(stage.viewer.is_whole());
     assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["stone", "hidden"]);
+}
+
+/// A server that configures the bot anew takes its world for that time. What became of the last
+/// messages is said once, and then too: or those that went out would count as on their way for
+/// good, and a lost one as told.
+#[rstest]
+#[case::sent(Fate::Sent)]
+#[case::lost(Fate::Lost)]
+fn what_became_of_the_messages_is_heard_while_the_bot_is_in_no_world(#[case] fate: Fate) {
+    let mut stage = Stage::new(&[]);
+    while stage.ask.fates.len() < MAX_IN_FLIGHT {
+        stage.frame([ack(0)]);
+        stage.app.world_mut().run_schedule(GameTick);
+        let ask = ViewAsk {
+            fates: Vec::new(),
+            ..stage.ask.clone()
+        };
+        while let Some(draft) = look_at(stage.app.world_mut(), stage.bot, &ask) {
+            if fate == Fate::Sent {
+                stage.viewer.take(draft.bytes()).unwrap();
+            }
+            stage.ask.fates.push((draft.ticket(), fate));
+        }
+    }
+
+    let configuration = ClientboundStartConfiguration {};
+    stage.frame([ClientboundGamePacket::StartConfiguration(configuration)]);
+    assert!(look_at(stage.app.world_mut(), stage.bot, &stage.ask).is_none());
+    assert_eq!(stage.watch().encoder.in_flight(), 0);
+    stage.ask.fates.clear();
+    let bot = stage.bot;
+    let mut bot = stage.app.world_mut().entity_mut(bot);
+    // As azalea does at the configuration's end.
+    bot.insert(JoinedClientBundle::default());
+    stage.frame([login(BOT)]);
+    stage.arrives(&[(TOP, BlockKind::GoldBlock)]);
+    stage.passes(A_PICTURE);
+
+    assert!(stage.viewer.is_whole());
+    assert_eq!(stage.sees(TOP), "gold_block");
+}
+
+/// Whoever looks watches, whether or not there's something to see.
+#[test]
+fn a_look_in_no_world_keeps_the_watch() {
+    let mut stage = Stage::watched(&[]);
+    let configuration = ClientboundStartConfiguration {};
+    stage.frame([ClientboundGamePacket::StartConfiguration(configuration)]);
+
+    for _ in 0..=LEASE {
+        assert!(look_at(stage.app.world_mut(), stage.bot, &stage.ask).is_none());
+        stage.app.world_mut().run_schedule(GameTick);
+    }
+
+    assert!(stage.app.world().get::<Watch>(stage.bot).is_some());
 }
 
 /// So much opened at once that it isn't kept: the section is missing until the server has said

@@ -216,7 +216,7 @@ Small points the build showed. Each has a proposed answer, which decisions.md li
 - **The overview says nothing about a lost connection;** its cards only say "Was online". Proposed: the notice stands over every page.
 - **A job's sheet that is open when the connection drops** stays usable. Proposed: it stays open and its buttons are off, with the notice's reason.
 - **Behind a value's "?"** the server's long text comes as a note at the window's foot; in B at 800 it lies over the hotbar until it's closed. Proposed: it opens at the value.
-- **The three quick actions also stand on a bot whose job is AFK,** with the sentence that they work only while it's online. Which quick actions a job has is D3's to say.
+- **The three quick actions also stand on a bot whose job is AFK,** with the sentence that they work only while it's online. Which quick actions a job has is D3's to say. **Since 2027-01-01 (D3-16) the AFK job has none.**
 - **While a job is paused its slot is free,** so the tool can be taken out of it. Proposed: the question that a worn slot gets, for the job's slot too.
 
 ## Recommendation

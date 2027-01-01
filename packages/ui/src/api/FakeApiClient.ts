@@ -188,6 +188,10 @@ export class FakeApiClient implements ApiClient {
     return this.#handler("startLink", [])();
   }
 
+  async startBedrockLink(): Promise<LinkStartedResponse> {
+    return this.#handler("startBedrockLink", [])();
+  }
+
   async linkStatus(id: string): Promise<LinkFlowResponse> {
     return this.#handler("linkStatus", [id])(id);
   }

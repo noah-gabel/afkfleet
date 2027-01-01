@@ -110,6 +110,8 @@ impl Scene for FakeWorld {
 pub(super) struct FakeView {
     world: Option<FakeWorld>,
     watch: Option<(u64, Encoder)>,
+    /// Whether the bot was in no world at the last look.
+    was_away: bool,
 }
 
 impl FakeView {
@@ -127,9 +129,14 @@ impl FakeView {
         self.world = Some(world);
     }
 
-    /// The next message of the view, as fleet-mc makes it.
-    pub(super) fn next(&mut self, ask: &ViewAsk, now: DateTime<Utc>) -> Option<Draft> {
-        let world = self.world.as_ref()?;
+    /// The next message of the view, as fleet-mc makes it. A bot that `is_away` is in no world:
+    /// it hears the ask and tells nothing.
+    pub(super) fn next(
+        &mut self,
+        ask: &ViewAsk,
+        now: DateTime<Utc>,
+        is_away: bool,
+    ) -> Option<Draft> {
         if self.watch.as_ref().is_none_or(|(of, _)| *of != ask.watch) {
             let mut encoder = Encoder::new(ask.radius, &mut StdRng::seed_from_u64(ask.watch));
             enter(&mut encoder);
@@ -137,6 +144,11 @@ impl FakeView {
         }
         let (_, encoder) = self.watch.as_mut()?;
         encoder.hear(ask);
+        let was_away = core::mem::replace(&mut self.was_away, is_away);
+        let world = self.world.as_ref().filter(|_| !is_away)?;
+        if was_away {
+            enter(encoder);
+        }
         encoder.settle();
         encoder.next(now, world)
     }

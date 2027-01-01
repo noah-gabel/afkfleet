@@ -8,12 +8,12 @@
 import { SCRIPT_API } from "@afkfleet/ui/generated/script-api";
 import type { WatchStatus } from "@afkfleet/ui/generated/WatchStatus";
 import type { Page } from "@playwright/test";
-import { type FakeBackend, MEMBER, NEW_USER, OWNER } from "../fake/backend";
+import { BEDROCK_NAME, type FakeBackend, MEMBER, NEW_USER, OWNER } from "../fake/backend";
 import { CONTAINER_OPENS, IN_A_WORLD } from "../fake/facts";
 import { expect, fakeBackend, shooting, test } from "../fixtures";
 
 import { NOW } from "../shots";
-import { ahead, enterCode, expectHome, idle, logIn, push } from "./steps";
+import { ahead, enterCode, expectHome, FLOW_END_MS, idle, logIn, push } from "./steps";
 import {
   AA,
   bothThemes,
@@ -967,7 +967,7 @@ test("an account's screen: a row's question, and below Manage", async ({ page, c
   await bothThemes(page, "accounts, a re-auth prompt and a link waiting");
   await main.getByRole("button", { name: "Approve AfkBot3" }).click();
   await expect(main.getByText(/Approve AfkBot3, linked by/)).toBeVisible();
-  await bothThemes(page, "accounts, a review's question");
+  await bothThemes(page, "accounts, a review's question", { height: 800 });
 
   await main.getByRole("link", { name: "AfkBot1", exact: true }).click();
   const table = main.getByRole("table", { name: "Who has access" });
@@ -1000,6 +1000,73 @@ test("an account's screen: a row's question, and below Manage", async ({ page, c
   await main.getByRole("button", { name: "Leave", exact: true }).click();
   await expect(main.getByRole("button", { name: "Leave account" })).toBeVisible();
   await bothThemes(page, "an account below Manage, the question");
+});
+
+// Each Bedrock account and its server here is made up; the longest name a gamertag can have is 32.
+test("Bedrock accounts: beside Java's, one alone, and its bot while no agent can run it", async ({
+  page,
+  context,
+}) => {
+  const backend = await fakeBackend(context);
+  backend.allowBedrock("play.example.com");
+  backend.addAccount(OWNER);
+  backend.addBedrockAccount(OWNER, { name: "Afk Bot With A Very Long Tag#123" });
+  backend.addBedrockAccount(OWNER, {
+    name: "Afk Bot#5678",
+    status: "refused",
+    reason: "no_bedrock_player",
+  });
+  backend.addBedrockAccount(OWNER);
+  backend.setBot(BEDROCK_NAME, {
+    desiredState: "running",
+    serverAddress: "play.example.com",
+    status: { kind: "unplaced", why: "no_translator" },
+  });
+  await signIn(page, backend, OWNER);
+  const main = page.getByRole("main");
+  await nav(page, "Accounts");
+  await expect(main.getByRole("link", { name: BEDROCK_NAME, exact: true })).toBeVisible();
+  await expect(main.getByText(/^Open Minecraft Bedrock once/)).toBeVisible();
+  await bothThemes(page, "accounts, Java and Bedrock", { small: true, smallHeight: 900 });
+  await main.getByRole("link", { name: BEDROCK_NAME, exact: true }).click();
+  await expect(main.getByText("Nobody else has access.")).toBeVisible();
+  await bothThemes(page, "a Bedrock account", { small: true });
+
+  await nav(page, "Home");
+  await page.getByRole("link", { name: `Open ${BEDROCK_NAME}` }).click();
+  await expect(main.getByText(/^No bot can play on a Bedrock account yet/)).toBeVisible();
+  await bothThemes(page, "a Bedrock bot without a translator");
+  await page.setViewportSize({ width: 800, height: 600 });
+  await bothThemes(page, "a Bedrock bot, stacked", { height: 1200, end: "all" });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await main.getByRole("button", { name: "Change" }).click();
+  await main.getByLabel("Server address").fill("mc.example.com");
+  await main.getByRole("button", { name: "Save" }).click();
+  await expect(main.getByText(/^This host allows Bedrock bots only/)).toBeVisible();
+  await textsInBothThemes(page, "a Bedrock bot's server, refused");
+});
+
+test("linking a Bedrock account: the choice, and an end without a player", async ({
+  page,
+  context,
+}) => {
+  const backend = await fakeBackend(context);
+  backend.allowBedrock("play.example.com");
+  backend.endLinkWith({ status: "refused", reason: "no_bedrock_player" });
+  await signIn(page, backend, OWNER);
+  const main = page.getByRole("main");
+  await nav(page, "Accounts");
+  await main.getByRole("link", { name: "Microsoft account" }).click();
+  await expect(main.getByRole("radio", { name: "Java" })).toBeChecked();
+  await bothThemes(page, "a link's edition, Java first");
+  await main.getByRole("radio", { name: "Bedrock" }).check();
+  await expect(main.getByText(/the account you play Minecraft Bedrock with/)).toBeVisible();
+  await bothThemes(page, "a link's edition, Bedrock", { small: true });
+  await main.getByRole("button", { name: "Get a code" }).click();
+  await expect(main.getByRole("button", { name: "Get a new code" })).toBeVisible({
+    timeout: FLOW_END_MS,
+  });
+  await bothThemes(page, "a Bedrock link without a player");
 });
 
 test("accounts and an account while they load", async ({ page, context }) => {
@@ -1035,12 +1102,12 @@ test("a card's Start, its refusal and its wait", async ({ page, context }) => {
   await expect(card("AfkBot2").getByRole("button", { name: "Stop AfkBot2" })).toBeVisible();
   await bothThemes(page, "Home, Start and Stop");
 
-  backend.refuseNext("start_bot", 409, "conflict");
+  backend.refuseNext("set_bot_running start", 409, "conflict");
   await card("AfkBot1").getByRole("button", { name: "Start AfkBot1" }).click();
   await expect(card("AfkBot1").getByRole("alert")).toBeVisible();
   await bothThemes(page, "Home, a card's refusal");
 
-  backend.refuseNext("start_bot", 429, "rate_limited", 300);
+  backend.refuseNext("set_bot_running start", 429, "rate_limited", 300);
   await card("AfkBot1").getByRole("button", { name: "Start AfkBot1" }).click();
   await expect(
     card("AfkBot1")
@@ -1738,7 +1805,7 @@ test("servers, accounts with their grants, and the Owner's admin screens", async
   await bothThemes(page, "accounts", { small: true });
   await accountLink.click();
   await expect(main.getByRole("table", { name: "Who has access" })).toBeVisible();
-  await bothThemes(page, "an account and who has access", { small: true, smallHeight: 800 });
+  await bothThemes(page, "an account and who has access", { small: true, smallHeight: 900 });
 
   await nav(page, "Users");
   await expect(main.getByRole("row", { name: new RegExp(MEMBER) })).toBeVisible();

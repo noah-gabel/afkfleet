@@ -20,7 +20,12 @@
 // with it, and a bot's chat reads each system line with its server's formats then, so a
 // deleted format shows the line as the server's again.
 // A flow reads `waiting` once, then `linked`, its account pending unless the Owner linked
-// it.
+// it, or whatever end a spec gave it (`endLinkWith`).
+//
+// Its host allows no Bedrock accounts until a spec says which servers they may join
+// (`allowBedrock`; ADR-0074): till then, and for a Member always, a Bedrock link is a 404 and
+// `/me` says nothing of it. A Bedrock account is the Owner's or an Admin's to link, is shared
+// with nobody, and its bot joins only those servers.
 //
 // A live events watch (`watch_events`) is held open until a newer one starts (`Ok`) or the
 // session ends (`no_session`), as the Rust side holds it; a spec pushes updates into the page
@@ -56,6 +61,7 @@ import type { CommandError } from "@afkfleet/ui/generated/CommandError";
 import type { CommandErrorCode } from "@afkfleet/ui/generated/CommandErrorCode";
 import type { CreatedInviteResponse } from "@afkfleet/ui/generated/CreatedInviteResponse";
 import type { CreatedOfflineAccountResponse } from "@afkfleet/ui/generated/CreatedOfflineAccountResponse";
+import type { Edition } from "@afkfleet/ui/generated/Edition";
 import type { ErrorCode } from "@afkfleet/ui/generated/ErrorCode";
 import type { GrantLevel } from "@afkfleet/ui/generated/GrantLevel";
 import type { GrantPage } from "@afkfleet/ui/generated/GrantPage";
@@ -81,6 +87,7 @@ import type { ModeScriptRequest } from "@afkfleet/ui/generated/ModeScriptRequest
 import type { ModeStepRequest } from "@afkfleet/ui/generated/ModeStepRequest";
 import type { ModeVisibility } from "@afkfleet/ui/generated/ModeVisibility";
 import type { PreviewChatFormatsResponse } from "@afkfleet/ui/generated/PreviewChatFormatsResponse";
+import type { RefusalReason } from "@afkfleet/ui/generated/RefusalReason";
 import type { RegisterResponse } from "@afkfleet/ui/generated/RegisterResponse";
 import type { ScriptCheck } from "@afkfleet/ui/generated/ScriptCheck";
 import type { ScriptConversion } from "@afkfleet/ui/generated/ScriptConversion";
@@ -117,6 +124,12 @@ export const LINK_CODE = "B7X4-KDLQ";
 /** The server's 422 for a name that can't be given a grant (U4 in ADR-0018). */
 const UNGRANTABLE =
   "can't be given a grant: unknown, disabled, or already has access; check the name";
+/** The name of a Bedrock account linked here: a made-up gamertag, with a space and a `#`. */
+export const BEDROCK_NAME = "Afk Bot#1234";
+/** The server's 422 for a server a Bedrock bot may not join (ADR-0074). */
+const UNLISTED_SERVER = "This host allows Bedrock bots only on the servers in its configuration.";
+/** The levels of a grant, the lowest first. */
+const LEVELS: readonly GrantLevel[] = ["view", "control", "manage"];
 /** A Member invite's code that registration accepts. */
 export const INVITE_CODE = "afk_iv_placeholderplaceholderplaceholder01";
 /** The server the app is set up for. */
@@ -145,6 +158,7 @@ export const COMMANDS = [
   "create_invite",
   "revoke_invite",
   "start_link",
+  "start_bedrock_link",
   "link_status",
   "create_offline_account",
   "accounts",
@@ -172,11 +186,8 @@ export const COMMANDS = [
   "delete_mode",
   "patch_bot",
   "set_bot_mode",
-  "start_bot",
-  "stop_bot",
-  "restart_bot",
-  "reset_bot",
-  "resume_bot",
+  "set_bot_running",
+  "send_bot_lifecycle",
   "bot_chat",
   "bot_screen",
   "send_chat",
@@ -206,6 +217,26 @@ export const COMMANDS = [
 
 /** One command. */
 export type Command = (typeof COMMANDS)[number];
+
+/** The commands on a bot that are one of several acts, with each one's words. */
+const ACTS = {
+  set_bot_running: ["start", "stop"],
+  send_bot_lifecycle: ["restart", "reset", "resume"],
+} as const;
+type Acts = typeof ACTS;
+
+/**
+ * How a spec names a call: its command, and for one of several acts the act too, as in
+ * `set_bot_running start`. So a stop is never counted, held or refused as a start.
+ */
+export type CallName =
+  | Exclude<Command, keyof Acts>
+  | { [C in keyof Acts]: `${C} ${Acts[C][number]}` }[keyof Acts];
+
+/** The name of the call of `command` with `args`. */
+export function callName(command: string, args: Record<string, unknown>): string {
+  return Object.hasOwn(ACTS, command) ? `${command} ${String(args.act)}` : command;
+}
 
 /** Whether `command` is about the textures on this PC (ADR-0079). */
 function isAboutTextures(command: string): boolean {
@@ -404,7 +435,10 @@ interface Account {
   readonly id: string;
   name: string;
   readonly kind: AccountKind;
+  readonly edition: Edition;
   status: AccountStatus;
+  /** Why it's `refused`. */
+  reason?: RefusalReason;
   readonly ownerId: string;
   readonly linkedAt: string;
   readonly grants: Map<string, { level: GrantLevel; readonly by: string }>;
@@ -618,6 +652,7 @@ interface Flow {
   readonly id: string;
   readonly userId: string;
   readonly again: string | null;
+  readonly edition: Edition;
   reads: number;
   linked?: Account;
 }
@@ -883,6 +918,10 @@ export class FakeBackend {
   readonly #unreadable: number[] = [];
   #auditEntries = 0;
   #flow: Flow | null = null;
+  /** How the next flows end instead of `linked` (`endLinkWith`). */
+  #flowEnd: LinkFlowResponse | null = null;
+  /** The servers a Bedrock bot may join; `null` while the host allows no Bedrock accounts. */
+  #bedrock: readonly string[] | null = null;
   #opened = 0;
   #accountNames = 0;
   #ids = 100;
@@ -988,13 +1027,14 @@ export class FakeBackend {
    * live events watch, which answers when it ends.
    */
   handle(command: string, args: Record<string, unknown>): Outcome | Promise<Outcome> {
-    this.#called.set(command, (this.#called.get(command) ?? 0) + 1);
-    const refusal = this.#refuseNext.get(command);
+    const name = callName(command, args);
+    this.#called.set(name, (this.#called.get(name) ?? 0) + 1);
+    const refusal = this.#refuseNext.get(name);
     if (refusal !== undefined) {
-      this.#refuseNext.delete(command);
+      this.#refuseNext.delete(name);
       return refusal;
     }
-    const lasting = this.#refusingCommand.get(command);
+    const lasting = this.#refusingCommand.get(name);
     if (lasting !== undefined) {
       return lasting;
     }
@@ -1020,7 +1060,7 @@ export class FakeBackend {
       }
       return refused(this.#refusing);
     }
-    if (this.#held.has(command)) {
+    if (this.#held.has(name)) {
       return new Promise<void>((resolve) => this.#waiting.push(resolve)).then(() =>
         this.#answer(command, args),
       );
@@ -1029,7 +1069,7 @@ export class FakeBackend {
   }
 
   /** The next `command` answers `status` and `code`, with `retryAfter` seconds to wait if given. */
-  refuseNext(command: string, status: number, code: ErrorCode, retryAfter?: number): void {
+  refuseNext(command: CallName, status: number, code: ErrorCode, retryAfter?: number): void {
     const outcome = api(status, code) as Extract<Outcome, { ok: false }>;
     this.#refuseNext.set(
       command,
@@ -1050,7 +1090,7 @@ export class FakeBackend {
    * state, which a read on mount would otherwise retry past (L4).
    */
   refuse(
-    command: string,
+    command: CallName,
     refusal: { readonly status: number; readonly code: ErrorCode } | null,
   ): void {
     if (refusal === null) {
@@ -1061,7 +1101,7 @@ export class FakeBackend {
   }
 
   /** How many times `command` reached the fake. Names only: arguments may hold a secret. */
-  timesCalled(command: string): number {
+  timesCalled(command: CallName): number {
     return this.#called.get(command) ?? 0;
   }
 
@@ -1081,16 +1121,16 @@ export class FakeBackend {
   }
 
   /** `command` waits unanswered, for a screen's loading state, until `release` (S96). */
-  hold(command: string): void {
+  hold(command: CallName): void {
     this.#held.add(command);
   }
 
   /**
-   * Whether a call of `command` is unanswered on purpose right now: held back (`hold`), or the
-   * live events watch, which stays open while its session lasts.
+   * Whether the call `name` (`callName`) is unanswered on purpose right now: held back (`hold`),
+   * or the live events watch, which stays open while its session lasts.
    */
-  keepsOpen(command: string): boolean {
-    return command === "watch_events" || this.#held.has(command);
+  keepsOpen(name: string): boolean {
+    return name === "watch_events" || this.#held.has(name);
   }
 
   /** Answers every call `hold` kept waiting, and holds nothing more. */
@@ -1428,7 +1468,7 @@ export class FakeBackend {
       username: this.#users.find((one) => one.id === userId)?.username ?? "",
     });
     return {
-      account: { id: account.id, name: account.name, edition: "java" },
+      account: { id: account.id, name: account.name, edition: account.edition },
       owner: label(account.ownerId),
       level: grant?.level ?? "view",
       granted_by: label(grant?.by),
@@ -1622,6 +1662,7 @@ export class FakeBackend {
       ...(user.mfaConfirmedAt === undefined ? {} : { mfa_confirmed_at: user.mfaConfirmedAt }),
       recovery_codes_left: user.recovery.length,
       failed_code_attempts: { count: 0 },
+      ...(this.#linksBedrock(user) ? { may_link_bedrock: true } : {}),
     };
   }
 
@@ -1761,13 +1802,60 @@ export class FakeBackend {
     return this.#addAccount(this.#user(username), "microsoft", status).id;
   }
 
-  #addAccount(owner: User, kind: AccountKind, status: AccountStatus, name?: string): Account {
+  /**
+   * A Bedrock account of `username`'s, by default the made-up gamertag `BEDROCK_NAME`, for a test to
+   * start from; whether the host allows one is `allowBedrock`'s.
+   */
+  addBedrockAccount(
+    username: string,
+    options: {
+      readonly name?: string;
+      readonly status?: AccountStatus;
+      readonly reason?: RefusalReason;
+    } = {},
+  ): string {
+    const account = this.#addAccount(
+      this.#user(username),
+      "microsoft",
+      options.status ?? "active",
+      options.name ?? BEDROCK_NAME,
+      "bedrock",
+    );
+    if (options.reason !== undefined) {
+      account.reason = options.reason;
+    }
+    return account.id;
+  }
+
+  /** The host allows Bedrock accounts from now on, whose bots may join `servers` (ADR-0074). */
+  allowBedrock(...servers: string[]): void {
+    this.#bedrock = servers;
+  }
+
+  /** The host allows no Bedrock accounts any more: those there are stay. */
+  forbidBedrock(): void {
+    this.#bedrock = null;
+  }
+
+  /** Whether `user` may link a Bedrock account: an Admin or the Owner, while the host allows it. */
+  #linksBedrock(user: User): boolean {
+    return this.#bedrock !== null && user.role !== "member";
+  }
+
+  #addAccount(
+    owner: User,
+    kind: AccountKind,
+    status: AccountStatus,
+    name?: string,
+    edition: Edition = "java",
+  ): Account {
     this.#accountNames += 1;
     const accountId = id(this.#next());
     const account: Account = {
       id: accountId,
       name: name ?? `AfkBot${this.#accountNames}`,
       kind,
+      edition,
       status,
       ownerId: owner.id,
       linkedAt: "2026-10-13T12:00:00.000Z",
@@ -2117,8 +2205,9 @@ export class FakeBackend {
       id: account.id,
       name: account.name,
       kind: account.kind,
-      edition: "java",
+      edition: account.edition,
       status: account.status,
+      ...(account.reason === undefined ? {} : { reason: account.reason }),
       level,
       leavable: account.grants.has(user.id) && !this.#implicitManage(user, account),
       ...(level === "manage" && owner !== undefined
@@ -2186,12 +2275,12 @@ export class FakeBackend {
    * A restart, a reset or a resume (S50, S73): sent to a reported bot in the state it needs,
    * cleared for a resting bot that runs nowhere, otherwise the server's 409.
    */
-  #command(user: User, account: Account, command: string): Outcome {
+  #command(user: User, account: Account, act: Acts["send_bot_lifecycle"][number]): Outcome {
     const { status } = account.bot;
-    const needs = command === "reset_bot" ? "failed" : "paused";
+    const needs = act === "reset" ? "failed" : "paused";
     const answer = (effect: BotCommandResponse["effect"]) =>
       value({ bot: this.#botResponse(user, account), effect } satisfies BotCommandResponse);
-    if (command === "restart_bot") {
+    if (act === "restart") {
       const running = ["online", "connecting", "awaiting_session", "backoff"];
       return status.kind === "reported" && running.includes(String(status.state))
         ? answer("sent")
@@ -2405,9 +2494,24 @@ export class FakeBackend {
     return seen.level === "manage" ? then(seen.account) : api(403, "forbidden");
   }
 
-  #startLink(again: unknown): Outcome {
+  /** The next flows end as `end` at their second read; `null`: `linked` again. */
+  endLinkWith(end: LinkFlowResponse | null): void {
+    this.#flowEnd = end;
+  }
+
+  /** A new Bedrock link: a 404 for a Member and while the host allows none, one like the other. */
+  #startBedrockLink(): Outcome {
+    return this.#signedIn((session) =>
+      this.#linksBedrock(session.user)
+        ? this.#startLink(undefined, "bedrock")
+        : api(404, "not_found"),
+    );
+  }
+
+  #startLink(again: unknown, newEdition: Edition = "java"): Outcome {
     return this.#signedIn((session) => {
       let relinked: string | null = null;
+      let edition = newEdition;
       if (again !== undefined) {
         const seen = this.#seen(session.user, again);
         if (seen === null) {
@@ -2416,12 +2520,26 @@ export class FakeBackend {
         if (seen.level !== "manage") {
           return api(403, "forbidden");
         }
+        edition = seen.account.edition;
+        // Who may is asked before whether the host does (ADR-0074, E14).
+        if (edition === "bedrock" && session.user.role === "member") {
+          return api(403, "forbidden");
+        }
         if (seen.account.status === "pending" || seen.account.kind === "offline") {
+          return api(409, "conflict");
+        }
+        if (edition === "bedrock" && this.#bedrock === null) {
           return api(409, "conflict");
         }
         relinked = seen.account.id;
       }
-      this.#flow = { id: id(this.#next()), userId: session.user.id, again: relinked, reads: 0 };
+      this.#flow = {
+        id: id(this.#next()),
+        userId: session.user.id,
+        again: relinked,
+        edition,
+        reads: 0,
+      };
       return value({
         flow_id: this.#flow.id,
         user_code: LINK_CODE,
@@ -2431,7 +2549,7 @@ export class FakeBackend {
     });
   }
 
-  /** The flow's state: waiting at its first read, linked from its second on. */
+  /** The flow's state: waiting at its first read, then linked, or the end a spec gave it. */
   #linkStatus(target: unknown): Outcome {
     return this.#signedIn((session) => {
       const flow = this.#flow;
@@ -2445,25 +2563,31 @@ export class FakeBackend {
           expires_at: "2026-10-13T12:15:00.000Z",
         } satisfies LinkFlowResponse);
       }
-      flow.linked ??= this.#commit(session.user, flow.again);
+      if (this.#flowEnd !== null) {
+        return value(this.#flowEnd);
+      }
+      flow.linked ??= this.#commit(session.user, flow);
       return value({
         status: "linked",
         account_id: flow.linked.id,
         account_status: flow.linked.status,
         name: flow.linked.name,
-        edition: "java",
+        edition: flow.linked.edition,
       } satisfies LinkFlowResponse);
     });
   }
 
   /** A flow's commit: a new account, pending unless the Owner linked it, or one linked again. */
-  #commit(user: User, again: string | null): Account {
+  #commit(user: User, { again, edition }: Flow): Account {
     const relinked = this.#accounts.find((one) => one.id === again);
     if (relinked !== undefined) {
       relinked.status = "active";
+      delete relinked.reason;
       return relinked;
     }
-    return this.#addAccount(user, "microsoft", user.role === "owner" ? "active" : "pending");
+    const status = user.role === "owner" ? "active" : "pending";
+    const name = edition === "bedrock" ? BEDROCK_NAME : undefined;
+    return this.#addAccount(user, "microsoft", status, name, edition);
   }
 
   /** `grant` as `session`'s user lists it: `dormant` for who may review the owner (S90). */
@@ -2514,7 +2638,11 @@ export class FakeBackend {
         if (grantee === undefined || this.#level(grantee, account) === "manage") {
           return api(422, "validation_failed", [{ path: "username", message: UNGRANTABLE }]);
         }
-        if (account.grants.has(grantee.id) || account.status === "pending") {
+        if (
+          account.grants.has(grantee.id) ||
+          account.status === "pending" ||
+          account.edition === "bedrock"
+        ) {
           return api(409, "conflict");
         }
         const level = String(request.level) as GrantLevel;
@@ -2534,7 +2662,11 @@ export class FakeBackend {
         if (grant === undefined) {
           return api(404, "not_found");
         }
-        grant.level = String(request.level) as GrantLevel;
+        const level = String(request.level) as GrantLevel;
+        if (account.edition === "bedrock" && LEVELS.indexOf(level) > LEVELS.indexOf(grant.level)) {
+          return api(409, "conflict");
+        }
+        grant.level = level;
         return value(this.#grantsOf(account).find((one) => one.user.id === String(user)));
       }),
     );
@@ -2566,6 +2698,8 @@ export class FakeBackend {
     switch (command) {
       case "start_link":
         return this.#startLink(undefined);
+      case "start_bedrock_link":
+        return this.#startBedrockLink();
       case "relink_account":
         return this.#startLink(args.id);
       case "link_status":
@@ -2682,7 +2816,13 @@ export class FakeBackend {
       case "patch_bot":
         return this.#signedIn((session) =>
           this.#botWrite(session, args.id, "manage", (account) => {
-            account.bot.serverAddress = String(request.server_address);
+            const address = String(request.server_address);
+            if (account.edition === "bedrock" && !this.#bedrock?.includes(address)) {
+              return api(422, "validation_failed", [
+                { path: "server_address", message: UNLISTED_SERVER },
+              ]);
+            }
+            account.bot.serverAddress = address;
             return value(this.#botResponse(session.user, account));
           }),
         );
@@ -2702,22 +2842,27 @@ export class FakeBackend {
             return value(this.#botResponse(session.user, account));
           }),
         );
-      case "start_bot":
-      case "stop_bot":
-        return this.#signedIn((session) =>
-          this.#botWrite(session, args.id, "control", (account) => {
-            this.#want(account.bot, command === "start_bot");
-            return value(this.#botResponse(session.user, account));
-          }),
-        );
-      case "restart_bot":
-      case "reset_bot":
-      case "resume_bot":
-        return this.#signedIn((session) =>
-          this.#botWrite(session, args.id, "control", (account) =>
-            this.#command(session.user, account, command),
-          ),
-        );
+      case "set_bot_running": {
+        const act = ACTS.set_bot_running.find((word) => word === args.act);
+        return act === undefined
+          ? refused("ipc")
+          : this.#signedIn((session) =>
+              this.#botWrite(session, args.id, "control", (account) => {
+                this.#want(account.bot, act === "start");
+                return value(this.#botResponse(session.user, account));
+              }),
+            );
+      }
+      case "send_bot_lifecycle": {
+        const act = ACTS.send_bot_lifecycle.find((word) => word === args.act);
+        return act === undefined
+          ? refused("ipc")
+          : this.#signedIn((session) =>
+              this.#botWrite(session, args.id, "control", (account) =>
+                this.#command(session.user, account, act),
+              ),
+            );
+      }
       case "bot_chat":
         return this.#signedIn((session) => {
           const account = this.#accounts.find((one) => one.bot.id === String(args.id));

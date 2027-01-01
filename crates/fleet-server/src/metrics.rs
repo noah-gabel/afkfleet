@@ -263,11 +263,13 @@ pub enum GrantKind {
     Online,
     /// An offline account's name.
     Offline,
+    /// A Bedrock account's login.
+    Bedrock,
 }
 
 impl GrantKind {
     /// Every kind.
-    pub const ALL: [Self; 2] = [Self::Online, Self::Offline];
+    pub const ALL: [Self; 3] = [Self::Online, Self::Offline, Self::Bedrock];
 
     /// The `kind` label.
     #[must_use]
@@ -275,6 +277,7 @@ impl GrantKind {
         match self {
             Self::Online => "online",
             Self::Offline => "offline",
+            Self::Bedrock => "bedrock",
         }
     }
 }
@@ -299,6 +302,8 @@ pub enum SessionDenial {
     AccountChanged,
     /// The stream doesn't hold the bot assigned any more.
     NotHeld,
+    /// The bot plays Bedrock, and the stream's agent has no translator.
+    NoTranslator,
     /// The grant's own read failed.
     Store,
     /// The session-token service refused.
@@ -325,6 +330,7 @@ impl SessionDenial {
             .chain([
                 Self::AccountChanged,
                 Self::NotHeld,
+                Self::NoTranslator,
                 Self::Store,
                 Self::SessionToken,
                 Self::Unsendable,
@@ -345,6 +351,7 @@ impl SessionDenial {
             Self::Unplaced(why) => why.as_str(),
             Self::AccountChanged => "account_changed",
             Self::NotHeld => "not_held",
+            Self::NoTranslator => "no_translator",
             Self::Store => "store",
             Self::SessionToken => "session_token",
             Self::Unsendable => "unsendable",

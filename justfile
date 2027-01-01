@@ -289,7 +289,7 @@ release-images-check:
 # 0.11.0 by its SHA-256; not of `check`, since this PC has no ShellCheck.
 # Check the host's shell scripts with ShellCheck (needs ShellCheck).
 sh-check:
-    shellcheck --shell=sh deploy/setup.sh deploy/files.sh deploy/host/sftp-backups.sh translator/planted/check.sh
+    shellcheck --shell=sh deploy/setup.sh deploy/files.sh deploy/host/sftp-backups.sh translator/planted/check.sh translator/planted/copied.sh
 
 # The database path, the vault key's path and the PKI's four paths must be absolute, which
 # a committed config can't hold for every machine, so the recipe passes them:
@@ -468,8 +468,10 @@ app-build *args:
 
 # The NSIS installer, target/release/bundle/nsis/afkfleet_X.Y.Z_x64-setup.exe: built with no
 # signing key (it refuses one in the environment) and no updater signature, then its SHA-256 and
-# name printed as SHA256SUMS lists them (ADR-0022, S22, U1, U31). The AI builds it and never runs
-# it; signing it for the updater is the maintainer's step on their own PC (docs/releasing.md).
+# name printed as SHA256SUMS lists them (ADR-0022, S22, U1, U31). Beside the exe it installs the
+# licence notices of everything in the app (scripts/notices.mjs, which needs cargo-about) and our
+# licence. The AI builds it and never runs it; signing it for the updater is the maintainer's step
+# on their own PC (docs/releasing.md).
 app-installer:
     node scripts/app-installer.mjs
 

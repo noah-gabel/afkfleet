@@ -7,7 +7,8 @@
 # with sudo only for the backups' temporary folder; nothing else in the repository runs the script
 # outside its stubs. The stack job first sets its runner's Docker to publish the default bridge's
 # ports on loopback only (Plan.md, P17.21's notes). It runs nightly, on demand, and on the pull requests that touch what the images
-# and the compose project are built from (never crates/ alone, which nearly every pull request
+# and the compose project are built from, and the smoke and chaos tests themselves with nextest's
+# profiles (never the rest of crates/ alone, which nearly every pull request
 # touches; ADR-0014's rule is that no job builds the images on every pull request). Nothing is
 # pushed or published, and it's never a required check, so a pull request it doesn't run on is
 # never blocked. Third-party actions are pinned to full commit SHAs (version in the comment), as in
@@ -25,6 +26,8 @@ on:
       - ".dockerignore"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - "crates/fleet-integration/tests/integration/smoke/**"
+      - ".config/nextest.toml"
       - ".github/workflows/stack.yml"
 
 permissions:

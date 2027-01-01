@@ -31,6 +31,9 @@ RUN pnpm install --frozen-lockfile
 # image's own user, and Vite's folder for its bundled config takes any user, as /tmp does: on Linux
 # the container runs as the host's user.
 COPY tsconfig.base.json ./
+# The golden files the live view's page reads where they are (ADR-0078); nothing else of crates/.
+COPY crates/fleet-core/src/live_view/golden ./crates/fleet-core/src/live_view/golden
+COPY crates/fleet-textures/golden ./crates/fleet-textures/golden
 COPY packages/ui ./packages/ui
 COPY apps/desktop ./apps/desktop
 RUN pnpm --filter @afkfleet/desktop run e2e:build \

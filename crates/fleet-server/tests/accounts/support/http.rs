@@ -115,7 +115,7 @@ impl Seen {
 
 /// `[grpc]` for an app whose control plane runs over a CA the test made:
 /// its files are never read here, and nothing listens.
-fn control_plane() -> GrpcConfig {
+pub(crate) fn control_plane() -> GrpcConfig {
     let unused = |name: &str| std::env::temp_dir().join(format!("unused-{name}"));
     GrpcConfig {
         bind: GrpcConfig::DEFAULT_BIND,

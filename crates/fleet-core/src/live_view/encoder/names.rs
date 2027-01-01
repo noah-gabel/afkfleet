@@ -1,6 +1,6 @@
 //! Which names a picture was told, and which a message needs first.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::super::caps::{MAX_NAMES, MAX_NAMES_A_MESSAGE};
 use super::super::name::{Code, Name};
@@ -39,7 +39,7 @@ impl Names {
             };
             names.push(match &key {
                 Key::State(state) => {
-                    self.set(*state, code);
+                    set_code(&mut self.states, *state, code);
                     scene.name(*state).unwrap_or_else(Name::unknown)
                 }
                 Key::Kind(kind) => {
@@ -52,19 +52,8 @@ impl Names {
         names
     }
 
-    fn state(&self, StateId(number): StateId) -> Option<Code> {
-        let code = self.states.get(usize::from(number)).copied();
-        code.filter(|code| *code != Code::MISSING)
-    }
-
-    fn set(&mut self, StateId(number): StateId, code: Code) {
-        let index = usize::from(number);
-        if self.states.len() <= index {
-            self.states.resize(index + 1, Code::MISSING);
-        }
-        if let Some(known) = self.states.get_mut(index) {
-            *known = code;
-        }
+    fn state(&self, state: StateId) -> Option<Code> {
+        code_of(&self.states, state)
     }
 
     /// Forgets all but the first `count`: the message that told the others never went out.
@@ -84,14 +73,30 @@ impl Names {
     }
 }
 
+/// A state's code among those by their states' numbers.
+fn code_of(codes: &[Code], StateId(number): StateId) -> Option<Code> {
+    let code = codes.get(usize::from(number)).copied();
+    code.filter(|code| *code != Code::MISSING)
+}
+
+fn set_code(codes: &mut Vec<Code>, StateId(number): StateId, code: Code) {
+    let index = usize::from(number);
+    if codes.len() <= index {
+        codes.resize(index + 1, Code::MISSING);
+    }
+    if let Some(known) = codes.get_mut(index) {
+        *known = code;
+    }
+}
+
 /// The codes for one message, and the names it needs that weren't told yet. If there are any,
-/// they're told first and the message is made anew.
+/// they're told first, in this order: so a code can be given before its name is told.
 pub(super) struct Naming<'a> {
     names: &'a Names,
     wanted: Vec<Key>,
-    /// Which of them are wanted already: a bit for each state's number, and the kinds.
-    states: Vec<u64>,
-    kinds: HashSet<Identifier>,
+    /// The codes they'll have: each state's by its number, as [`Names`] has them, and the kinds'.
+    states: Vec<Code>,
+    kinds: HashMap<Identifier, Code>,
     /// How many different blocks in a row it was asked for: what the message costs to make.
     asked: usize,
 }
@@ -102,7 +107,7 @@ impl<'a> Naming<'a> {
             names,
             wanted: Vec::new(),
             states: Vec::new(),
-            kinds: HashSet::new(),
+            kinds: HashMap::new(),
             asked: 0,
         }
     }
@@ -112,42 +117,43 @@ impl<'a> Naming<'a> {
         match block {
             Block::Missing => Code::MISSING,
             Block::Air => Code::AIR,
-            Block::State(state) => self.names.state(state).unwrap_or_else(|| {
-                if self.has_room() && self.is_new(state) {
-                    self.wanted.push(Key::State(state));
-                }
-                Code::MISSING
-            }),
+            Block::State(state) => {
+                let known = self.names.state(state);
+                known
+                    .or_else(|| code_of(&self.states, state))
+                    .unwrap_or_else(|| {
+                        let code = self.want(Key::State(state));
+                        if code != Code::MISSING {
+                            set_code(&mut self.states, state, code);
+                        }
+                        code
+                    })
+            }
         }
     }
 
     pub(super) fn kind(&mut self, kind: &Identifier) -> Code {
-        if let Some(code) = self.names.kinds.get(kind) {
+        if let Some(code) = (self.names.kinds.get(kind)).or_else(|| self.kinds.get(kind)) {
             return *code;
         }
-        if self.has_room() && self.kinds.insert(kind.clone()) {
-            self.wanted.push(Key::Kind(kind.clone()));
+        let code = self.want(Key::Kind(kind.clone()));
+        if code != Code::MISSING {
+            self.kinds.insert(kind.clone(), code);
         }
-        Code::MISSING
+        code
     }
 
-    /// Whether the picture and the message have room for another name. Where the picture has
-    /// none, the thing is missing; where the message has none, it isn't sent, but the names.
-    const fn has_room(&self) -> bool {
-        self.names.len() + self.wanted.len() < MAX_NAMES && !self.is_full()
-    }
-
-    /// Whether the state wasn't wanted until now.
-    fn is_new(&mut self, StateId(number): StateId) -> bool {
-        let (index, bit) = (usize::from(number / 64), 1 << (number % 64));
-        if self.states.len() <= index {
-            self.states.resize(index + 1, 0);
+    /// The code `key` has once its name is told. [`Code::MISSING`] where the picture has no room
+    /// for another name, and then the thing is missing; or where the message of names has none,
+    /// and then this one isn't sent ([`is_full`](Self::is_full)).
+    fn want(&mut self, key: Key) -> Code {
+        let place = self.names.len() + self.wanted.len();
+        if place >= MAX_NAMES || self.is_full() {
+            return Code::MISSING;
         }
-        self.states.get_mut(index).is_some_and(|known| {
-            let new = *known & bit == 0;
-            *known |= bit;
-            new
-        })
+        let code = Code::of_name(place).unwrap_or(Code::MISSING);
+        self.wanted.push(key);
+        code
     }
 
     /// How many different blocks in a row it was asked for.
@@ -155,7 +161,8 @@ impl<'a> Naming<'a> {
         self.asked
     }
 
-    /// Whether as many names are wanted as one message holds: looking on brings no more.
+    /// Whether as many names are wanted as one message holds: looking on brings no more, and the
+    /// message may lack some.
     pub(super) const fn is_full(&self) -> bool {
         self.wanted.len() >= MAX_NAMES_A_MESSAGE
     }

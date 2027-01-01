@@ -13,6 +13,7 @@ use fleet_core::hud::{
     Board, BoardUpdate, Label, NumberFormat, Sidebar, SidebarSlot, Value, ValueKind, ValueRead,
 };
 use fleet_core::live::{Food, Health, LiveFacts, LivePart, LiveParts, Vitals};
+use fleet_core::live_view::caps::MAX_IN_FLIGHT;
 use fleet_core::live_view::{Block, Fate, Radius, Seen, StateId, Ticket, ViewAsk, Viewer};
 use fleet_core::mc::{
     ConnectParams, Guards, LetGo, MenuCommand, MenuError, MenuView, MinecraftConnector,
@@ -1512,6 +1513,30 @@ async fn a_view_that_fails_loses_its_message_and_another_watch_begins_anew() {
     assert_ne!(anew.picture(), second.picture());
     let watches: Vec<u64> = controller.asks().iter().map(|ask| ask.watch).collect();
     assert_eq!(watches, [1, 1, 2]);
+}
+
+/// As in fleet-mc: nothing is told, and what's said of the last messages is heard.
+#[tokio::test(start_paused = true)]
+async fn a_bot_in_no_world_hears_what_became_of_the_messages() {
+    let (session, _events, controller) = start_joined().await;
+    controller.show_world(FakeWorld::default());
+    let mut viewer = Viewer::new();
+    let mut fates = Vec::new();
+    while let Some(draft) = session.view(ask(1, Vec::new())).await.unwrap() {
+        viewer.take(draft.bytes()).unwrap();
+        fates.push((draft.ticket(), Fate::Sent));
+    }
+    assert_eq!(fates.len(), MAX_IN_FLIGHT);
+
+    controller.leave_world();
+    assert!(session.view(ask(1, fates)).await.unwrap().is_none());
+    controller.unfreeze();
+    controller.show_world(FakeWorld::default().with(UNDER, Block::State(ORE)));
+    told(&session, 1, &mut viewer).await;
+
+    assert!(viewer.is_whole());
+    let ore = fake_state_name(ORE);
+    assert_eq!(under_the_bot(&viewer), Some(ore.as_str()));
 }
 
 #[tokio::test(start_paused = true)]

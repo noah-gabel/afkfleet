@@ -16,6 +16,7 @@
 #![cfg(test)]
 
 use core::time::Duration;
+use std::collections::BTreeSet;
 use std::net::TcpListener;
 use std::sync::{Arc, mpsc};
 
@@ -242,6 +243,56 @@ fn a_path_or_an_address_from_the_page_changes_nothing(#[case] args: Value) {
     }
 }
 
+/// An act the page makes up, or takes from the other command, never gets as far as the
+/// command: without a server that would answer `no_server`, as the contract's entries do.
+#[rstest]
+#[case::made_up(serde_json::json!("delete"))]
+#[case::in_capitals(serde_json::json!("START"))]
+#[case::with_more_in_it(serde_json::json!({ "start": "x", "restart": "x" }))]
+#[case::several(serde_json::json!(["start", "restart"]))]
+#[case::a_number(serde_json::json!(0))]
+#[case::nothing(Value::Null)]
+fn an_act_on_a_bot_that_isnt_a_word_of_its_command_is_refused_before_it_runs(#[case] act: Value) {
+    let dir = TempDir::new().unwrap();
+    let window = app_window(&dir);
+    let id = "01900000-0000-7000-8000-00000000000b";
+
+    for (command, others) in [
+        ("set_bot_running", "restart"),
+        ("send_bot_lifecycle", "start"),
+    ] {
+        for args in [
+            serde_json::json!({ "id": id, "act": act }),
+            serde_json::json!({ "id": id, "act": others }),
+            serde_json::json!({ "id": id }),
+        ] {
+            let error = invoke(&window, command, args).expect_err("the act was taken");
+            assert_eq!(rejection_kind(&error), "Tauri couldn't read its arguments");
+        }
+    }
+}
+
+/// The five commands that the two took the place of.
+#[rstest]
+#[case::start("start_bot")]
+#[case::stop("stop_bot")]
+#[case::restart("restart_bot")]
+#[case::reset("reset_bot")]
+#[case::resume("resume_bot")]
+fn a_bots_act_has_no_command_of_its_own(#[case] command: &str) {
+    let dir = TempDir::new().unwrap();
+    let window = app_window(&dir);
+
+    let answer = invoke(
+        &window,
+        command,
+        serde_json::json!({ "id": "01900000-0000-7000-8000-00000000000b" }),
+    );
+
+    let error = answer.expect_err("the old command ran");
+    assert_eq!(rejection_kind(&error), "the ACL refused it", "{error}");
+}
+
 #[test]
 fn every_contract_command_passes_the_acl_and_answers_as_the_contract_says() {
     let dir = TempDir::new().unwrap();
@@ -271,7 +322,13 @@ fn every_contract_command_passes_the_acl_and_answers_as_the_contract_says() {
             (_, _, answer) => panic!("{command}: unexpected answer {answer:?}"),
         }
     }
-    assert_eq!(entries.len(), 78);
+    assert_eq!(entries.len(), 79);
+    // A command with several acts has an entry for each.
+    let commands: BTreeSet<_> = entries
+        .iter()
+        .map(|entry| entry["command"].as_str())
+        .collect();
+    assert_eq!(commands.len(), 76);
 }
 
 /// The version the contract's answers name. The TypeScript tests' fakes answer it; the

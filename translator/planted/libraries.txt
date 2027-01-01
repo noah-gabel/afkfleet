@@ -1,0 +1,3 @@
+WARN|LibDataChannel||# juice: No local host candidates gathered
+WARN|LibDataChannel||# juice: No local host candidates gathered
+WARN|MacAddressUtil||Failed to find a usable hardware address from the network interfaces; using random bytes: #

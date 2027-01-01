@@ -39,7 +39,7 @@ import { IPC_PATH } from "./app/fetchInvoke";
 import { BASE_URL } from "./base";
 import { e2eCsp } from "./csp";
 import { consoleError } from "./errors";
-import { FakeBackend } from "./fake/backend";
+import { callName, FakeBackend } from "./fake/backend";
 import { handlers } from "./fake/handlers";
 import { answer, DOCUMENT } from "./served";
 import { NOW, SHOTS_PROJECT } from "./shots";
@@ -71,8 +71,10 @@ export function unanswered(page: Page): readonly string[] {
     return [];
   }
   return [...traffic.open]
-    .map((request) => request.url().slice(COMMANDS_URL.length))
-    .filter((command) => !traffic.backend.keepsOpen(command));
+    .map((request) =>
+      callName(request.url().slice(COMMANDS_URL.length), request.postDataJSON() ?? {}),
+    )
+    .filter((name) => !traffic.backend.keepsOpen(name));
 }
 
 /** A fresh fake backend that answers the commands of `context`'s pages. */

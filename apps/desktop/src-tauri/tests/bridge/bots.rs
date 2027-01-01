@@ -3,7 +3,7 @@
 //! server.
 
 use fleet_api_types::accounts::{CreateGrantRequest, CreateOfflineAccountRequest, GrantLevel};
-use fleet_api_types::app::CommandErrorCode;
+use fleet_api_types::app::{BotLifecycleAct, BotRunAct, CommandErrorCode};
 use fleet_api_types::bots::{
     BotModeRequest, BotPatchRequest, BotStatusKind, DesiredState, UnplacedReason,
 };
@@ -51,11 +51,20 @@ async fn without_a_server_every_bot_and_mode_command_is_no_server() {
             .set_bot_mode(bot, BotModeRequest { mode_id: farm() })
             .await
             .map(drop),
-        state.start_bot(bot).await.map(drop),
-        state.stop_bot(bot).await.map(drop),
-        state.restart_bot(bot).await.map(drop),
-        state.reset_bot(bot).await.map(drop),
-        state.resume_bot(bot).await.map(drop),
+        state.set_bot_running(bot, BotRunAct::Start).await.map(drop),
+        state.set_bot_running(bot, BotRunAct::Stop).await.map(drop),
+        state
+            .send_bot_lifecycle(bot, BotLifecycleAct::Restart)
+            .await
+            .map(drop),
+        state
+            .send_bot_lifecycle(bot, BotLifecycleAct::Reset)
+            .await
+            .map(drop),
+        state
+            .send_bot_lifecycle(bot, BotLifecycleAct::Resume)
+            .await
+            .map(drop),
     ];
 
     for answer in answers {
@@ -191,8 +200,16 @@ async fn a_bot_switches_mode_starts_unplaced_and_stops() {
         .set_bot_mode(bot, BotModeRequest { mode_id: farm() })
         .await
         .unwrap();
-    let started = owner.state.start_bot(bot).await.unwrap();
-    let stopped = owner.state.stop_bot(bot).await.unwrap();
+    let started = owner
+        .state
+        .set_bot_running(bot, BotRunAct::Start)
+        .await
+        .unwrap();
+    let stopped = owner
+        .state
+        .set_bot_running(bot, BotRunAct::Stop)
+        .await
+        .unwrap();
 
     assert_eq!(switched.mode_id, farm());
     assert_eq!(started.desired_state.known(), Some(DesiredState::Running));
@@ -220,9 +237,21 @@ async fn with_no_agent_a_restart_reset_or_resume_is_the_servers_409() {
         .unwrap();
     let bot = owner.state.bots(None, None).await.unwrap().items[0].id;
 
-    let restarted = owner.state.restart_bot(bot).await.unwrap_err();
-    let reset = owner.state.reset_bot(bot).await.unwrap_err();
-    let resumed = owner.state.resume_bot(bot).await.unwrap_err();
+    let restarted = owner
+        .state
+        .send_bot_lifecycle(bot, BotLifecycleAct::Restart)
+        .await
+        .unwrap_err();
+    let reset = owner
+        .state
+        .send_bot_lifecycle(bot, BotLifecycleAct::Reset)
+        .await
+        .unwrap_err();
+    let resumed = owner
+        .state
+        .send_bot_lifecycle(bot, BotLifecycleAct::Resume)
+        .await
+        .unwrap_err();
 
     assert!(
         is_api(&restarted, 409, ErrorCode::BotNotRunning),
@@ -259,7 +288,11 @@ async fn a_view_holder_may_see_a_bot_but_not_start_it() {
         .unwrap();
     let bot = viewer.state.bots(None, None).await.unwrap().items[0].id;
 
-    let refused = viewer.state.start_bot(bot).await.unwrap_err();
+    let refused = viewer
+        .state
+        .set_bot_running(bot, BotRunAct::Start)
+        .await
+        .unwrap_err();
 
     assert!(is_api(&refused, 403, ErrorCode::Forbidden), "{refused:?}");
     server.stop().await;

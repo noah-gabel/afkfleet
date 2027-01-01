@@ -164,6 +164,13 @@
       "expect": { "error": "no_server" }
     },
     {
+      "command": "start_bedrock_link",
+      "method": "startBedrockLink",
+      "inputs": [],
+      "args": {},
+      "expect": { "error": "no_server" }
+    },
+    {
       "command": "link_status",
       "method": "linkStatus",
       "inputs": ["01900000-0000-7000-8000-00000000000b"],
@@ -480,38 +487,38 @@
       "expect": { "error": "no_server" }
     },
     {
-      "command": "start_bot",
+      "command": "set_bot_running",
       "method": "startBot",
       "inputs": ["01900000-0000-7000-8000-00000000000b"],
-      "args": { "id": "01900000-0000-7000-8000-00000000000b" },
+      "args": { "id": "01900000-0000-7000-8000-00000000000b", "act": "start" },
       "expect": { "error": "no_server" }
     },
     {
-      "command": "stop_bot",
+      "command": "set_bot_running",
       "method": "stopBot",
       "inputs": ["01900000-0000-7000-8000-00000000000b"],
-      "args": { "id": "01900000-0000-7000-8000-00000000000b" },
+      "args": { "id": "01900000-0000-7000-8000-00000000000b", "act": "stop" },
       "expect": { "error": "no_server" }
     },
     {
-      "command": "restart_bot",
+      "command": "send_bot_lifecycle",
       "method": "restartBot",
       "inputs": ["01900000-0000-7000-8000-00000000000b"],
-      "args": { "id": "01900000-0000-7000-8000-00000000000b" },
+      "args": { "id": "01900000-0000-7000-8000-00000000000b", "act": "restart" },
       "expect": { "error": "no_server" }
     },
     {
-      "command": "reset_bot",
+      "command": "send_bot_lifecycle",
       "method": "resetBot",
       "inputs": ["01900000-0000-7000-8000-00000000000b"],
-      "args": { "id": "01900000-0000-7000-8000-00000000000b" },
+      "args": { "id": "01900000-0000-7000-8000-00000000000b", "act": "reset" },
       "expect": { "error": "no_server" }
     },
     {
-      "command": "resume_bot",
+      "command": "send_bot_lifecycle",
       "method": "resumeBot",
       "inputs": ["01900000-0000-7000-8000-00000000000b"],
-      "args": { "id": "01900000-0000-7000-8000-00000000000b" },
+      "args": { "id": "01900000-0000-7000-8000-00000000000b", "act": "resume" },
       "expect": { "error": "no_server" }
     },
     {

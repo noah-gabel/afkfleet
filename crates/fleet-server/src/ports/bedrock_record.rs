@@ -6,13 +6,13 @@
 //! keeps three things that are worth nothing apart: the token, and the key
 //! and the ID of the device Xbox Live knows the account's sign-in by. So
 //! they're stored as one record, and a new token is stored with the device it
-//! came to.
+//! came to. Beside them stands which player the account was linked with.
 
 use core::fmt;
 
 use fleet_core::id::AccountId;
 
-use super::bedrock_auth::BedrockDevice;
+use super::bedrock_auth::{BedrockDevice, PlayerFingerprint};
 use super::msauth::{RefreshToken, TokenError};
 use super::vault::VaultError;
 
@@ -21,6 +21,8 @@ use super::vault::VaultError;
 pub struct BedrockSignIn {
     /// The device it signs in from: its own, made when it was linked.
     pub device: BedrockDevice,
+    /// The player it was linked with at `PlayFab`: the one it plays as.
+    pub player: PlayerFingerprint,
     /// The Microsoft refresh token, new after every sign-in.
     pub refresh: RefreshToken,
 }
@@ -60,7 +62,8 @@ pub enum BedrockRecordError {
 /// Seals and opens the Bedrock accounts' records, each bound to its account:
 /// one account's never opens as another's, nor as any other secret.
 pub trait BedrockRecords: Send + Sync + fmt::Debug {
-    /// Seals `device` and `refresh` for `account`, as its row stores them.
+    /// Seals `device`, `player` and `refresh` for `account`, as its row stores
+    /// them.
     ///
     /// # Errors
     /// A [`VaultError`] when the vault can't seal.
@@ -68,6 +71,7 @@ pub trait BedrockRecords: Send + Sync + fmt::Debug {
         &self,
         account: AccountId,
         device: &BedrockDevice,
+        player: &PlayerFingerprint,
         refresh: &RefreshToken,
     ) -> Result<Vec<u8>, VaultError>;
 

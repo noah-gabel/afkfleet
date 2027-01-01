@@ -1,6 +1,7 @@
 //! [`Encoder`]: tells a bot's world as pictures, late where it must be and never wrong.
 
 mod names;
+mod open;
 mod sight;
 mod told;
 
@@ -12,6 +13,7 @@ use chrono::{DateTime, Utc};
 use rand::{Rng, RngExt};
 
 use self::names::{Key, Names, Naming};
+pub use self::open::{Listed, OpenSpace};
 use self::sight::{Shown, Sight};
 use self::told::{Told, Undo, nearest};
 use super::area::{Area, Cell, ChunkPos, Dimension, Radius, SectionPos};
@@ -27,8 +29,8 @@ use super::message::{BlockEntities, Change, Changed, Message, Moves, Packet};
 use super::name::{Code, Name};
 use super::section::{Block, Blocks, Section, StateId};
 use super::space::{Bits, Found, Mask, Space};
-use super::thing::{Angle, BlockEntity, Bot, Entity, Moved, Spot};
-use crate::script::{BlockPosition, Position};
+use super::thing::{BlockEntity, Bot, Entity, Moved};
+use crate::script::BlockPosition;
 use crate::time;
 
 /// The bot's world as it is now, read only while a message is made. fleet-mc reads azalea's own
@@ -82,46 +84,15 @@ pub trait Scene {
     fn lets_sky_through(&self, state: StateId) -> bool;
 
     /// The entities in the chunks around the bot that `space` holds, and the bot itself in any
-    /// case. A reader may stop at the nearest [`MAX_ENTITIES`] of them and count the rest.
-    /// **It never counts one the space doesn't hold:** a number alone says that a cave is full.
+    /// case: looked for from the bot outwards ([`OpenSpace::chunks`]) for as long as
+    /// [`OpenSpace::may_look_at_one`]. A reader may stop at the nearest [`MAX_ENTITIES`] of them
+    /// and count the rest. **It never counts one the space doesn't hold:** a number alone says
+    /// that a cave is full.
     fn entities(&self, space: &OpenSpace<'_>) -> Listed<Entity>;
 
-    /// The block entities in the chunks around the bot that `space` shows, bounded and counted
-    /// as [`entities`](Self::entities), at [`MAX_BLOCK_ENTITIES`].
+    /// The block entities in the chunks around the bot that `space` shows, as
+    /// [`OpenSpace::block_entities`] finds them.
     fn block_entities(&self, space: &OpenSpace<'_>) -> Listed<BlockEntity>;
-}
-
-/// What of the world is open, and so to be told, for a [`Scene`] to ask.
-pub struct OpenSpace<'a>(&'a Space);
-
-impl fmt::Debug for OpenSpace<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("OpenSpace").finish_non_exhaustive()
-    }
-}
-
-impl OpenSpace<'_> {
-    /// Whether an entity with its feet at `position`, `height` blocks high, stands in it.
-    #[must_use]
-    pub fn holds(&self, position: Position, height: f32) -> bool {
-        let spot = Spot::new(position, Angle(0), Angle(0));
-        self.0.holds(&spot, Entity::parts(height))
-    }
-
-    /// Whether the block `at` is in it or beside it.
-    #[must_use]
-    pub fn shows(&self, at: BlockPosition) -> bool {
-        self.0.sees(at)
-    }
-}
-
-/// What a [`Scene`] found, and how many more it only counted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Listed<T> {
-    /// What it found, in any order.
-    pub list: Vec<T>,
-    /// How many more there are.
-    pub left_out: u32,
 }
 
 /// Which [`Draft`] it was, to say what became of it. No other draft ever has the same one,
@@ -238,6 +209,15 @@ impl Chunk {
     }
 }
 
+/// A chunk that was made and waits behind the names it needs, which go first. It's told only if
+/// it's the next message and nothing has changed by then: until it goes out it must be as the
+/// world is. Otherwise it's made anew.
+struct Behind {
+    at: ChunkPos,
+    sections: Vec<(i32, Section)>,
+    sights: BTreeMap<i32, Sight>,
+}
+
 /// A block's place as a key.
 type Place = (i32, i32, i32);
 
@@ -331,6 +311,7 @@ pub struct Encoder {
     names: Names,
     /// Every chunk of the area.
     chunks: BTreeMap<ChunkPos, Chunk>,
+    behind: Option<Behind>,
     /// What of them is open.
     space: Space,
     effort: Effort,
@@ -412,6 +393,7 @@ impl Encoder {
             area: None,
             names: Names::default(),
             chunks: BTreeMap::new(),
+            behind: None,
             space: Space::new(),
             effort: Effort::new(),
             was_whole: false,
@@ -462,6 +444,7 @@ impl Encoder {
     /// under it to the sky.
     pub fn mark_block(&mut self, at: BlockPosition) {
         self.settled = false;
+        self.behind = None;
         self.space.mark_block(at);
         if let Some(sight) = self.sight(SectionPos::holding(at)) {
             sight.mark(Cell::holding(at));
@@ -471,6 +454,7 @@ impl Encoder {
     /// The chunk `at` came, or came anew.
     pub fn mark_chunk(&mut self, at: ChunkPos) {
         self.settled = false;
+        self.behind = None;
         self.space.mark_chunk(at);
         if let Some(chunk) = self.chunks.get_mut(&at) {
             chunk.anew = true;
@@ -559,9 +543,16 @@ impl Encoder {
             .space
             .find(now, scene, bot.position(), dimension, effort)?;
         for at in self.space.turned() {
+            self.behind = None;
             if let Some(sight) = self.sight(at) {
                 sight.stir();
             }
+        }
+        if let Some(behind) = self.behind.take()
+            && scene.has_chunk(behind.at)
+            && let Some((message, carried)) = self.chunk(behind)
+        {
+            return Some(self.draft(message, carried));
         }
         for _ in 0..Lane::COUNT {
             let made = match self.lane {
@@ -600,6 +591,7 @@ impl Encoder {
         let Some(index) = self.flight(ticket) else {
             return;
         };
+        self.behind = None;
         for flight in self.in_flight.split_off(index).into_iter().rev() {
             self.place = flight.place;
             self.undo(flight.carried);
@@ -705,6 +697,7 @@ impl Encoder {
     /// The viewers have this area and nothing in it.
     fn show_nothing(&mut self, area: Area) {
         self.area = Some(area);
+        self.behind = None;
         self.chunks = area.chunks().map(|at| (at, Chunk::new())).collect();
         self.was_whole = false;
         self.moves = None;
@@ -719,6 +712,7 @@ impl Encoder {
 
     /// The viewers have this area and what they had of it before.
     fn move_to(&mut self, before: Area, area: Area) {
+        self.behind = None;
         let mut chunks = core::mem::take(&mut self.chunks);
         if !before.same_heights(&area) {
             chunks.clear();
@@ -748,15 +742,16 @@ impl Encoder {
         bot: Bot,
         found: Found,
     ) -> Option<(Message, Carried)> {
-        if !is_due(self.looked_at, now, MOVES_EVERY) {
+        if !is_due(self.looked_at, now, MOVES_EVERY) || !self.effort.may_tell(now) {
             return None;
         }
         let space = &self.space;
+        let open = OpenSpace::new(space, bot.position());
         // By the bot's number an app knows which of them the bot is, so that one is always told.
         let is_bot = |entity: &Entity| entity.id() == bot.id();
         let seen = |entity: &Entity| is_bot(entity) || space.holds_entity(entity);
         let (near, left_out) = nearest(
-            scene.entities(&OpenSpace(space)),
+            scene.entities(&open),
             MAX_ENTITIES,
             Entity::id,
             seen,
@@ -766,6 +761,7 @@ impl Encoder {
                 square => square,
             },
         );
+        self.effort.spend(open.looks());
         let gone = self.entities.gone(&near, MAX_ENTITIES, now, seen);
         let changed = self.entities.changed(&near);
         let mut chunks = self.chunks.iter();
@@ -882,10 +878,28 @@ impl Encoder {
             }
         }
         self.effort.spend(work(looks, &naming));
+        // One that needs more names than a message holds lacks some of them.
+        let is_complete = !naming.is_full();
         let wanted = naming.wanted();
+        let made = Behind {
+            at,
+            sections,
+            sights,
+        };
         if let Some(names) = self.names_first(wanted, scene) {
+            self.behind = is_complete.then_some(made);
             return Some(names);
         }
+        self.chunk(made)
+    }
+
+    /// The message that tells a chunk as it was made, and notes that the viewers have it.
+    fn chunk(&mut self, made: Behind) -> Option<(Message, Carried)> {
+        let Behind {
+            at,
+            sections,
+            sights,
+        } = made;
         let chunk = self.chunks.get_mut(&at)?;
         let told = core::mem::replace(&mut chunk.told, true);
         chunk.anew = false;
@@ -974,18 +988,21 @@ impl Encoder {
         scene: &impl Scene,
         bot: Bot,
     ) -> Option<(Message, Carried)> {
-        if !is_due(self.block_entities_at, now, BLOCK_ENTITIES_EVERY) {
+        if !is_due(self.block_entities_at, now, BLOCK_ENTITIES_EVERY) || !self.effort.may_look(now)
+        {
             return None;
         }
         let space = &self.space;
+        let open = OpenSpace::new(space, bot.position());
         let seen = |one: &BlockEntity| space.sees(one.at);
         let (near, left_out) = nearest(
-            scene.block_entities(&OpenSpace(space)),
+            scene.block_entities(&open),
             MAX_BLOCK_ENTITIES,
             |one| place_of(one.at),
             seen,
             |one| one.square_to(bot.position()),
         );
+        self.effort.spend(open.looks());
         let gone = self
             .block_entities
             .gone(&near, MAX_BLOCK_ENTITIES, now, seen);

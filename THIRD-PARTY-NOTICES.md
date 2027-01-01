@@ -1,6 +1,8 @@
 # Third-party notices
 
-The desktop app bundles the two fonts below. Each is licensed under the SIL Open Font License 1.1, whose text follows, as its package ships it. One source file is adapted from azalea, under the MIT License: its notice is the last section. The translator's image carries ViaProxy, with the libraries in it, and a Java runtime: what they are, under which licenses and where their source is stands in `translator/NOTICES.md`, which is in that image too. afkfleet's own license is in `LICENSE`.
+The desktop app bundles the two fonts below. Each is licensed under the SIL Open Font License 1.1, whose text follows, as its package ships it. It bundles three.js too, under the MIT License, whose text follows the fonts'. One source file is adapted from azalea, under the MIT License: its notice is the last section. The translator's image carries ViaProxy, with the libraries in it, and a Java runtime: what they are, under which licenses and where their source is stands in `translator/NOTICES.md`, which is in that image too. afkfleet's own license is in `LICENSE`. Some of the interface's components are copied from shadcn/ui, under the MIT License too.
+
+This file is the repository's. The app's installer puts a longer one beside the exe, with the notices of every npm package and crate that's in the app: `scripts/notices.mjs` writes it at each build.
 
 IBM's upstream release of IBM Plex reserves the font name "Plex". afkfleet ships Fontsource's packages unchanged, neither subsetting nor renaming them.
 
@@ -202,6 +204,62 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+```
+
+## three.js
+
+From `three` 0.187.0, which draws the live view's first picture.
+
+```text
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+## shadcn/ui
+
+The components in `packages/ui/src/components/ui/` and the theme tokens' names in `packages/ui/src/styles.css` are copied from shadcn/ui (<https://ui.shadcn.com>), which is licensed under the MIT License. Its text, as the `LICENSE.md` of its repository holds it:
+
+```text
+MIT License
+
+Copyright (c) 2023 shadcn
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## azalea

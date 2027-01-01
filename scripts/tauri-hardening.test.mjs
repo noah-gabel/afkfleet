@@ -435,6 +435,13 @@ describe("checkContract", () => {
     assert.deepEqual(checkContract(contract(COMMANDS)), []);
   });
 
+  it("accepts several entries of one command, side by side alone", () => {
+    const [first, ...others] = COMMANDS;
+
+    assert.deepEqual(checkContract(contract([first, first, ...others])), []);
+    assert.match(checkContract(contract([...COMMANDS, first])).join("\n"), /ipc-contract/);
+  });
+
   it("fails on a missing, an extra or a reordered command", () => {
     const missing = contract(COMMANDS.slice(1));
     const extra = contract([...COMMANDS, "get_status"]);

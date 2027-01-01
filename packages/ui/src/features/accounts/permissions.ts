@@ -9,12 +9,18 @@
 // Leaving is the server's to say, per account (`leavable`; ADR-0020, U83): Manage may be a grant or
 // what a role or ownership gives, and the level can't tell them apart, so nothing here copies
 // `implicit_manage`.
+//
+// A Bedrock account (ADR-0074) is linked by an Admin or the Owner while the host allows it, which
+// `/me` says as `may_link_bedrock`, and given to nobody new: both hold whatever the level.
 import type { AccountResponse } from "../../generated/AccountResponse";
 import type { GrantLevel } from "../../generated/GrantLevel";
+import type { MeResponse } from "../../generated/MeResponse";
 
 /** What a viewer may do with an account. */
 export interface AccountActions {
-  /** See and change who else has access, and share it. */
+  /** See who else has access, lower it and take it away. */
+  readonly access: boolean;
+  /** Give somebody access, or more of it: never for a Bedrock account. */
   readonly share: boolean;
   /** Link it again: a Microsoft account that isn't waiting for approval. */
   readonly linkAgain: boolean;
@@ -32,14 +38,28 @@ export function manages(level: GrantLevel): boolean {
 /** The statuses an account may be linked again in; never a pending one (ADR-0018, U2). */
 const LINKABLE_AGAIN: ReadonlySet<string> = new Set(["active", "reauth_required", "refused"]);
 
-/** What the viewer whose own level is `account.level` may do with `account`. */
+/** Whether `account` is a Bedrock one, which `user` may not link: not at all, or not here. */
+export function bedrockOutOfReach(
+  account: Pick<AccountResponse, "edition">,
+  user: Pick<MeResponse, "may_link_bedrock"> | undefined,
+): boolean {
+  return account.edition === "bedrock" && user?.may_link_bedrock !== true;
+}
+
+/** What `user`, whose own level is `account.level`, may do with `account`. */
 export function accountActions(
-  account: Pick<AccountResponse, "kind" | "status" | "level" | "leavable">,
+  account: Pick<AccountResponse, "kind" | "edition" | "status" | "level" | "leavable">,
+  user: Pick<MeResponse, "may_link_bedrock"> | undefined,
 ): AccountActions {
   const manage = manages(account.level);
   return {
-    share: manage,
-    linkAgain: manage && account.kind === "microsoft" && LINKABLE_AGAIN.has(account.status),
+    access: manage,
+    share: manage && account.edition !== "bedrock",
+    linkAgain:
+      manage &&
+      account.kind === "microsoft" &&
+      LINKABLE_AGAIN.has(account.status) &&
+      !bedrockOutOfReach(account, user),
     delete: manage,
     leave: account.leavable,
   };

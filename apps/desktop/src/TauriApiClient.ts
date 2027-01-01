@@ -1,9 +1,10 @@
 // The UI's API client in the desktop app (Plan.md P8.5, ADR-0017): each method invokes
-// the Rust command of the same name with exactly the args `src-tauri/tests/ipc-contract.json`
-// lists. Tauri's `invoke` and the factory of the live events' `Channel` are injected, so
-// tests and the e2e build pass their own; this file imports nothing from Tauri but its
-// types. A rejection that's a `CommandError` becomes an `ApiError` of it; anything else
-// (Tauri's own refusals are plain strings) becomes `ipc`, its text dropped.
+// the Rust command of the same name, or the one that has its act among its words, with exactly
+// the args `src-tauri/tests/ipc-contract.json` lists. Tauri's `invoke` and the factory of the
+// live events' `Channel` are injected, so tests and the e2e build pass their own; this file
+// imports nothing from Tauri but its types. A rejection that's a `CommandError` becomes an
+// `ApiError` of it; anything else (Tauri's own refusals are plain strings) becomes `ipc`, its
+// text dropped.
 
 import type { ApiClient } from "@afkfleet/ui";
 import { toApiError } from "@afkfleet/ui";
@@ -14,10 +15,12 @@ import type { AgentResponse } from "@afkfleet/ui/generated/AgentResponse";
 import type { AppVersion } from "@afkfleet/ui/generated/AppVersion";
 import type { AuditPage } from "@afkfleet/ui/generated/AuditPage";
 import type { BotCommandResponse } from "@afkfleet/ui/generated/BotCommandResponse";
+import type { BotLifecycleAct } from "@afkfleet/ui/generated/BotLifecycleAct";
 import type { BotModeRequest } from "@afkfleet/ui/generated/BotModeRequest";
 import type { BotPage } from "@afkfleet/ui/generated/BotPage";
 import type { BotPatchRequest } from "@afkfleet/ui/generated/BotPatchRequest";
 import type { BotResponse } from "@afkfleet/ui/generated/BotResponse";
+import type { BotRunAct } from "@afkfleet/ui/generated/BotRunAct";
 import type { BotScreenResponse } from "@afkfleet/ui/generated/BotScreenResponse";
 import type { ChangeGrantRequest } from "@afkfleet/ui/generated/ChangeGrantRequest";
 import type { ChatCommandRequest } from "@afkfleet/ui/generated/ChatCommandRequest";
@@ -195,6 +198,10 @@ export class TauriApiClient implements ApiClient {
     return this.#call("start_link");
   }
 
+  startBedrockLink(): Promise<LinkStartedResponse> {
+    return this.#call("start_bedrock_link");
+  }
+
   linkStatus(id: string): Promise<LinkFlowResponse> {
     return this.#call("link_status", { id });
   }
@@ -234,23 +241,23 @@ export class TauriApiClient implements ApiClient {
   }
 
   startBot(id: string): Promise<BotResponse> {
-    return this.#call("start_bot", { id });
+    return this.#call("set_bot_running", { id, act: "start" satisfies BotRunAct });
   }
 
   stopBot(id: string): Promise<BotResponse> {
-    return this.#call("stop_bot", { id });
+    return this.#call("set_bot_running", { id, act: "stop" satisfies BotRunAct });
   }
 
   restartBot(id: string): Promise<BotCommandResponse> {
-    return this.#call("restart_bot", { id });
+    return this.#call("send_bot_lifecycle", { id, act: "restart" satisfies BotLifecycleAct });
   }
 
   resetBot(id: string): Promise<BotCommandResponse> {
-    return this.#call("reset_bot", { id });
+    return this.#call("send_bot_lifecycle", { id, act: "reset" satisfies BotLifecycleAct });
   }
 
   resumeBot(id: string): Promise<BotCommandResponse> {
-    return this.#call("resume_bot", { id });
+    return this.#call("send_bot_lifecycle", { id, act: "resume" satisfies BotLifecycleAct });
   }
 
   botChat(id: string, before?: number, limit?: number): Promise<ChatPage> {

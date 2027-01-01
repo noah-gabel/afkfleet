@@ -4,7 +4,8 @@
 // a level changes as soon as it's picked, a revoke asks first. The caller's own row
 // offers neither: nobody grants to themselves, and Leave is their way out (ADR-0020, U83). The table
 // never cuts text: narrow, it drops "When" first, then "Given by" (U109). A row's question
-// and failure take a row of their own under it, only while there's one.
+// and failure take a row of their own under it, only while there's one. A Bedrock account is given to
+// nobody new (ADR-0074, E17): no form, and no level above the one somebody has.
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
@@ -46,6 +47,7 @@ import {
   accessLabel,
   alreadyHasAccess,
   alreadyManages,
+  BEDROCK_NOT_SHARED,
   LOADING_ACCESS,
   NOBODY_ELSE,
   nowHas,
@@ -61,12 +63,14 @@ import { UsernameCombobox } from "./UsernameCombobox";
 
 const LEVELS = ["view", "control", "manage"] as const;
 
-/** The section for `account`, whose viewer manages it. */
+/** The section for `account`, whose viewer manages it; `canShare`: and may give it to others. */
 export function AccessSection({
   account,
+  canShare,
   writes,
 }: {
   account: AccountResponse;
+  canShare: boolean;
   writes: AccountWrites;
 }) {
   const grants = useGrants(account.id, true);
@@ -98,7 +102,13 @@ export function AccessSection({
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
-              <GrantRow key={row.user.id} account={account} row={row} writes={writes} />
+              <GrantRow
+                key={row.user.id}
+                account={account}
+                canShare={canShare}
+                row={row}
+                writes={writes}
+              />
             ))}
           </TableBody>
         </Table>
@@ -114,7 +124,11 @@ export function AccessSection({
           Show more
         </Button>
       ) : null}
-      <ShareForm account={account} writes={writes} />
+      {canShare ? (
+        <ShareForm account={account} writes={writes} />
+      ) : (
+        <p className="text-sm text-muted-foreground">{BEDROCK_NOT_SHARED}</p>
+      )}
     </section>
   );
 }
@@ -122,10 +136,12 @@ export function AccessSection({
 /** One grant, with its level picker, Revoke, and what they ask or answer. */
 function GrantRow({
   account,
+  canShare,
   row,
   writes,
 }: {
   account: AccountResponse;
+  canShare: boolean;
   row: GrantResponse;
   writes: AccountWrites;
 }) {
@@ -136,12 +152,16 @@ function GrantRow({
   const [asking, setAsking] = useState(false);
   const who = row.user.username;
   const key = `grant:${row.user.id}`;
+  const offered = canShare ? LEVELS : LEVELS.slice(0, LEVELS.indexOf(row.level) + 1);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ACCOUNTS_KEY });
 
-  /** A change's 409: a pending account, or someone who manages it through their role. */
+  /** A change's 409: a pending account, a Bedrock one, or someone who manages it through their role. */
   function describeChange(error: CommandError): string {
     if (error.api?.status !== 409) {
       return describeError(error);
+    }
+    if (!canShare) {
+      return BEDROCK_NOT_SHARED;
     }
     return account.status === "pending" ? PENDING_NOT_SHARED : alreadyManages(who, account.name);
   }
@@ -182,7 +202,7 @@ function GrantRow({
               disabled={writes.busy || user === undefined}
               onChange={(event) => change(event.target.value as GrantLevel)}
             >
-              {LEVELS.map((level) => (
+              {offered.map((level) => (
                 <option key={level} value={level}>
                   {accessLabel(level)}
                 </option>

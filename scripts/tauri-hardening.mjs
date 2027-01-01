@@ -69,6 +69,7 @@ export const COMMANDS = [
   "create_invite",
   "revoke_invite",
   "start_link",
+  "start_bedrock_link",
   "link_status",
   "create_offline_account",
   "accounts",
@@ -96,11 +97,8 @@ export const COMMANDS = [
   "delete_mode",
   "patch_bot",
   "set_bot_mode",
-  "start_bot",
-  "stop_bot",
-  "restart_bot",
-  "reset_bot",
-  "resume_bot",
+  "set_bot_running",
+  "send_bot_lifecycle",
   "bot_chat",
   "bot_screen",
   "send_chat",
@@ -470,8 +468,8 @@ export function checkPermissions(files) {
 
 /**
  * Checks the IPC contract fixture's text: its `commands` must name exactly `COMMANDS`, in
- * order, so a command can't be added without its contract entry. Returns one message per
- * problem.
+ * order, so a command can't be added without its contract entry. A command with several acts has
+ * an entry for each, side by side. Returns one message per problem.
  */
 export function checkContract(text) {
   let fixture;
@@ -483,7 +481,9 @@ export function checkContract(text) {
   if (!Array.isArray(fixture?.commands)) {
     return ["tests/ipc-contract.json has no `commands` list"];
   }
-  const listed = fixture.commands.map((entry) => entry?.command);
+  const listed = fixture.commands
+    .map((entry) => entry?.command)
+    .filter((command, index, all) => index === 0 || command !== all[index - 1]);
   return isDeepStrictEqual(listed, COMMANDS)
     ? []
     : [`tests/ipc-contract.json lists the commands ${show(listed)}, expected ${show(COMMANDS)}`];
