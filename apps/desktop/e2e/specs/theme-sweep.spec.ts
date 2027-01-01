@@ -1046,7 +1046,7 @@ test("Bedrock accounts: beside Java's, one alone, and its bot while no agent can
   await textsInBothThemes(page, "a Bedrock bot's server, refused");
 });
 
-test("linking a Bedrock account: the choice, and an end without a player", async ({
+test("linking a Bedrock account: the choice, an end without a player, and one that worked", async ({
   page,
   context,
 }) => {
@@ -1067,6 +1067,12 @@ test("linking a Bedrock account: the choice, and an end without a player", async
     timeout: FLOW_END_MS,
   });
   await bothThemes(page, "a Bedrock link without a player");
+  backend.endLinkWith(null);
+  await main.getByRole("button", { name: "Get a new code" }).click();
+  await expect(main.getByText(`${BEDROCK_NAME} is now connected to afkfleet`)).toBeVisible({
+    timeout: FLOW_END_MS,
+  });
+  await bothThemes(page, "a link that worked");
 });
 
 test("accounts and an account while they load", async ({ page, context }) => {
@@ -1152,6 +1158,11 @@ test("the bot screen and the empty lists of someone with nothing yet", async ({
   await page.getByRole("button", { name: "Get a code" }).click();
   await expect(page.getByText("B7X4-KDLQ", { exact: true })).toBeVisible();
   await bothThemes(page, "a link's code");
+  await expect(page.getByText("AfkBot1 is now connected to afkfleet")).toBeVisible({
+    timeout: FLOW_END_MS,
+  });
+  await expect(page.getByText("Waits for an Admin's or the Owner's approval.")).toBeVisible();
+  await bothThemes(page, "a link that waits for approval", { small: true });
   await nav(page, "Profile");
   await expect(page.getByRole("group", { name: "Theme" })).toBeVisible();
   await bothThemes(page, "profile", { height: 1300 });

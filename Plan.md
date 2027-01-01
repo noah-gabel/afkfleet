@@ -5,30 +5,28 @@ One page: now, next, waiting for the maintainer, later. Only the first mate chan
 **A session that starts fresh reads:** `CLAUDE.md`, this page, `REVIEW.md`, then `gh pr list`. For Bedrock: [where each part stood](docs/archive/2026-12-31-bedrock-handover/README.md) and [ADR-0067](docs/adr/0067-bedrock-accounts-through-a-translator.md).
 
 ## Now
-**The Bedrock early version** (ADR-0067): one Bedrock bot of the maintainer's own, AFK and `/sell`, through the real product; off by default, for an admin only, and only for servers the host's owner entered. Merged so far: part 0, the wire, the gate (C1) with its fuzz targets, the translator's image (A) and its plugin's login (B1), the sign-in in fleet-server (D's first half), and an account's edition with its link (E1's first two). **The live view runs beside it** wherever the two share no file; merged of it: the data form with the hidden blocks, the textures and their way onto the PC.
+**The Bedrock early version** (ADR-0067): one Bedrock bot of the maintainer's own, AFK and `/sell`, through the real product; off by default, for an admin only, and only for servers the host's owner entered. Merged so far: part 0, the wire, the gate (C1) with its fuzz targets, the translator's image (A) and its plugin's login (B1), the sign-in in fleet-server with a bot's login for its agent (D), and an account's edition, its link and the app's screens (E1). **The live view runs beside it** wherever the two share no file; merged of it: the data form with the hidden blocks, the textures with their way onto the PC, and the pictures.
 
 On the evening of 2027-01-01, each on a branch of its own:
 
 | What | Branch | ADR |
 |---|---|---|
-| **Part D's second half** (#236): a bot's login for its agent | `p18/p18.54-a-bedrock-bots-login` | 0072 |
-| **Part E1's third** (#240): Bedrock accounts in today's app | `p18/p18.56-bedrock-accounts-in-the-app` | 0074 |
 | **Part B2, the play:** menus, moves and kicks through the translator; its trial holds the one container slot | `p18/p18.52-the-play` | 0075 |
-| **Live view, the pictures** (#235): the bot's eyes and the map | `p18/p18.9-renderer` | 0078 |
 | **Live view, the reader** in fleet-mc with the test on Paper, then the watch in fleet-runtime | `p18/p18.9-the-reader`, `p18/p18.9-the-watch` | 0080 |
-| **Live view, room for its command:** a bot's five acts in two commands | `p18/p18.9-fewer-commands` | none |
-| **Tests that failed by luck** (#238) | `fix/two-translator-checks` | none |
-
-**No release before #236 is merged** (the maintainer, 2027-01-01): it changes what #233 stores for an account.
+| **Live view, the wire** (#248), after the reader | `p18/p18.9-the-wire` | 0081 |
+| **Linking says what Microsoft's page shows,** and whose account is connected | `p18/p18.56-what-microsoft-calls-us` | 0018 |
 
 **What the maintainer decided on 2027-01-01:**
 - **The live view never shows what a player standing there couldn't see,** with or without anti-xray (ADR-0076, F10). **No release carries it before the test on Paper is green** in modes 1 and 2, with fake holes, and the first picture fits the budget.
 - **The bot's eyes are the big picture by default, the map is the small one;** the rest of its room is D7, decided.
+- **While somebody watches a bot's live view, its owner sees one quiet line on the bot's page,** for example "sam is watching" (ADR-0081).
+- **A click that a server doesn't answer is "not confirmed",** and is never repeated automatically, above all no purchase and no sale. The plugin never sends a command to make a server answer (ADR-0075).
+- **The sign-in of a Bedrock account is checked:** the maintainer's run of 2027-01-01 passed (ADR-0072).
 - **The server stores a fingerprint of a linked Bedrock account's player,** encrypted in the sealed record alone; it's never in a log or the app, and it's deleted with the account (ADR-0072).
 
 ## Next
 **Bedrock,** in this order:
-1. **Part G1,** a Bedrock bot's session on the agent, with F's one rule (a kicked Bedrock bot stops) and a transfer's address for the Owner and Admins. Five pull requests: the shared types alone, once #236, #240 and the live view's reader are merged; then fleet-mc beside fleet-agent; then the slow tests with the gate's cases beside the app and **H1** (the runbook's section). ADR-0082. No release between the third and a green fourth.
+1. **Part G1,** a Bedrock bot's session on the agent, with F's one rule (a kicked Bedrock bot stops) and a transfer's address for the Owner and Admins. Five pull requests: the shared types alone, once the live view's reader is merged and never beside its wire; then fleet-mc beside fleet-agent; then the slow tests with the gate's cases beside the app and **H1** (the runbook's section). ADR-0082. No release between the third and a green fourth.
 2. **The maintainer's check** with their own bot.
 
 **The live view's way to the app** (P18.9; watching needs Manage), ADR-0081:
@@ -41,10 +39,10 @@ On the evening of 2027-01-01, each on a branch of its own:
 **Before the next release,** small ones: the licence notices of the npm packages and crates that the app ships (ADR-0020, S110); the runbook's two digests of 0.5.1's images (ADR-0074), and the notes say that going back to 0.5.1 needs the backup.
 
 ## Waiting for the maintainer
-- **After #236, before the next release:** `just test-ms-account-bedrock` once more; it compares two sign-ins now.
 - **Before the first release that carries the translator:** make its new package on GitHub's registry public; decide on the library inside ViaProxy's jar that states no licence (#215's description).
 - **After G1:** their one bot through the product onto a server that allows it: join, stand AFK, the sell menu; cross a quadrant once, and once by `/tpa`. Until they say so, nothing logs in to a real server (2026-12-29).
-- **A question, nothing waits for it:** does a Member learn that an Admin watches their bot? Until it's answered, nobody is told.
+- **At their next link of a Java account:** which app Microsoft's page names. Until then the app names none (ADR-0018).
+- **Before the next release, a question:** may the README and the installed licence notes expressly allow combining afkfleet with Microsoft's WebView2 loader, which comes without its source?
 
 ## Later
 - **Before any friend gets Bedrock** (ADR-0067): C2 (a bound over all of an agent's gates; a relay's replies checked with the passwords the gate holds), F (the kicks), E2, G2 (**a must:** the agent remembers which server a bot had just joined when the translator died, and stops that server's bots after the second time; and the keeper ends a translator that hangs at its memory limit), H2. No takeover and no live view for a Bedrock bot in the first version.

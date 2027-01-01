@@ -21,10 +21,15 @@ test("an account that needs a new sign-in is linked again", async ({ page, conte
   ).toBeVisible();
   await page.getByRole("link", { name: "Link again" }).click();
   await expect(page.getByRole("heading", { name: "Link AfkBot1 again" })).toBeVisible();
+  await expect(
+    page.getByText("Microsoft will show an official Minecraft app, not afkfleet."),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Get a code" }).click();
   await expect(page.getByText(LINK_CODE, { exact: true })).toBeVisible();
 
-  await expect(page.getByText("AfkBot1 linked again.")).toBeVisible({ timeout: FLOW_END_MS });
+  await expect(page.getByText("AfkBot1 is now connected to afkfleet")).toBeVisible({
+    timeout: FLOW_END_MS,
+  });
   await page.getByRole("link", { name: "Open account" }).click();
   await expect(page.getByText("Active", { exact: true })).toBeVisible();
   await expect.poll(() => backend.opened()).toBe(1);

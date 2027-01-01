@@ -57,6 +57,8 @@ Log in with your username, your password and a code from the app. Success: Home 
 ## Your first bot
 1. **Link your Microsoft account.** In **Accounts**, choose **Link Microsoft account**, then **Get a code**. Choose **Open Microsoft's page**, enter the code there, and sign in with the account that owns Minecraft: Java Edition.
 
+   Microsoft's page shows an official Minecraft app, not afkfleet. That's expected, because afkfleet signs in the way the game does. Success: the app says that your account **is now connected to afkfleet**. Whether an Admin or the Owner still has to approve it stands right there.
+
    **Never enter a code someone sent you,** only one you started yourself in the app: someone else's code would hand them your Minecraft account.
 2. **Tell the bot where to play.** Open the bot from **Home**. Under **Settings**, set its **Server** (the Minecraft server's address, such as `play.example.com`) and pick its **Mode**.
 3. **Start it.** Choose **Start**. Success: the bot shows **Online**, and its **Chat** fills with what it hears. **Stop** takes it offline again.

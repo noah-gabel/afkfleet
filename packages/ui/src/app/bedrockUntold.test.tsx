@@ -25,6 +25,9 @@ import { refusal } from "../test/signIn";
  */
 const PRESSES_MS = 20_000;
 
+/** Its name, and the app that Microsoft's page names for such an account alone. */
+const GIVES_IT_AWAY = /bedrock|android/i;
+
 /** The routes nobody is signed in on, where the app knows nobody's rights. */
 const SIGNED_OUT = ["/", "/login", "/register", "/setup"];
 
@@ -192,7 +195,7 @@ function page(): string {
 
 /** The line the screen tells how a link stands (`status`), or why it can't start (`alert`). */
 function told(role: "status" | "alert"): string {
-  return document.querySelector(`main p[role=${role}]`)?.textContent ?? "";
+  return document.querySelector(`main [role=${role}]`)?.textContent ?? "";
 }
 
 /** Goes to `url`, as a link there would. */
@@ -226,7 +229,7 @@ describe("that there are Bedrock accounts", () => {
 
       await waitFor(() => expect(screen.queryAllByText(shows).length).toBeGreaterThan(0));
       expect(app.path()).toBe(url);
-      expect(page()).not.toMatch(/bedrock/i);
+      expect(page()).not.toMatch(GIVES_IT_AWAY);
 
       // One after the other, as somebody who tries them all: a form, a question or a refusal opens.
       for (const button of within(screen.getByRole("main")).queryAllByRole("button")) {
@@ -235,7 +238,7 @@ describe("that there are Bedrock accounts", () => {
         }
         await app.user.click(button);
         pressed.push(button.textContent ?? "");
-        expect(page()).not.toMatch(/bedrock/i);
+        expect(page()).not.toMatch(GIVES_IT_AWAY);
       }
       expect(pressed).toEqual(expect.arrayContaining(opens === undefined ? [] : [opens]));
     });
@@ -247,7 +250,7 @@ describe("that there are Bedrock accounts", () => {
         await goTo(app, `/bots/${shown.id}`);
 
         await screen.findByRole("heading", { name: shown.account.name, level: 1 });
-        expect(page()).not.toMatch(/bedrock/i);
+        expect(page()).not.toMatch(GIVES_IT_AWAY);
       },
     );
 
@@ -258,7 +261,7 @@ describe("that there are Bedrock accounts", () => {
         await goTo(app, `/accounts/${shown.id}`);
 
         await screen.findByRole("heading", { name: shown.name, level: 1 });
-        expect(page()).not.toMatch(/bedrock/i);
+        expect(page()).not.toMatch(GIVES_IT_AWAY);
       },
     );
 
@@ -272,7 +275,7 @@ describe("that there are Bedrock accounts", () => {
       await app.user.click(await screen.findByRole("button", { name: "Get a code" }));
 
       await waitFor(() => expect(told("status")).not.toBe(""));
-      expect(page()).not.toMatch(/bedrock/i);
+      expect(page()).not.toMatch(GIVES_IT_AWAY);
     });
 
     it.each(REFUSALS)("by a link refused with %i, at %s", async (status, url, code) => {
@@ -288,7 +291,7 @@ describe("that there are Bedrock accounts", () => {
       await app.user.click(await screen.findByRole("button", { name: "Get a code" }));
 
       await waitFor(() => expect(told("alert")).not.toBe(""));
-      expect(page()).not.toMatch(/bedrock/i);
+      expect(page()).not.toMatch(GIVES_IT_AWAY);
     });
   });
 });

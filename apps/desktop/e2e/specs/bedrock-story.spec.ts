@@ -21,10 +21,13 @@ test("the Owner links a Bedrock account, and its bot plays only where the host l
   await expect(page.getByRole("radio", { name: "Java" })).toBeChecked();
   await page.getByRole("radio", { name: "Bedrock" }).check();
   await expect(page.getByText(/sign in with the account you play Minecraft Bedrock/)).toBeVisible();
-  await expect(page.getByText(/^Only enter a code you started yourself here\./)).toBeVisible();
+  await expect(page.getByText('Microsoft will show "Minecraft for Android".')).toBeVisible();
+  await expect(page.getByText(/^Never enter a code someone sent you/)).toBeVisible();
   await page.getByRole("button", { name: "Get a code" }).click();
   await expect(page.getByText(LINK_CODE, { exact: true })).toBeVisible();
-  await expect(page.getByText(`${BEDROCK_NAME} linked.`)).toBeVisible({ timeout: FLOW_END_MS });
+  await expect(page.getByText(`${BEDROCK_NAME} is now connected to afkfleet`)).toBeVisible({
+    timeout: FLOW_END_MS,
+  });
   expect(backend.timesCalled("start_link")).toBe(0);
   await page.getByRole("link", { name: "Open account" }).click();
   await expect(page.getByRole("heading", { name: BEDROCK_NAME, level: 1 })).toBeVisible();
@@ -71,7 +74,9 @@ test("an account without a Bedrock player says what to do, and a new code is a B
   backend.endLinkWith(null);
   await page.getByRole("button", { name: "Get a new code" }).click();
 
-  await expect(page.getByText(`${BEDROCK_NAME} linked.`)).toBeVisible({ timeout: FLOW_END_MS });
+  await expect(page.getByText(`${BEDROCK_NAME} is now connected to afkfleet`)).toBeVisible({
+    timeout: FLOW_END_MS,
+  });
   expect(backend.timesCalled("start_bedrock_link")).toBe(2);
   expect(backend.timesCalled("start_link")).toBe(0);
 });
@@ -90,19 +95,21 @@ for (const [who, username, allowed] of [
     await logIn(page, username);
     await enterCode(page, backend.code(username));
     await expect(page.getByRole("link", { name: "Open AfkBot1" })).toBeVisible();
-    await expect(page.locator("body")).not.toContainText(/bedrock/i);
+    await expect(page.locator("body")).not.toContainText(/bedrock|android/i);
 
     await page.getByRole("link", { name: "Accounts" }).click();
     await expect(page.getByText("Java", { exact: true })).toBeVisible();
-    await expect(page.locator("body")).not.toContainText(/bedrock/i);
+    await expect(page.locator("body")).not.toContainText(/bedrock|android/i);
     await page.getByRole("link", { name: "Link Microsoft account" }).click();
     await expect(page.getByRole("button", { name: "Get a code" })).toBeVisible();
     await expect(page.getByRole("radio")).toHaveCount(0);
-    await expect(page.locator("body")).not.toContainText(/bedrock/i);
+    await expect(page.locator("body")).not.toContainText(/bedrock|android/i);
     await page.getByRole("button", { name: "Get a code" }).click();
 
-    await expect(page.getByText(/^AfkBot2 linked\./)).toBeVisible({ timeout: FLOW_END_MS });
-    await expect(page.locator("body")).not.toContainText(/bedrock/i);
+    await expect(page.getByText("AfkBot2 is now connected to afkfleet")).toBeVisible({
+      timeout: FLOW_END_MS,
+    });
+    await expect(page.locator("body")).not.toContainText(/bedrock|android/i);
     expect(backend.timesCalled("start_bedrock_link")).toBe(0);
   });
 }
