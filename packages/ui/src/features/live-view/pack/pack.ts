@@ -145,6 +145,34 @@ export class Pack {
     return [this.water, this.lava].every((one) => one === NO_PICTURE || isPicture(one));
   }
 
+  /**
+   * Whether this is `before` with more behind it: every number of `before` says the same here. It
+   * does when the same jar was asked for the same names and more (ADR-0077).
+   */
+  continues(before: Pack): boolean {
+    const same = (from: number, to: number, count: number) => {
+      for (let n = 0; n < count; n += 1) {
+        if (this.bytes[to + n] !== before.bytes[from + n]) {
+          return false;
+        }
+      }
+      return true;
+    };
+    return (
+      before.states <= this.states &&
+      before.picturesAt - before.facesAt <= this.picturesAt - this.facesAt &&
+      before.pictures <= this.pictures &&
+      same(32, 32, HEAD - 32) &&
+      same(HEAD, HEAD, before.states * STATE) &&
+      same(before.facesAt, this.facesAt, before.picturesAt - before.facesAt) &&
+      same(before.picturesAt, this.picturesAt, before.pictures * PICTURE) &&
+      [
+        [before.water, this.water],
+        [before.lava, this.lava],
+      ].every(([had, has]) => had === NO_PICTURE || had === has)
+    );
+  }
+
   /** How a state is drawn, by its place among the ones that were asked for. */
   look(state: number): StateLook {
     const at = HEAD + state * STATE;

@@ -1,0 +1,378 @@
+// The live view's own thread, without the thread: takes the agent's messages and a pack, and makes
+// faces, the map and the scene from them, a slice at a time. It runs in a worker, and where there's
+// none in the page itself, between two of the page's own tasks (ADR-0078).
+import { MARKS } from "../form/caps";
+import type { Entity } from "../form/message";
+import { Pictures, type PictureStanding } from "../form/pictures";
+import { hasChunk, hasHeight, type SectionPos, sectionKey } from "../form/viewer";
+import { raster } from "../map/raster";
+import { Looks } from "../mesh/looks";
+import { Mesher, type World } from "../mesh/mesher";
+import { Pack } from "../pack/pack";
+import type { FromCore, MadeSection, SceneEntity, Textures, ToCore } from "./protocol";
+
+/**
+ * The most faces of a whole picture: 64 MB, ten times a village's. A server can build a world in
+ * which every side shows; what's farthest from the bot is then shown as not known, and counted.
+ */
+export const MAX_QUADS = 2 ** 20;
+/** Below this part of it, what was too many is tried again. */
+const ROOM_AGAIN = 0.9;
+/** How long a map may be old while sections wait, in ms. */
+const MAP_EVERY = 300;
+/** A player's eyes are this far above its feet, in blocks. */
+export const EYES = 1.62;
+/** Entities are told in 1/64 of a block and 1/256 of a turn. */
+const SPOT_PARTS = 64;
+const TURN = 360 / 256;
+
+/** What a core needs of its thread. */
+export interface Surroundings {
+  /** Milliseconds of a clock that only goes on. */
+  now(): number;
+  send(message: FromCore, transfer: Transferable[]): void;
+}
+
+interface Built {
+  readonly at: SectionPos;
+  readonly quads: number;
+  /** The highest code it was made with, its neighbours' too. */
+  readonly highest: number;
+}
+
+export class Core {
+  private readonly to: Surroundings;
+  private readonly pictures: Pictures;
+  private readonly looks: Looks;
+  private readonly mesher: Mesher;
+  private readonly world: World;
+  private readonly most: number;
+  /** The picture's number towards the page, and the one of `pictures` it shows. */
+  private turn = 0;
+  private shownTurn = 0;
+  /** The picture waits until all of it is made; the page shows the one before it. */
+  private waits = false;
+  private readonly queue = new Map<string, SectionPos>();
+  private readonly built = new Map<string, Built>();
+  private readonly tooMany = new Map<string, SectionPos>();
+  private quads = 0;
+  private asking = false;
+  private askedFor = 0;
+  private textures: Extract<FromCore, { kind: "textures" }> | undefined;
+  private mapIsOld = false;
+  private mapMade = Number.NEGATIVE_INFINITY;
+  private cut: number | undefined;
+  private sceneIsOld = false;
+  private moves = 0;
+  private bot: unknown;
+  private said = "";
+
+  constructor(
+    to: Surroundings,
+    { pictures, marks = MARKS }: { pictures: number; marks?: number | undefined },
+    most: number = MAX_QUADS,
+  ) {
+    this.to = to;
+    this.most = most;
+    this.pictures = new Pictures(marks);
+    this.looks = new Looks(marks);
+    this.mesher = new Mesher(this.looks, pictures);
+    this.world = {
+      around: (at) => {
+        const { area } = this.pictures.shown;
+        if (area === undefined || !hasChunk(area, at) || !hasHeight(area, at.y)) {
+          return "outside";
+        }
+        return this.tooMany.has(sectionKey(at))
+          ? "missing"
+          : (this.pictures.shown.section(at) ?? "missing");
+      },
+    };
+    this.say();
+  }
+
+  handle(message: Exclude<ToCore, { kind: "open" }>): void {
+    switch (message.kind) {
+      case "message":
+        this.take(message.bytes);
+        break;
+      case "pack":
+        this.dress(message.bytes);
+        break;
+      case "ask_again":
+        this.askedFor = 0;
+        this.ask();
+        break;
+    }
+    this.say();
+  }
+
+  private take(bytes: Uint8Array): void {
+    this.pictures.take(bytes, this.to.now());
+    const viewer = this.pictures.shown;
+    if (this.pictures.turn !== this.shownTurn) {
+      this.shownTurn = this.pictures.turn;
+      this.looks.start(viewer.names);
+      this.begin(!this.pictures.turnedAtOnce);
+    }
+    this.looks.grow();
+    for (const at of viewer.takeTouched()) {
+      this.queue.set(sectionKey(at), at);
+      this.mapIsOld = true;
+      this.sceneIsOld = true;
+    }
+    if (this.sceneIsOld && this.quads < this.most * ROOM_AGAIN) {
+      // Only when the agent told something, never because of what was made here: a section that
+      // comes and its neighbours that grow could otherwise push each other out for ever.
+      for (const [key, at] of this.tooMany) {
+        this.queue.set(key, at);
+      }
+    }
+    if (viewer.bot !== this.bot) {
+      this.bot = viewer.bot;
+      this.moves += 1;
+      this.sceneIsOld = true;
+      const cut = viewer.bot && Math.floor(viewer.bot.y + EYES);
+      this.mapIsOld ||= cut !== this.cut;
+      this.cut = cut;
+    }
+    this.ask();
+  }
+
+  /** Another picture: it's shown as it's made, or waits until all of it is. */
+  private begin(waits: boolean): void {
+    this.turn += 1;
+    this.queue.clear();
+    this.built.clear();
+    this.tooMany.clear();
+    this.quads = 0;
+    this.waits = waits;
+    this.mapIsOld = true;
+    this.sceneIsOld = true;
+    if (!waits) {
+      this.show();
+    }
+  }
+
+  private show(): void {
+    this.waits = false;
+    if (this.textures !== undefined) {
+      this.to.send(this.textures, [this.textures.pixels.buffer]);
+      this.textures = undefined;
+    }
+    this.to.send({ kind: "show", turn: this.turn }, []);
+  }
+
+  /** Asks for a pack for all names so far, once at a time. */
+  private ask(): void {
+    const names = this.looks.texts;
+    if (!this.asking && names.length !== this.askedFor) {
+      this.asking = true;
+      this.askedFor = names.length;
+      this.to.send({ kind: "names", names: [...names] }, []);
+    }
+  }
+
+  private dress(bytes: Uint8Array | null): void {
+    this.asking = false;
+    const pack = bytes === null ? undefined : Pack.read(bytes, this.askedFor);
+    const before = this.looks.pack;
+    if (pack !== undefined || before !== undefined) {
+      const lowest = this.looks.dress(pack);
+      if (before !== undefined && (pack === undefined || !pack.continues(before))) {
+        // Another jar: no number of the old pack means the same in this one. What's shown stays
+        // as it is until all of it was made anew.
+        const all = [...this.built.values()].map(({ at }) => at);
+        const waiting = [...this.queue];
+        this.begin(true);
+        for (const at of [...all, ...waiting.map(([, one]) => one)]) {
+          this.queue.set(sectionKey(at), at);
+        }
+      } else {
+        for (const [key, { at, highest }] of this.built) {
+          if (highest >= lowest) {
+            this.queue.set(key, at);
+          }
+        }
+      }
+      this.mapIsOld = true;
+    }
+    this.tell(pack === undefined ? (bytes === null ? "none" : "refused") : "shown", pack);
+    this.ask();
+  }
+
+  private tell(textures: Textures, pack: Pack | undefined): void {
+    const pixels = pack?.pixels() ?? new Uint8Array(0);
+    const message = { kind: "textures", textures, pixels, count: pack?.pictures ?? 0 } as const;
+    if (this.waits) {
+      this.textures = message;
+    } else {
+      this.to.send(message, [pixels.buffer]);
+    }
+  }
+
+  /** Works until `until`, and answers whether something is left to do. */
+  work(until: number): boolean {
+    const made: MadeSection[] = [];
+    const gone: string[] = [];
+    while (this.queue.size > 0) {
+      const [key, at] = this.nearest();
+      this.queue.delete(key);
+      this.make(key, at, made, gone);
+      if (this.to.now() >= until) {
+        break;
+      }
+    }
+    if (made.length > 0 || gone.length > 0) {
+      const buffers = made.flatMap(({ solid, blended }) => [solid.buffer, blended.buffer]);
+      this.to.send({ kind: "sections", turn: this.turn, made, gone }, buffers);
+    }
+    const done = this.queue.size === 0;
+    if (done && this.waits) {
+      this.show();
+    }
+    if (!this.waits) {
+      this.tellMap(done);
+      this.tellScene();
+    }
+    this.say();
+    return !done;
+  }
+
+  /** The waiting section that's nearest to the bot. */
+  private nearest(): [string, SectionPos] {
+    const { bot, area } = this.pictures.shown;
+    const x = bot === undefined ? (area?.center.x ?? 0) : bot.x / 16 - 0.5;
+    const z = bot === undefined ? (area?.center.z ?? 0) : bot.z / 16 - 0.5;
+    const y = bot === undefined ? 4 : bot.y / 16 - 0.5;
+    let best: [string, SectionPos] | undefined;
+    let least = Number.POSITIVE_INFINITY;
+    for (const entry of this.queue) {
+      const at = entry[1];
+      const far = (at.x - x) ** 2 + (at.y - y) ** 2 + (at.z - z) ** 2;
+      if (far < least) {
+        least = far;
+        best = entry;
+      }
+    }
+    return best ?? ["", { x: 0, y: 0, z: 0 }];
+  }
+
+  private make(key: string, at: SectionPos, made: MadeSection[], gone: string[]): void {
+    const before = this.built.get(key);
+    const wasTooMuch = this.tooMany.delete(key);
+    const meshed = this.mesher.mesh(this.world, at);
+    this.quads -= before?.quads ?? 0;
+    if (meshed === undefined) {
+      this.built.delete(key);
+      if ((before?.quads ?? 0) > 0) {
+        gone.push(key);
+      }
+      return;
+    }
+    const fits = this.quads + meshed.quads <= this.most;
+    const quads = fits ? meshed.quads : 0;
+    this.quads += quads;
+    this.built.set(key, { at, quads, highest: meshed.highest });
+    if (!fits) {
+      this.tooMany.set(key, at);
+    }
+    if (fits === wasTooMuch) {
+      // What's beside it borders on something that isn't known from now on, or no longer.
+      this.queueBeside(at);
+    }
+    if (quads > 0) {
+      made.push({ key, ...at, solid: meshed.solid, blended: meshed.blended });
+    } else if ((before?.quads ?? 0) > 0) {
+      gone.push(key);
+    }
+  }
+
+  private queueBeside({ x, y, z }: SectionPos): void {
+    for (const at of [
+      { x, y: y - 1, z },
+      { x, y: y + 1, z },
+      { x, y, z: z - 1 },
+      { x, y, z: z + 1 },
+      { x: x - 1, y, z },
+      { x: x + 1, y, z },
+    ]) {
+      const key = sectionKey(at);
+      if (this.built.has(key) && !this.tooMany.has(key)) {
+        this.queue.set(key, at);
+      }
+    }
+  }
+
+  private tellMap(done: boolean): void {
+    const { area } = this.pictures.shown;
+    const now = this.to.now();
+    if (
+      !this.mapIsOld ||
+      area === undefined ||
+      this.cut === undefined ||
+      (!done && now - this.mapMade < MAP_EVERY)
+    ) {
+      return;
+    }
+    const viewer = this.pictures.shown;
+    const map = raster((at) => viewer.section(at), this.looks, area, this.cut);
+    this.mapIsOld = false;
+    this.mapMade = now;
+    this.to.send({ kind: "map", map }, [map.spots.buffer, map.pixels.buffer, map.heights.buffer]);
+  }
+
+  private tellScene(): void {
+    const viewer = this.pictures.shown;
+    const { area, bot, dimension } = viewer;
+    if (!this.sceneIsOld || area === undefined || bot === undefined || dimension === undefined) {
+      return;
+    }
+    this.sceneIsOld = false;
+    const entities = [...viewer.entities.values()]
+      .filter((entity) => entity.id !== bot.id && this.isSeen(entity))
+      .map((entity): SceneEntity => {
+        const { id, name, spot, width, height } = entity;
+        return {
+          id,
+          kind: viewer.name(entity.kind)?.text ?? "",
+          name,
+          x: spot.x / SPOT_PARTS,
+          y: spot.y / SPOT_PARTS,
+          z: spot.z / SPOT_PARTS,
+          width: width / SPOT_PARTS,
+          height: height / SPOT_PARTS,
+          yaw: spot.head * TURN,
+        };
+      });
+    const { jumped } = viewer;
+    const scene = { moves: this.moves, world: dimension.name, area, bot, jumped, entities };
+    this.to.send({ kind: "scene", scene }, []);
+  }
+
+  /**
+   * Whether an entity is where anyone could see it: neither its feet nor its middle are in a block
+   * that isn't known or that no open side shows. Its server tells of it all the same.
+   */
+  private isSeen({ spot, height }: Entity): boolean {
+    const viewer = this.pictures.shown;
+    return [spot.y, spot.y + height / 2].some((y) => {
+      const at = [spot.x, y, spot.z].map((part) => Math.floor(part / SPOT_PARTS));
+      const look = this.looks.of(viewer.code(at[0] ?? 0, at[1] ?? 0, at[2] ?? 0));
+      return look.kind === "nothing" || look.kind === "block";
+    });
+  }
+
+  /** Says how the picture stands, if that changed. */
+  private say(): void {
+    const stands = this.pictures.standing;
+    const made = stands.kind === "current" || stands.kind === "building";
+    const picture: PictureStanding = made && this.waits ? { kind: "renewing" } : stands;
+    const leftOut = { ...this.pictures.shown.leftOut, sections: this.tooMany.size };
+    const said = JSON.stringify([picture, leftOut]);
+    if (said !== this.said) {
+      this.said = said;
+      this.to.send({ kind: "standing", picture, leftOut }, []);
+    }
+  }
+}
