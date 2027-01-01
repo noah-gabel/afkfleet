@@ -56,6 +56,7 @@ use serde_json::Value;
 use sqlx::sqlite::SqliteConnectOptions;
 use tower::ServiceExt as _;
 
+use super::bedrock::{CountedKeys, FakeBedrockAuth};
 use super::link::IP;
 use super::msauth::FakeMicrosoftAuth;
 use super::pace::FakePace;
@@ -678,6 +679,8 @@ impl HttpSetup {
             limiter_clock: Arc::new(clock.clone()),
             random: Arc::new(random),
             microsoft: fake.clone(),
+            bedrock: Arc::new(FakeBedrockAuth::new()),
+            bedrock_keys: Arc::new(CountedKeys::new(22)),
             pace: pace.clone(),
             reconcile: ReconcileTimings::default(),
             metrics: Metrics::prometheus(),

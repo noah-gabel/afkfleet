@@ -31,7 +31,9 @@ use fleet_server::grpc::reconciler::ReconcileTimings;
 use fleet_server::http::rate_limit::TrustedProxies;
 use fleet_server::infra::crypto::passwords::Argon2Passwords;
 use fleet_server::infra::crypto::vault::{DerivedKey, VaultKeys};
-use fleet_server::infra::msauth::ReqwestMicrosoftAuth;
+use fleet_server::infra::msauth::{
+    BedrockClient, BedrockKeySource, ReqwestBedrockAuth, ReqwestMicrosoftAuth,
+};
 use fleet_server::infra::sqlite::{self, Database, DatabaseOptions};
 use fleet_server::infra::system::TokioPace;
 use fleet_server::metrics::Metrics;
@@ -111,9 +113,13 @@ impl Server {
         let ports = ServerPorts {
             clock: Arc::new(clock.clone()),
             limiter_clock: Arc::new(clock.clone()),
+            bedrock_keys: Arc::new(BedrockKeySource::new(Arc::new(random.clone()))),
             random: Arc::new(random),
-            // Never called: these tests link no Microsoft account.
+            // Never called: these tests link no account of Microsoft's.
             microsoft: Arc::new(ReqwestMicrosoftAuth::new(Arc::new(clock.clone())).unwrap()),
+            bedrock: Arc::new(
+                ReqwestBedrockAuth::new(BedrockClient::Android, Arc::new(clock.clone())).unwrap(),
+            ),
             pace: Arc::new(TokioPace),
             reconcile: ReconcileTimings::default(),
             metrics: Metrics::prometheus(),

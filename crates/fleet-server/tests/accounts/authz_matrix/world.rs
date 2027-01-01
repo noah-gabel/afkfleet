@@ -62,6 +62,7 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use totp_rs::Totp;
 use tower::ServiceExt as _;
 
+use crate::support::bedrock::{CountedKeys, FakeBedrockAuth};
 use crate::support::http::{Person, Server, config};
 use crate::support::link::{IP, USER_CODE};
 use crate::support::msauth::{FakeMicrosoftAuth, Script, device_flow};
@@ -290,6 +291,8 @@ impl World {
             limiter_clock: Arc::new(clock.clone()),
             random: Arc::new(SeededRandom::new(21)),
             microsoft: fake.clone(),
+            bedrock: Arc::new(FakeBedrockAuth::new()),
+            bedrock_keys: Arc::new(CountedKeys::new(22)),
             pace: pace.clone(),
             reconcile: ReconcileTimings::default(),
             metrics: Metrics::prometheus(),

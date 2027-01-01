@@ -139,7 +139,9 @@ use crate::infra::crypto::recovery_codes::Sha256RecoveryCodes;
 use crate::infra::crypto::tokens::Sha256Tokens;
 use crate::infra::crypto::totp::TotpRs;
 use crate::infra::crypto::vault::{DerivedKey, VaultKeyError, VaultKeys, XChaChaVault};
-use crate::infra::msauth::{BuildError, ReqwestMicrosoftAuth};
+use crate::infra::msauth::{
+    BedrockClient, BedrockKeySource, BuildError, ReqwestBedrockAuth, ReqwestMicrosoftAuth,
+};
 use crate::infra::pki::X509AgentNames;
 use crate::infra::pki::{AgentIssuer, CertificateAuthority, LoadedPki, PkiLoadError};
 use crate::infra::qr::SvgQr;
@@ -148,6 +150,7 @@ use crate::infra::sqlite::{Database, DatabaseOptions, OpenError};
 use crate::infra::system::{MonotonicClock, OsRandom, SystemClock, TokioPace};
 use crate::metrics::{Metrics, MetricsRender, ServerMetrics};
 use crate::ports::agent_connections::AgentConnections;
+use crate::ports::bedrock_auth::{BedrockAuthProvider, BedrockKeys};
 use crate::ports::live_hints::LiveHints;
 use crate::ports::modes::RetiredMode;
 use crate::ports::msauth::MicrosoftAuthProvider;
@@ -431,6 +434,11 @@ pub struct ServerPorts {
     pub random: Arc<dyn SecureRandom>,
     /// Microsoft's account flows.
     pub microsoft: Arc<dyn MicrosoftAuthProvider>,
+    /// The same for the Bedrock accounts. It asks nobody anything until such
+    /// an account is linked or signed in.
+    pub bedrock: Arc<dyn BedrockAuthProvider>,
+    /// The keys a Bedrock account signs in and logs in with.
+    pub bedrock_keys: Arc<dyn BedrockKeys>,
     /// The link flows' waits between their calls.
     pub pace: Arc<dyn Pace>,
     /// The reconciler's timing: [`ReconcileTimings::default`] for a real
@@ -445,21 +453,29 @@ pub struct ServerPorts {
 
 impl ServerPorts {
     /// The real ones: [`SystemClock`], a [`MonotonicClock`] for the
-    /// limiters, [`OsRandom`], [`ReqwestMicrosoftAuth`] on the system clock,
-    /// [`TokioPace`], the reconciler's default timing and a Prometheus
-    /// registry of the server's own. Only [`app`] calls it, so `serve`, `user
+    /// limiters, [`OsRandom`], [`ReqwestMicrosoftAuth`] and
+    /// [`ReqwestBedrockAuth`] on the system clock, [`BedrockKeySource`] over
+    /// the randomness, [`TokioPace`], the reconciler's default timing and a
+    /// Prometheus registry of the server's own. It opens no connection and
+    /// reads no file. Only [`app`] calls it, so `serve`, `user
     /// create-owner` and the `vault` commands stay the only places the real
     /// clock and randomness are built.
     ///
     /// # Errors
-    /// [`BuildError`] when Microsoft's HTTP client can't be built.
+    /// [`BuildError`] when an HTTP client for Microsoft can't be built.
     pub fn system() -> Result<Self, BuildError> {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let random: Arc<dyn SecureRandom> = Arc::new(OsRandom);
         Ok(Self {
             microsoft: Arc::new(ReqwestMicrosoftAuth::new(Arc::clone(&clock))?),
+            bedrock: Arc::new(ReqwestBedrockAuth::new(
+                BedrockClient::Android,
+                Arc::clone(&clock),
+            )?),
+            bedrock_keys: Arc::new(BedrockKeySource::new(Arc::clone(&random))),
             clock,
             limiter_clock: Arc::new(MonotonicClock::start()),
-            random: Arc::new(OsRandom),
+            random,
             pace: Arc::new(TokioPace),
             reconcile: ReconcileTimings::default(),
             metrics: Metrics::prometheus(),

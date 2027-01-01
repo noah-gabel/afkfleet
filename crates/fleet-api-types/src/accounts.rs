@@ -233,6 +233,10 @@ pub enum RefusalReason {
     XboxOther,
     /// The account's refresh token now leads to another Minecraft profile.
     ProfileMismatch,
+    /// The account has no player in Minecraft Bedrock.
+    NoBedrockPlayer,
+    /// The account's player is banned from Minecraft Bedrock.
+    BedrockBanned,
 }
 
 impl OpenEnum for RefusalReason {
@@ -246,6 +250,8 @@ impl OpenEnum for RefusalReason {
         Self::XboxChildAccount,
         Self::XboxOther,
         Self::ProfileMismatch,
+        Self::NoBedrockPlayer,
+        Self::BedrockBanned,
     ];
 
     fn as_str(self) -> &'static str {
@@ -259,6 +265,8 @@ impl OpenEnum for RefusalReason {
             Self::XboxChildAccount => "xbox_child_account",
             Self::XboxOther => "xbox_other",
             Self::ProfileMismatch => "profile_mismatch",
+            Self::NoBedrockPlayer => "no_bedrock_player",
+            Self::BedrockBanned => "bedrock_banned",
         }
     }
 }
@@ -275,6 +283,8 @@ impl From<account::RefusalReason> for RefusalReason {
             account::RefusalReason::XboxChildAccount => Self::XboxChildAccount,
             account::RefusalReason::XboxOther => Self::XboxOther,
             account::RefusalReason::ProfileMismatch => Self::ProfileMismatch,
+            account::RefusalReason::NoBedrockPlayer => Self::NoBedrockPlayer,
+            account::RefusalReason::BedrockBanned => Self::BedrockBanned,
         }
     }
 }
@@ -939,6 +949,28 @@ mod tests {
         assert_eq!(read.level.known(), None);
         assert_eq!(read.level.as_str(), "admin");
         assert_eq!(read.kind.as_str(), "bedrock");
+    }
+
+    /// A server newer than the app refuses accounts for reasons the app has
+    /// no name for: its list must still show every account.
+    #[test]
+    fn an_account_refused_for_a_reason_only_a_newer_server_knows_still_reads() {
+        let read: AccountResponse = serde_json::from_value(json!({
+            "id": "018bcfe5-6800-7101-8101-010101010101",
+            "name": "AfkBot1",
+            "kind": "microsoft",
+            "edition": "bedrock",
+            "status": "refused",
+            "reason": "bedrock_new_rule",
+            "level": "manage",
+            "leavable": false
+        }))
+        .unwrap();
+
+        let reason = read.reason.unwrap();
+        assert_eq!(read.status.known(), Some(AccountStatus::Refused));
+        assert_eq!(reason.known(), None);
+        assert_eq!(reason.as_str(), "bedrock_new_rule");
     }
 
     #[test]

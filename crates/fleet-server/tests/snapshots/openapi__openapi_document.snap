@@ -3035,7 +3035,9 @@ expression: document
           "xbox_adult_verification",
           "xbox_child_account",
           "xbox_other",
-          "profile_mismatch"
+          "profile_mismatch",
+          "no_bedrock_player",
+          "bedrock_banned"
         ],
         "type": "string"
       },
