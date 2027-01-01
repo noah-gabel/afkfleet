@@ -78,11 +78,16 @@ impl Scene for Full {
     fn entities(&self, space: &OpenSpace<'_>) -> Listed<Entity> {
         let crowd = 2..self.crowd;
         let looked_at = crowd.take_while(|_| space.may_look_at_one());
-        let list: Vec<_> = looked_at.map(|id| cow(id, 3.5)).collect();
-        for _ in list.iter().take(self.texts) {
-            space.reads_a_text();
-            self.read.set(self.read.get() + 1);
-        }
+        let list: Vec<_> = looked_at
+            .zip(0..)
+            .map(|(id, place)| {
+                if place < self.texts {
+                    space.reads_a_text();
+                    self.read.set(self.read.get() + 1);
+                }
+                cow(id, 3.5)
+            })
+            .collect();
         let more = u32::try_from(list.len()).unwrap();
         self.looked_at.set(self.looked_at.get() + more);
         Listed { list, left_out: 0 }
@@ -276,6 +281,8 @@ enum Between {
     Lost,
     /// The bot walks on, and the picture with it.
     Walks,
+    /// The bot is put so high that the picture shows other heights.
+    Climbs,
     /// Somebody needs a picture from its beginning, or the bot comes into another world.
     Picture,
     World,
@@ -295,12 +302,16 @@ fn a_chunk_behind_its_names_is_told_as_it_is_then(
         Between::Moves,
         Between::Lost,
         Between::Walks,
+        Between::Climbs,
         Between::Picture,
         Between::World
     )]
     between: Between,
 ) {
     let mut world = World::empty();
+    if matches!(between, Between::Climbs) {
+        world.dimension = Dimension::new(kind("test:high"), 0, 64).unwrap();
+    }
     for at in chunks() {
         world.load(at, rock(0));
     }
@@ -345,6 +356,7 @@ fn a_chunk_behind_its_names_is_told_as_it_is_then(
         }
         Between::Moves => rig.world.walk_to(1.5, 64.0, 8.5),
         Between::Walks => rig.world.walk_to(20.5, 64.0, 0.5),
+        Between::Climbs => rig.world.walk_to(0.5, 700.0, 0.5),
         Between::Picture => {
             rig.encoder.begin_anew();
             rig.pass(5000);
@@ -376,6 +388,7 @@ fn a_chunk_behind_its_names_is_told_as_it_is_then(
                     | Between::World => new,
                     Between::Block | Between::Anew => Block::Air,
                     Between::Wall | Between::Moves => HIDDEN,
+                    Between::Climbs => Block::Missing,
                     Between::Leaves | Between::LeavesRock => panic!("it's gone"),
                 };
                 assert_eq!(rig.sees(lamp), shown);
@@ -385,4 +398,59 @@ fn a_chunk_behind_its_names_is_told_as_it_is_then(
     }
     let is_gone = matches!(between, Between::Leaves | Between::LeavesRock);
     assert_eq!(comes, !is_gone);
+}
+
+/// Whatever a server's world is made of, no single look does more than its units: what one may
+/// cost ([`WORK_A_LOOK`]) each for what's open, for the entities, for the block entities and for
+/// what's told, and the last thing each of them ends in. It counts what was truly read, so it
+/// holds on any machine.
+#[rstest]
+#[case::new_blocks_in_every_chunk([], 0, 0)]
+#[case::signs_in_every_section([2000], 0, 0)]
+#[case::signs_in_every_cell(0..4096, 0, 0)]
+#[case::a_crowd_without_end([2000], 100_000, 0)]
+#[case::a_crowd_with_texts_over_it([2000], 100_000, 100_000)]
+fn no_look_does_more_than_its_units(
+    #[case] cells: impl IntoIterator<Item = u16>,
+    #[case] crowd: i32,
+    #[case] texts: usize,
+    #[values(Dimension::new(kind("test:low"), -4, 24), Dimension::new(kind("test:high"), -64, 128))]
+    dimension: Option<Dimension>,
+) {
+    let mut world = World::empty();
+    world.dimension = dimension.unwrap();
+    for (at, number) in chunks().zip(100..) {
+        world.load(at, state(number));
+        world.set(block(at.x() * 16, 64, at.z() * 16), Block::Air);
+    }
+    let mut scene = Full::new(world, cells, crowd);
+    scene.texts = texts;
+    let mut it = Followed::new(scene);
+
+    let mut most = 0;
+    for tick in 0..400 {
+        if tick % 100 == 50 {
+            // Everything comes anew, of other blocks.
+            for (at, number) in chunks().zip(1_000 + tick..) {
+                it.scene.world.load(at, state(number));
+                it.encoder.mark_chunk(at);
+            }
+            it.encoder.settle();
+        }
+        loop {
+            let draft = it.encoder.next(it.now, &it.scene);
+            let sections = it.scene.world.read.take().len() + it.scene.asked.take().len();
+            let units = A_SECTION * u32::try_from(sections).unwrap()
+                + it.scene.looked_at.take() * 3 / 8
+                + it.scene.read.take() * A_TEXT;
+            most = most.max(units);
+            let Some(draft) = draft else { break };
+            it.encoder.sent(draft.ticket());
+            it.viewer.take(draft.bytes()).unwrap();
+        }
+        it.now += TimeDelta::milliseconds(50);
+    }
+    let may = 4 * WORK_A_LOOK + 24 * A_SECTION;
+    assert!(most <= may, "{most} of {may}");
+    assert!(most > WORK_A_LOOK / 4, "{most}");
 }
