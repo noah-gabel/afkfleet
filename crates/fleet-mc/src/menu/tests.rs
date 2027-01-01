@@ -50,8 +50,10 @@ use fleet_core::script::menu::{
     Rename, Screen, ScreenKind, ShiftBatch, SignAnswer, SignRefusal, SignSide, TradeChoice,
 };
 use fleet_core::script::{Input, Key, MouseButton};
+use fleet_testkit::log_capture;
 use fleet_testkit::stopwatch::ManualStopwatch;
 use rstest::rstest;
+use tracing::Level;
 
 use super::send::perform;
 use super::{MenuPlugin, Menus};
@@ -2516,6 +2518,46 @@ fn a_batch_of_several_groups_goes_out_a_group_a_tick_and_its_barrier_after_the_l
             fate: ClickFate::Ok
         }]
     );
+}
+
+/// The log says how many moves of a batch went out together, each group on
+/// a line of its own. The live cases on the Paper harness read it there
+/// (fleet-integration's `slow_trading::batches`): when the packets reach the
+/// server can't say it, since the machine's own pauses lie in between.
+#[rstest]
+#[case::all_at_once(None, &[36])]
+#[case::ten_a_tick(Some(10), &[10, 10, 10, 6])]
+fn the_log_says_how_many_moves_of_a_batch_went_out_together(
+    #[case] per_tick: Option<i64>,
+    #[case] groups: &[usize],
+) {
+    const SEND: &str = "fleet_mc::menu::send";
+    log_capture::install().unwrap();
+    let said = |line: &str| log_capture::count_at(SEND, Level::DEBUG, line);
+    let mut scene = Scene::new();
+    let screen = full_inventory(&mut scene);
+
+    batch(&mut scene, &screen, 54, per_tick).unwrap();
+    let mut sent = vec![moves(&scene.sent()).0.len()];
+    for _ in 1..groups.len() {
+        scene.wait(TICK);
+        scene.tick();
+        sent.push(moves(&scene.sent()).0.len());
+    }
+    scene.wait(TICK);
+    scene.tick();
+
+    assert_eq!(sent, groups);
+    assert_eq!(said("an action onto the screen"), 1);
+    let first = format!("kind=shift_click_all slot=Some(54) packets={} ", groups[0]);
+    assert_eq!(said(&first), 1, "{first}");
+    assert_eq!(said("a group of a batch's moves"), groups.len() - 1);
+    let mut left = 36 - groups[0];
+    for group in &groups[1..] {
+        left -= group;
+        let later = format!("moves={group} left={left} ");
+        assert_eq!(said(&later), 1, "{later}");
+    }
 }
 
 /// S4: the first group goes out in the job, whenever the next game tick
