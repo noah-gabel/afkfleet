@@ -43,6 +43,9 @@ final class Handlers {
         hear("BEFORE_PLAY_STATE_WHITELIST", ClientboundBedrockPackets.TRANSFER);
         wrap(down, ClientboundBedrockPackets.NETWORK_SETTINGS, old -> Current::login);
         wrap(down, ClientboundBedrockPackets.SERVER_TO_CLIENT_HANDSHAKE, old -> Handshake::answer);
+        wrap(down, ClientboundBedrockPackets.ADD_ENTITY, Carts::added);
+        wrap(down, ClientboundBedrockPackets.MOVE_ENTITY_ABSOLUTE, Carts::moved);
+        wrap(down, ClientboundBedrockPackets.MOVE_ENTITY_DELTA, Carts::nudged);
         Unread.drop(down);
         protocol.registerClientbound(ClientboundBedrockPackets.ITEM_STACK_RESPONSE, null, Clicks::answered, true);
 
