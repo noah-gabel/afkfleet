@@ -146,3 +146,31 @@ export function movesOf(
     ...more,
   };
 }
+
+/**
+ * The same world somewhere else: everything in it stands so many blocks farther on. Its chunks and
+ * sections are where it is now, so blocks that aren't a multiple of 16 cut it anew.
+ */
+export function shifted(
+  world: Omit<MadeUpWorld, "without">,
+  [dx, dy, dz]: readonly [number, number, number],
+): MadeUpWorld {
+  const { center, bot } = world;
+  return {
+    ...world,
+    lowest: world.lowest + (dy >> 4),
+    center: { x: center.x + (dx >> 4), z: center.z + (dz >> 4) },
+    state: (x, y, z) => world.state(x - dx, y - dy, z - dz),
+    bot: { ...bot, x: bot.x + dx, y: bot.y + dy, z: bot.z + dz },
+    entities: world.entities.map((one) => {
+      const { spot } = one;
+      // A spot is told in 64ths of a block.
+      const [x, y, z] = [spot.x + dx * 64, spot.y + dy * 64, spot.z + dz * 64];
+      return { ...one, spot: { ...spot, x, y, z } };
+    }),
+    blockEntities: world.blockEntities.map((one) => ({
+      ...one,
+      at: { x: one.at.x + dx, y: one.at.y + dy, z: one.at.z + dz },
+    })),
+  };
+}

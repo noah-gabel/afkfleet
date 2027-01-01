@@ -92,13 +92,13 @@ describe("LiveView", () => {
     expect(localStorage.getItem(BIG_KEY)).toBeNull();
   });
 
-  it("says in words where the bot stands and who is near, a server's text as text", async () => {
+  it("says in words where the bot looks and who is near, a server's text as text", async () => {
     const holder = held();
     render(holder.element());
     await screen.findByRole("region");
     act(() => holder.tell("<b>Bessie</b>"));
     await waitFor(() => expect(holder.states.at(-1)?.picture).toEqual({ kind: "current" }), DRAWN);
-    await screen.findByText(/AfkBot1 stands at 0, 64, 1 in overworld/, {}, DRAWN);
+    await screen.findByText("AfkBot1 looks south.", {}, DRAWN);
     const name = await screen.findByText("<b>Bessie</b>", {}, DRAWN);
     expect(name.tagName).toBe("BDI");
     const line = name.closest("p");
@@ -114,7 +114,7 @@ describe("LiveView", () => {
     expect(screen.queryByText(/sees nobody/)).toBeNull();
     act(() => holder.tell("", [], false));
     await waitFor(() => expect(holder.states.at(-1)?.picture.kind).toBe("building"), DRAWN);
-    await screen.findByText(/AfkBot1 stands at/, {}, DRAWN);
+    await screen.findByText("AfkBot1 looks south.", {}, DRAWN);
     expect(screen.queryByText(/sees nobody/)).toBeNull();
     act(() => holder.tell("", []));
     await screen.findByText("AfkBot1 sees nobody within 32 blocks.", {}, DRAWN);

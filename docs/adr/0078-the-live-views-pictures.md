@@ -22,11 +22,12 @@ The app gets a bot's surroundings as messages in ADR-0076's form and has to draw
 - **V10. The map's rule is drawn here,** whatever was sent: in each place the highest block under open sky, and under a roof or underground the space that air joins to the bot, inside that roof's outline (`map/space.ts`, 131,072 places at most). A block that doesn't fill its sides, such as a slab or a door, lets the space through where it's open; glass and leaves end it. Whoever is under another roof or in a cave isn't on it. Where the world goes on above what's sent, no sky is known, and only the bot's space is shown.
 - **V11. Nobody's machine sends for nobody.** A minute after its window went out of sight the view draws and takes nothing and says `paused`; it goes on by itself. Its holder says whether the window is minimised; without that word the page's own visibility counts, which Chromium also ends for a window that another one covers whole. The focus never counts. After an hour without a touch it asks, and ends 30 s later. Its holder gives the stream back on that word, and the picture is behind until another one comes.
 - **V12. A PC that draws slowly is found out once:** more than half of 24 pictures kept the page for over 50 ms. Then it's ten pictures a second and one chunk to every side, until the view is closed.
+- **V13. No text says where the bot is,** neither seen nor only heard, and not what its holder is told: no coordinate, no chunk and no world's name, which can be a server's own. That's shown to Manage alone and after a press (D4, criterion 10), and the view can judge neither. Its words say which way the bot looks, and how far and on which side of it someone stands.
 
 ## Consequences
 - Measured on the development PC in headless Edge, with a made-up world of S3's largest size (25 chunks, 1,225 KB inflated, 56,000 faces): first blocks after 0.04 s, the whole picture after 0.16 to 0.23 s, and 0.67 s at most without a graphics card. A frame's script takes 0.2 to 0.3 ms (median) and 1.5 ms at most in 99 of 100. The map takes 2 ms under the sky and 17 ms in a hall without an end, both in the worker. Open, it takes about 13 MB of memory; after ten openings 0.9 MB more than after the first.
 - The app's start grows by nothing in JavaScript and by 1.5 KB of styles.
-- **A three.js bump** is tried with `apps/desktop/e2e/specs/live-view.spec.ts`, which reads the drawn pixels.
+- **A three.js bump** is tried with `apps/desktop/e2e/specs/live-view.spec.ts`, which reads the drawn pixels, and brings its licence's text along into `THIRD-PARTY-NOTICES.md`: a test holds the two equal.
 - The specs draw in software, so a fault of one graphics driver shows only by hand.
 
 ## Alternatives considered

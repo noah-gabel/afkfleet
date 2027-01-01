@@ -20,14 +20,23 @@ import { terrain } from "../../../../packages/ui/src/features/live-view/testing/
 import {
   type MadeUpWorld,
   movesOf,
+  shifted,
   tellWorld,
 } from "../../../../packages/ui/src/features/live-view/testing/world";
 import { Telling } from "../../../../packages/ui/src/features/live-view/testing/writer";
 import type { ViewInfo } from "../../../../packages/ui/src/features/live-view/view";
 import { LIVE_VIEW_HOOK } from "./marker";
 
-const WORLDS = ["farm", "hills", "terrain", "golden"] as const;
+/** `far` is the farm again, where a bot's base might be. */
+const WORLDS = ["farm", "far", "hills", "terrain", "golden"] as const;
 type WorldName = (typeof WORLDS)[number];
+
+const madeUp = (world: WorldName): MadeUpWorld =>
+  world === "terrain" || world === "hills"
+    ? terrain(world === "terrain")
+    : world === "far"
+      ? shifted(farm(MARKS), [48_221, 645, -70_422])
+      : farm(MARKS);
 
 /** What a spec does with the page. */
 export interface LiveViewHook {
@@ -104,8 +113,7 @@ class Agent implements LiveViewHook {
   prepare(world: WorldName, without: readonly (readonly [number, number])[] = []): number {
     this.picture += 1;
     this.telling = new Telling(this.picture);
-    this.world =
-      world === "terrain" || world === "hills" ? terrain(world === "terrain") : farm(MARKS);
+    this.world = madeUp(world);
     const messages =
       world === "golden"
         ? STORY.map(([, bytes]) => bytes)

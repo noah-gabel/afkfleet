@@ -1,6 +1,6 @@
-// The live view's own few words (Plan.md P18.9). How its states read in a bot's room is the
-// holder's: it gets them typed (`state.ts`). A name here may be a Minecraft server's text, cleaned
-// when it was read and shown as plain text.
+// The live view's own few words (Plan.md P18.9). None says where the bot is (ADR-0078, V13). How
+// its states read in a bot's room is the holder's: it gets them typed (`state.ts`). A name here may
+// be a Minecraft server's text, cleaned when it was read and shown as plain text.
 import type { Scene, SceneEntity } from "./core/protocol";
 import { turned } from "./glide";
 import { firstOf } from "./names";
@@ -145,10 +145,12 @@ function pitchOf(pitch: number): string {
   return pitch < -30 ? " and up" : pitch > 30 ? " and down" : "";
 }
 
-/** Where the bot stands and how it looks, for who can't see it. */
-export function standsAt({ bot, world }: Scene, called: string): string {
-  const [x, y, z] = [bot.x, bot.y, bot.z].map(Math.floor);
-  return `${called} stands at ${x}, ${y}, ${z} in ${inWords(world).toLowerCase()} and looks ${wayOf(bot.yaw)}${pitchOf(bot.pitch)}.`;
+/**
+ * Which way the bot looks, for who can't see the pictures. Where it stands is said nowhere, neither
+ * its coordinates nor its world: that's for Manage alone, and after a press (D4, criterion 10).
+ */
+export function looksTo({ bot }: Scene, called: string): string {
+  return `${called} looks ${wayOf(bot.yaw)}${pitchOf(bot.pitch)}.`;
 }
 
 /** How many of who is near are named, and how far that is, in blocks. */

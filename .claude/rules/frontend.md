@@ -50,6 +50,7 @@ Moved from `CLAUDE.md` word for word; it points here.
 - **Whatever it makes has an end in `close()`:** a buffer, a texture, a listener, a frame that was asked for. A frame is asked for only when something changed.
 - **While its state's `rest` is `paused` or `ended`, it draws and takes nothing.** Whoever holds it gives the stream back then (`isWatched`), and asks for a picture when `needsPicture` says so. Only a minimised or hidden window pauses it, never the focus and never another window over it (D7-3): whoever holds it passes `minimised` from the window itself.
 - **Nothing that arrives moves what's in the view:** the lines under the pictures keep their height, and a notice lies over the picture without taking a press.
+- **No text of it says where the bot is** (D4, criterion 10): no coordinate, chunk or world's name in a line, a label, a canvas or the state. A new text goes into `texts.ts` and into the table of `texts.test.ts`, which says each of them for a bot in two places and expects the same.
 - **A kind's shape and its sign on the map are `shapes.ts`'s to say,** and a colour of the world is a token that `palette.ts` reads.
 - **Its page for development and the specs** is `apps/desktop/e2e/app/liveView.tsx` (`/?page=live-view`), with worlds made up in `testing/`: never one of Mojang's pictures, in a test or a screenshot.
 

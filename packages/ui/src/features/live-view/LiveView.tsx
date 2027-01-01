@@ -35,13 +35,13 @@ import {
   KEEP_WATCHING,
   LIVE_VIEW,
   lookBack,
+  looksTo,
   MAP_HELP,
   MAP_LABEL,
   MAP_SHORT,
   nobodyNear,
   noticeOf,
   STILL_WATCHING,
-  standsAt,
   swapTo,
   WATCH_AGAIN,
   whoIsNear,
@@ -349,7 +349,7 @@ export function LiveView({
   return (
     <section
       aria-label={LIVE_VIEW}
-      aria-describedby={`${id}-stands ${id}-near`}
+      aria-describedby={`${id}-looks ${id}-near`}
       data-slot="live-view"
       onKeyDown={onKeyDown}
       className={cn("flex aspect-2/1 w-full flex-col gap-2", className)}
@@ -395,8 +395,8 @@ export function LiveView({
       <p id={`${id}-help`} className="sr-only">
         {big === "eyes" ? eyesHelp(bot) : MAP_HELP}
       </p>
-      <p id={`${id}-stands`} className="sr-only">
-        {scene && standsAt(scene, bot)}
+      <p id={`${id}-looks`} className="sr-only">
+        {scene && looksTo(scene, bot)}
       </p>
     </section>
   );

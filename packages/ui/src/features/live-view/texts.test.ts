@@ -4,14 +4,15 @@ import type { Scene, SceneEntity } from "./core/protocol";
 import type { Rest } from "./rest";
 import { shapeOf } from "./shapes";
 import { AT_FIRST, isLive, isWatched, type LiveViewState, needsPicture } from "./state";
+import * as texts from "./texts";
 import {
   calledOf,
   eyesNotice,
   howDrawn,
+  looksTo,
   nobodyNear,
   noticeOf,
   shortened,
-  standsAt,
   swapTo,
   wayOf,
   whoIsNear,
@@ -54,10 +55,8 @@ describe("the view's words", () => {
     expect(wayOf(yaw)).toBe(way);
   });
 
-  it("say where the bot stands and where it looks", () => {
-    expect(standsAt(scene([], 90), "AfkBot1")).toBe(
-      "AfkBot1 stands at 0, 64, -1 in the nether and looks west and down.",
-    );
+  it("say which way the bot looks", () => {
+    expect(looksTo(scene([], 90), "AfkBot1")).toBe("AfkBot1 looks west and down.");
   });
 
   describe("about who is near", () => {
@@ -155,6 +154,79 @@ describe("the view's words", () => {
       "Map: make it large",
       "Eyes: make what AfkBot1 sees large",
     ]);
+  });
+});
+
+describe("where the bot is", () => {
+  const BOT = "AfkBot1";
+  /** The view in every state its words tell apart. */
+  const everyState = (["eyes", "covered", "lost", "unavailable"] as const).flatMap((eyes) =>
+    (
+      ["waiting", "building", "current", "behind", "renewing", "silent", "stopped"] as const
+    ).flatMap((kind) =>
+      [true, false].map((slow) =>
+        state({
+          picture: { kind },
+          eyes: eyes === "eyes" ? "shown" : eyes,
+          slow,
+          leftOut: { entities: 9, blockEntities: 9, sections: 9 },
+        }),
+      ),
+    ),
+  );
+  /**
+   * Everything the view can say while a bot stands in a scene. A text that's new has to come in
+   * here, or this doesn't compile.
+   */
+  const SAID: Readonly<Record<keyof typeof texts, (scene: Scene) => unknown>> = {
+    LIVE_VIEW: () => texts.LIVE_VIEW,
+    eyesLabel: () => texts.eyesLabel(BOT),
+    MAP_LABEL: () => texts.MAP_LABEL,
+    EYES_SHORT: () => texts.EYES_SHORT,
+    MAP_SHORT: () => texts.MAP_SHORT,
+    eyesHelp: () => texts.eyesHelp(BOT),
+    MAP_HELP: () => texts.MAP_HELP,
+    lookBack: () => texts.lookBack(BOT),
+    goBack: () => texts.goBack(BOT),
+    CLOSER: () => texts.CLOSER,
+    FARTHER: () => texts.FARTHER,
+    swapTo: () => [texts.swapTo("eyes", BOT), texts.swapTo("map", BOT)],
+    NORTH_MARK: () => texts.NORTH_MARK,
+    SIGNS: () => texts.SIGNS,
+    mapShows: () => texts.mapShows(BOT),
+    STILL_WATCHING: () => texts.STILL_WATCHING,
+    KEEP_WATCHING: () => texts.KEEP_WATCHING,
+    ENDED: () => texts.ENDED,
+    WATCH_AGAIN: () => texts.WATCH_AGAIN,
+    noticeOf: () => everyState.map((one) => texts.noticeOf(one)),
+    eyesNotice: () => everyState.map((one) => texts.eyesNotice(one, BOT)),
+    howDrawn: () => everyState.map((one) => texts.howDrawn(one, BOT)),
+    calledOf: ({ entities }) => entities.map((one) => texts.calledOf(one)),
+    shortened: ({ entities }) => entities.map((one) => texts.shortened(texts.calledOf(one))),
+    wayOf: ({ bot }) => texts.wayOf(bot.yaw),
+    looksTo: (scene) => texts.looksTo(scene, BOT),
+    whoIsNear: (scene) => texts.whoIsNear(scene),
+    nobodyNear: () => texts.nobodyNear(BOT),
+  };
+  const ONES = [COW, { ...COW, id: 3, name: "Bessie", x: -9 }, { ...COW, id: 4, y: 90, z: 0 }];
+
+  it.each(Object.keys(SAID) as (keyof typeof texts)[])("is nothing that %s says", (name) => {
+    const here = scene(ONES);
+    const moved = <T extends { x: number; y: number; z: number }>(one: T): T => ({
+      ...one,
+      x: one.x + 48_221,
+      y: one.y + 645,
+      z: one.z - 70_422,
+    });
+    const away: Scene = {
+      ...here,
+      world: "example:deep_vault",
+      area: { center: { x: 3013, z: -4402 }, radius: 2, lowest: 40, sections: 16 },
+      bot: moved(here.bot),
+      entities: here.entities.map(moved),
+    };
+    expect(SAID[name](here)).toBeDefined();
+    expect(SAID[name](away)).toEqual(SAID[name](here));
   });
 });
 

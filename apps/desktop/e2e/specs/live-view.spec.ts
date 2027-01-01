@@ -28,7 +28,7 @@ const mapOf = (page: Page) => page.locator('[data-slot="live-view-map"]');
 /** Opens the page, with `world` told as soon as the view listens. */
 async function opened(
   page: Page,
-  world?: "farm" | "hills" | "terrain",
+  world?: "farm" | "far" | "hills" | "terrain",
   more: string = "",
 ): Promise<void> {
   await page.goto(`/?page=live-view${world === undefined ? "" : `&world=${world}`}${more}`);
@@ -268,6 +268,43 @@ test("the person looks around by dragging and by keys, and back, and the bot doe
   await back.click();
   await still(page);
   expect(await colours(page, eyes, GRID)).toEqual(before);
+});
+
+test("a bot far away sees the same, and nothing in the page says where it is", async ({ page }) => {
+  // Every text that's painted on a canvas of the page.
+  await page.addInitScript(() => {
+    const painted: string[] = [];
+    Object.defineProperty(window, "painted", { value: painted });
+    const real = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...more) {
+      painted.push(text);
+      Reflect.apply(real, this, [text, ...more]);
+    };
+  });
+  /** What's painted and all the view's words, those that are only heard too. */
+  const said = async () => {
+    const painted = await page.evaluate(() => Reflect.get(window, "painted") as string[]);
+    const view = page.getByRole("region", { name: "Live view" });
+    return [...painted, (await view.textContent()) ?? "", await view.ariaSnapshot()].join("\n");
+  };
+  const seen: (readonly Colour[])[] = [];
+  for (const world of ["farm", "far"] as const) {
+    await opened(page, world);
+    seen.push(await colours(page, eyesOf(page), GRID));
+    await page.getByRole("button", { name: "Map: make it large" }).click();
+    await still(page);
+    seen.push(await colours(page, mapOf(page), GRID));
+    const words = await said();
+    expect(words).toContain("AfkBot1 looks south.");
+    expect(words).toContain("AfkBot2");
+    // Who's near the bot, by how far that is, and nothing else with a number.
+    const numbers = new Set(words.replace(/AfkBot\d/g, "").match(/\d+/g));
+    expect([...numbers].sort()).toEqual(["14", "19", "21", "7"]);
+    await page.keyboard.press("m");
+  }
+  const [eyes, map, farEyes, farMap] = seen;
+  expect(farEyes).toEqual(eyes);
+  expect(farMap).toEqual(map);
 });
 
 test("nothing is drawn while nothing moves, and a step is glided", async ({ page }) => {

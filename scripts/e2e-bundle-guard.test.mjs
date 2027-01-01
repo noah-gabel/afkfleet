@@ -118,12 +118,13 @@ describe("check's fonts (ADR-0020, S111)", () => {
   });
 });
 
-describe("the fonts' notices (ADR-0020, S110)", () => {
+describe("the fonts' notices and three.js's (ADR-0020, S110; ADR-0078)", () => {
   const notices = readFileSync(join(ROOT, "THIRD-PARTY-NOTICES.md"), "utf8");
 
   for (const licence of [
     "packages/ui/node_modules/@fontsource-variable/geist/LICENSE",
     "packages/ui/node_modules/@fontsource/ibm-plex-mono/LICENSE",
+    "packages/ui/node_modules/three/LICENSE",
   ]) {
     it(`hold ${licence} verbatim`, () => {
       assert.ok(notices.includes(readFileSync(join(ROOT, licence), "utf8").trim()));
