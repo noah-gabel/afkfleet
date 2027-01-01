@@ -51,9 +51,13 @@ impl Bot {
 
     /// On a server that never names a distance (`rcon s7 distance 4 4`, before the bot joins), in the menu
     /// that keeps its items: a batch's first stack isn't confirmed. What the bot and the server have then, a
-    /// while later, and once the bot has closed the menu: with room for the stack, and with none.
-    pub async fn silent(&self) {
-        for full in [false, true] {
+    /// while later, and once the bot has closed the menu: with room for the stack, and with none. With
+    /// `leave` the bot goes with the menu open, and `back` says what it has when it comes again.
+    pub async fn silent(&self, how: &str) {
+        if how == "back" {
+            return self.both("back again").await;
+        }
+        for full in if how == "leave" { vec![false] } else { vec![false, true] } {
             let what = if full { "no room" } else { "room" };
             self.fresh(&[]).await;
             if full {
@@ -82,6 +86,9 @@ impl Bot {
             let closed = self.since(mark).iter().filter(|(_, event)| matches!(event, SessionEvent::MenuClosed(_))).count();
             self.say(&format!("{what}: the menu closed {closed} times"));
             self.show_log("harness-click").await;
+            if how == "leave" {
+                return;
+            }
             if full {
                 self.give(0, "dirt 64").await; // where the stack came from
                 tokio::time::sleep(Duration::from_millis(500)).await;

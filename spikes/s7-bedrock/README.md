@@ -151,7 +151,7 @@ The variants:
   - **`drops`, `cart`, `press`** (`src/farm.rs`): items on the ground, a minecart, and the sell button.
     `drops.txt`, `cart.txt` and `press.txt` have the server's word and the bot's for each case. Over the
     translator the bot thinks it sits 0.35 blocks higher in a cart than it does, so those lines say FAIL.
-  - **`silent`** (`src/farm.rs`): a server that never answers the plugin's question behind a click.
+  - **`silent`**, `silent:leave`, `silent:back` (`src/farm.rs`): a server that never answers the plugin's question behind a click.
     `docker exec afkfleet-s7-paper-1 rcon "s7 distance 4 4"` makes this one so, before the bot joins: it
     then sends everyone its own distance, whatever a client asks for. A batch in the menu that keeps its
     items isn't confirmed there; the step says what the bot and the server have then, 20 s later and

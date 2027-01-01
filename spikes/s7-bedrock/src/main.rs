@@ -1669,7 +1669,7 @@ async fn main() {
             "link" => bot.link(&connector).await,
             "stay" => bot.stay(number).await,
             "drops" => bot.drops().await,
-            "silent" => bot.silent().await,
+            "silent" => bot.silent(number).await,
             "cart" => bot.cart(&connector, &address).await,
             "press" => bot.press(number).await,
             "second" => bot.second(number.parse().unwrap_or(5)).await,
