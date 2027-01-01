@@ -13,9 +13,9 @@ For whoever builds the interface: this table says what is decided, where it's wr
 | D9, server presets | Decided | D9-1 to D9-14 | [D9-presets.md](D9-presets.md) | "D9 · Presets" |
 | D6, the first run | Decided | D6-1 to D6-31 | [D6-setup.md](D6-setup.md) | "D6 · First run" |
 | D4, the bot's page | Decided | D4-1 to D4-13 | [D4-bot-page.md](D4-bot-page.md) | "D4 · The bot's page", option C |
-| D5, the chat | Decided. What the design track settled itself is listed under D5 and can still be objected to | D5-1 to D5-17 | [D5-chat.md](D5-chat.md) | "D5 · Chat" |
-| D7, the live view and playing as a bot | Built in three pictures and two ways of playing, tried by nobody but the design track. Not decided | None yet | [D7-view-and-takeover.md](D7-view-and-takeover.md) | "D7 · Live view and playing" |
-| D8, Bedrock accounts | D8-1 to D8-6 are decided; the option (A or C) isn't | D8-1 to D8-6 | [D8-bedrock.md](D8-bedrock.md) | "D8 · Bedrock accounts", a small world of its own |
+| D5, the chat | Decided | D5-1 to D5-18 | [D5-chat.md](D5-chat.md) | "D5 · Chat" |
+| D7, the live view and playing as a bot | Decided. What the design track settled itself is listed under D7 and can still be objected to | D7-1, D7-2 and the list under them | [D7-view-and-takeover.md](D7-view-and-takeover.md) | "D7 · Live view and playing" |
+| D8, Bedrock accounts | Decided. Its look isn't approved yet: the user looks at it inside the app's own screens (D8-7, T-11) | D8-1 to D8-9 | [D8-bedrock.md](D8-bedrock.md) | "D8 · Bedrock accounts" |
 
 What the build track has to deliver for all of it is in [needs.md](needs.md).
 
@@ -31,8 +31,12 @@ An entry stays where it was written. These are the ones that no longer stand as 
 | The design track's reading of D3-12, "a payout's receiver and amount are Manage's in every view" | D5-11: in the chat everyone who sees the bot reads them |
 | D9-7's "a line the server's chat formats class as the server's own" (a reading) | D5-7: no kind of line acts; the build track's guard for a payout's reply is a declared whole line in the payout's own window |
 | D6-23's limit, changed in the person's row | D5-16: changed in a sheet for the person |
-| D4-2, the live view's room | Left to D7, which isn't decided |
+| D4-2, the live view's room | D7-1: two pictures, the bot's eyes large and a map small; nothing of the game's own screen lies over them |
+| D6-27's reading "Restart is the same as Stop" while somebody plays | D7's list: Restart then needs Manage, since it ends the game and lets the bot go on, which is "Take it back" |
 | D6's texts that name "Minecraft: Java Edition" for playing as a bot | Unchanged for a Java bot; a Bedrock bot offers no playing in its first version (T-9) |
+| T-10's "A stays a press away inside them" (D7's pictures) | D7-1: both pictures are in the room at once |
+| D8's option A, a page of limits before linking | D8-7: option C alone; A is taken out of the prototype |
+| D8's "tried with a Bedrock bot on …" as a fact of the preset, and each job's windows declared in the preset | D8-9: a preset says only whether Bedrock players can join; when it was tried is the fleet's own data; what a job needs is read from its script, or "not known" |
 
 ## For the whole track
 
@@ -82,6 +86,7 @@ The user pointed the design track at [ADR-0067](../adr/0067-bedrock-accounts-thr
 - **The edition is chosen at linking,** and an account carries it.
 - **What a Bedrock bot does and doesn't** is the ADR's table ("What the first version is"): chest menus on a server built on Paper; no anvils, signs, forms or any window that isn't a chest; no true shift-click, right-click on one item or dragging; no servers on the translator's own list of servers that ban; no worlds through Xbox friends or Realms. Whether dropping items and minecarts work isn't known yet.
 - **The design track's readings, not asked:** T-7's "both editions must be shown" stays true of every screen a Bedrock bot has; for the view and for playing it now means showing that they're missing. An unknown kick stops a Bedrock bot and asks, and "already logged in" pauses it (the ADR's part F): D8 takes both as fixed.
+
 ### T-10. Lighter from now on (2026-12-31)
 Said while D7's mending round ran, with D5's third round and D8 still to build. The words are the user's: "Lighter from now on. This replaces the old rules on coders and reviewers."
 - **"Build the prototypes yourself, without reviewers. I'm the review."** No coder and no reviewer is started for a prototype any more. The coder that was building D7's mending round finishes what it had begun, with short last checks.
@@ -90,6 +95,12 @@ Said while D7's mending round ran, with D5's third round and D8 still to build. 
 - **"Ask me all open questions at once, each with your recommendation."** This replaces "one question at a time". T-3 stays: the user plays first.
 - **The order:** "Finish D7, mend D5 in one go, then D8. After that, bring docs/design/decisions.md up to date, so that somebody who never saw our chats can build the interface from it."
 - **The design track's readings, not asked:** T-2 (the tuning panel, copying a name, fake data that moves) and T-5 (two files, nothing of Mojang's in the friends') stay, since the user didn't name them. The acceptance criteria and a friend's task are still written for each topic. Where the earlier rounds' check scripts exist they're kept in the repository but no longer run before every hand-over.
+
+### T-11. A new topic is shown inside the real redesign (2027-01-01)
+Said with D8's decision. D8's two options had been built as a small world of their own, with screens that weren't the app's.
+- **Chosen, in the user's words:** "I couldn't judge its look, because it isn't the redesign." and "From now on, always show a new topic inside the real redesign."
+- **What it binds:** a topic's prototype is built into the screens that are decided: D1's rail and list, D2's look and motion, D4's page with its band and rooms, D6's "Add a bot". A topic's own screens are only what the topic adds. D8's option C is rebuilt that way first (D8-7).
+- **Said again the same day:** "Lighter from now on: no reviewers, a short check before I play, at most two options per topic." (T-10).
 
 ## D1: structure and navigation
 
@@ -873,7 +884,7 @@ Said with T-10, among the user's decisions for D5. It replaces D5-5's first sent
 - **Said again the same day, as already recorded:** a colour and a chip for every kind, both changeable (D5-1, D5-2); a default look for the fleet and everyone's own (D5-3); the chips filter, "Payments" included (D5-4); "mentions get a quiet mark" (D5-6); "looks never change what scripts react to" (D5-7); "what's put away folds up and shows a count" (D5-8); "the balance is always visible", and "a payment line links to the Job room" (D5-9).
 
 ### D5: settled by the design track's own recommendation (2026-12-31)
-"For D5's other questions, take your own recommendation and list them for me, so I can object." The list is given to the user with the mended build; an objection changes the line here.
+"For D5's other questions, take your own recommendation and list them for me, so I can object." The list was given to the user with the mended build. They tried it and objected to none of it (D5-18), so these stand as decided.
 - **A row of many chips at 800×600:** one row. The chips that don't fit are under "More", which says how many kinds it holds and shows a dot when one of them has new lines. The order is the preset's and never changes by itself (D2-8). Not chosen: a row that scrolls sideways, which a mouse wheel doesn't do on Windows; two rows, which cost the chat a line.
 - **The band in the chat's room** is one row with the balance and the stars; "Health, hotbar and job" shows it whole. This is how D5-9's "more lines" and "the balance stays visible" fit at 800×600: ten lines, where three were.
 - **"Exactly like the server's own message"** means that the whole line fits a form the server's preset declares. A line that's only told by how it begins is outlined, a server's message too.
@@ -886,6 +897,64 @@ Said with T-10, among the user's decisions for D5. It replaces D5-5's first sent
 - **A line that fits no kind** has no chip and is only under "All".
 - **Twelve colours and sixteen icons** to choose from; a chip's name has at most 16 characters.
 - **Decided, and not built in the prototype:** Servers → "How a player's line looks" for admins (D5-7); the share sheet's sentence (D5-11, D5-12); a private preset's kinds for somebody with View (D5-15).
+
+### D5-18. The chat is done as built (2027-01-01)
+Said after the user had tried the mended build, with the list above in hand.
+- **Chosen, in the user's words:** "D5: perfect the way it is. Done."
+- **What it binds:** the mended build is D5's design, and the list above is decided as written. What's decided and not built in the prototype (its last line) is built with the app.
+
+## D7: the live view, and playing as a bot
+
+### D7-1. Option C, with the bot's eyes large and the map small (2027-01-01)
+Asked after the user had tried the mended build's pictures and both ways of playing.
+- **Chosen, in the user's words:** "option C, with one change: the bot's eyes are the big picture and the map is the small one, by default. A click on the small one swaps them, and the app remembers my choice. If a PC can't draw the eyes view, the map is big."
+- **Not chosen:** A, the bot's eyes alone; B, from outside, which the design track and the architecture review recommended; C as it was built, with the map large.
+- **What it binds:** the room always has two pictures: what the bot sees, and a map from straight above. The large one is moved by hand (looking around; moving and zooming the map). The small one is one button that makes it the large one. Which one is large is the person's choice and is kept. A PC that can't draw in 3D has the map large.
+- **It closes D4-2:** nothing of the game's own screen (hearts, hotbar, chat) lies over either picture. The band above the rooms has them.
+- **The design track's readings, not asked:** the choice is kept on this PC and counts for every bot, as the column's fold does (D1-9), since it's the PC that draws well or doesn't. On a PC that can't draw in 3D the map has the whole room, one line says why, and the kept choice isn't touched. A PC that draws slowly keeps the eyes large and shows less of them, as built.
+
+### D7-2. The map shows only what's open to the sky or to the bot (2027-01-01)
+- **Chosen, in the user's words:** "The map shows only what's open to the sky or to the bot, never ores or caves inside rock, because servers send fake blocks there."
+- **What it binds:** in each place the map draws the highest block that has open sky over it. Where the bot stands under a roof or underground, it also draws the space the bot stands in, inside the roof's outline. It draws nothing else that the server sent: no block closed in by rock, and no cave the bot isn't in.
+- **Reason (the user's):** servers that guard against x-ray send made-up blocks where no player can see. A map that drew them would show ores that aren't there, and where they are there it would be an x-ray tool.
+- **The design track's readings, not asked:** "open to the bot" is the space that air joins to where the bot stands, within the view's reach. The picture through the bot's eyes needs no rule of its own: it never leaves the bot's head, so it shows what a player standing there would see. The rule is about blocks; which players and mobs are shown is in the list below.
+
+### D7: settled by the design track's own recommendation (2027-01-01)
+"For D7's other questions, take your own recommendation and list them, so I can object." The recommendations were given to the user with the mended build on 2026-12-31; this is the list, brought in line with D7-1. An objection changes the line here.
+
+**The view**
+- **Who's near stands in words under the pictures,** for Manage alone: "Fieldmouse, 6 blocks behind it", or "BerryBot sees nobody within 32 blocks."
+- **Players the game hides by invisibility are left out** of both pictures and of the words, and no setting shows them. The app shouldn't see more than the game does.
+- **When there are too many names:** players first, then the nearest others, twelve at most, each cut at 32 characters. A name from the server never looks like the app's own words.
+- **The machine already sends as many views as it can:** "BerryBot's machine can't send another live view right now. Try again in a moment." No waiting line.
+- **The app's window in the background:** the view pauses after a minute.
+- **A view nobody touches** asks "Are you still watching?" after 10 minutes, and ends 30 seconds later.
+- **At 800×600 the room opens as it is.** "Fill the window" is one press.
+- **While somebody plays as the bot, nobody watches its live view,** its owner included. The page says who plays and since when.
+
+**Playing**
+- **Playing is a state of the bot's page,** not a screen of its own. Things go wrong afterwards, and only the page shows where the bot stands.
+- **"Give it back" stands in the page's head,** where "Play as this bot" was.
+- **After a hand-back away from its spot the job waits,** and the page offers "Play again" and "Use where it stands now". The bot doesn't walk back by itself (D3-10).
+- **"Use where it stands now"** is one press, with "Undo" for 2 minutes. Undo gives the job its old spot back, and the page says again that the bot is away from it. It isn't offered after a death or in another world.
+- **A bot left away from its spot** counts among the bots that need somebody until it's brought back. Nothing reminds later.
+- **A payout that falls due during a game waits for the game's end.** It's then paid if the bot is in its world, also away from its spot, and waits while the bot is in another world.
+- **The person's own game ends by itself:** they come back to a notice on the page.
+- **After somebody else played as a person's bot,** one line says what changed in its balance and its items.
+- **The sentence about the game's notice on chat messages** stands there every time, as the game's own notice does.
+- **The notice about a game keeps one height** while a game is on its way, is played and is ended by somebody else (D2-8). At 800×600 it covers most of the pictures then, which are off anyway.
+- **"Play as this bot" on a bot that waits for a free place** is offered, and says why it can't be played now.
+- **No Minecraft: Java Edition on this PC:** the button stays and says what's missing.
+- **"Choose an instance"** stays on the card about the person's Minecraft version. It's the launchers' own word.
+
+**Who may do what while somebody plays**
+- **Stop needs Control** and says whose game it ends (D6-27). **"Take it back" needs Manage** (D6-4).
+- **Restart needs Manage then.** It ends the game and lets the bot go on, which is "Take it back" by another name. This replaces D6-27's reading that Restart is the same as Stop.
+- **Others with Manage keep "Show where it stands".**
+- **Below Manage, the chat of a time somebody played** is one line: "sam played from 14:02 to 14:20". What a person types and reads in their own game isn't the bot's chat.
+- **Somebody whose right to play was just taken away** still reads how the bot is doing if they still see it, and nothing about where it stands.
+
+**Not in the first version:** all of this topic on a Bedrock bot (T-9). Its room and the button's place say so in one sentence each.
 
 ## D8: Bedrock accounts
 
@@ -902,3 +971,29 @@ Said after the build track's answers to five questions ([ADR-0067](../adr/0067-b
 - **In the user's words:** "one Microsoft account can be linked once as Java and once as Bedrock. The edition is chosen when linking. The head is drawn by us. Playing and watching need \"Manage\"."
 - **What is new:** the right for playing as a Bedrock bot and for its live view is Manage, as for a Java bot (D6-3, D4-10). T-9 stands: the first version offers neither on a Bedrock bot, and says so.
 - **The rest** is D8-1, D8-2 and D8-3.
+
+### D8-7. Option C, "What works here", built into the app's own screens (2027-01-01)
+Asked after the user had tried A and C in the prototype's small world.
+- **Chosen, in the user's words:** "D8: option C, and your recommendation on questions 2 to 9. Delete A. I couldn't judge its look, because it isn't the redesign. Build C into the real redesign, with Java and Bedrock bots side by side. I'll look at it once there."
+- **Not chosen:** A, one page of limits before linking.
+- **What it binds:** there's no page of limits. A server a Bedrock bot can't join and a job it can't do are dimmed where they're chosen, each with why. "What works here" lists what's known for this account, this server and this job, before the bot is added and behind the word "Bedrock" on its page.
+- **What isn't approved yet:** how it looks. The prototype's C is rebuilt inside the decided screens, with Java and Bedrock bots in one fleet (T-11), and the user looks at it there.
+
+### D8-8. The eight smaller answers (2027-01-01)
+The user took the design track's recommendation on each ("your recommendation on questions 2 to 9").
+- **A job a Bedrock bot can't do** is dimmed where it's chosen, with why and with what does the same ("“Auction, with a price” does the same with a command.").
+- **A running job that meets a window it can't open** stops after its wait and says so: "It waited for a window that a Bedrock bot can't open. The job is stopped."
+- **A server nobody tried with a Bedrock bot** can be chosen, and says "not tried" (D8-9 says whose trying counts).
+- **"A Bedrock account is only for servers that allow bots."** stands where the account is linked, and behind the word "Bedrock" on the bot's page.
+- **Slower selling** is said once, in "What works here": a stack at a time, a full inventory in a few seconds.
+- **For admins, a machine that can't run Bedrock bots:** its page says whether it can, what that costs in memory, and where the guide for setting it up is.
+- **The early version, for admins alone:** a Member's "Add a bot" has no Bedrock card at all.
+- **The second bot of one Microsoft account on the same server** warns in the words as built: "MossyFox is online on HugoSMP. There the two may be the same player. Starting MossyFox7 can put MossyFox off, and it then stays stopped." with "Start it anyway" and "Leave it".
+- **Settled without asking, the design track's:** the limit of 10 accounts is one limit for both editions, since each bot counts (D8-1). A job that drops items or rides a minecart waits for the build track's measuring.
+
+### D8-9. Where "What works here" gets its knowledge (2027-01-01)
+Said because option C needs two things the build track doesn't have, which the user was told before choosing. "For what C needs, write into needs.md for later:"
+- **"What a job needs (anvil, sign, a window with buttons) is found in the script itself where possible, otherwise \"not known\"."**
+- **"A preset in the repository says only whether Bedrock players can join. When it was last tried stays in the own fleet's data."**
+- **What it binds:** for a Bedrock bot a job is in one of three states: it works, it doesn't (with the window it needs), or "not known". Nobody writes that down by hand: it's read from the job's script. Only "doesn't" dims a job. "Not known" can be chosen, and says that nobody can tell before it runs. A shipped preset carries one fact about Bedrock, whether Bedrock players can join its server. "Tried with a Bedrock bot on …" is this fleet's own record of its own bots, and a server is "not tried" until one of them has joined it.
+- **The design track's readings, not asked:** "whether Bedrock players can join" comes with the address they join at, where that differs from the Java one. The line about trying names the fleet ("A Bedrock bot of this fleet last joined on 2026-12-29."), so nobody takes it for a promise of the preset's.
