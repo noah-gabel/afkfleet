@@ -664,6 +664,14 @@ impl<S: SessionStore, T: Transport> Core<S, T> {
         expect_json(answer, 201)
     }
 
+    pub(crate) async fn start_bedrock_link(
+        self: &Arc<Self>,
+    ) -> Result<LinkStartedResponse, ClientError> {
+        let url = self.server.api(&["accounts", "link", "bedrock"]);
+        let answer = self.authed(Method::POST, url, None).await?;
+        expect_json(answer, 201)
+    }
+
     pub(crate) async fn link_status(
         self: &Arc<Self>,
         flow: LinkFlowId,
@@ -2914,17 +2922,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_link_and_a_link_again_post_without_a_body_and_read_the_201() {
+    async fn every_start_of_a_link_posts_without_a_body_and_reads_the_201() {
         let core = signed_in().await;
         let link = "POST /api/v1/accounts/link";
+        let bedrock = "POST /api/v1/accounts/link/bedrock";
         let again = format!("POST /api/v1/accounts/{ACCOUNT}/relink");
         core.transport.on(link, Ok(dto(201, &started())));
+        core.transport.on(bedrock, Ok(dto(201, &started())));
         core.transport.on(&again, Ok(dto(201, &started())));
 
         let new = core.start_link().await.unwrap();
+        let of_bedrock = core.start_bedrock_link().await.unwrap();
         let relinked = core.relink_account(id(ACCOUNT)).await.unwrap();
 
-        for answer in [new, relinked] {
+        for answer in [new, of_bedrock, relinked] {
             assert_eq!(answer.flow_id, id(FLOW));
             assert_eq!(answer.user_code.expose(), "B7X4-KDLQ");
             assert_eq!(
@@ -2935,7 +2946,7 @@ mod tests {
         }
         assert_eq!(
             core.transport.seen(),
-            [sent(link, None), sent(&again, None)]
+            [sent(link, None), sent(bedrock, None), sent(&again, None)]
         );
     }
 
