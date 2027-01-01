@@ -50,7 +50,7 @@ use tempfile::TempDir;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use totp_rs::Totp;
 
 /// The Owner's username.
@@ -59,8 +59,19 @@ pub(crate) const OWNER: &str = "owner";
 pub(crate) const PASSWORD: &str = "correct horse battery staple";
 /// Where every test server's clock starts: the middle of a TOTP step.
 const T0: i64 = 1_800_000_015_000;
-/// How long a test waits for the server to stop.
-const STOP_WAIT: Duration = Duration::from_secs(10);
+/// The test server's own bounds at its stop. These tests check the client, not
+/// the server's speed, and what a stop waits for is the database's close, whose
+/// last connection writes the WAL back to a disk that may be busy: with 2 s for
+/// it, clean stops were taken for failed ones, in CI and here. The desktop
+/// app's bridge tests give it as long.
+const SHUTDOWN: ShutdownTimeouts = ShutdownTimeouts {
+    drain: Duration::from_secs(1),
+    close: Duration::from_secs(15),
+};
+/// How long `Server::stop` waits: more than the shutdown's whole budget.
+const STOP_WAIT: Duration = Duration::from_secs(30);
+/// A close that took longer than those 2 s and the drain's second.
+const SLOW_CLOSE: Duration = Duration::from_secs(4);
 
 /// The real server, in-process, with its Owner (who has no 2FA yet).
 pub(crate) struct Server {
@@ -139,11 +150,7 @@ impl Server {
         let (stop, signals) = ChannelSignals::new();
         let mut running = JoinSet::new();
         running.spawn(async move {
-            let timeouts = ShutdownTimeouts {
-                drain: Duration::from_secs(1),
-                close: Duration::from_secs(2),
-            };
-            serve(listener, None, None, app, &database, signals, timeouts).await
+            serve(listener, None, None, app, &database, signals, SHUTDOWN).await
         });
         Self {
             url,
@@ -160,7 +167,7 @@ impl Server {
         self.stop.send(Signal::Terminate).await.unwrap();
         let exit = timeout(STOP_WAIT, self.running.join_next())
             .await
-            .expect("the server didn't stop within 10 s")
+            .expect("the server didn't stop within 30 s")
             .unwrap()
             .unwrap();
         assert_eq!(exit, Exit::Stopped);
@@ -478,4 +485,20 @@ impl ShutdownSignals for ChannelSignals {
             None => core::future::pending().await,
         }
     }
+}
+
+/// A busy disk makes the database's close slow (its last connection writes the
+/// WAL back), which isn't a server that fails to stop. The one write
+/// connection, held for a while, slows that very step.
+#[tokio::test]
+async fn a_server_whose_database_closes_slowly_still_stops_cleanly() {
+    let server = Server::start().await;
+    let writing = server.db.write_pool().acquire().await.unwrap();
+    let mut holding = JoinSet::new();
+    holding.spawn(async move {
+        sleep(SLOW_CLOSE).await;
+        drop(writing);
+    });
+
+    server.stop().await;
 }
