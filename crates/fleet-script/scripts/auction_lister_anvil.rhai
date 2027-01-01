@@ -8,7 +8,13 @@
 //   fate alone: the plugin answers its buttons "rejected" or "unclear"
 //   though they did their work;
 // - an unexpected screen closes the menu and logs why, and a watchdog ends
-//   a listing that takes longer than a minute.
+//   a listing that takes longer than a minute;
+// - nothing is listed twice: the script remembers its last confirm until it
+//   has looked whether the potion left the inventory. When it didn't, nobody
+//   knows whether it was listed, and that slot is left out until the bot is
+//   started again;
+// - a click without an answer ("unanswered") ends the listing, and after
+//   three listings in a row that ended so it lists nothing more until then.
 //
 // The flow: /ah, Create (the last row's third slot), the potion, Confirm
 // Item, the price in the anvil "Preis eingeben", then Confirm Listing. The
@@ -16,6 +22,15 @@
 // the price below. It lists 10 to 30 seconds after it joins, then every 10
 // minutes.
 fn on_join(first) {
+    if first {
+        state.final = false;
+        state.left_out = [];
+        state.silent = 0;
+        state.round = "";
+    } else if state.round == "asked" {
+        // The disconnect ended it, not the server's silence.
+        state.round = "";
+    }
     state.listing = false;
     // Soon after every join: a bot that's kicked more often than every 10
     // minutes still lists.
@@ -28,8 +43,20 @@ fn on_timer(name) {
         start();
     } else if name == "watchdog" {
         stop("it took longer than a minute");
+    } else if name == "listed" {
+        if menu.open {
+            // The plugin left its confirm open.
+            if state.final {
+                menu.close();
+            }
+        } else {
+            look();
+        }
     } else if name == "price_taken" {
-        if state.listing && menu.open && menu.title == "Preis eingeben" {
+        if menu.pending {
+            // Nobody knows yet: the click's answer is still to come.
+            timer.after(3000, "price_taken");
+        } else if state.listing && menu.open && menu.title == "Preis eingeben" {
             stop("the price was refused");
         }
     } else if name == "step" {
@@ -38,14 +65,20 @@ fn on_timer(name) {
 }
 
 fn start() {
-    if state.listing || menu.open || !carries_potion() {
+    if menu.open {
+        return;
+    }
+    // A confirm that nobody has looked after yet, as before a disconnect.
+    look();
+    if state.listing || potion_slot() == () || !may_go_on() {
         return;
     }
     state.listing = true;
     state.price = ();
     state.done = ();
     state.named = ();
-    state.final = false;
+    state.slot = ();
+    state.potions = potions();
     timer.after(60000, "watchdog");
     chat.send("auction");
 }
@@ -60,23 +93,80 @@ fn stop(why) {
 }
 
 fn on_menu_open() {
+    if state.round == "asked" {
+        state.round = "opened";
+    }
     if state.listing {
         later();
+    } else {
+        // It comes too late for the listing it was for.
+        menu.close();
     }
 }
 
 fn on_click(result) {
+    if result.reason == "unanswered" {
+        no_answer();
+        return;
+    }
+    if state.round != "silent" {
+        state.round = "answered";
+    }
     if state.listing {
         later();
     }
 }
 
 fn on_menu_close() {
-    if state.listing && state.final {
-        log.info(`Listed a potion for ${state.price}.`);
-        state.listing = false;
-        timer.cancel("watchdog");
+    if state.final {
+        // The potion may still be on its way.
+        timer.after(3000, "listed");
     }
+}
+
+// What came of the last confirm, by the potions in the inventory.
+fn look() {
+    if !state.final {
+        return;
+    }
+    state.final = false;
+    state.listing = false;
+    timer.cancel("watchdog");
+    if potions() < state.potions {
+        log.info(`Listed a potion for ${state.price}.`);
+        return;
+    }
+    let slot = state.slot;
+    state.left_out.push(slot);
+    log.info(`The potion in slot ${slot} is still there: it may have been listed or not. That slot is left out until the bot is started again.`);
+}
+
+// Whether a new listing may begin. One whose clicks were all answered ends
+// the count of those without an answer.
+fn may_go_on() {
+    if state.round == "answered" {
+        state.silent = 0;
+    } else if state.round == "asked" && state.silent > 0 {
+        // After a click without an answer not even a menu came.
+        no_word();
+    }
+    state.round = "asked";
+    state.silent < 3
+}
+
+// A listing without an answer: three in a row are the last.
+fn no_word() {
+    state.silent += 1;
+    if state.silent == 3 {
+        log.info("Three listings in a row got no answer: it lists nothing more until the bot is started again.");
+    }
+}
+
+// Nobody knows whether the click counted: nothing more is clicked here.
+fn no_answer() {
+    state.round = "silent";
+    stop("a click got no answer");
+    no_word();
 }
 
 fn later() {
@@ -91,7 +181,10 @@ fn step() {
         return;
     }
     let title = menu.title;
-    if title == "Auction House" {
+    if state.final {
+        // It was confirmed already, and once is all.
+        menu.close();
+    } else if title == "Auction House" {
         create();
     } else if title == "Create Listing" {
         select_potion();
@@ -107,13 +200,15 @@ fn step() {
 }
 
 // Clicks `slot` as this screen's step; one the hook was refused is tried
-// again at the next step.
+// again at the next step. Whether the click is on its way.
 fn press(slot) {
-    if menu.click(slot).ok {
+    let pressed = menu.click(slot).ok;
+    if pressed {
         state.done = menu.screen;
     } else {
         later();
     }
+    pressed
 }
 
 // Whether `slot` holds `id` named `name`.
@@ -138,12 +233,16 @@ fn create() {
 }
 
 fn select_potion() {
+    // The bot's 36 slots are 9 to 44 in its inventory.
+    let number = 9;
     for n in menu.player {
         let slot = menu.slot(n);
-        if turtle_master(slot) {
+        if turtle_master(slot) && !state.left_out.contains(number) {
+            state.slot = number;
             press(slot);
             return;
         }
+        number += 1;
     }
     stop("no Turtle Master potion in the inventory");
 }
@@ -186,8 +285,11 @@ fn confirm_listing() {
         stop("Confirm Listing shows another price");
         return;
     }
-    state.final = true;
-    press(button);
+    if press(button) {
+        state.final = true;
+        // A look even if the plugin says nothing more.
+        timer.after(10000, "listed");
+    }
 }
 
 // The middle of the three cheapest Turtle Master potions others list.
@@ -211,13 +313,26 @@ fn middle_price() {
     prices[1].floor()
 }
 
-fn carries_potion() {
+// The first slot with a Turtle Master potion that isn't left out.
+fn potion_slot() {
     for n in inventory.slots {
-        if turtle_master(inventory.slot(n)) {
-            return true;
+        if turtle_master(inventory.slot(n)) && !state.left_out.contains(n) {
+            return n;
         }
     }
-    false
+    ()
+}
+
+// How many Turtle Master potions the bot carries.
+fn potions() {
+    let potions = 0;
+    for n in inventory.slots {
+        let slot = inventory.slot(n);
+        if turtle_master(slot) {
+            potions += slot.count;
+        }
+    }
+    potions
 }
 
 fn turtle_master(slot) {

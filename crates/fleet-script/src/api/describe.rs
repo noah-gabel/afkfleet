@@ -795,7 +795,7 @@ pub const fn reason_meaning(reason: Refusal) -> &'static str {
         }
         Refusal::ClickPending => "An earlier action's fate hasn't come yet.",
         Refusal::Unanswered => {
-            "No answer came within 5 s: the server may or may not have done it. The screen takes no click until it's opened again."
+            "Not confirmed: the server didn't say whether it counted. It may have. Look at the inventory, the menu and the balance before you click again. The screen takes no click until it's opened again."
         }
         Refusal::ScreenUnsure => {
             "The bot couldn't read something the server sent about the screen, so what it shows may be gone. A new screen helps."

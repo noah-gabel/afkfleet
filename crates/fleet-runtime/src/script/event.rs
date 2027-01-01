@@ -313,11 +313,16 @@ impl ScriptLog {
                         Refusal::Replaced => format!(
                             "{what} wasn't answered: its screen closed or another opened first"
                         ),
+                        // The reference's words (a test holds the two in step).
                         Refusal::Unanswered => format!(
-                            "{what} got no answer from the server, which may or may not have done it"
+                            "{what} isn't confirmed: the server didn't say whether it counted. It may have. Look at the inventory, the menu and the balance before you click again"
                         ),
                         _ => format!("{what} came back"),
                     }
+                } else if *reason == Refusal::Unanswered {
+                    format!(
+                        "{what} wasn't sent: an earlier click on this screen isn't confirmed, and it takes none until it's opened again"
+                    )
                 } else {
                     format!("{what} wasn't sent: {}", meaning(*reason))
                 };
@@ -657,7 +662,7 @@ mod tests {
     )]
     #[case::unanswered(
         Refusal::Unanswered,
-        "a click on slot 13 got no answer from the server, which may or may not have done it (unanswered)"
+        "a click on slot 13 isn't confirmed: the server didn't say whether it counted. It may have. Look at the inventory, the menu and the balance before you click again (unanswered)"
     )]
     fn a_clicks_fate_is_a_click_line_in_words_with_its_name(
         #[case] fate: Refusal,
@@ -666,6 +671,40 @@ mod tests {
         let line = menu_line(Asked::Click, Some(13), fate, true);
 
         assert_eq!((line.kind, line.text.as_str()), (LogKind::Click, text));
+    }
+
+    /// The reference and the log say the same of a click that isn't
+    /// confirmed, and the longest such line is whole (the maintainer's
+    /// condition, 2027-01-01).
+    #[test]
+    fn what_isnt_confirmed_reads_as_in_the_reference_and_is_never_cut() {
+        let lines = [
+            (Asked::Click, Some(88), true),
+            (Asked::Click, None, false),
+            (Asked::Screen, None, false),
+        ]
+        .map(|(asked, slot, batch)| {
+            ScriptLog::Menu {
+                asked,
+                slot,
+                batch,
+                reason: Refusal::Unanswered,
+                sent: true,
+            }
+            .report()
+        });
+        let said = fleet_script::reason_meaning(Refusal::Unanswered)
+            .strip_prefix("Not confirmed: ")
+            .and_then(|said| {
+                said.strip_suffix(". The screen takes no click until it's opened again.")
+            })
+            .unwrap();
+
+        for line in lines {
+            let text = line.text.as_str();
+            assert!(text.contains(" isn't confirmed: "), "{text}");
+            assert!(text.ends_with(&format!("{said} (unanswered)")), "{text}");
+        }
     }
 
     #[test]
@@ -678,6 +717,10 @@ mod tests {
             (
                 menu_line(Asked::Click, Some(0), Refusal::ScreenUnsure, false),
                 "a click on slot 0 wasn't sent: the bot couldn't read something the server sent about the screen, so what it shows may be gone. A new screen helps (screen_unsure)",
+            ),
+            (
+                menu_line(Asked::Click, Some(0), Refusal::Unanswered, false),
+                "a click on slot 0 wasn't sent: an earlier click on this screen isn't confirmed, and it takes none until it's opened again (unanswered)",
             ),
             (
                 menu_line(Asked::Click, None, Refusal::NoMenu, false),

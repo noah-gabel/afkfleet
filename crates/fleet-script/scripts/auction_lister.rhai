@@ -6,10 +6,25 @@
 // expired listings. Where the server lists at once and asks nothing, it goes
 // on once the potion has left the hotbar.
 //
+// Nothing is listed twice: the script remembers the confirm itself, not only
+// its screen, until it has looked whether the potion left the hotbar. When it
+// didn't, nobody knows whether it was listed, so that hotbar slot is left out
+// until the bot is started again. After three rounds in a row without an
+// answer ("unanswered") the script lists nothing more until then.
+//
 // The declared price's range starts at 100: that's the floor a bait listing
 // can't push the price below. A price under it is refused (bad_value), and
 // nothing is sent.
 fn on_join(first) {
+    if first {
+        state.confirmed = false;
+        state.left_out = [];
+        state.silent = 0;
+        state.round = "";
+    } else if state.round == "asked" {
+        // The disconnect ended it, not the server's silence.
+        state.round = "";
+    }
     state.task = "";
     state.done = ();
     state.on = "";
@@ -22,14 +37,26 @@ fn on_timer(name) {
     if name == "list" {
         timer.after(600000, "list");
         // With no screen open, a listing that didn't finish 10 minutes ago
-        // is over.
-        if !menu.open && potion_key() != () {
+        // is over, but for a confirm nobody has looked after yet.
+        if menu.open {
+            return;
+        }
+        if state.confirmed {
+            look();
+        } else if potion_key() != () && may_go_on() {
             state.task = "prices";
             chat.send("auction");
         }
     } else if name == "listed" {
-        // No screen asked, and the potion is gone: the server listed it.
-        if !menu.open && state.task == "listing" && potions_at(state.key) < state.potions {
+        if menu.open {
+            // The plugin left its confirm open.
+            if state.confirmed {
+                menu.close();
+            }
+        } else if state.confirmed {
+            look();
+        } else if state.task == "listing" && potions_at(state.key) < state.potions {
+            // No screen asked, and the potion is gone: the server listed it.
             collect();
         }
     } else if name == "step" {
@@ -38,11 +65,21 @@ fn on_timer(name) {
 }
 
 fn on_menu_open() {
+    if state.round == "asked" {
+        state.round = "opened";
+    }
     state.on = menu.title;
     later();
 }
 
 fn on_click(result) {
+    if result.reason == "unanswered" {
+        no_answer();
+        return;
+    }
+    if state.round != "silent" {
+        state.round = "answered";
+    }
     later();
 }
 
@@ -51,12 +88,57 @@ fn on_menu_update() {
 }
 
 fn on_menu_close() {
-    // Only the confirm's own close moves on: the auction house, which it
-    // closes itself before it lists, closes too.
-    if state.task == "listing" && state.on == "Confirm Listing" {
-        collect();
+    // Only a confirm moves on: the auction house, which it closes itself
+    // before it lists, closes too.
+    if state.confirmed {
+        timer.after(3000, "listed");
     } else if state.task == "expired" && state.on == "Expired Listings" {
         state.task = "";
+    }
+}
+
+// What came of the confirm, by the potion in the hotbar.
+fn look() {
+    state.confirmed = false;
+    if potions_at(state.key) < state.potions {
+        collect();
+        return;
+    }
+    let key = state.key;
+    state.left_out.push(key);
+    state.task = "";
+    log.info(`The potion in hotbar slot ${key} is still there: it may have been listed or not. That slot is left out until the bot is started again.`);
+}
+
+// Whether a new round may begin. One whose clicks were all answered ends the
+// count of those without an answer.
+fn may_go_on() {
+    if state.round == "answered" {
+        state.silent = 0;
+    } else if state.round == "asked" && state.silent > 0 {
+        // After a click without an answer not even a menu came.
+        no_word();
+    }
+    state.round = "asked";
+    state.silent < 3
+}
+
+// A round without an answer: three in a row are the last.
+fn no_word() {
+    state.silent += 1;
+    if state.silent == 3 {
+        log.info("Three rounds in a row got no answer: it lists nothing more until the bot is started again.");
+    }
+}
+
+// Nobody knows whether the click counted: nothing more is clicked here.
+fn no_answer() {
+    if menu.open {
+        menu.close();
+    }
+    if state.round != "silent" {
+        state.round = "silent";
+        no_word();
     }
 }
 
@@ -77,14 +159,20 @@ fn step() {
     let title = menu.title;
     if title == "Auction House" && state.task == "prices" {
         list();
-    } else if title == "Confirm Listing" && state.task == "listing" {
+    } else if title == "Confirm Listing" && state.task == "listing" && !state.confirmed {
         let button = menu.slot(11);
         if button.id == "minecraft:lime_stained_glass_pane" && button.name == "Confirm"
             && turtle_master(menu.slot(13))
         {
-            // Once a screen: the plugin lists and closes it.
-            state.done = menu.screen;
-            menu.click(button);
+            // Once: the plugin lists and closes it.
+            if menu.click(button).ok {
+                state.done = menu.screen;
+                state.confirmed = true;
+                // A look even if the plugin says nothing more.
+                timer.after(10000, "listed");
+            } else {
+                later();
+            }
         } else {
             menu.close();
         }
@@ -152,10 +240,11 @@ fn middle_price() {
     prices[1].floor()
 }
 
-// The number key of a hotbar slot that holds a Turtle Master potion.
+// The number key of a hotbar slot that holds a Turtle Master potion and
+// isn't left out.
 fn potion_key() {
     for key in 1..10 {
-        if turtle_master(inventory.hotbar(key)) {
+        if turtle_master(inventory.hotbar(key)) && !state.left_out.contains(key) {
             return key;
         }
     }
