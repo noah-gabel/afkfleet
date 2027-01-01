@@ -1,5 +1,5 @@
 // Whether a Bedrock bot can do it, read from what it does (D8-9): a script that writes on a sign or opens an
-// anvil can't be done, a chest menu can, and one that presses whatever is in front of the bot can't be told.
+// anvil can't be done. Whatever else is "not known" until a Bedrock bot of this fleet has done it (D8-10).
 import type { JobFit } from "../shared/world/bedrock";
 import type { Made } from "./types";
 
@@ -25,12 +25,18 @@ export function fitOfMade(made: Made, hasRun = false): JobFit {
     /\bmouse\.(?:left|right)\./.test(text) ||
     (made.does === "steps" && steps.some(({ does }) => ["use", "hold", "attack"].includes(does)));
   if (/\bmenu\./.test(text)) {
-    return { is: "works", how: "It opens a chest menu and presses what's in it." };
+    return {
+      is: "unknown",
+      why: "It opens a chest menu, which a Bedrock bot can do. But nobody has tried it with one yet.",
+    };
   }
   return presses
     ? {
         is: "unknown",
         why: "It presses whatever is in front of the bot. Nobody can tell before it runs whether that opens a window a Bedrock bot can't.",
       }
-    : { is: "works", how: "It opens nothing." };
+    : {
+        is: "unknown",
+        why: "It opens no window. But nobody has tried it with a Bedrock bot yet.",
+      };
 }

@@ -34,17 +34,16 @@ const button = (name) => (page) =>
     .filter({ visible: true })
     .last()
     .click({ timeout: 6_000 });
-const _type = (text) => (page) => page.keyboard.type(text);
 const close = (page) => page.keyboard.press("Escape");
 const wait = (ms) => (page) => page.waitForTimeout(ms);
 /** Something of the bar's "Make it happen". */
-const _make = (label) => async (page) => {
-  await page.locator('[data-slot="make-it-happen"] > button').click();
+const make = (label) => async (page) => {
+  await page.locator('[data-slot="make-it-happen"] > button').click({ timeout: 6_000 });
   await page
     .locator('[data-slot="make-it-happen"]')
     .getByRole("button", { name: label })
     .first()
-    .click();
+    .click({ timeout: 6_000 });
 };
 
 /** Each person's walk: what it takes to the next screen, and what that one is called. */
@@ -69,10 +68,12 @@ const WALKS = {
     who: "user",
     steps: [
       ["accounts", press("nav-accounts")],
-      ["share", press("share-account")],
-      ["servers", close, press("nav-servers")],
-      ["preset-shipped", press("open-preset")],
-      ["preset-own", press("nav-servers"), press("open-preset", 1)],
+      ["account", press("open-account", 1)],
+      ["share", close, press("open-account"), press("share-account")],
+      ["servers", close, close, press("nav-servers")],
+      ["server", press("open-server-row")],
+      ["preset-shipped", close, press("open-shipped-row")],
+      ["preset-own", press("nav-servers"), press("open-own-row")],
       ["preset-new", press("nav-servers"), press("new-preset")],
       ["profile", press("user-menu"), button("Profile")],
       ["connection", press("user-menu"), button("Connection")],
@@ -86,15 +87,52 @@ const WALKS = {
       ["owner-home", wait(500)],
       ["people", press("nav-admin")],
       ["person", press("open-person", 2)],
+      ["shared", close, press("open-shared")],
+      ["invites-earlier", close, press("open-earlier")],
       ["machines", close, press("admin-machines")],
-      ["machine-on", press("open-machine")],
+      ["machine-add", press("add-machine-button")],
+      ["machine-on", close, press("open-machine")],
       ["machine-off", press("back"), press("open-machine", 1)],
       ["audit", press("nav-admin"), press("admin-audit")],
-      ["workshop", press("nav-workshop")],
-      ["script", press("script-row")],
-      ["owner-servers", press("nav-servers")],
-      ["player-lines", press("players-lines")],
+      ["audit-entry", press("open-entry", 3)],
+      ["owner-servers", close, press("nav-servers")],
+      ["owner-server", press("open-server-row", 3)],
+      ["kicks", press("open-kicks")],
+      ["player-lines", close, close, press("open-server-row"), press("players-lines")],
       ["form", press("add-form")],
+    ],
+  },
+  // D10: making a job. The one that's shared, with the parts a friend sees, then the script and trying it.
+  maker: {
+    who: "admin",
+    steps: [
+      ["workshop", press("nav-workshop")],
+      ["job-new", press("new-job")],
+      ["job-friends", close, press("script-row")],
+      ["job-part", press("part-row")],
+      ["job-does", close, button("What it does")],
+      ["job-try", button("Try it")],
+      ["job-empty", press("nav-workshop"), press("new-job"), button("With a script")],
+    ],
+  },
+  makerOnPage: {
+    who: "admin",
+    more: { make: "page" },
+    steps: [
+      ["page-friends", press("nav-workshop"), press("script-row")],
+      ["page-part", press("page-part", 1)],
+    ],
+  },
+  // What goes wrong, and what the app says then.
+  trouble: {
+    who: "user",
+    steps: [
+      ["hitch", bot("AfkBot1"), make("Its server lets in only")],
+      ["change-server", press("change-server-button")],
+      ["lost", close, make("The connection to the fleet drops")],
+      ["update", make("All of that is over"), make("There's a newer afkfleet"), wait(300)],
+      ["wrong-codes", press("all-bots"), make("Somebody has your password")],
+      ["certificate", make("The server shows another certificate"), button("Look at it")],
     ],
   },
   newcomer: { who: "new", steps: [["door", wait(500)]] },
@@ -116,7 +154,7 @@ async function walk(browser, id) {
       failed.push(`${id}: ${said.text()}`);
     }
   });
-  await load(page, file, { who, w, t: theme, ...more });
+  await load(page, file, { who, w, t: theme, tools: "open", ...more });
   const made = [];
   for (const [name, ...does] of steps) {
     try {

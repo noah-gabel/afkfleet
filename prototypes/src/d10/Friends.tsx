@@ -178,7 +178,7 @@ export function Friends({ onNewTask, ...form }: FormOf & { onNewTask: () => void
           </div>
         </Panel>
       </div>
-      <div className="sticky top-0 min-w-0">
+      <div className="sticky top-0 hidden min-w-0 @min-[44rem]/maker:block">
         <Preview key={made.id} made={made} bot={bot} />
       </div>
       {adding ? (

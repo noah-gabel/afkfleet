@@ -110,7 +110,7 @@ export function ChangeServer({ bot, onClose }: { bot: Bot; onClose: () => void }
             <ChoiceCard
               key={one.name}
               title={one.name}
-              about={one.line}
+              {...(one.line === one.name ? {} : { about: one.line })}
               chosen={address === "" && picked?.name === one.name}
               onChoose={() => {
                 setTyped("");

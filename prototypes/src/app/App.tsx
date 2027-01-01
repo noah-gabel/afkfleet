@@ -20,11 +20,13 @@ import { type Large, LargeContext } from "../d7/large";
 import { AskContext, CardPlay, Game, HeadPlay } from "../d7/Playing";
 import { AddBot, BEDROCK, Keeps, Notices } from "../d8/Parts";
 import { PRESETS } from "../d9/parts";
+import { isMade, ranOnBedrock } from "../d10/shelf";
 import { usePc } from "../frame/pc";
 import { type Activity, ActivityContext } from "../shared/activity";
 import { HeadsContext } from "../shared/icons";
 import { Locked } from "../shared/locked";
 import { PicturesContext } from "../shared/pictures/Pixels";
+import { jobOfBot } from "../shared/world/bedrock";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { Broken, SilentStart } from "../today/Before";
@@ -144,6 +146,17 @@ export function App() {
       act({ type: "setup", step: { do: "other-pc" } });
     }
   }, [has, act]);
+  // A job somebody made is known to work on Bedrock once a Bedrock bot of this fleet does it (D8-10).
+  const onBedrock = world.bots
+    .filter(({ edition, state }) => edition === "bedrock" && state === "online")
+    .map(jobOfBot)
+    .filter(isMade)
+    .join(" ");
+  useEffect(() => {
+    for (const id of onBedrock.split(" ")) {
+      ranOnBedrock(id);
+    }
+  }, [onBedrock]);
   // The bot's eyes are the large picture until the person says otherwise.
   const [large, setLarge] = useState<Large>("eyes");
   const kept = useMemo(() => ({ large, setLarge }), [large]);

@@ -3,6 +3,7 @@
 import {
   CopyIcon,
   EllipsisIcon,
+  EyeIcon,
   type LucideIcon,
   RotateCcwIcon,
   Trash2Icon,
@@ -26,6 +27,7 @@ import { Friends } from "./Friends";
 import { useMaking } from "./making";
 import { OnPage } from "./OnPage";
 import { wantsOf } from "./parts";
+import { Preview } from "./preview";
 import { SaveSheet } from "./SaveSheet";
 import {
   begin,
@@ -62,6 +64,7 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
   const line = Number(/^line-(\d+)$/.exec(first ?? "")?.[1] ?? 0);
   const [room, setRoom] = useState<Room>(line > 0 ? "does" : first === "try" ? "try" : "friends");
   const [asks, setAsks] = useState<"save" | "remove" | "drop" | null>(null);
+  const [sees, setSees] = useState(false);
   const editor = useRef<EditorHandle>(null);
   const [goTo, setGoTo] = useState<{ line: number; column: number } | null>(
     line > 0 ? { line, column: 1 } : null,
@@ -196,7 +199,7 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
           </div>
         </div>
       )}
-      <span className="self-start">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented
           label="What you're at"
           values={[
@@ -210,7 +213,28 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
           value={room}
           onChange={setRoom}
         />
-      </span>
+        {/* In a small window the preview has no room beside the form, so it's a press away. */}
+        {room === "friends" && option === "list" ? (
+          <Button
+            data-name="see-it"
+            variant="outline"
+            className="@min-[44rem]/maker:hidden"
+            onClick={() => setSees(true)}
+          >
+            <EyeIcon aria-hidden />
+            See it
+          </Button>
+        ) : null}
+      </div>
+      {sees ? (
+        <Sheet
+          name="preview-sheet"
+          title={made.name === "" ? "No name yet" : made.name}
+          onClose={() => setSees(false)}
+        >
+          <Preview key={made.id} made={made} bot={form.bot} />
+        </Sheet>
+      ) : null}
       {room === "friends" ? (
         option === "list" ? (
           <Friends {...form} onNewTask={onNewTask} />

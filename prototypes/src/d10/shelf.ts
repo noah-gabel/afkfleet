@@ -4,7 +4,14 @@
 import { useSyncExternalStore } from "react";
 import type { JobDeclaration, TaskDeclaration } from "../d3/a/declared";
 import type { JobSetup } from "../d3/own";
-import type { Bot, MadeJobId, MadeTaskId, ShippedJobId, World } from "../shared/world/types";
+import type {
+  Bot,
+  Edition,
+  MadeJobId,
+  MadeTaskId,
+  ShippedJobId,
+  World,
+} from "../shared/world/types";
 import { asScript } from "./asScript";
 import { emptyJob, emptyTask, FIRST, fromOurs } from "./ours";
 import { type Played, play } from "./rhai/play";
@@ -16,6 +23,7 @@ export interface Trial {
   /** As it was when the try began. */
   made: Made;
   bot: string;
+  edition: Edition;
   values: Values;
   /** On the world's clock. */
   startedAt: number;
@@ -243,7 +251,14 @@ export function endTrial(clock: number): void {
   edit(trial.id, (one) => ({
     ...one,
     tried: { bot: trial.bot, isGood: !isBroken, of: JSON.stringify(trial.made) },
+    ranOn: isBroken ? one.ranOn : { ...one.ranOn, [trial.edition]: true },
   }));
+}
+/** A Bedrock bot of this fleet does it: from then on it's known to work there (D8-10). */
+export function ranOnBedrock(id: string): void {
+  if (shelvedOf(id)?.ranOn.bedrock === false) {
+    edit(id, (one) => ({ ...one, ranOn: { ...one.ranOn, bedrock: true } }));
+  }
 }
 export const forgetTrial = (): void => put({ ...shelf, trial: null });
 export const pressTrial = (key: string, clock: number): void => {

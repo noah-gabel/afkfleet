@@ -4,9 +4,10 @@
 //   node scripts/no-mojang.mjs <file.html>      (exits with 1 if it finds something)
 //
 // It doesn't trust the build's switch. What may be in the page as data is a closed list: the prototype's
-// own three font files, byte for byte. Any other `data:` address fails, any text that decodes to a
-// picture fails, and if the textures lie in target/mojang/, any piece of one of them fails too, in
-// base64 (at each of its three shifts), in hex, or as plain bytes.
+// own three font files, and the two line drawings the script editor's library (CodeMirror) brings, each
+// letter for letter. Any other `data:` address fails, any text that decodes to a picture fails, and if the
+// textures lie in target/mojang/, any piece of one of them fails too, in base64 (at each of its three
+// shifts), in hex, or as plain bytes.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
@@ -17,6 +18,12 @@ const FONTS = [
   "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2",
   "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2",
   "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2",
+];
+const SVG = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" ';
+/** CodeMirror's own: the arrow that marks a tab, and the frame its wavy line under a mistake is put into. */
+const DRAWINGS = [
+  `${SVG}width="200" height="20"><path stroke="%23888" stroke-width="1" fill="none" d="M1 10H196L190 5M190 15L196 10M197 4L197 16"/></svg>`,
+  /data:image\/svg\+xml,<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" \$\{[\w$]{1,8}\}>\$\{encodeURIComponent\([\w$]{1,8}\)\}<\/svg>/,
 ];
 const TEXTURES = join(ROOT, "target", "mojang", "textures.json");
 
@@ -49,10 +56,12 @@ export function foundIn(page) {
   const fonts = new Set(
     FONTS.map((path) => readFileSync(join(ROOT, "node_modules", path)).toString("base64")),
   );
-  let clean = page;
+  // Once each: a second one would be somebody else's.
+  const bare = DRAWINGS.reduce((text, drawing) => text.replace(drawing, () => ""), page);
+  let clean = bare;
   let known = 0;
   // An address has a type (`data:font/woff2;base64,…`); a script's own field called `data:` has none.
-  for (const [address, data = ""] of page.matchAll(
+  for (const [address, data = ""] of bare.matchAll(
     /data:[a-z]+\/[\w.+-]+(?:;[\w=-]+)*,([^"'`)\s]*)/gi,
   )) {
     if (fonts.has(data)) {

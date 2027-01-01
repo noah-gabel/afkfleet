@@ -288,11 +288,15 @@ function SignedInAs({
   onWrong: () => void;
 }) {
   const [sure, setSure] = useState(false);
+  const { world } = useWorld();
+  const hasAccount = world.accounts.find(({ name }) => name === bot.name)?.isOffline !== true;
   return (
     <div data-name="signed-in-as" className="flex flex-wrap items-center gap-3 surface-quiet p-3">
       <BotTile name={bot.name} colour={bot.tile} />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-note text-muted-foreground">Signed in as</span>
+        <span className="text-note text-muted-foreground">
+          {hasAccount ? "Signed in as" : "Plays as"}
+        </span>
         <span className="font-mono type-title break-all">{bot.name}</span>
       </span>
       <Button

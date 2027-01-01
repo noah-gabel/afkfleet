@@ -122,7 +122,8 @@ export const reference = (): readonly ScriptApiObject[] => [
   STATUS,
   COUNT,
   ...(edited !== null && isTask(edited) ? [TASK] : []),
-  ...SHIPPED,
+  // The app says "job" where the script API's own description still says "mode".
+  ...SHIPPED.map((one) => ({ ...one, summary: one.summary.replaceAll(/\bmode\b/g, "job") })),
 ];
 
 export const EXAMPLES = SCRIPT_API.examples;

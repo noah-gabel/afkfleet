@@ -163,6 +163,7 @@ function Before({
                 id: made.id,
                 made,
                 bot: bot.name,
+                edition: bot.edition,
                 values: madeValues(now, id),
                 startedAt: world.clock,
               })

@@ -73,7 +73,7 @@ export function Sees({ bot: given, onClose }: { bot: string | null; onClose: () 
       ) : what === "carries" ? (
         <Numbered
           key="carries"
-          title="The bag, and the hotbar in the last row"
+          title="Inventory"
           from={HOTBAR}
           slots={[...carried(bot).slice(HOTBAR, OWN_SLOTS), ...carried(bot).slice(0, HOTBAR)].map(
             (item) =>

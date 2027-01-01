@@ -82,13 +82,14 @@ export function useTold(bot: Bot): BotTold {
   const quiet: Quiet | null =
     bot.unseen === true
       ? "never-online"
-      : isLost(world)
-        ? "no-fleet"
-        : facts?.tooOld === true
-          ? "too-old"
-          : isOnline(bot) || bot.state === "reconnecting"
-            ? null
-            : "offline";
+      : // A stopped bot shows nothing it had (D4-11), without a connection too.
+        !isOnline(bot) && bot.state !== "reconnecting"
+        ? "offline"
+        : isLost(world)
+          ? "no-fleet"
+          : facts?.tooOld === true
+            ? "too-old"
+            : null;
   const isLast = quiet === "no-fleet" || quiet === "offline";
   const knownSince = (since: number | null): Known =>
     isLast ? "faded" : since === null ? "known" : now - since > FADES_AFTER ? "faded" : "kept";

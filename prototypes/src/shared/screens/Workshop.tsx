@@ -102,12 +102,8 @@ function List({ all }: { all: readonly Shelved[] }) {
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate font-semibold">{name === "" ? "No name yet" : name}</span>
                 <span className="truncate text-note text-muted-foreground">
-                  {[
-                    by === world.me ? null : `by ${by}`,
-                    many === 0 ? "no bot has it" : plural(many, "bot has it", "bots have it"),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {many === 0 ? "No bot has it" : plural(many, "bot has it", "bots have it")}
+                  {by === world.me ? "" : ` · by ${by}`}
                 </span>
               </span>
               <StatusLine
