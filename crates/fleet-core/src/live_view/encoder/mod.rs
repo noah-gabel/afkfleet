@@ -1,6 +1,7 @@
 //! [`Encoder`]: tells a bot's world as pictures, late where it must be and never wrong.
 
 mod names;
+mod sight;
 mod told;
 
 use core::fmt;
@@ -11,19 +12,22 @@ use chrono::{DateTime, Utc};
 use rand::{Rng, RngExt};
 
 use self::names::{Key, Names, Naming};
+use self::sight::{Shown, Sight};
 use self::told::{Told, Undo, nearest};
-use super::area::{Area, Cell, ChunkPos, Dimension, InView, Radius, SectionPos};
+use super::area::{Area, Cell, ChunkPos, Dimension, Radius, SectionPos};
+use super::budget::Effort;
 use super::bytes::Writer;
 use super::caps::{
-    BLOCK_ENTITIES_EVERY, CHANGES_EVERY, HEARTBEAT, MAX_BLOCK_ENTITIES, MAX_ENTITIES,
-    MAX_IN_FLIGHT, MAX_INFLATED, MOVES_EVERY, PICTURE_EVERY, WHOLE_WITHIN,
+    BLOCK_ENTITIES_EVERY, CHANGES_EVERY, FOUND_WITHIN, HEARTBEAT, MAX_BLOCK_ENTITIES, MAX_ENTITIES,
+    MAX_IN_FLIGHT, MAX_INFLATED, MOVES_EVERY, PICTURE_EVERY, WHOLE_SECTION, WHOLE_WITHIN,
+    WORK_A_LOOK,
 };
 use super::message::{BlockEntities, Change, Changed, Message, Moves, Packet};
-use super::name::Name;
+use super::name::{Code, Name};
 use super::section::{Block, Blocks, Section, StateId};
-use super::thing::{BlockEntity, Bot, Entity, Moved};
-use super::waiting::{Cells, Waiting};
-use crate::script::BlockPosition;
+use super::space::{Bits, Found, Mask, Space};
+use super::thing::{Angle, BlockEntity, Bot, Entity, Moved, Spot};
+use crate::script::{BlockPosition, Position};
 use crate::time;
 
 /// The bot's world as it is now, read only while a message is made. fleet-mc reads azalea's own
@@ -36,23 +40,78 @@ pub trait Scene {
     fn has_chunk(&self, at: ChunkPos) -> bool;
 
     /// Fills in the blocks of a section of a chunk that's there. What it can't say stays
-    /// [`Block::Missing`].
+    /// [`Block::Missing`]. In a world higher than a picture it's asked for the sections above it
+    /// too, up to the world's top: what's under open sky hangs on them.
     fn section(&self, at: SectionPos, blocks: &mut Blocks);
 
     /// One block, as [`section`](Self::section) would fill it in.
     fn block(&self, at: BlockPosition) -> Block;
 
     /// A state's name and outline; `None` where it has none, and its blocks are missing. It's
-    /// asked once a picture.
+    /// asked about once a picture, and once more for a state that's open.
     fn name(&self, state: StateId) -> Option<Name>;
 
-    /// The entities in the chunks around the bot, at any height, the bot itself among them in
-    /// any case. A reader may stop at the nearest [`MAX_ENTITIES`] and count the rest.
-    fn entities(&self) -> Listed<Entity>;
+    /// Whether the open space goes through a block in this state: whether one can see through
+    /// it, or it doesn't fill its cube. Everything around a bot that's told hangs on this, so
+    /// **in doubt the answer is no.** What's open wrongly shows what's hidden; what's closed
+    /// wrongly hides a little too much.
+    ///
+    /// It's no for
+    /// - **whatever Paper's anti-xray calls solid,** see-through or not, because behind it may
+    ///   be a fake. That's every state vanilla calls a redstone conductor: by default whose
+    ///   collision shape is a full cube, and also soul sand and mud, whose isn't. Paper asks it
+    ///   of each state alone in an empty world, so **the 16 coloured shulker boxes are solid to
+    ///   it,** opened ones too. It excepts five blocks and no others: the spawner, the barrier,
+    ///   the shulker box **without a colour** (`minecraft:shulker_box`), the slime block and the
+    ///   mangrove roots. An excepted one isn't open for that: the rest of this list holds for it;
+    /// - **lava,** still or flowing: one doesn't see through it, and Paper may be told to call
+    ///   still lava solid (`lava-obscures`);
+    /// - any other opaque block that fills its cube, as the shulker box without a colour;
+    /// - a state the reader doesn't know.
+    ///
+    /// The answer for a state never changes, and it's asked once.
+    fn is_open(&self, state: StateId) -> bool;
 
-    /// The block entities in the chunks around the bot, bounded as [`entities`](Self::entities),
-    /// at [`MAX_BLOCK_ENTITIES`].
-    fn block_entities(&self) -> Listed<BlockEntity>;
+    /// Whether the sky's light falls on below a block in this state: whether one sees what's
+    /// under it from straight above, through it (glass, leaves, water) or past it (a flower, a
+    /// fence, a ladder). It's no for what covers its place like a roof and is open only to its
+    /// sides, as a slab, stairs, a carpet or a closed trapdoor. **In doubt the answer is no**
+    /// here too. Asked once, and only of a state that [`is_open`](Self::is_open): whatever Paper
+    /// calls solid ends the light without being asked about.
+    fn lets_sky_through(&self, state: StateId) -> bool;
+
+    /// The entities in the chunks around the bot that `space` holds, and the bot itself in any
+    /// case. A reader may stop at the nearest [`MAX_ENTITIES`] of them and count the rest.
+    /// **It never counts one the space doesn't hold:** a number alone says that a cave is full.
+    fn entities(&self, space: &OpenSpace<'_>) -> Listed<Entity>;
+
+    /// The block entities in the chunks around the bot that `space` shows, bounded and counted
+    /// as [`entities`](Self::entities), at [`MAX_BLOCK_ENTITIES`].
+    fn block_entities(&self, space: &OpenSpace<'_>) -> Listed<BlockEntity>;
+}
+
+/// What of the world is open, and so to be told, for a [`Scene`] to ask.
+pub struct OpenSpace<'a>(&'a Space);
+
+impl fmt::Debug for OpenSpace<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OpenSpace").finish_non_exhaustive()
+    }
+}
+
+impl OpenSpace<'_> {
+    /// Whether an entity with its feet at `position`, `height` blocks high, stands in it.
+    #[must_use]
+    pub fn holds(&self, position: Position, height: f32) -> bool {
+        let spot = Spot::new(position, Angle(0), Angle(0));
+        self.0.holds(&spot, Entity::parts(height))
+    }
+
+    /// Whether the block `at` is in it or beside it.
+    #[must_use]
+    pub fn shows(&self, at: BlockPosition) -> bool {
+        self.0.sees(at)
+    }
 }
 
 /// What a [`Scene`] found, and how many more it only counted.
@@ -133,7 +192,7 @@ enum Carried {
         told: bool,
     },
     ChunksGone(Vec<ChunkPos>),
-    Changes(Vec<(ChunkPos, Waiting)>),
+    Changes(Vec<(SectionPos, Shown)>),
     Moves {
         undo: Undo<i32>,
         jumped: bool,
@@ -154,8 +213,10 @@ struct Flight {
 struct Chunk {
     /// Whether the viewers have it.
     told: bool,
-    /// What of it they don't have as it is.
-    waiting: Waiting,
+    /// Whether it's to be told whole.
+    anew: bool,
+    /// What they have of its sections, by their height.
+    sights: BTreeMap<i32, Sight>,
     /// When something of it was told last, in messages.
     turn: u64,
 }
@@ -164,9 +225,15 @@ impl Chunk {
     const fn new() -> Self {
         Self {
             told: false,
-            waiting: Waiting::Chunk,
+            anew: true,
+            sights: BTreeMap::new(),
             turn: 0,
         }
+    }
+
+    /// Whether single sections of it may have something to tell.
+    fn is_stirred(&self, now: DateTime<Utc>) -> bool {
+        !self.anew && self.sights.values().any(|sight| sight.is_stirred(now))
     }
 }
 
@@ -221,13 +288,24 @@ enum Beginning {
 ///    Where the server puts the bot somewhere: [`mark_jump`](Self::mark_jump).
 /// 3. Once all of that is written into the world the [`Scene`] reads: [`settle`](Self::settle).
 ///    **Until then no message is made,** so none tells a block as it was before a change that is
-///    already marked.
+///    already marked. What a server sends within one of its ticks belongs together: behind a
+///    block that it opens, a server with anti-xray sends the true blocks in the same tick, and
+///    a message made between the two would tell the fakes.
 /// 4. [`next`](Self::next), while the [`ByteBudget`](super::ByteBudget) allows one, and each
 ///    draft's fate, however late: [`sent`](Self::sent) or [`lost`](Self::lost). The drafts go
 ///    out in the order they're made, and what's behind a lost one doesn't.
 ///
 /// A mark holds no value: what's told is what the world has when the message is made. So marking
 /// too much costs bytes, and marking a block twice costs nothing.
+///
+/// # What of the world is told
+/// What a player could see from where the bot is or under open sky, and no more (ADR-0076, F10):
+/// the cells a way leads to from the bot ([`Scene::is_open`]), those the sky's light falls into
+/// from the world's top ([`Scene::lets_sky_through`]), and the blocks beside either. Every other
+/// block is [`Code::HIDDEN`]. What an opening brings to light is told with the change that made
+/// it. Of what a closing hides nothing more is told from that moment on; the viewers keep what
+/// they had of it for [`HIDE_AFTER`](super::caps::HIDE_AFTER), and are then told that it's
+/// hidden.
 pub struct Encoder {
     radius: Radius,
     dimension: Option<Dimension>,
@@ -252,6 +330,9 @@ pub struct Encoder {
     names: Names,
     /// Every chunk of the area.
     chunks: BTreeMap<ChunkPos, Chunk>,
+    /// What of them is open.
+    space: Space,
+    effort: Effort,
     /// Whether the viewers were told that they have every chunk, since the picture or the
     /// world began.
     was_whole: bool,
@@ -302,6 +383,11 @@ const FRAME: usize = 96;
 const ID: usize = 5;
 const PLACE: usize = 15;
 
+/// What a section costs to tell, in units of [`Effort`], and how many different blocks in a row
+/// cost one more.
+const SECTION: usize = 8;
+const BLOCKS_A_UNIT: usize = 64;
+
 impl Encoder {
     /// An encoder for a bot somebody begins to watch. `rng` draws the number of the first
     /// picture: a viewer that followed another encoder of the same bot, on an agent that
@@ -325,6 +411,8 @@ impl Encoder {
             area: None,
             names: Names::default(),
             chunks: BTreeMap::new(),
+            space: Space::new(),
+            effort: Effort::new(),
             was_whole: false,
             changes_at: None,
             moves: None,
@@ -342,6 +430,7 @@ impl Encoder {
     /// both have the same name.
     pub fn enter(&mut self, dimension: Dimension) {
         self.dimension = Some(dimension);
+        self.space.enter();
         self.area = None;
         self.jumped = true;
         self.settled = false;
@@ -353,23 +442,28 @@ impl Encoder {
         self.radius = radius;
     }
 
-    /// The block `at` changes.
+    /// The block `at` changes: in the picture or not, since one far above may open or close what's
+    /// under it to the sky.
     pub fn mark_block(&mut self, at: BlockPosition) {
         self.settled = false;
-        let section = SectionPos::holding(at);
-        if self.area.is_some_and(|area| area.has_section(section))
-            && let Some(chunk) = self.chunks.get_mut(&section.chunk)
-        {
-            chunk.waiting.mark(section.y, Cell::holding(at));
+        self.space.mark_block(at);
+        if let Some(sight) = self.sight(SectionPos::holding(at)) {
+            sight.mark(Cell::holding(at));
         }
     }
 
     /// The chunk `at` came, or came anew.
     pub fn mark_chunk(&mut self, at: ChunkPos) {
         self.settled = false;
+        self.space.mark_chunk(at);
         if let Some(chunk) = self.chunks.get_mut(&at) {
-            chunk.waiting = Waiting::Chunk;
+            chunk.anew = true;
         }
+    }
+
+    /// What the viewers have of a section they were told.
+    fn sight(&mut self, at: SectionPos) -> Option<&mut Sight> {
+        self.chunks.get_mut(&at.chunk)?.sights.get_mut(&at.y)
     }
 
     /// The server puts the bot somewhere, so that the app's camera doesn't glide there.
@@ -399,11 +493,13 @@ impl Encoder {
         self.in_flight.len()
     }
 
-    /// The next message, if there's something to tell. It reads a chunk of the world at most, or
-    /// the blocks that changed.
+    /// The next message, if there's something to tell. What it may read of the world for it is
+    /// bounded ([`WORK_A_LOOK`]), and so is what it may read in a second
+    /// ([`WORK_A_SECOND`](super::caps::WORK_A_SECOND)).
     ///
-    /// `None` while marks haven't settled, while [`MAX_IN_FLIGHT`] messages are on their way, and
-    /// while the bot is in no world.
+    /// `None` while marks haven't settled, while [`MAX_IN_FLIGHT`] messages are on their way,
+    /// while the bot is in no world, and **while there's more to look at than one call may**: so
+    /// it's asked again at the bot's next tick, whether or not anything happened.
     #[must_use = "a message that isn't sent is told to `lost`"]
     pub fn next(&mut self, now: DateTime<Utc>, scene: &impl Scene) -> Option<Draft> {
         if !self.settled || self.in_flight.len() >= MAX_IN_FLIGHT {
@@ -441,12 +537,22 @@ impl Encoder {
             }
             Some(_) => {}
         }
+        let dimension = (area, &dimension);
+        let effort = &mut self.effort;
+        let found = self
+            .space
+            .find(now, scene, bot.position(), dimension, effort)?;
+        for at in self.space.turned() {
+            if let Some(sight) = self.sight(at) {
+                sight.stir();
+            }
+        }
         for _ in 0..Lane::COUNT {
             let made = match self.lane {
-                Lane::Moves => self.moves(now, scene, bot, area),
-                Lane::Chunks => self.chunks(scene, area),
+                Lane::Moves => self.moves(now, scene, bot, found),
+                Lane::Chunks => self.chunks(now, scene, area, found),
                 Lane::Changes => self.changes(now, scene),
-                Lane::BlockEntities => self.block_entities(now, scene, bot, area),
+                Lane::BlockEntities => self.block_entities(now, scene, bot),
             };
             // After names too: they stay told, so the lane needs fewer when its turn comes again.
             self.lane = self.lane.next();
@@ -504,21 +610,21 @@ impl Encoder {
             Carried::Chunk { at, told } => {
                 if let Some(chunk) = self.chunks.get_mut(&at) {
                     chunk.told = told;
-                    chunk.waiting = Waiting::Chunk;
+                    chunk.anew = true;
                 }
             }
             Carried::ChunksGone(gone) => {
                 for at in gone {
                     if let Some(chunk) = self.chunks.get_mut(&at) {
                         chunk.told = true;
-                        chunk.waiting = Waiting::Chunk;
+                        chunk.anew = true;
                     }
                 }
             }
             Carried::Changes(changes) => {
-                for (at, waiting) in changes {
-                    if let Some(chunk) = self.chunks.get_mut(&at) {
-                        chunk.waiting.merge(waiting);
+                for (at, shown) in changes {
+                    if let Some(sight) = self.sight(at) {
+                        sight.undo(&shown);
                     }
                 }
             }
@@ -624,34 +730,31 @@ impl Encoder {
         now: DateTime<Utc>,
         scene: &impl Scene,
         bot: Bot,
-        area: Area,
+        found: Found,
     ) -> Option<(Message, Carried)> {
         if !is_due(self.looked_at, now, MOVES_EVERY) {
             return None;
         }
-        let dimension = self.dimension.as_ref()?;
+        let space = &self.space;
+        // By the bot's number an app knows which of them the bot is, so that one is always told.
         let is_bot = |entity: &Entity| entity.id() == bot.id();
+        let seen = |entity: &Entity| is_bot(entity) || space.holds_entity(entity);
         let (near, left_out) = nearest(
-            scene.entities(),
+            scene.entities(&OpenSpace(space)),
             MAX_ENTITIES,
             Entity::id,
-            |entity| match area.room_of(entity.spot().section(), dimension) {
-                // By the bot's number an app knows which of them the bot is.
-                _ if is_bot(entity) => InView::Shown,
-                view => view,
-            },
+            seen,
             |entity| match entity.spot().square_to(bot.position()) {
                 // The nearest of all, also in a crowd on one spot.
                 _ if is_bot(entity) => -1.0,
                 square => square,
             },
         );
-        let gone = self.entities.gone(&near);
+        let gone = self.entities.gone(&near, MAX_ENTITIES, now, seen);
         let changed = self.entities.changed(&near);
-        let whole = self
-            .chunks
-            .iter()
-            .all(|(at, chunk)| chunk.told || !scene.has_chunk(*at));
+        let mut chunks = self.chunks.iter();
+        let whole =
+            found == Found::Whole && chunks.all(|(at, chunk)| chunk.told || !scene.has_chunk(*at));
         let head = (bot, whole, left_out);
         let same = self.moves == Some(head) && !self.jumped;
         let quiet = same && gone.is_empty() && changed.is_empty();
@@ -713,48 +816,70 @@ impl Encoder {
 
     /// The chunks that left; or the chunk that waits longest to be told whole, the nearest first
     /// among equals.
-    fn chunks(&mut self, scene: &impl Scene, area: Area) -> Option<(Message, Carried)> {
+    fn chunks(
+        &mut self,
+        now: DateTime<Utc>,
+        scene: &impl Scene,
+        area: Area,
+        found: Found,
+    ) -> Option<(Message, Carried)> {
         let mut gone = Vec::new();
         for (at, chunk) in &mut self.chunks {
             if chunk.told && !scene.has_chunk(*at) {
                 chunk.told = false;
-                chunk.waiting = Waiting::Chunk;
+                chunk.anew = true;
                 gone.push(*at);
             }
         }
         if !gone.is_empty() {
             return Some((Message::ChunksGone(gone.clone()), Carried::ChunksGone(gone)));
         }
+        if let Found::Part(since) = found
+            && !is_due(Some(since), now, FOUND_WITHIN)
+        {
+            return None;
+        }
+        if !self.effort.may_tell(now) {
+            return None;
+        }
         let (at, _) = self
             .chunks
             .iter()
-            .filter(|(at, chunk)| chunk.waiting == Waiting::Chunk && scene.has_chunk(**at))
+            .filter(|(at, chunk)| chunk.anew && scene.has_chunk(**at))
             .min_by_key(|(at, chunk)| (chunk.turn, at.square_to(area.center())))?;
         let at = *at;
 
         let mut naming = Naming::new(&self.names);
-        let mut sections = Vec::new();
+        let (mut sections, mut sights) = (Vec::new(), BTreeMap::new());
+        let mut looks = 0;
         for y in area.heights() {
-            let section = section(scene, SectionPos { chunk: at, y }, &mut naming);
+            let place = SectionPos { chunk: at, y };
+            let seen = self.space.seen(place);
+            looks += if seen.is_none() { 1 } else { SECTION };
+            let section = section(scene, place, &seen, &mut naming);
             if !section.is_air() {
                 sections.push((y, section));
             }
+            sights.insert(y, Sight::whole(seen));
             if naming.is_full() {
                 break;
             }
         }
+        self.effort.spend(work(looks, &naming));
         let wanted = naming.wanted();
         if let Some(names) = self.names_first(wanted, scene) {
             return Some(names);
         }
         let chunk = self.chunks.get_mut(&at)?;
         let told = core::mem::replace(&mut chunk.told, true);
-        chunk.waiting = Waiting::NOTHING;
+        chunk.anew = false;
+        chunk.sights = sights;
         chunk.turn = self.turn;
         Some((Message::Chunk { at, sections }, Carried::Chunk { at, told }))
     }
 
-    /// The blocks that changed: chunk by chunk, those that wait longest first, as many as fit.
+    /// The blocks that changed or came to light, and those that were hidden long enough: chunk by
+    /// chunk, those that wait longest first, as many as fit.
     fn changes(&mut self, now: DateTime<Utc>, scene: &impl Scene) -> Option<(Message, Carried)> {
         if !is_due(self.changes_at, now, CHANGES_EVERY) {
             return None;
@@ -762,26 +887,37 @@ impl Encoder {
         let mut waiting: Vec<(u64, ChunkPos)> = self
             .chunks
             .iter()
-            .filter(|(at, chunk)| chunk.waiting.has_sections() && scene.has_chunk(**at))
+            .filter(|(at, chunk)| chunk.is_stirred(now) && scene.has_chunk(**at))
             .map(|(at, chunk)| (chunk.turn, *at))
             .collect();
+        if waiting.is_empty() || !self.effort.may_tell(now) {
+            return None;
+        }
+        // Also where none of it turns out to be seen: then it isn't looked at all the time.
+        self.changes_at = Some(now);
         waiting.sort_unstable();
 
         let mut naming = Naming::new(&self.names);
         let (mut changes, mut told) = (Vec::new(), Vec::new());
         let mut room = MAX_INFLATED - FRAME;
-        for (_, at) in waiting {
-            let Some(Waiting::Sections(sections)) =
-                self.chunks.get(&at).map(|chunk| &chunk.waiting)
-            else {
-                continue;
-            };
-            let own: Vec<Change> = sections
-                .iter()
-                .map(|(y, cells)| {
-                    change(scene, SectionPos { chunk: at, y: *y }, cells, &mut naming)
-                })
-                .collect();
+        let mut looks = 0;
+        for (_, chunk) in waiting {
+            let sights = self.chunks.get_mut(&chunk).map(|chunk| &mut chunk.sights);
+            let (mut own, mut due) = (Vec::new(), Vec::new());
+            for (y, sight) in sights.into_iter().flatten() {
+                let at = SectionPos { chunk, y: *y };
+                if !sight.is_stirred(now) {
+                    continue;
+                }
+                looks += 1;
+                let seen = self.space.seen(at);
+                if let Some(cells) = sight.due(&seen, now) {
+                    looks += SECTION;
+                    let few = (cells.count() < WHOLE_SECTION).then_some(cells);
+                    own.push(change(scene, at, few.as_ref(), &seen, &mut naming));
+                    due.push((at, few, seen));
+                }
+            }
             // One chunk alone always fits: whole, it takes 197 KB.
             let bytes = own.iter().map(|change| size(|out| change.put(out))).sum();
             let Some(left) = room.checked_sub(bytes) else {
@@ -789,24 +925,27 @@ impl Encoder {
             };
             room = left;
             changes.extend(own);
-            told.push(at);
-            if naming.is_full() {
+            told.extend(due);
+            if naming.is_full() || work(looks, &naming) >= WORK_A_LOOK {
                 break;
             }
         }
+        self.effort.spend(work(looks, &naming));
         if changes.is_empty() {
             return None;
         }
         let wanted = naming.wanted();
         if let Some(names) = self.names_first(wanted, scene) {
+            self.changes_at = None;
             return Some(names);
         }
-        self.changes_at = Some(now);
         let mut carried = Vec::new();
-        for at in told {
-            if let Some(chunk) = self.chunks.get_mut(&at) {
+        for (at, due, seen) in told {
+            if let Some(chunk) = self.chunks.get_mut(&at.chunk) {
                 chunk.turn = self.turn;
-                carried.push((at, core::mem::replace(&mut chunk.waiting, Waiting::NOTHING)));
+            }
+            if let Some(sight) = self.sight(at) {
+                carried.push((at, sight.tell(due.as_ref(), seen)));
             }
         }
         Some((Message::Changes(changes), Carried::Changes(carried)))
@@ -818,19 +957,22 @@ impl Encoder {
         now: DateTime<Utc>,
         scene: &impl Scene,
         bot: Bot,
-        area: Area,
     ) -> Option<(Message, Carried)> {
         if !is_due(self.block_entities_at, now, BLOCK_ENTITIES_EVERY) {
             return None;
         }
+        let space = &self.space;
+        let seen = |one: &BlockEntity| space.sees(one.at);
         let (near, left_out) = nearest(
-            scene.block_entities(),
+            scene.block_entities(&OpenSpace(space)),
             MAX_BLOCK_ENTITIES,
             |one| place_of(one.at),
-            |one| area.view_of(SectionPos::holding(one.at)),
+            seen,
             |one| one.square_to(bot.position()),
         );
-        let gone = self.block_entities.gone(&near);
+        let gone = self
+            .block_entities
+            .gone(&near, MAX_BLOCK_ENTITIES, now, seen);
         let changed = self.block_entities.changed(&near);
         let same = self.block_entities_left_out == Some(left_out);
         if same && gone.is_empty() && changed.is_empty() {
@@ -870,22 +1012,42 @@ impl Encoder {
     }
 }
 
-/// The section `at` as it is now.
-fn section(scene: &impl Scene, at: SectionPos, naming: &mut Naming<'_>) -> Section {
-    let mut blocks = Blocks::new();
-    scene.section(at, &mut blocks);
-    blocks.coded(|block| naming.block(block))
+/// What it costs to look at sections, this much, and to find these codes, in units of
+/// [`Effort`].
+fn work(looks: usize, naming: &Naming<'_>) -> u32 {
+    u32::try_from(looks + naming.asked() / BLOCKS_A_UNIT).unwrap_or(u32::MAX)
 }
 
-/// What waits of the section `at`, as it is now.
-fn change(scene: &impl Scene, at: SectionPos, waiting: &Cells, naming: &mut Naming<'_>) -> Change {
-    let now = match waiting.cells() {
-        None => Changed::Whole(section(scene, at, naming)),
-        Some(cells) => Changed::Cells(
-            cells
-                .map(|cell| (cell, naming.block(scene.block(at.block(cell)))))
-                .collect(),
-        ),
+/// The section `at` as it is now, as far as it's `seen`.
+fn section(scene: &impl Scene, at: SectionPos, seen: &Mask, naming: &mut Naming<'_>) -> Section {
+    if seen.is_none() {
+        return Section::filled(Code::HIDDEN);
+    }
+    let mut blocks = Blocks::new();
+    scene.section(at, &mut blocks);
+    blocks.coded(seen, |block| naming.block(block))
+}
+
+/// What's due of the section `at`, as it is now: these cells, or all of them.
+fn change(
+    scene: &impl Scene,
+    at: SectionPos,
+    due: Option<&Bits>,
+    seen: &Mask,
+    naming: &mut Naming<'_>,
+) -> Change {
+    let now = match due {
+        None => Changed::Whole(section(scene, at, seen, naming)),
+        Some(cells) => {
+            let mut code = |cell| {
+                if seen.has(cell) {
+                    naming.block(scene.block(at.block(cell)))
+                } else {
+                    Code::HIDDEN
+                }
+            };
+            Changed::Cells(cells.cells().map(|cell| (cell, code(cell))).collect())
+        }
     };
     Change { at, now }
 }

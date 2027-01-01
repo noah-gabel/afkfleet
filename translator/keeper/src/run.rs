@@ -436,7 +436,7 @@ mod tests {
     #[test]
     fn both_outputs_are_read_and_the_code_is_handed_on() {
         let (code, said) = script(
-            "echo \"INFO|ViaProxy||Enabled plugin 's7-bedrock'\"; \
+            "echo \"INFO|ViaProxy||Enabled plugin 'afkfleet'\"; \
              echo 'INFO|ViaProxy||Binding proxy server to 0.0.0.0:25568'; \
              echo 'Marked_Player7 192.0.2.77' >&2; exit 7",
         );

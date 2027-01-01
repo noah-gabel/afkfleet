@@ -27,6 +27,9 @@ fleet-core.workspace = true
 # The editor's check of a script's text: fleet-script's own compile, the one the server and
 # the agent run, never a hook (`script_check`; ADR-0045). Rhai comes in through it alone.
 fleet-script.workspace = true
+# The live view's textures, read from the person's own Minecraft jar. It opens nothing itself
+# (`textures`; ADR-0077, ADR-0079).
+fleet-textures.workspace = true
 # Every request DTO and the server profile are validated at the command boundary.
 garde.workspace = true
 # An update's download, sent as tauri-plugin-updater sends it but read under the app's own
@@ -37,6 +40,10 @@ reqwest.workspace = true
 # the refresh token, one entry per server origin (ADR-0017).
 keyring-core.workspace = true
 windows-native-keyring-store.workspace = true
+# Windows' own file dialog, for the one file a person may pick: Minecraft's client jar. From Rust
+# alone; the page never sees the path (`textures::Dialog`; ADR-0079). Not `common-controls-v6`,
+# as for tauri below.
+rfd.workspace = true
 # Only to install the aws-lc-rs provider at startup, before the client is built.
 rustls.workspace = true
 # The refresh token between fleet-client and the keychain, never in `Debug`.
@@ -74,6 +81,9 @@ fleet-server.workspace = true
 fleet-startup.workspace = true
 # ManualClock and SeededRandom for the server.
 fleet-testkit.workspace = true
+# Made-up jars, and the identity of one. Cargo leaves a dev-dependency's features out of the
+# app's own build, which `just tauri-check` holds (ADR-0079).
+fleet-textures = { workspace = true, features = ["fuzzing"] }
 # Custom CAs for the server-profile tests, made at run time.
 rcgen = { workspace = true, features = ["aws_lc_rs", "pem"] }
 rstest.workspace = true

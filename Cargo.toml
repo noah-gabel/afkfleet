@@ -50,6 +50,9 @@ fleet-script = { path = "crates/fleet-script" }
 fleet-server = { path = "crates/fleet-server" }
 fleet-startup = { path = "crates/fleet-startup" }
 fleet-testkit = { path = "crates/fleet-testkit" }
+# fleet-textures: the live view's textures out of the person's own Minecraft jar, for the desktop
+# app alone (P18.9, ADR-0077, ADR-0079).
+fleet-textures = { path = "crates/fleet-textures" }
 
 # azalea: one exact commit of azalea's own `main` (ADR-0055, Z2; the commit is ADR-0064's):
 # "use proper codec for reading shadow colors", 0.17.0+mc26.4.1, protocol 779. By `rev` with all
@@ -205,6 +208,11 @@ rpassword = "7.5.4"
 # nothing else either: it writes and reads JSON with serde_json and builds queries on
 # reqwest's `Url` (ADR-0017).
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+# rfd: Windows' file dialog for the desktop app, which asks for Minecraft's client jar with it
+# (ADR-0079). Without default features: those are the Linux dialogs'. Never `common-controls-v6`,
+# as for tauri. tauri-plugin-dialog builds on it too, but brings tauri-plugin-fs and commands for
+# the webview, which would then learn the path.
+rfd = { version = "0.18.0", default-features = false }
 # rustls: the default features select the aws-lc-rs provider, which the agent installs
 # at startup, as every binary does; never ring's, which azalea compiles in beside it wherever
 # fleet-mc is, so that rustls has no default of its own there (ADR-0014, ADR-0064). 0.23.46 is

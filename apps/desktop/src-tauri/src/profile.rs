@@ -208,15 +208,20 @@ pub async fn save(path: &Path, profile: &ServerProfile) -> Result<(), SaveError>
         .map_err(SaveError)
 }
 
+/// The temporary file next to `path` that [`write_atomically`] writes first.
+pub(crate) fn beside(path: &Path) -> PathBuf {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    PathBuf::from(temporary)
+}
+
 /// Writes `text` to `path` through a temporary file next to it, renamed
 /// over it once it's complete and on disk.
-fn write_atomically(path: &Path, text: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomically(path: &Path, text: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".tmp");
-    let temporary = PathBuf::from(temporary);
+    let temporary = beside(path);
     let mut file = fs::File::create(&temporary)?;
     file.write_all(text)?;
     file.sync_all()?;

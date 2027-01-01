@@ -19,6 +19,7 @@ import {
   checkFeatures,
   checkPermissions,
   checkRepoFiles,
+  checkTexturesFeatures,
   checkUpdaterFeatures,
   generatedPermission,
   readFolder,
@@ -603,6 +604,25 @@ describe("checkUpdaterFeatures", () => {
   it("fails on output it can't read", () => {
     assert.match(checkUpdaterFeatures("").join("\n"), /can't be read/);
     assert.match(checkUpdaterFeatures("tauri v2.12.3|wry\n").join("\n"), /can't be read/);
+  });
+});
+
+describe("checkTexturesFeatures", () => {
+  /** fleet-textures' line as `cargo tree` prints it, at a placeholder path. */
+  const LINE = "fleet-textures v0.1.0 (/path/to/afkfleet/crates/fleet-textures)|";
+
+  it("accepts fleet-textures without a feature", () => {
+    assert.deepEqual(checkTexturesFeatures(`${LINE}\n`), []);
+    assert.deepEqual(checkTexturesFeatures(`${LINE}\r\n`), []);
+  });
+
+  it("refuses every feature, the one for made-up jars above all", () => {
+    assert.match(checkTexturesFeatures(`${LINE}fuzzing\r\n`).join("\n"), /none: fuzzing/);
+  });
+
+  it("refuses output it can't read", () => {
+    assert.match(checkTexturesFeatures("").join("\n"), /can't be read/);
+    assert.match(checkTexturesFeatures(`${LINE}\n${LINE}\n`).join("\n"), /can't be read/);
   });
 });
 

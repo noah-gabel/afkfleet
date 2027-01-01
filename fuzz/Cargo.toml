@@ -193,3 +193,17 @@ path = "fuzz_targets/click_guard.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "textures_jar"
+path = "fuzz_targets/textures_jar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "live_view_message"
+path = "fuzz_targets/live_view_message.rs"
+test = false
+doc = false
+bench = false

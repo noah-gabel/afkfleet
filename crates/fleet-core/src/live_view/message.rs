@@ -28,8 +28,9 @@
 //!   lowest corner's x, y, z, then the highest's. An empty one stands for what nobody could name,
 //!   and one with a character other than `a-z 0-9 _ - . / : [ ] = ,` is read as an empty one:
 //!   its code is taken, and its blocks are missing
-//! - **code** (`var`): 0 missing, 1 air, then the picture's names from 2 on, in the order they
-//!   were told
+//! - **code** (`var`): 0 missing, 1 air, 2 hidden, then the picture's names from 3 on, in the
+//!   order they were told. Hidden is a block that no open side shows, neither to the
+//!   bot nor to the sky
 //! - **section:** a `var`: 1, then the one code of every block; or 2 to 256, as many codes, and a
 //!   byte a block saying which; or 0, and two bytes a block, little-endian, with its own code.
 //!   Blocks run along x first, then z, then y
@@ -91,7 +92,7 @@ pub enum Message {
     /// What the picture's next codes stand for, in order.
     Names(Vec<Name>),
     /// A chunk, whole: the sections that hold more than air, the lowest first. Every other
-    /// section that is shown is air.
+    /// section that is shown is air. A hidden one isn't: it's told as hidden.
     Chunk {
         /// Which chunk.
         at: ChunkPos,
@@ -100,7 +101,7 @@ pub enum Message {
     },
     /// These chunks aren't there any more: missing, which is not air.
     ChunksGone(Vec<ChunkPos>),
-    /// Blocks that changed in chunks told before.
+    /// Blocks that changed in chunks told before, came to light there or are hidden now.
     Changes(Vec<Change>),
     /// The bot, and the entities that came, went or moved.
     Moves(Moves),
@@ -139,11 +140,12 @@ pub struct Moves {
     /// The bot was put where it is, by its server or by coming into this world: the camera is
     /// set there and doesn't glide.
     pub jumped: bool,
-    /// Every chunk that's there has been told in this picture. An app that already shows an
-    /// older picture may keep it until then.
+    /// Every chunk that's there has been told in this picture, and the agent has looked at all
+    /// that's open around the bot. An app that already shows an older picture may keep it until
+    /// then.
     pub whole: bool,
-    /// How many entities are in the shown chunks beyond the ones a picture holds: farther ones,
-    /// and those at a height that isn't shown in a world higher than a picture.
+    /// How many entities are to be seen beyond the ones a picture holds. One that's hidden isn't
+    /// counted.
     pub left_out: u32,
     /// The entities that aren't there any more.
     pub gone: Vec<i32>,
@@ -156,7 +158,7 @@ pub struct Moves {
 /// The block entities that came, went or changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlockEntities {
-    /// How many are in the shown chunks beyond the ones a picture holds, as for entities.
+    /// How many are to be seen beyond the ones a picture holds, as for entities.
     pub left_out: u32,
     /// The blocks that have none any more.
     pub gone: Vec<BlockPosition>,

@@ -29,6 +29,9 @@ the workspace, not linted, never part of a release, and without tests but for th
   with Geyser on it too.
 - `gate/`: the address check outside the translator, whose network leads nowhere else. It also
   plays a server further away: `S7_DELAY` milliseconds each way.
+- `product/`: an agent's part around **the product's own translator** (P18.52), with made-up logins:
+  `Agent.java` makes a login for each bot that connects, opens a gate that only passes on, hands the
+  login over and connects the bot with its one-time key.
 - `src/main.rs`: a bot of fleet-mc's own session code that runs the same steps on either way in, or
   a whole `fleet-agent` with a script (`agent <config>`). `src/bin/world.rs` writes down azalea's
   world. Everything measured goes to `target/s7/out/`, or where `S7_OUT` says, and isn't committed.
@@ -68,6 +71,9 @@ docker compose down --volumes
 The variants:
 - **Geyser as a plugin in the server,** without ViaVersion:
   `docker compose -f compose.yaml -f compose.plugin.yaml up -d --build --wait`
+- **The product's translator** (`afkfleet-translator:dev`, from `just images`) in the place of the
+  rig's: the same with `compose.product.yaml`, alone or over `compose.proxy.yaml`. It has the
+  product's bounds and stands on the servers' network; the address check is the agent's, so there's none here.
 - **The address check outside the translator:** the same with `compose.gate.yaml`. `S7_HOSTILE=1`
   plays a server that names addresses of its choice, `S7_ALLOW=` refuses the server itself.
 - **Behind a proxy:** the same with `compose.proxy.yaml`. The bots' direct way in is Velocity then,

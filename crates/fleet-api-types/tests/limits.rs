@@ -13,7 +13,10 @@ use std::fs;
 use std::path::Path;
 
 use fleet_api_types::accounts::MC_NAME_MAX_CHARS;
-use fleet_api_types::app::{CA_PEM_MAX_BYTES, SCRIPT_CHECK_MAX_BYTES, SERVER_URL_MAX_BYTES};
+use fleet_api_types::app::{
+    CA_PEM_MAX_BYTES, SCRIPT_CHECK_MAX_BYTES, SERVER_URL_MAX_BYTES, TEXTURE_STATE_MAX_BYTES,
+    TEXTURE_STATES_MAX,
+};
 use fleet_api_types::auth::{NEW_PASSWORD_MAX_CHARS, PASSWORD_MAX_CHARS, USERNAME_MAX_CHARS};
 use fleet_api_types::bots::SERVER_ADDRESS_MAX_CHARS;
 use fleet_api_types::chat::CHAT_MESSAGE_MAX_UNITS;
@@ -47,6 +50,8 @@ fn expected() -> BTreeMap<&'static str, u64> {
         ("SERVER_URL_MAX_BYTES", usize(SERVER_URL_MAX_BYTES)),
         ("CA_PEM_MAX_BYTES", usize(CA_PEM_MAX_BYTES)),
         ("SCRIPT_CHECK_MAX_BYTES", usize(SCRIPT_CHECK_MAX_BYTES)),
+        ("TEXTURE_STATES_MAX", usize(TEXTURE_STATES_MAX)),
+        ("TEXTURE_STATE_MAX_BYTES", usize(TEXTURE_STATE_MAX_BYTES)),
         ("SCRIPT_MAX_BLOCKS", usize(BlockGuard::MAX_BLOCKS)),
         ("SCRIPT_MAX_MESSAGES", usize(Script::MAX_MESSAGES)),
         ("SCRIPT_MAX_VALUES", usize(MessageTemplate::MAX_VALUES)),
