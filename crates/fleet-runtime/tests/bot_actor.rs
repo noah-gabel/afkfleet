@@ -282,6 +282,7 @@ impl Setup {
             tickets: ChatTickets::new(),
             script: self.script.clone(),
             facts: fleet_runtime::FactsSlot::new(),
+            view: fleet_runtime::ViewSlot::new(1),
             programs: fleet_runtime::ScriptPrograms::new(),
             turns: fleet_runtime::ScriptTurns::new(),
             stopwatch: std::sync::Arc::new(self.stopwatch.clone()),
