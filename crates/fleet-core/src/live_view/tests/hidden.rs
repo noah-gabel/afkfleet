@@ -54,7 +54,7 @@ fn dig(world: &mut World, (from, to): (Place, Place), into: Block) {
 }
 
 /// Every block a picture of [`in_rock`]'s world shows.
-fn all() -> impl Iterator<Item = BlockPosition> + Clone {
+pub(super) fn all() -> impl Iterator<Item = BlockPosition> + Clone {
     cuboid((-16, 0, -16), (31, 31, 31))
 }
 
@@ -419,6 +419,38 @@ fn whoever_stands_in_a_closed_block_sees_from_the_one_above() {
     assert_eq!(ids(&rig), [5]);
 }
 
+/// One that crawls has its eyes where its feet are.
+#[test]
+fn whoever_crawls_sees_from_its_feet() {
+    let mut world = in_rock();
+    dig(&mut world, ROOM, rock(0));
+    dig(&mut world, HALL, Block::Air);
+    world.set(block(4, 17, 1), rock(1));
+    world.walk_to(4.5, 16.0, 1.5);
+
+    let rig = Rig::told(world, Radius::One);
+
+    assert_true(&rig.viewer, &rig.world, all());
+    assert_eq!(rig.sees(INSIDE), Block::Air);
+}
+
+/// A server puts the bot elsewhere: it sees what's there, and after a while nothing of where it
+/// was.
+#[test]
+fn a_bot_thats_put_into_another_room_sees_that_one() {
+    let mut world = in_rock();
+    dig(&mut world, HALL, Block::Air);
+    let mut rig = Rig::told(world, Radius::One);
+    assert_eq!(rig.sees(INSIDE), HIDDEN);
+
+    rig.world.walk_to(7.5, 16.0, 1.5);
+    rig.tell();
+    assert_eq!(rig.sees(INSIDE), Block::Air);
+
+    rig.tell_all();
+    assert_true(&rig.viewer, &rig.world, all());
+}
+
 /// Sand fell on it, or it sank into lava: it sees nothing, and the cave beside it isn't told. It
 /// is told itself, with its own number.
 #[test]
@@ -670,49 +702,51 @@ fn a_space_that_is_never_found_is_told_as_far_as_it_was() {
     assert!(read <= usize::try_from(may).unwrap(), "{read} of {may}");
 }
 
-/// While there's no time to look, nobody knows what a change closed: nothing is told.
+/// While there's no time to look, nobody knows what a change closed: nothing is told. Here a
+/// server takes all the time there is, and then shuts a door.
 #[test]
 fn nothing_is_told_while_nobody_has_looked_what_closed() {
+    let feet = [block(1, 64, 1), block(1, 65, 1)];
+    let (door, behind) = (block(2, 64, 1), block(4, 64, 1));
     let mut world = World::of_air(2);
-    dig(&mut world, ((1, 64, 1), (1, 65, 1)), Block::Air);
-    for at in around(block(1, 64, 1)).chain(around(block(1, 65, 1))) {
+    for at in feet.into_iter().flat_map(around) {
         world.set(at, rock(0));
     }
-    dig(&mut world, ((1, 64, 1), (1, 65, 1)), Block::Air);
-    let (door, behind) = (block(2, 64, 1), block(4, 64, 1));
-    world.set(door, Block::Air);
-    world.walk_to(1.5, 64.0, 1.5);
-    let mut rig = Rig::told(world, Radius::Two);
-    assert_eq!(rig.sees(behind), Block::Air);
-
-    let mut told = Vec::new();
-    for turn in 0..300_u16 {
-        let closes = turn % 2 == 0;
-        every_chunk().for_each(|at| rig.encoder.mark_chunk(at));
-        rig.change(door, if closes { rock(1) } else { Block::Air });
-        // Another block each time, and only behind the closed door.
-        rig.change(behind, if closes { rock(100 + turn) } else { Block::Air });
-        rig.world.entities.clear();
-        if closes {
-            let name = kind(&format!("kind_{turn}"));
-            let one = Entity::new(5, name, [1.0; 2], spot(4.5, 65.0, 1.5));
-            rig.world.entities.insert(5, one);
-        }
-        told.extend(rig.tell());
-        rig.pass(50);
+    for at in feet.into_iter().chain([door]) {
+        world.set(at, Block::Air);
     }
+    world.walk_to(1.5, 64.0, 1.5);
 
-    let names: BTreeSet<_> = names(&told).into_iter().collect();
-    assert!(
-        names.is_subset(
-            &[state_name(ROCK), state_name(ROCK + 1)]
-                .iter()
-                .map(String::as_str)
-                .collect()
-        ),
-        "{names:?}"
-    );
-    assert!(told.len() > 100, "{}", told.len());
+    let mut waited = 0;
+    for ticks in 40..52 {
+        let mut rig = Rig::told(world.clone(), Radius::Two);
+        for _ in 0..ticks {
+            every_chunk().for_each(|at| rig.encoder.mark_chunk(at));
+            rig.encoder.settle();
+            rig.tell();
+            rig.pass(50);
+        }
+
+        rig.change(door, rock(1));
+        rig.change(behind, rock(2));
+        let warden = Entity::new(5, kind("warden"), [1.0; 2], spot(4.5, 65.0, 1.5));
+        rig.world.entities.insert(5, warden);
+        rig.world.block_entities.insert(place(behind), sign(behind));
+        let mut told = Vec::new();
+        for _ in 0..60 {
+            let now = rig.tell();
+            waited += usize::from(now.is_empty() && told.is_empty());
+            told.extend(now);
+            rig.pass(50);
+        }
+
+        let names = names(&told);
+        let hidden = [&state_name(ROCK + 2), "minecraft:warden", "minecraft:sign"];
+        assert!(!hidden.iter().any(|name| names.contains(name)), "{names:?}");
+        assert!(names.contains(&state_name(ROCK + 1).as_str()));
+        assert_eq!(rig.viewer.entities().count(), 0);
+    }
+    assert!(waited > 12, "there was always time");
 }
 
 /// A world of 76,800 ways side by side: the search comes to the nearest and then ends, and the
