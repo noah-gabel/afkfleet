@@ -176,6 +176,7 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **Every jar goes through `places::read` or `places::unpacked`,** which check it before anything is read from it.
 - **No path, no file's name and no address** in an argument, an answer, an error, a `Debug` or a log line of it. A failure is a word in `TexturesFailure`.
 - **What's under way is a `Phase`.** A new piece of work begins with `begin`, from the states it may begin in, and ends in a settled one on every way out. Work on a jar or a pack goes through `off_the_runtime`.
+- **The answer is stored and read through `Files::say` and `Files::answered` alone.** Every state a stopped step can leave on the disk reads as "not asked" or a no; a new step joins the table in `files.rs`'s tests.
 - **No test reaches Mojang:** `download.rs`'s tests have a server on loopback, and a test that only needs a failing download gives an address nobody listens at.
 
 ## Crate-local `clippy.toml` files

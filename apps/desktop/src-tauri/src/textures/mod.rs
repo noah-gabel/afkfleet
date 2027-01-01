@@ -199,13 +199,9 @@ impl Textures {
         if wanted {
             let may = |now: &Phase| now.is_settled() && !matches!(now, Phase::Ready(_));
             if self.begin(may, Phase::Looking) {
-                let (files, places) = (self.files.clone(), Arc::clone(&self.places));
-                let identity = self.identity;
-                self.try_for_a_jar(move || {
-                    files.say(true).map_err(|_| TexturesFailure::NotSaved)?;
-                    places::look(&places, &identity)
-                })
-                .await;
+                let (places, identity) = (Arc::clone(&self.places), self.identity);
+                self.try_for_a_jar(move || places::look(&places, &identity))
+                    .await;
             }
         } else {
             self.decline().await;
@@ -359,11 +355,16 @@ impl Textures {
             self.until(Phase::is_settled).await;
         }
         let files = self.files.clone();
-        let done = self
-            .off_the_runtime(move || files.say(false).and_then(|()| files.forget()))
-            .await;
-        self.phase.send_replace(match done {
-            Some(Ok(())) => Phase::Declined,
+        // Without a turn: no other work touches these files in this state, and
+        // a no must not fail for a pack that takes its time. No timeout, as in
+        // `off_the_runtime`.
+        let done = spawn_blocking(move || {
+            let said = files.say(false);
+            let gone = files.forget();
+            said.and(gone)
+        });
+        self.phase.send_replace(match done.await {
+            Ok(Ok(())) => Phase::Declined,
             _ => Phase::FailedWithoutAYes(TexturesFailure::NotSaved),
         });
     }
@@ -413,13 +414,15 @@ impl Textures {
     }
 
     /// Runs `get` and keeps the textures it gives, for the state
-    /// [`Phase::Looking`] and until it's settled.
+    /// [`Phase::Looking`] and until it's settled. The yes it rests on is
+    /// stored first, so that what's kept always has it beside it.
     async fn try_for_a_jar(
         &self,
         get: impl FnOnce() -> Result<Assets, TexturesFailure> + Send + 'static,
     ) {
         let files = self.files.clone();
         let got = self.off_the_runtime(move || {
+            files.say(true).map_err(|_| TexturesFailure::NotSaved)?;
             let assets = get()?;
             files.keep(&assets).map_err(|_| TexturesFailure::NotSaved)?;
             Ok(Arc::new(assets))

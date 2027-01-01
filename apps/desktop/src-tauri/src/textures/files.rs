@@ -5,6 +5,14 @@
 //! Each is written beside itself and then renamed, so a crash leaves the old
 //! one or the new one. What's stored is checked again when it's read
 //! (ADR-0077, T6); whatever is wrong with it, the jar is read again.
+//!
+//! **A no outlives whatever interrupts it** (ADR-0079, P1), step by step:
+//! 1. The stored yes is emptied where it stands, which needs no free space:
+//!    from here on the app asks again.
+//! 2. The no is written beside the answer, and counts from there already,
+//!    since another program may keep the answer from being replaced.
+//! 3. It takes the answer's place.
+//! 4. The textures go, whatever became of the steps before.
 
 use std::fs::{self, File};
 use std::io::{self, Read as _};
@@ -72,9 +80,12 @@ impl Files {
     /// answer is opened; behind a no, what a crash or a busy file kept from
     /// going goes now.
     pub(super) fn open(&self, identity: &JarIdentity) -> Stored {
-        match read_answer(&self.answer()) {
+        match self.answered() {
             None => Stored::NotAsked,
             Some(false) => {
+                if read_answer(&self.answer()) != Some(false) {
+                    let _ = self.say(false);
+                }
                 let _ = self.forget();
                 Stored::Declined
             }
@@ -85,13 +96,35 @@ impl Files {
         }
     }
 
-    /// Stores the person's answer.
+    /// The person's answer, if there's one that can be read: a no also from
+    /// beside its place, a yes only from there.
+    fn answered(&self) -> Option<bool> {
+        let answer = self.answer();
+        match read_answer(&beside(&answer)) {
+            Some(false) => Some(false),
+            _ => read_answer(&answer),
+        }
+    }
+
+    /// Stores the person's answer: what comes back is whether the next start
+    /// will read it. Behind a no that failed it reads no yes either, unless
+    /// another program lets nobody touch the answer, and there's no room for
+    /// another file.
     pub(super) fn say(&self, wanted: bool) -> io::Result<()> {
-        let answer = Answer {
+        let path = self.answer();
+        let answer = serde_json::to_vec(&Answer {
             version: VERSION,
             wanted,
-        };
-        write_atomically(&self.answer(), &serde_json::to_vec(&answer)?)
+        })?;
+        if !wanted && read_answer(&path) == Some(true) {
+            // Where this fails, the no beside it has to do.
+            let _ = emptied(&path);
+        }
+        let written = write_atomically(&path, &answer);
+        if self.answered() == Some(wanted) {
+            return Ok(());
+        }
+        written.and(Err(io::ErrorKind::InvalidData.into()))
     }
 
     /// Stores `assets`.
@@ -99,16 +132,23 @@ impl Files {
         write_atomically(&self.pictures(), &assets.to_cache())
     }
 
-    /// Takes away what was unpacked, and what a crash left of it.
+    /// Takes away what was unpacked, and what a crash left of it: each,
+    /// whatever became of the other.
     pub(super) fn forget(&self) -> io::Result<()> {
-        for file in [beside(&self.pictures()), self.pictures()] {
-            match fs::remove_file(file) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-                _ => {}
-            }
-        }
-        Ok(())
+        let removed = |file: PathBuf| match fs::remove_file(file) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        };
+        let pictures = removed(self.pictures());
+        let leftover = removed(beside(&self.pictures()));
+        pictures.and(leftover)
     }
+}
+
+/// Empties the file at `path`, which is so on the disk once this returns.
+fn emptied(path: &Path) -> io::Result<()> {
+    let file = File::options().write(true).truncate(true).open(path)?;
+    file.sync_all()
 }
 
 /// The answer in the file at `path`, if there's one that can be read.
@@ -167,6 +207,82 @@ mod tests {
 
         files.say(false).unwrap();
         assert_eq!(stored(&files, &identity), "declined");
+    }
+
+    const YES: &str = r#"{"version":1,"wanted":true}"#;
+    const NO: &str = r#"{"version":1,"wanted":false}"#;
+    const HALF: &str = r#"{"version":1,"wan"#;
+
+    /// Where the app or the PC may stop: what's in the answer's place, what's
+    /// beside it, and what the next start reads of the two. The textures are
+    /// there each time.
+    #[rstest]
+    #[case::the_yes_is_emptied("", None, "not asked")]
+    #[case::the_no_is_half_written("", Some(HALF), "not asked")]
+    #[case::the_no_is_written("", Some(NO), "declined")]
+    #[case::the_no_has_its_place(NO, None, "declined")]
+    #[case::the_yes_cant_be_touched(YES, Some(NO), "declined")]
+    #[case::a_yes_is_half_written(NO, Some(HALF), "declined")]
+    #[case::a_yes_without_its_place("", Some(YES), "not asked")]
+    #[case::a_yes_that_cant_replace_the_no(NO, Some(YES), "declined")]
+    fn an_answer_thats_cut_off_is_never_an_old_or_a_new_yes(
+        #[case] answer: &str,
+        #[case] written_beside: Option<&str>,
+        #[case] read: &str,
+    ) {
+        let (_dir, files, identity, assets) = setup();
+        files.keep(&assets).unwrap();
+        fs::write(files.answer(), answer).unwrap();
+        if let Some(written) = written_beside {
+            fs::write(beside(&files.answer()), written).unwrap();
+        }
+
+        assert_eq!(stored(&files, &identity), read);
+
+        // A no is brought to its place, and its textures go.
+        if read == "declined" {
+            assert_eq!(read_answer(&files.answer()), Some(false));
+            assert!(!files.pictures().exists());
+        }
+    }
+
+    /// Each step of a no, as the code takes them.
+    #[test]
+    fn the_yes_goes_before_anything_else_of_a_no() {
+        let (_dir, files, identity, assets) = setup();
+        files.say(true).unwrap();
+        files.keep(&assets).unwrap();
+        // No room for the no.
+        fs::create_dir(beside(&files.answer())).unwrap();
+
+        assert!(files.say(false).is_err());
+
+        assert_eq!(fs::read(files.answer()).unwrap(), b"");
+        assert_eq!(stored(&files, &identity), "not asked");
+        assert!(files.pictures().exists());
+    }
+
+    /// A no that's stored isn't given up for one that can't be written.
+    #[test]
+    fn a_no_said_again_without_room_stays_one() {
+        let (_dir, files, identity, _) = setup();
+        files.say(false).unwrap();
+        fs::create_dir(beside(&files.answer())).unwrap();
+
+        files.say(false).unwrap();
+
+        assert_eq!(stored(&files, &identity), "declined");
+    }
+
+    #[test]
+    fn a_leftover_that_cant_go_keeps_no_textures() {
+        let (_dir, files, _, assets) = setup();
+        files.keep(&assets).unwrap();
+        fs::create_dir(beside(&files.pictures())).unwrap();
+
+        assert!(files.forget().is_err());
+
+        assert!(!files.pictures().exists());
     }
 
     #[test]

@@ -551,6 +551,179 @@ async fn a_no_that_fails_allows_no_download_and_no_dialog(#[case] stored: bool) 
     assert_eq!(pc.picker.asked(), 0);
 }
 
+/// What keeps an answer from being written over the one that's there.
+#[derive(Debug, Clone, Copy)]
+enum InTheWay {
+    /// Nothing new can be written, as on a full disk: a folder stands where
+    /// the new answer is written first.
+    NoRoom,
+    /// Another program has the answer open, and lets others write in it but
+    /// not delete or replace it.
+    Held,
+    /// Another program lets nobody read or write the answer.
+    Untouchable,
+}
+
+/// A folder in the place where a new answer is written first.
+fn no_room(pc: &Pc) -> PathBuf {
+    let folder = pc.folder().join("answer.json.tmp");
+    fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// The answer, opened by another program that lets others do what `share`
+/// says, until it's dropped.
+fn held(pc: &Pc, share: u32) -> fs::File {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let mut options = fs::OpenOptions::new();
+    options.read(true).share_mode(share);
+    options.open(pc.folder().join(BOTH[0])).unwrap()
+}
+
+/// Others may read and write.
+const SHARED_BUT_TO_DELETE: u32 = 1 | 2;
+
+impl InTheWay {
+    /// Puts it in the way on `pc`, until what's returned is dropped.
+    fn of(self, pc: &Pc) -> Option<fs::File> {
+        match self {
+            Self::NoRoom => {
+                no_room(pc);
+                None
+            }
+            Self::Held => Some(held(pc, SHARED_BUT_TO_DELETE)),
+            Self::Untouchable => Some(held(pc, 0)),
+        }
+    }
+
+    /// What a no becomes, now and for the next start.
+    const fn leaves(self) -> (TexturesState, TexturesState) {
+        match self {
+            Self::NoRoom => (failed(TexturesFailure::NotSaved), TexturesState::NotAsked),
+            Self::Held | Self::Untouchable => (TexturesState::Declined, TexturesState::Declined),
+        }
+    }
+}
+
+/// The old yes would draw with the pictures, and without them look for the
+/// jar and let the page download one.
+#[rstest]
+#[tokio::test]
+async fn a_no_leaves_no_yes_for_the_next_start(
+    #[values(InTheWay::NoRoom, InTheWay::Held, InTheWay::Untouchable)] in_the_way: InTheWay,
+    #[values(false, true)] damaged: bool,
+    #[values(false, true)] still_there: bool,
+) {
+    let mut pc = Pc::new().with_a_launcher();
+    pc.picker = StandIn::picking(pc.launchers());
+    assert_eq!(pc.started().say(true).await.now, TexturesState::Ready);
+    if damaged {
+        fs::write(pc.folder().join(BOTH[1]), "no pictures").unwrap();
+    }
+    let textures = pc.started();
+    textures.status().await;
+    let mut in_its_way = in_the_way.of(&pc);
+
+    let declined = textures.say(false).await;
+
+    let (now, then) = in_the_way.leaves();
+    assert_eq!(declined.now, now);
+    if !still_there {
+        in_its_way.take();
+    }
+    let server = Mojang::answering("200 OK", &pc.jar);
+    let next = pc.started_with(server.source(PATIENT));
+    for status in [
+        next.status().await,
+        next.download().await,
+        next.choose_file().await,
+    ] {
+        assert_eq!(status.now, then);
+    }
+    assert_eq!(packed(&next).await, plain());
+    assert!(server.asked.try_recv().is_err());
+    assert_eq!(pc.picker.asked(), 0);
+    assert!(!pc.folder().join(BOTH[1]).exists());
+}
+
+/// The one way a yes outlives its no (ADR-0079): nobody may touch it, and
+/// there's no room beside it. The no counts for as long as the app runs, and
+/// the pictures go.
+#[tokio::test]
+async fn a_yes_nobody_may_touch_outlives_a_no_without_room() {
+    let pc = Pc::new().with_a_launcher();
+    let textures = pc.started();
+    textures.say(true).await;
+    let untouchable = held(&pc, 0);
+    let no_room = no_room(&pc);
+
+    let declined = textures.say(false).await;
+
+    assert_eq!(declined.now, failed(TexturesFailure::NotSaved));
+    assert_eq!(textures.download().await.now, declined.now);
+    assert!(!pc.folder().join(BOTH[1]).exists());
+    assert_eq!(pc.started().status().await.now, TexturesState::NotAsked);
+    drop(untouchable);
+    assert_eq!(pc.started().status().await.now, TexturesState::Ready);
+    // Said again once there's room, it's a no for good.
+    fs::remove_dir(no_room).unwrap();
+    assert_eq!(textures.say(false).await.now, TexturesState::Declined);
+    assert_eq!(pc.started().status().await.now, TexturesState::Declined);
+}
+
+/// What was there before it counts after a restart: nothing, or a no.
+#[rstest]
+#[case::never_answered(None, TexturesState::NotAsked)]
+#[case::declined_before(Some(false), TexturesState::Declined)]
+#[tokio::test]
+async fn a_yes_that_cant_be_written_is_none_after_a_restart(
+    #[case] before: Option<bool>,
+    #[case] after: TexturesState,
+) {
+    let pc = Pc::new().with_a_launcher();
+    let textures = pc.started();
+    if let Some(before) = before {
+        textures.say(before).await;
+    }
+    no_room(&pc);
+
+    let accepted = textures.say(true).await;
+
+    assert_eq!(accepted.now, failed(TexturesFailure::NotSaved));
+    assert_eq!(pc.started().status().await.now, after);
+}
+
+/// Pictures are kept with the yes beside them, also where the yes couldn't be
+/// written when it was said.
+#[tokio::test]
+async fn whatever_is_kept_has_its_yes_beside_it() {
+    let pc = Pc::new();
+    let server = Mojang::answering("200 OK", &pc.jar);
+    let textures = pc.started_with(server.source(PATIENT));
+    let no_room = no_room(&pc);
+    textures.say(true).await;
+    fs::remove_dir(no_room).unwrap();
+
+    assert_eq!(textures.download().await.now, TexturesState::Ready);
+
+    assert_eq!(pc.kept(), BOTH);
+    assert_eq!(pc.started().status().await.now, TexturesState::Ready);
+}
+
+/// Paused: a no that waited for the work before it would move the clock, and
+/// end as one that failed.
+#[tokio::test(start_paused = true)]
+async fn a_no_waits_for_no_other_work() {
+    let pc = Pc::new().with_a_launcher();
+    let textures = pc.started();
+    textures.say(true).await;
+    let _held = Arc::clone(&textures.turn).acquire_owned().await.unwrap();
+
+    assert_eq!(textures.say(false).await.now, TexturesState::Declined);
+
+    assert_eq!(pc.kept(), BOTH[..1]);
+}
+
 /// A folder stands where the textures would be stored.
 #[tokio::test]
 async fn textures_that_cant_be_stored_say_so() {
