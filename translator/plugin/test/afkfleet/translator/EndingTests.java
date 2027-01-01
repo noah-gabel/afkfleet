@@ -258,23 +258,47 @@ final class EndingTests {
     }
 
     private static void transfers() {
-        test("a transfer ends the connection and names its address", () ->
-            same("afkfleet.moved<other.example.com><19134>", moved("Other.Example.com", 19134, false)));
-        test("one with the reload flag too", () ->
-            same("afkfleet.moved<192.0.2.20><19132>", moved("192.0.2.20", 19132, true)));
+        test("a transfer ends the connection and names its address, in every state", () -> {
+            for (final State state : STATES) {
+                same("afkfleet.moved<other.example.com><19134>", moved(state, "Other.Example.com", 19134, false));
+            }
+        });
+        test("one with the reload flag too", () -> {
+            for (final State state : STATES) {
+                same("afkfleet.moved<192.0.2.20><19132>", moved(state, "192.0.2.20", 19132, true));
+            }
+        });
+        test("before the world it lets nothing else through: the bot hears its end alone", () -> {
+            for (final State state : STATES) {
+                final UserConnection user = Game.user(state);
+                Game.from(user, ClientboundBedrockPackets.TRANSFER, packet -> transfer(packet, "mc.example.com", 19132, false));
+                same(null, Game.toBot(user));
+                same(null, Game.toServer(user));
+                same(state, user.getProtocolInfo().getServerState());
+            }
+        });
         test("an address that isn't one is left out", () -> {
             for (final String address : List.of("", "a b", "mc.example.com:19132", "https://mc.example.com", "[2001:db8::1]", "mc.example.com/x", "-a.example.com",
                 "a..example.com", "1.2.3", "0x7f000001", "300.1.1.1", "a".repeat(64) + ".example.com", "a.".repeat(127), "m\u00fcnchen.example.com", "\u212aelvin.example.com", "afkfleet-translator: fault")) {
-                same("afkfleet.moved", moved(address, 19132, false));
+                for (final State state : STATES) {
+                    same("afkfleet.moved", moved(state, address, 19132, false));
+                }
             }
-            same("afkfleet.moved", moved("mc.example.com", 0, false));
+            for (final State state : STATES) {
+                same("afkfleet.moved", moved(state, "mc.example.com", 0, false));
+            }
         });
-        test("an IPv6 address is one", () ->
-            same("afkfleet.moved<2001:db8::20><19132>", moved("2001:DB8::20", 19132, false)));
+        test("an IPv6 address is one", () -> {
+            for (final State state : STATES) {
+                same("afkfleet.moved<2001:db8::20><19132>", moved(state, "2001:DB8::20", 19132, false));
+            }
+        });
         test("a transfer prints nothing of its address", () -> {
-            final String said = Tests.printed(() -> moved("planted.example.com", 19132, false));
-            same(true, said.contains("afkfleet: a server sent a bot to another address"));
-            same(false, said.contains("planted"));
+            for (final State state : STATES) {
+                final String said = Tests.printed(() -> moved(state, "planted.example.com", 19132, false));
+                same(true, said.contains("afkfleet: a server sent a bot to another address"));
+                same(false, said.contains("planted"));
+            }
         });
     }
 
@@ -353,13 +377,15 @@ final class EndingTests {
         }));
     }
 
-    private static String moved(final String address, final int port, final boolean reload) throws Exception {
-        return text(State.PLAY, Game.from(Game.user(State.PLAY), ClientboundBedrockPackets.TRANSFER, packet -> {
-            Game.string(packet, address);
-            packet.writeShortLE(port);
-            packet.writeBoolean(reload);
-            packet.writeBytes(new byte[] {0, 0, 7, 7, 7}); // what follows is never read, so it may be anything
-        }));
+    private static String moved(final State state, final String address, final int port, final boolean reload) throws Exception {
+        return text(state, Game.from(Game.user(state), ClientboundBedrockPackets.TRANSFER, packet -> transfer(packet, address, port, reload)));
+    }
+
+    private static void transfer(final ByteBuf packet, final String address, final int port, final boolean reload) {
+        Game.string(packet, address);
+        packet.writeShortLE(port);
+        packet.writeBoolean(reload);
+        packet.writeBytes(new byte[] {0, 0, 7, 7, 7}); // what follows is never read, so it may be anything
     }
 
     /** A text as it goes to the bot, and as the bot reads it. */

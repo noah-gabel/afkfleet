@@ -108,6 +108,7 @@ The gate checks the form, never today's numbers, and asks the server with the sa
 | `afkfleet-translator: fault` | a fault in the translator |
 | anything else | the translator's own words: a lost connection. **Never shown, never logged** |
 
+- **A kick and a transfer come in every state of the connection,** from the login on, each in the form of that state.
 - **A server can't write one of ours:** its words always come inside `afkfleet.kick`. Nothing of them goes along with a key of Minecraft's, not even the reason behind a ban. The only other thing of a server's is the address in `afkfleet.moved`, which has to be one.
 - **Minecraft's keys** are `multiplayer.disconnect.` with `duplicate_login`, `banned`, `ip_banned`, `not_whitelisted`, `incompatible`, `unverified_username`, `server_full`, `server_shutdown`, `idling` or `kicked`. A Bedrock server names such a reason by a number, by a key of Bedrock's own or in words, and may contradict itself. `Reason` in the plugin has the table and where it comes from.
   - **`duplicate_login` comes if any of the three names it:** somebody else plays on the account, and the bot must not join again.

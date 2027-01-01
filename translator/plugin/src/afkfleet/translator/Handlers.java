@@ -2,6 +2,7 @@ package afkfleet.translator;
 
 import java.lang.reflect.Field;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 
 import com.viaversion.viaversion.api.Via;
@@ -38,6 +39,8 @@ final class Handlers {
         wrap(down, ClientboundBedrockPackets.DISCONNECT, Kicks::kick);
         wrap(down, ClientboundBedrockPackets.PLAY_STATUS, Kicks::status);
         wrap(down, ClientboundBedrockPackets.TRANSFER, Transfers::transfer);
+        hear("LOGIN_STATE_WHITELIST", ClientboundBedrockPackets.TRANSFER);
+        hear("BEFORE_PLAY_STATE_WHITELIST", ClientboundBedrockPackets.TRANSFER);
         wrap(down, ClientboundBedrockPackets.NETWORK_SETTINGS, old -> Current::login);
         wrap(down, ClientboundBedrockPackets.SERVER_TO_CLIENT_HANDSHAKE, old -> Handshake::answer);
         Sounds.drop(down);
@@ -75,6 +78,14 @@ final class Handlers {
         final Field field = AbstractProtocol.class.getDeclaredField(name);
         field.setAccessible(true);
         return (PacketMappings) field.get(protocol);
+    }
+
+    /** Before the bot is in a world ViaBedrock drops every packet that isn't on a list of its own, unread. */
+    @SuppressWarnings("unchecked")
+    private static void hear(final String list, final ClientboundBedrockPackets type) throws ReflectiveOperationException {
+        final Field field = BedrockProtocol.class.getDeclaredField(list);
+        field.setAccessible(true);
+        ((Set<ClientboundBedrockPackets>) field.get(null)).add(type);
     }
 
     private static void wrap(final PacketMappings table, final PacketType type, final UnaryOperator<PacketHandler> with) {
