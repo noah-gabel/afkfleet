@@ -16,7 +16,7 @@ use fleet_core::value::{AccountName, Gamertag, McUsername, McUuid, Xuid};
 
 use super::{BedrockLinks, LinkFlowStatus};
 use crate::ports::accounts::{AccountCredential, Player};
-use crate::ports::bedrock_auth::BedrockDevice;
+use crate::ports::bedrock_auth::{BedrockDevice, PlayerFingerprint};
 use crate::ports::bedrock_record::BedrockRecords;
 use crate::ports::msauth::{
     DeviceCode, DeviceFlow, Failure, MicrosoftAuthProvider, PollOutcome, RefreshToken,
@@ -148,13 +148,16 @@ impl Profile {
 pub(super) enum Again {
     /// A Java account's refresh token.
     Java(RefreshToken),
-    /// A Bedrock account's refresh token, with the device it's used from.
+    /// A Bedrock account's refresh token, with the device it's used from and
+    /// the player it plays as.
     Bedrock {
         /// The token.
         refresh: RefreshToken,
         /// The device.
         device: BedrockDevice,
-        /// What seals the two as one record.
+        /// The player.
+        player: PlayerFingerprint,
+        /// What seals them as one record.
         records: Arc<dyn BedrockRecords>,
     },
 }
@@ -176,8 +179,9 @@ impl Again {
             Self::Bedrock {
                 refresh,
                 device,
+                player,
                 records,
-            } => records.seal(account, device, refresh),
+            } => records.seal(account, device, player, refresh),
         }
     }
 }

@@ -148,6 +148,7 @@ afkfleet_session_denials_total{reason="grant_queue_full"} 0
 afkfleet_session_denials_total{reason="name_mismatch"} 0
 afkfleet_session_denials_total{reason="no_bot"} 0
 afkfleet_session_denials_total{reason="no_server"} 0
+afkfleet_session_denials_total{reason="no_translator"} 0
 afkfleet_session_denials_total{reason="not_assigned"} 0
 afkfleet_session_denials_total{reason="not_held"} 0
 afkfleet_session_denials_total{reason="offline_not_allowed"} 0
@@ -167,6 +168,8 @@ afkfleet_session_denials_total{reason="unsendable"} 0
 
 # HELP afkfleet_session_grants_total Minecraft sessions granted to agents, by kind and whether a fresh one was asked for.
 # TYPE afkfleet_session_grants_total counter
+afkfleet_session_grants_total{kind="bedrock",fresh="false"} 0
+afkfleet_session_grants_total{kind="bedrock",fresh="true"} 0
 afkfleet_session_grants_total{kind="offline",fresh="false"} 0
 afkfleet_session_grants_total{kind="offline",fresh="true"} 0
 afkfleet_session_grants_total{kind="online",fresh="false"} 0

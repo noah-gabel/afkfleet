@@ -62,13 +62,13 @@ function called(app: { fake: { calls: { method: string }[] } }, method: string) 
 }
 
 describe("the Accounts screen", () => {
-  it("shows each account as a card with its type, status, access and who linked it", async () => {
+  it("shows each account as a card with its type, edition, status, access and who linked it", async () => {
     await accountsScreen({
       accounts: async () => ({
         items: [
           account(1),
           account(2, { kind: "offline", owner: { id: BOB_ID, username: "bob" } }),
-          seenBelowManage(3, "view"),
+          seenBelowManage(3, "view", { edition: "bedrock" }),
         ],
       }),
     });
@@ -77,17 +77,20 @@ describe("the Accounts screen", () => {
     expect(own).toBeDefined();
     expect(facts("AfkBot1")).toEqual([
       ["Type", "Microsoft"],
+      ["Edition", "Java"],
       ["Your access", "Manage"],
       ["Linked by", "you"],
     ]);
     expect(card("AfkBot1").getByText("Active")).toBeDefined();
     expect(facts("AfkBot2")).toEqual([
       ["Type", "Offline"],
+      ["Edition", "Java"],
       ["Your access", "Manage"],
       ["Linked by", "bob"],
     ]);
     expect(facts("AfkBot3")).toEqual([
       ["Type", "Microsoft"],
+      ["Edition", "Bedrock"],
       ["Your access", "View"],
     ]);
   });

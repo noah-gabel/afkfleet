@@ -18,6 +18,7 @@ use core::time::Duration;
 use chrono::{DateTime, Utc};
 use fleet_core::time::add;
 use secrecy::{ExposeSecret as _, SecretString};
+use sha2::{Digest as _, Sha256};
 
 use super::super::answers::{
     Answer, XboxUser, parse, status_failure, unexpected, user_hash, xbox_token, xerr_in,
@@ -28,12 +29,15 @@ use super::wire::{
     SisuAnswer, XboxToken, XstsAnswer,
 };
 use crate::ports::bedrock_auth::{
-    BedrockSession, BedrockSessionError, MultiplayerError, SessionHeader, SignedToken,
+    BedrockSession, BedrockSessionError, MultiplayerError, PlayerFingerprint, SessionHeader,
+    SignedToken,
 };
 use crate::ports::msauth::{Endpoint, Failure, Rule, ServiceCode, XboxRefusal, check_token};
 
 /// The least time a session must have left to be worth anything.
 const LEAST_LEFT: Duration = Duration::from_secs(60);
+/// The longest ID of a player that's taken. `PlayFab`'s have 16 characters.
+const MAX_PLAYER_ID: usize = 64;
 /// `PlayFab`'s errors about the account's own player, each with its number and
 /// what it says: an Xbox account without a player, a banned player and a
 /// deleted one. Its documentation lists all three under "never retry".
@@ -102,6 +106,8 @@ pub(in super::super) struct PlayFabLogin {
     pub(super) ticket: SecretString,
     /// Whether it made the account's player, if it says so.
     pub(super) new_player: Option<bool>,
+    /// Which player the account has.
+    pub(super) player: PlayerFingerprint,
 }
 
 /// `PlayFab`'s login, or what it says of the account's player.
@@ -122,16 +128,34 @@ pub(in super::super) fn playfab(answer: &Answer) -> Result<PlayFabLogin, Bedrock
         return Err(service_failure(endpoint, answer.status, code, error.error_code).into());
     }
     let wire: PlayFabAnswer = parse(endpoint, &answer.body)?;
-    let (ticket, new_player) = wire.data.map_or((None, None), |data| {
-        (data.session_ticket, data.newly_created.as_bool())
+    let (ticket, id, new_player) = wire.data.map_or((None, None, None), |data| {
+        (
+            data.session_ticket,
+            data.play_fab_id,
+            data.newly_created.as_bool(),
+        )
     });
     Ok(PlayFabLogin {
         ticket: checked(endpoint, "SessionTicket", ticket)?,
         new_player,
+        player: player(endpoint, id)?,
     })
 }
 
-/// A session at Minecraft's services. What `PlayFab` said of a new player isn't
+/// The fingerprint of the player `id`. An answer without one, or with a text
+/// that is no ID, isn't understood: it never stands for a player.
+fn player(endpoint: Endpoint, id: Option<String>) -> Result<PlayerFingerprint, Failure> {
+    let id = id.ok_or_else(|| unexpected(endpoint, Rule::Missing("PlayFabId")))?;
+    let an_id = (1..=MAX_PLAYER_ID).contains(&id.len())
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    if !an_id {
+        return Err(unexpected(endpoint, Rule::Malformed("PlayFabId")));
+    }
+    let hash: [u8; PlayerFingerprint::LEN] = Sha256::digest(&id).into();
+    Ok(PlayerFingerprint::from(hash))
+}
+
+/// A session at Minecraft's services. What `PlayFab` said of the player isn't
 /// in its answer.
 pub(in super::super) fn session(
     answer: &Answer,
@@ -158,6 +182,7 @@ pub(in super::super) fn session(
         header,
         expires_at,
         new_player: None,
+        player: None,
     })
 }
 

@@ -54,6 +54,7 @@ describe("a bot's screen", () => {
     const mode = (await screen.findByRole("combobox", { name: "Mode" })) as HTMLSelectElement;
 
     expect(screen.getByText("Online")).toBeDefined();
+    expect(fact("Edition")).toBe("Java");
     // A manager's server and mode show in Settings, not among the facts (R105).
     expect(fact("Server")).toBeNull();
     expect(fact("Mode")).toBeNull();

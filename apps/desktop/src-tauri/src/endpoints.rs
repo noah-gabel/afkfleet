@@ -326,6 +326,18 @@ impl<F: StoreFactory> AppState<F> {
         self.held(result)
     }
 
+    /// The `start_bedrock_link` command: starts linking a Bedrock account, as
+    /// `start_link` does.
+    ///
+    /// # Errors
+    /// As `start_link`, and `api` 404: the host doesn't allow Bedrock
+    /// accounts, or the user may not link one.
+    pub async fn start_bedrock_link(&self) -> Result<LinkStartedResponse, CommandError> {
+        let conn = self.conn.read().await;
+        let result = conn.client()?.start_bedrock_link().await;
+        self.held(result)
+    }
+
     /// The `link_status` command: the state of the caller's link flow.
     ///
     /// # Errors
@@ -340,7 +352,7 @@ impl<F: StoreFactory> AppState<F> {
     ///
     /// # Errors
     /// As `start_link`, and `api` 403, 404 or 409 (a pending or offline
-    /// account).
+    /// account, or a Bedrock one while the host doesn't allow them).
     pub async fn relink_account(&self, id: AccountId) -> Result<LinkStartedResponse, CommandError> {
         let conn = self.conn.read().await;
         let result = conn.client()?.relink_account(id).await;
