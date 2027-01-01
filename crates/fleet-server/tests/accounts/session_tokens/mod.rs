@@ -7,6 +7,7 @@
 //! - [`single_flight`]: one refresh per account, whatever its callers do.
 //! - [`status`]: Microsoft's refusals and the status changes they make.
 //! - [`backoff`]: the account's backoff and the global pause.
+//! - [`bedrock`]: a Bedrock account's logins (P18.54).
 //! - [`store_failures`]: a rotated token that couldn't be stored is kept.
 //! - [`envelope`]: a stored refresh token that can't be used.
 //! - [`grants`]: the session grants over the service: a link again during a
@@ -19,6 +20,7 @@
 //! manual clock.
 
 mod backoff;
+mod bedrock;
 mod cache;
 mod envelope;
 mod grants;

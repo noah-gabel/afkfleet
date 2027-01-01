@@ -743,8 +743,8 @@ The key metrics (all counters end in `_total`; times are Unix seconds, 0 until t
 | `afkfleet_agent_certificates` | `state`: `expiring`, `expired` | Enabled agents whose latest certificate ends within 14 days, or has ended; read every minute |
 | `afkfleet_server_certificate_not_after_timestamp_seconds` | | When the server's own certificate ends |
 | `afkfleet_agent_reports_dropped_total` | | Agent reports about bots the agent doesn't hold |
-| `afkfleet_session_grants_total` | `kind`: `online`, `offline`; `fresh`: `true`, `false` | Minecraft sessions granted to agents |
-| `afkfleet_session_denials_total` | `reason`: why, one of 22 fixed values | Session requests denied (the fresh-session limit counts as `limit="fresh_sessions"` above) |
+| `afkfleet_session_grants_total` | `kind`: `online`, `offline`, `bedrock`; `fresh`: `true`, `false` | Minecraft sessions granted to agents; a `bedrock` one is a login for one connection |
+| `afkfleet_session_denials_total` | `reason`: why, one of 26 fixed values | Session requests denied (the fresh-session limit counts as `limit="fresh_sessions"` above) |
 | `afkfleet_ingest_chat_dropped_total` | `reason`: `stream_full`, `queue_full`, `closed` | Chat from agents the ingest didn't take |
 | `afkfleet_ingest_rows_total` | `outcome`: `stored`, `skipped`, `lost` | The ingest's chat rows |
 | `afkfleet_script_reports_dropped_total` | `kind`: `status`, `log` | Reports about a bot's script past what the server takes from one bot (a status 10 at once and one more every 10 s, a log line 30 at once and one more a second), dropped: an agent that sends more is broken or hostile |
@@ -984,7 +984,12 @@ docker compose exec server /usr/local/bin/afkfleet-server agent disable --config
 docker compose exec server /usr/local/bin/afkfleet-server agent release --config /etc/afkfleet/server.toml --id <its id>
 ```
 
-After an agent was compromised, every account whose bot it held counts as exposed until about 24 hours after its last `bot.unassign`, `bot.detach` or `agent.disable`: the server's "a session was granted" lines narrow it where they're kept. Link those accounts again (their Microsoft tokens rotate).
+After an agent was compromised, every account whose bot it held counts as exposed for as long as the last thing it was given works. That's counted from the bot's last `bot.unassign`, `bot.detach` or `agent.disable`; the server's "a session was granted" lines narrow it where they're kept.
+
+- **A Java account's session** works for about 24 hours.
+- **A Bedrock account's login** works until its token ends, **30 days at most**: its line (`kind` is `bedrock`) has the service's word for it in `expires_at`. Count 30 days where the lines are gone, or to be sure.
+
+Link those accounts again (their Microsoft tokens rotate). Nothing ends what the agent already has, a new link neither: it works until its time is up.
 
 **All public dialling off** at once (U10): set it to `false` in `.env`, then recreate the agent. Its bots then dial no public Minecraft server until you set it back. Success: compose says the agent is `Recreated`, then `Started`; a bot pointed at a public server then ends with `connect_failed` and `blocked`.
 

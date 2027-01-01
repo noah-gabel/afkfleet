@@ -17,22 +17,24 @@ use fleet_core::bot::{
     BotAccount, BotSnapshot, BotState, DesiredRunState, Hangs, ShownState, UnplacedWhy, UnreadKicks,
 };
 use fleet_core::id::BotId;
+use fleet_core::mc::GrantedSession;
 use fleet_core::placement::{BedrockServers, PlacePolicy};
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
 use fleet_proto::PROTOCOL_VERSION;
-use fleet_proto::control::{AgentMessage, Assignment, Hello, ServerMessage};
+use fleet_proto::control::{AgentMessage, Assignment, Hello, ServerMessage, SessionGrant};
 use fleet_proto::generated as wire;
 use fleet_server::app::users::UserChange;
 use fleet_server::grpc::reconciler::ReconcileTimings;
 use fleet_server::ports::live_agents::LiveAgents as _;
 use fleet_server::ports::session_grants::{GrantRequest, SessionGrants as _};
+use secrecy::ExposeSecret as _;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use wire::bot_account::Account;
 use wire::server_message::Msg;
 
 use super::support::{
-    AGENT_VERSION, Agent, BOUND, CAPACITY, Call, Port, Settings, barrier, removed, snapshot, start,
-    text,
+    AGENT_VERSION, Agent, BOUND, CAPACITY, Call, Port, Settings, barrier, bedrock_login, removed,
+    session_request, snapshot, start, text,
 };
 
 fn ids(assignments: &[Assignment]) -> Vec<BotId> {
@@ -171,6 +173,50 @@ async fn a_bedrock_bot_says_why_it_waits(_pool: SqlitePoolOptions, options: Sqli
     assert_eq!(given, [java]);
     assert_eq!(without_a_translator, Some(UnplacedWhy::AwaitingTranslator));
     assert_eq!(java_waits, None, "it's placed");
+    port.stop().await;
+}
+
+/// The agent that holds it gets a Bedrock login for it over its stream, whole,
+/// and Java's sessions are never asked for one.
+#[sqlx::test(migrations = false)]
+async fn a_bedrock_bots_request_is_answered_with_a_bedrock_login(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let port = start(options, Settings::reconciling()).await;
+    let agent = port.enroll(1, "agent-1").await;
+    let bedrock = port.bedrock_bot(1).await;
+    let mut call = welcomed_translating(&port, &agent, Vec::new()).await;
+    assert_eq!(ids(&call.reconciled().await), [bedrock]);
+
+    call.send(session_request(1, bedrock, true)).await;
+    let answer = call.next().await;
+
+    let Ok(Some(ServerMessage::SessionGrant(SessionGrant {
+        bot_id,
+        credentials: GrantedSession::Bedrock(login),
+        ..
+    }))) = answer
+    else {
+        panic!("a Bedrock login: {answer:?}");
+    };
+    let expected = bedrock_login();
+    assert_eq!(bot_id, bedrock);
+    assert_eq!(
+        login.token.secret().expose_secret(),
+        expected.token.secret().expose_secret()
+    );
+    assert_eq!(
+        login.key.secret().expose_secret(),
+        expected.key.secret().expose_secret()
+    );
+    assert_eq!(
+        (login.device_id, login.gamertag, login.expires_at),
+        (expected.device_id, expected.gamertag, expected.expires_at)
+    );
+    let account = port.bot_row(bedrock).await.unwrap().account;
+    assert_eq!(port.minecraft.bedrock_calls(), [(account, true)]);
+    assert_eq!(port.minecraft.calls(), []);
     port.stop().await;
 }
 

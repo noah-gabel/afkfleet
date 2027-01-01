@@ -28,6 +28,7 @@ use super::sign_in::{Profile, Stopped};
 use super::{BedrockLinks, Inner, LinkFlowStatus};
 use crate::ports::bedrock_auth::{
     BedrockDevice, BedrockSession, BedrockSessionError, MadeLogin, MultiplayerError,
+    PlayerFingerprint, SessionStart,
 };
 use crate::ports::msauth::{Endpoint, MsAccessToken};
 
@@ -42,15 +43,15 @@ const NEW_PLAYER: &str = "PlayFab made a link flow's account a new player, which
 /// What an account without a readable name logs.
 const UNNAMED: &str = "a link flow's Bedrock account has no readable gamertag; nothing was stored, and the flow ended";
 
-/// Signs the account behind `access` in, and says who it is and from which
-/// device it signed in.
+/// Signs the account behind `access` in, and says who it is, from which
+/// device it signed in and which player it has at `PlayFab`.
 pub(super) async fn sign_in(
     inner: &Inner,
     running: &Running,
     links: &BedrockLinks,
     access: &MsAccessToken,
     retries: &mut Retries,
-) -> Result<(Profile, BedrockDevice), Stopped> {
+) -> Result<(Profile, BedrockDevice, PlayerFingerprint), Stopped> {
     let device = match links.keys.device() {
         Ok(device) => device,
         Err(failure) => {
@@ -66,12 +67,13 @@ pub(super) async fn sign_in(
         device: &device,
         retries,
     };
-    let session = steps.session().await?;
+    let (session, mut player) = steps.session().await?;
     let made = if let Some(made) = steps.login(&session).await? {
         made
     } else {
         info!(flow_id = %running.id, "{RENEWED}");
-        let session = steps.session().await?;
+        let session;
+        (session, player) = steps.session().await?;
         let Some(made) = steps.login(&session).await? else {
             let failure = MultiplayerError::SessionRefused;
             error!(flow_id = %running.id, step = %Endpoint::MultiplayerToken, error = %failure, "{FAILED}");
@@ -85,7 +87,7 @@ pub(super) async fn sign_in(
         error!(flow_id = %running.id, "{UNNAMED}");
         return Err(failed());
     };
-    Ok((Profile::Bedrock { xuid, gamertag }, device))
+    Ok((Profile::Bedrock { xuid, gamertag }, device, player))
 }
 
 /// The flow's end where nobody could help it.
@@ -109,8 +111,9 @@ struct Steps<'a> {
 }
 
 impl Steps<'_> {
-    /// A session, tried again while the failure may pass.
-    async fn session(&mut self) -> Result<BedrockSession, Stopped> {
+    /// A session and whose it is at `PlayFab`, tried again while the failure
+    /// may pass.
+    async fn session(&mut self) -> Result<(BedrockSession, PlayerFingerprint), Stopped> {
         let flow_id = self.running.id;
         loop {
             let started = tokio::select! {
@@ -119,36 +122,26 @@ impl Steps<'_> {
                 () = self.running.cancel.cancelled() => return Err(Stopped::Cancelled),
                 started = self.links.provider.bedrock_session(self.access, self.device) => started,
             };
-            let new_player = match &started {
-                Ok(session) => session.new_player,
-                Err(failure) => failure.new_player,
-            };
-            if new_player == Some(true) {
-                error!(%flow_id, step = %Endpoint::PlayFabLogin, "{NEW_PLAYER}");
-                return Err(failed());
-            }
-            let failure = match started {
-                Ok(session) => return Ok(session),
-                Err(failure) => failure,
-            };
-            let delay = match &failure.error {
-                // Both are mended the same way: the game makes the account a
-                // player when it's opened.
-                BedrockSessionError::NoPlayer | BedrockSessionError::Deleted => {
-                    return Err(refused(RefusalReason::NoBedrockPlayer));
+            // There's no player yet to compare with: this is where the account
+            // gets the one it's compared with from then on.
+            let failure = match SessionStart::read(started, None) {
+                SessionStart::Session { session, player } => return Ok((session, player)),
+                SessionStart::NewPlayer | SessionStart::OtherPlayer => {
+                    error!(%flow_id, step = %Endpoint::PlayFabLogin, "{NEW_PLAYER}");
+                    return Err(failed());
                 }
-                BedrockSessionError::Banned => return Err(refused(RefusalReason::BedrockBanned)),
-                BedrockSessionError::Xbox(refusal) => {
-                    let (reason, xerr) = refusal.reason();
+                SessionStart::Refused { reason, xerr } => {
                     if let Some(xerr) = xerr {
                         info!(%flow_id, xerr, "Xbox Live refused a link flow's account");
                     }
                     return Err(refused(reason));
                 }
-                BedrockSessionError::Key(_) => None,
-                BedrockSessionError::Failed(cause) => {
-                    self.retries.after(cause, self.inner.ports.clock.now())
-                }
+                SessionStart::Failed(failure) => failure,
+            };
+            let delay = if let BedrockSessionError::Failed(cause) = &failure.error {
+                self.retries.after(cause, self.inner.ports.clock.now())
+            } else {
+                None
             };
             let Some(delay) = delay else {
                 error!(%flow_id, step = %failure.endpoint, error = %failure.error, "{FAILED}");

@@ -274,3 +274,47 @@ async fn a_session_during_a_pause_starts_the_pauses_run_over_but_lets_it_run_out
         fleet_core::time::add(setup.clock.now(), Duration::from_secs(30)),
     );
 }
+
+/// A wait is as long as it was said to be, also when the clock is set back
+/// meanwhile: it starts over once, and isn't the hours longer that the clock
+/// lost.
+#[sqlx::test(migrations = false)]
+async fn a_clock_that_is_set_back_makes_no_wait_longer(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = Setup::new(options).await;
+    let failing = link(&setup, 1).await;
+    let limited = link(&setup, 2).await;
+    let other = link(&setup, 3).await;
+    let back = |hours| {
+        let earlier = fleet_core::time::sub(setup.clock.now(), Duration::from_hours(hours));
+        setup.clock.set(earlier);
+    };
+    setup.fake.script_refresh(unavailable());
+    bounded(setup.service.session(failing, false))
+        .await
+        .unwrap_err();
+
+    back(6);
+    let backing_off = bounded(setup.service.session(failing, false)).await;
+    let five_seconds_on = fleet_core::time::add(setup.clock.now(), Duration::from_secs(5));
+    setup.clock.advance(Duration::from_secs(5));
+    script_good(&setup, 1);
+    let over = bounded(setup.service.session(failing, false)).await;
+    setup.fake.script_refresh(rate_limited());
+    bounded(setup.service.session(limited, false))
+        .await
+        .unwrap_err();
+    back(6);
+    let paused = bounded(setup.service.session(other, false)).await;
+    let half_a_minute_on = fleet_core::time::add(setup.clock.now(), Duration::from_secs(30));
+    setup.clock.advance(Duration::from_secs(30));
+    script_good(&setup, 3);
+    let goes_on = bounded(setup.service.session(other, false)).await;
+
+    assert_backs_off(&backing_off, five_seconds_on);
+    assert!(over.is_ok(), "{over:?}");
+    assert_backs_off(&paused, half_a_minute_on);
+    assert!(goes_on.is_ok(), "{goes_on:?}");
+}
