@@ -104,6 +104,10 @@ impl Mask {
         }
     }
 
+    pub(super) fn bits(&self) -> Bits {
+        Bits::from_words(|index| self.word(index))
+    }
+
     pub(in super::super) fn has(&self, cell: Cell) -> bool {
         match self {
             Self::None => false,

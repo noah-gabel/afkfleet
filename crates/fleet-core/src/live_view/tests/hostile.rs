@@ -57,6 +57,10 @@ impl Scene for Noise {
         true
     }
 
+    fn lets_sky_through(&self, _: StateId) -> bool {
+        true
+    }
+
     fn entities(&self, space: &OpenSpace<'_>) -> Listed<Entity> {
         self.world.entities(space)
     }
@@ -359,6 +363,9 @@ fn a_scene_with_twins_and_impossible_places_breaks_nothing() {
         }
         fn is_open(&self, state: StateId) -> bool {
             self.0.is_open(state)
+        }
+        fn lets_sky_through(&self, state: StateId) -> bool {
+            self.0.lets_sky_through(state)
         }
         fn entities(&self, _: &OpenSpace<'_>) -> Listed<Entity> {
             let list = vec![cow(5, 9.0), cow(5, 3.0), cow(6, 1e300), cow(7, -1e300)];

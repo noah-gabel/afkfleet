@@ -16,6 +16,8 @@ pub(super) const NAMELESS: StateId = StateId(13);
 /// The states from here on are rock: one sees through every other one, as through glass, so that
 /// a test that isn't about it has nothing hidden.
 pub(super) const ROCK: u16 = 50_000;
+/// The states from here to [`ROCK`] are open to their sides and a roof to the sky: slabs.
+pub(super) const SLAB: u16 = 49_000;
 
 pub(super) type Place = (i32, i32, i32);
 
@@ -178,6 +180,10 @@ impl Scene for World {
     fn is_open(&self, state: StateId) -> bool {
         self.asked_open.borrow_mut().push(state);
         state.0 < ROCK
+    }
+
+    fn lets_sky_through(&self, state: StateId) -> bool {
+        state.0 < SLAB
     }
 
     fn entities(&self, _: &OpenSpace<'_>) -> Listed<Entity> {
@@ -387,8 +393,20 @@ pub(super) fn assert_true(
     assert_eq!(has, there);
 }
 
-/// What of a world a player standing where its bot is could see: found cell by cell, as simply as
-/// it can be said, to hold the encoder against.
+fn lets_through(block: Block) -> bool {
+    match block {
+        Block::Missing | Block::State(NAMELESS) => false,
+        Block::Air => true,
+        Block::State(StateId(number)) => number < ROCK,
+    }
+}
+
+fn is_roof(block: Block) -> bool {
+    matches!(block, Block::State(StateId(SLAB..ROCK)))
+}
+
+/// What of a world is open to its bot or to the sky: found cell by cell, as simply as it can be
+/// said, to hold the encoder against.
 pub(super) struct Truth {
     /// The lowest corner of the picture with a layer of cells around it on every side, and how
     /// many cells that is each way.
@@ -418,11 +436,7 @@ impl Truth {
         let [width, height, depth] = truth.size;
         let whole = |number: i32| usize::try_from(number).unwrap();
         let mut lets = vec![false; whole(width * height * depth)];
-        let lets_through = |block| match block {
-            Block::Missing | Block::State(NAMELESS) => false,
-            Block::Air => true,
-            Block::State(StateId(number)) => number < ROCK,
-        };
+        let mut roofs = vec![false; lets.len()];
         for at in area.chunks() {
             let Some(column) = world.chunks.get(&at) else {
                 continue;
@@ -432,11 +446,13 @@ impl Truth {
                     let first = block(at.x() * 16, truth.from[1] + y, at.z() * 16 + z);
                     let first = truth.index(first).unwrap();
                     lets[first..first + 16].fill(lets_through(column.base));
+                    roofs[first..first + 16].fill(is_roof(column.base));
                 }
             }
             for ((x, y, z), one) in &column.set {
                 if let Some(index) = truth.index(block(*x, *y, *z)) {
                     lets[index] = lets_through(*one);
+                    roofs[index] = is_roof(*one);
                 }
             }
         }
@@ -474,32 +490,44 @@ impl Truth {
                 }
             }
         }
+        truth.light(world, area, &lets, &roofs);
+        truth
+    }
 
-        // Straight down from the sky, which begins at the world's own top and not at the
-        // picture's.
+    /// Straight down from the sky, which begins at the world's own top and not at the picture's.
+    fn light(&mut self, world: &World, area: &Area, lets: &[bool], roofs: &[bool]) {
+        let layer = usize::try_from(self.size[0] * self.size[2]).unwrap();
+        let above = (area.heights().max().unwrap() + 1) * 16;
+        let highest = world.dimension.lowest() + i32::from(world.dimension.sections());
         let mut lit = Vec::new();
         for at in area.chunks().filter(|at| world.chunks.contains_key(at)) {
             for (x, z) in (0..256).map(|column| (column % 16, column / 16)) {
                 let (x, z) = (at.x() * 16 + x, at.z() * 16 + z);
-                let mut above = (top * 16 + 16)..(highest * 16 + 16);
-                if above.any(|y| !lets_through(world.get(block(x, y, z)))) {
+                let closes = |one| !lets_through(one) || is_roof(one);
+                if (above..highest * 16).any(|y| closes(world.get(block(x, y, z)))) {
                     continue;
                 }
-                let first = truth.index(block(x, top * 16 + 15, z)).unwrap();
-                let down = (layer..=first).rev().step_by(layer);
-                lit.extend(down.take_while(|index| lets[*index]));
+                let first = self.index(block(x, above - 1, z)).unwrap();
+                for index in (layer..=first).rev().step_by(layer) {
+                    if lets[index] {
+                        lit.push(index);
+                    }
+                    if !lets[index] || roofs[index] {
+                        break;
+                    }
+                }
             }
         }
-        if highest == top {
-            let upper = whole(height - 1) * layer;
+        // Over the world it's all sky.
+        if highest * 16 == above {
+            let upper = lets.len() - layer;
             lit.extend((upper..lets.len()).filter(|index| lets[*index]));
         }
         for index in lit {
-            if !core::mem::replace(&mut truth.open[index], true) {
-                truth.reached.push(index);
+            if !core::mem::replace(&mut self.open[index], true) {
+                self.reached.push(index);
             }
         }
-        truth
     }
 
     fn index(&self, at: BlockPosition) -> Option<usize> {

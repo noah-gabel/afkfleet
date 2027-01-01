@@ -1,6 +1,6 @@
 //! What has open sky straight above it: each column from the world's top down, as far as one can
-//! see through. Straight down only: a cave whose mouth is on the surface stays what it is, a
-//! cave.
+//! see through or past what stands in it. Straight down only: a cave whose mouth is on the
+//! surface stays what it is, a cave.
 
 use super::super::area::{Cell, SectionPos};
 use super::bits::{Bits, Mask};
@@ -40,8 +40,9 @@ pub(super) struct Light {
 }
 
 impl Light {
-    /// It comes in `from` above, into a section with these `open` cells.
-    pub(super) fn falling(from: Columns, open: &Mask) -> Self {
+    /// It comes in `from` above, into a section with these `open` cells, and ends in the ones
+    /// that are `roofs`.
+    pub(super) fn falling(from: Columns, open: &Mask, roofs: &Mask) -> Self {
         let mut to = from;
         let mut cells = [0; Bits::WORDS];
         for layer in (0..LAYERS).rev() {
@@ -51,6 +52,7 @@ impl Light {
                 if let Some(word) = cells.get_mut(index) {
                     *word = *light;
                 }
+                *light &= !roofs.word(index);
             }
         }
         let cells = Mask::from_words(|index| cells.get(index).copied().unwrap_or(0));
@@ -62,7 +64,8 @@ impl Light {
 pub(super) struct High {
     /// Its sections were looked at from the world's top down to this one.
     down_to: i32,
-    /// The height of each column's highest closed block in those; [`OPEN`](Self::OPEN) for none.
+    /// The height of each column's highest block in those that isn't clear;
+    /// [`OPEN`](Self::OPEN) for none.
     floors: [i32; COLUMNS],
     /// The blocks in them that changed since.
     unseen: Vec<BlockPosition>,
@@ -104,14 +107,14 @@ impl High {
         (self.down_to > bottom && !self.light().is_none()).then_some(self.down_to - 1)
     }
 
-    /// The section [`next`](Self::next) asked for has these `open` cells.
-    pub(super) fn take(&mut self, open: &Mask) {
+    /// The section [`next`](Self::next) asked for has these `clear` cells.
+    pub(super) fn take(&mut self, clear: &Mask) {
         self.down_to -= 1;
         for (column, floor) in self.floors.iter_mut().enumerate() {
             if *floor == Self::OPEN {
                 let (word, bit) = (column / 64, column % 64);
-                let is_open = |layer: &usize| open.word(layer * WIDE + word) >> bit & 1 == 1;
-                let closed = (0..LAYERS).rev().find(|layer| !is_open(layer));
+                let is_clear = |layer: &usize| clear.word(layer * WIDE + word) >> bit & 1 == 1;
+                let closed = (0..LAYERS).rev().find(|layer| !is_clear(layer));
                 if let Some(layer) = closed.and_then(|layer| i32::try_from(layer).ok()) {
                     *floor = self.down_to * 16 + layer;
                 }
@@ -131,20 +134,23 @@ impl High {
 
     /// Looks at one of the blocks that changed, as they all are now, and returns how many it
     /// looked at; `None` if there's none left.
-    pub(super) fn look(&mut self, mut is_open: impl FnMut(BlockPosition) -> bool) -> Option<usize> {
+    pub(super) fn look(
+        &mut self,
+        mut is_clear: impl FnMut(BlockPosition) -> bool,
+    ) -> Option<usize> {
         let at = self.unseen.pop()?;
         let column = usize::from(Cell::holding(at).get()) % COLUMNS;
         let mut looks = 1;
         let Some(floor) = self.floors.get_mut(column) else {
             return Some(looks);
         };
-        if !is_open(at) {
+        if !is_clear(at) {
             *floor = at.y.max(*floor);
         } else if *floor == at.y {
             let mut below = (self.down_to * 16..at.y).rev();
             let next = below.find(|y| {
                 looks += 1;
-                !is_open(BlockPosition { y: *y, ..at })
+                !is_clear(BlockPosition { y: *y, ..at })
             });
             *floor = next.unwrap_or(Self::OPEN);
         }
@@ -197,25 +203,28 @@ mod tests {
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(64))]
 
-        /// A cell has light exactly if its column had some above and no cell from there down to
-        /// it is closed.
+        /// A cell has light exactly if its column had some above, no cell from there down to it is
+        /// closed, and none above it is a roof.
         #[test]
         fn light_falls_straight_down_to_the_first_closed_cell(
             words in prop::collection::vec(any::<u64>(), Bits::WORDS),
             full in prop::collection::vec(any::<bool>(), 16),
+            roofs in prop::collection::vec(any::<u64>(), Bits::WORDS),
             from in any::<[u64; WIDE]>(),
         ) {
             // Layers of air among the others, or hardly anything would come through.
             let open = Mask::from_words(|index| if full[index / 4] { u64::MAX } else { words[index] });
+            let roofs = Mask::from_words(|index| if full[index / 4] { 0 } else { roofs[index] });
             let from = Columns(from);
 
-            let light = Light::falling(from, &open);
+            let light = Light::falling(from, &open, &roofs);
 
             for (x, z) in (0..256).map(|column| (column % 16, column / 16)) {
                 let mut falls = has(from, x, z);
                 for y in (0..16).rev() {
                     falls &= open.has(cell(x, y, z));
                     prop_assert_eq!(light.cells.has(cell(x, y, z)), falls);
+                    falls &= !roofs.has(cell(x, y, z));
                 }
                 prop_assert_eq!(has(light.to, x, z), falls);
             }

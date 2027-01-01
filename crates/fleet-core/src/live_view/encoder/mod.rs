@@ -69,6 +69,13 @@ pub trait Scene {
     /// The answer for a state never changes, and it's asked once.
     fn is_open(&self, state: StateId) -> bool;
 
+    /// Whether the sky's light falls on below a block in this state: whether one sees what's
+    /// under it from straight above, through it (glass, leaves, water) or past it (a flower, a
+    /// fence, a ladder). It's no for what covers its place like a roof and is open only to its
+    /// sides, as a slab, stairs, a carpet or a closed trapdoor. **In doubt the answer is no**
+    /// here too. Asked once, of a state that's open.
+    fn lets_sky_through(&self, state: StateId) -> bool;
+
     /// The entities in the chunks around the bot that `space` holds, and the bot itself in any
     /// case. A reader may stop at the nearest [`MAX_ENTITIES`] of them and count the rest.
     /// **It never counts one the space doesn't hold:** a number alone says that a cave is full.

@@ -8,8 +8,8 @@ use proptest::prelude::*;
 use super::super::*;
 use super::hidden::in_rock;
 use super::world::{
-    NAMELESS, Place, Rig, Truth, World, assert_true, block, chunk, kind, rock, sign, spot, state,
-    state_name,
+    NAMELESS, Place, Rig, SLAB, Truth, World, assert_true, block, chunk, kind, rock, sign, spot,
+    state, state_name,
 };
 use crate::script::BlockPosition;
 
@@ -42,12 +42,13 @@ fn a_place(heights: &'static [i32]) -> impl Strategy<Value = Place> {
     (side(), prop::sample::select(heights), side())
 }
 
-/// Rock, the ores a server fakes, and what one can see through.
+/// Rock, the ores a server fakes, what one can see through, and what's open to its sides alone.
 fn a_block() -> impl Strategy<Value = Block> {
     prop_oneof![
         6 => Just(Block::Air),
         4 => (0..4_u16).prop_map(rock),
         2 => (0..3_u16).prop_map(state),
+        2 => (SLAB..SLAB + 2).prop_map(state),
         1 => Just(Block::Missing),
         1 => Just(Block::State(NAMELESS)),
     ]

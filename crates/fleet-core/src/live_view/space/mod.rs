@@ -80,6 +80,8 @@ struct Room {
     beside: bool,
     /// Whether its parts are others than in the last walk.
     anew: bool,
+    /// Its open cells that the sky's light doesn't fall through.
+    roofs: Mask,
     /// The parts the walk reached, and the last one's.
     reached: PartSet,
     before: PartSet,
@@ -424,7 +426,7 @@ impl Space {
                         _ => Mask::None,
                     };
                     walk.reaches += u32::from(!light.is_none());
-                    let now = Light::falling(light, &open);
+                    let now = Light::falling(light, &open, &room.roofs);
                     room.relit |= now.cells != room.light.cells;
                     room.light = now;
                 }
@@ -451,13 +453,13 @@ impl Space {
                 return Columns::NONE;
             }
             let states = &mut self.states;
-            if let Some(looks) = high.look(|at| states.is_open(scene.block(at), scene)) {
+            if let Some(looks) = high.look(|at| states.is_clear(scene.block(at), scene)) {
                 walk.looks += LOOK_AGAIN + units(looks, BLOCKS_A_UNIT);
             } else if let Some(y) = high.next(grid.area.top()) {
                 walk.looks += LOOK;
                 self.blocks.fill(Block::Missing);
                 scene.section(SectionPos { y, ..at }, &mut self.blocks);
-                high.take(&self.blocks.open(|block| states.is_open(block, scene)));
+                high.take(&self.blocks.open(|block| states.is_clear(block, scene)));
             }
         }
         high.light()
@@ -588,37 +590,11 @@ impl Space {
         true
     }
 
-    /// Looks at a section's blocks, or at those that changed. Returns whether its parts are
-    /// others now.
+    /// Looks at a section's blocks, or at those that changed. Returns whether what's open there
+    /// is something else now.
     fn look(&mut self, walk: &mut Walk, index: usize, scene: &impl Scene) -> bool {
-        let at = self.grid.and_then(|grid| grid.section(index));
-        let (Some(at), Some(room)) = (at, self.rooms.get_mut(index)) else {
+        let Some((open, roofs)) = self.read(walk, index, scene) else {
             return false;
-        };
-        let unseen = core::mem::take(&mut room.unseen);
-        let open = if let Some(parts) = &room.parts
-            && let Mask::Some(cells) = unseen
-            && cells.count() < WHOLE_SECTION
-        {
-            let mut open = None;
-            let mut count = 0;
-            for cell in cells.cells() {
-                count += 1;
-                let now = self.states.is_open(scene.block(at.block(cell)), scene);
-                if parts.at(cell).is_some() != now {
-                    open.get_or_insert_with(|| parts.open()).set(cell, now);
-                }
-            }
-            walk.looks += LOOK_AGAIN + units(count, BLOCKS_A_UNIT);
-            let Some(open) = open else {
-                return false;
-            };
-            Mask::of(open)
-        } else {
-            walk.looks += LOOK;
-            self.blocks.fill(Block::Missing);
-            scene.section(at, &mut self.blocks);
-            self.blocks.open(|block| self.states.is_open(block, scene))
         };
         let parts = match &open {
             Mask::None => Arc::clone(&self.nothing),
@@ -629,13 +605,67 @@ impl Space {
                 Arc::new(parts)
             }
         };
-        if room.parts.as_ref() == Some(&parts) {
+        let Some(room) = self.rooms.get_mut(index) else {
             return false;
+        };
+        let (has_other_roofs, has_other_parts) =
+            (room.roofs != roofs, room.parts.as_ref() != Some(&parts));
+        room.roofs = roofs;
+        if has_other_parts {
+            room.parts = Some(parts);
+            self.link(index);
         }
-        room.parts = Some(parts);
-        room.anew = true;
-        self.link(index);
-        true
+        let is_other = has_other_parts || has_other_roofs;
+        if is_other && let Some(room) = self.rooms.get_mut(index) {
+            room.anew = true;
+        }
+        is_other
+    }
+
+    /// A section's open cells, and which of them are roofs; `None` where both are as they were.
+    fn read(&mut self, walk: &mut Walk, index: usize, scene: &impl Scene) -> Option<(Mask, Mask)> {
+        let at = self.grid?.section(index)?;
+        let (room, states) = (self.rooms.get_mut(index)?, &mut self.states);
+        let unseen = core::mem::take(&mut room.unseen);
+        if let Some(parts) = &room.parts
+            && let Mask::Some(cells) = unseen
+            && cells.count() < WHOLE_SECTION
+        {
+            let (mut open, mut roofs) = (None, None);
+            let mut count = 0;
+            for cell in cells.cells() {
+                count += 1;
+                let block = scene.block(at.block(cell));
+                let is_open = states.is_open(block, scene);
+                if parts.at(cell).is_some() != is_open {
+                    let open = open.get_or_insert_with(|| parts.open());
+                    open.set(cell, is_open);
+                }
+                let is_roof = is_open && !states.is_clear(block, scene);
+                if room.roofs.has(cell) != is_roof {
+                    let roofs = roofs.get_or_insert_with(|| room.roofs.bits());
+                    roofs.set(cell, is_roof);
+                }
+            }
+            walk.looks += LOOK_AGAIN + units(count, BLOCKS_A_UNIT);
+            if open.is_none() && roofs.is_none() {
+                return None;
+            }
+            let open = open.unwrap_or_else(|| parts.open());
+            let roofs = roofs.map_or_else(|| room.roofs.clone(), Mask::of);
+            return Some((Mask::of(open), roofs));
+        }
+        walk.looks += LOOK;
+        self.blocks.fill(Block::Missing);
+        scene.section(at, &mut self.blocks);
+        let open = self.blocks.open(|block| states.is_open(block, scene));
+        let is_roof = |block| states.is_open(block, scene) && !states.is_clear(block, scene);
+        let roofs = if open.is_none() {
+            Mask::None
+        } else {
+            self.blocks.open(is_roof)
+        };
+        Some((open, roofs))
     }
 
     /// Finds which parts of a section share a way with which of the ones beside it.

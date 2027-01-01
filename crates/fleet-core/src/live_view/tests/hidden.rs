@@ -565,6 +565,9 @@ fn a_reader_asks_what_is_in_the_open_space() {
         fn is_open(&self, state: StateId) -> bool {
             self.0.is_open(state)
         }
+        fn lets_sky_through(&self, state: StateId) -> bool {
+            self.0.lets_sky_through(state)
+        }
         fn entities(&self, space: &OpenSpace<'_>) -> Listed<Entity> {
             for (y, height, holds) in self.1 {
                 let height = single(height);
@@ -793,6 +796,9 @@ fn a_world_of_countless_ways_is_shown_as_far_as_the_bound_goes() {
         }
         fn is_open(&self, state: StateId) -> bool {
             self.0.is_open(state)
+        }
+        fn lets_sky_through(&self, state: StateId) -> bool {
+            self.0.lets_sky_through(state)
         }
         fn entities(&self, _: &OpenSpace<'_>) -> Listed<Entity> {
             Listed {

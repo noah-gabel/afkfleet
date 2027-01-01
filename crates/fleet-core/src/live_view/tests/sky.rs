@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use super::super::*;
 use super::hidden::{HALL, all, blocks_told, cow_at, cuboid, dig, ids, in_rock, names};
 use super::world::{
-    HIDDEN, ROCK, Rig, World, around, assert_true, block, chunk, kind, place, rock, sign, spot,
-    state, state_name,
+    HIDDEN, ROCK, Rig, SLAB, World, around, assert_true, block, chunk, kind, place, rock, sign,
+    spot, state, state_name,
 };
 use crate::script::BlockPosition;
 
@@ -97,6 +97,45 @@ fn what_is_dug_from_above_is_told_with_the_change() {
     assert_eq!(rig.sees(block(7, 15, 1)), rock(7));
     assert_eq!(rig.sees(block(6, 16, 1)), Block::Air);
     assert_eq!(rig.sees(block(5, 16, 1)), HIDDEN);
+}
+
+/// A slab is open to its sides and no window in a roof: what's in a house under slabs is the
+/// house's, near the ground or far above the picture.
+#[test]
+fn a_roof_of_slabs_is_a_roof() {
+    let mut world = field();
+    dig(&mut world, ((2, 24, 2), (7, 27, 7)), rock(6));
+    dig(&mut world, ((3, 24, 3), (6, 27, 6)), Block::Air);
+    dig(&mut world, ((2, 28, 2), (7, 28, 7)), state(SLAB));
+    let (slab, inside) = (block(4, 28, 4), block(4, 24, 4));
+    world.set(inside, state(9));
+    let mut rig = Rig::told(world, Radius::One);
+    assert_eq!(rig.sees(slab), state(SLAB));
+    assert!(cuboid((3, 24, 3), (6, 26, 6)).all(|at| rig.sees(at) == HIDDEN));
+
+    // Each in its turn lets the light in, and ends it again.
+    rig.change(slab, state(3));
+    rig.tell();
+    assert_eq!(rig.sees(inside), state(9));
+    rig.change(slab, state(SLAB + 1));
+    rig.change(inside, state(8));
+    rig.tell();
+    assert_eq!(rig.sees(inside), state(9), "nothing more is told of it");
+    rig.tell_all();
+    assert_eq!(rig.sees(inside), HIDDEN);
+    assert_true(&rig.viewer, &rig.world, all());
+
+    let mut world = high_world();
+    world.set(block(5, 900, 5), state(SLAB));
+    dig(&mut world, ((4, 700, 4), (6, 700, 6)), state(SLAB));
+    let mut rig = Rig::told(world, Radius::One);
+    assert_eq!(lit(&rig, 5, 5), [HIDDEN; 3]);
+    rig.change(block(5, 700, 5), state(3));
+    rig.tell_all();
+    assert_eq!(lit(&rig, 5, 5), [HIDDEN; 3]);
+    rig.change(block(5, 900, 5), Block::Air);
+    rig.tell();
+    assert_eq!(lit(&rig, 5, 5), [HIDDEN, Block::Air, Block::Air]);
 }
 
 /// A roof over everything that opens and closes all the time costs its own blocks alone. Once it

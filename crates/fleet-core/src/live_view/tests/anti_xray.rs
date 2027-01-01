@@ -5,7 +5,7 @@ use proptest::prelude::*;
 
 use super::super::*;
 use super::hidden::{all, in_rock};
-use super::world::{Place, ROCK, Rig, World, around, block, chunk, rock, state};
+use super::world::{Place, ROCK, Rig, SLAB, World, around, block, chunk, rock, state};
 use crate::script::BlockPosition;
 
 /// What a server writes into the rock of the chunks it sends.
@@ -71,6 +71,7 @@ fn event() -> impl Strategy<Value = Event> {
         6 => Just(Block::Air),
         3 => (0..4_u16).prop_map(rock),
         1 => Just(state(2)),
+        1 => Just(state(SLAB)),
     ];
     prop_oneof![
         12 => (a_place(), 0..3_usize, 1..18_i32, to)
