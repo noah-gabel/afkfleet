@@ -47,6 +47,7 @@ final class Handlers {
         wrap(down, ClientboundBedrockPackets.MOVE_ENTITY_ABSOLUTE, Carts::moved);
         wrap(down, ClientboundBedrockPackets.MOVE_ENTITY_DELTA, Carts::nudged);
         Unread.drop(down);
+        Unread.UNREADABLE.forEach((kind, number) -> wrap(down, kind, old -> Unread.guard(number, old))); // around ours, too
         protocol.registerClientbound(ClientboundBedrockPackets.ITEM_STACK_RESPONSE, null, Clicks::answered, true);
 
         final PacketMappings up = table(protocol, "serverboundMappings");

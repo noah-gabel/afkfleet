@@ -58,7 +58,7 @@ public final class Planted {
 
     private static void printed(final String secret) {
         for (final String said : new String[] {"a login was refused", "nobody came for a login", "packets that a bot has no use for are dropped",
-            "a server put a bot off", "a server sent a bot to another address"}) {
+            "a packet that couldn't be read was dropped", "a server put a bot off", "a server sent a bot to another address"}) {
             System.out.println("afkfleet: " + said);
             System.out.println("afkfleet: " + said + ": " + secret);
         }

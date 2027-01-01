@@ -1,11 +1,13 @@
 package afkfleet.translator;
 
 import java.util.List;
+import java.util.Set;
 
 import com.viaversion.viaversion.api.protocol.packet.State;
 import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMapping;
 import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMappings;
 import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
+import com.viaversion.viaversion.exception.InformativeException;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.raphimc.netminecraft.constants.ConnectionState;
@@ -25,10 +27,20 @@ final class UnreadTests {
         ClientboundBedrockPackets.SPAWN_PARTICLE_EFFECT, ClientboundBedrockPackets.LEVEL_EVENT_GENERIC,
         ClientboundBedrockPackets.PLAYER_SKIN, ClientboundBedrockPackets.ADD_PAINTING);
 
+    private static final List<ClientboundBedrockPackets> UNREADABLE = List.of(
+        ClientboundBedrockPackets.ADD_ENTITY, ClientboundBedrockPackets.ADD_PLAYER, ClientboundBedrockPackets.ADD_ITEM_ENTITY,
+        ClientboundBedrockPackets.SET_ENTITY_DATA, ClientboundBedrockPackets.MOB_EQUIPMENT, ClientboundBedrockPackets.MOB_ARMOR_EQUIPMENT,
+        ClientboundBedrockPackets.ANIMATE, ClientboundBedrockPackets.BOSS_EVENT, ClientboundBedrockPackets.LEVEL_EVENT);
+
     private UnreadTests() {
     }
 
     static void add() {
+        useless();
+        unreadable();
+    }
+
+    private static void useless() {
         test("each kind on the list is dropped and nothing of it is read", () -> {
             final Play play = new Play();
             for (final ClientboundBedrockPackets kind : USELESS) {
@@ -122,6 +134,54 @@ final class UnreadTests {
                 play.passes(120_000);
             });
             same(2L, said.lines().filter(line -> line.contains("has no use for")).count());
+        });
+    }
+
+    /** Of each of the nine kinds one that ends where its content should begin. */
+    private static void unreadable() {
+        test("each of the nine kinds that can't be read is dropped and counted", () -> {
+            final Play play = new Play();
+            final StringBuilder counts = new StringBuilder("tells 0309");
+            for (int kind = 0; kind < UNREADABLE.size(); kind++) {
+                same(UNREADABLE.get(kind) + " true", UNREADABLE.get(kind) + " " + play.from(UNREADABLE.get(kind), packet -> { }).isCancelled());
+                counts.append(String.format("%02x00000001", 33 + kind));
+            }
+            same(Set.copyOf(UNREADABLE), Unread.UNREADABLE.keySet());
+            play.passes(60_000);
+            same(List.of(counts.toString()), play.told());
+        });
+        test("any other kind that can't be read ends the connection", () -> {
+            for (final ClientboundBedrockPackets kind : List.of(ClientboundBedrockPackets.INVENTORY_SLOT, ClientboundBedrockPackets.CONTAINER_OPEN,
+                ClientboundBedrockPackets.CHANGE_DIMENSION, ClientboundBedrockPackets.MOVE_ENTITY_ABSOLUTE, ClientboundBedrockPackets.MOVE_ENTITY_DELTA,
+                ClientboundBedrockPackets.ITEM_STACK_RESPONSE, ClientboundBedrockPackets.TEXT, ClientboundBedrockPackets.REMOVE_ENTITY)) {
+                String fault = "none";
+                try {
+                    new Play().from(kind, packet -> { });
+                } catch (final InformativeException unread) {
+                    fault = "a fault";
+                }
+                same(kind + " a fault", kind + " " + fault);
+            }
+        });
+        test("one of the nine that can be read is ViaBedrock's as before", () -> {
+            final Play play = new Play();
+            play.from(ClientboundBedrockPackets.ADD_ENTITY, packet -> CartsTests.added(packet, 7, "minecraft:cow", 64));
+            same(List.of("ADD_ENTITY"), play.told().subList(0, 1));
+            play.passes(60_000);
+            same(List.of(), play.told().stream().filter(line -> line.startsWith("tells")).toList());
+        });
+        test("nothing of an unreadable packet is printed, and the log gets one line for a kind", () -> {
+            final Play play = new Play();
+            final String said = Tests.printed(() -> {
+                for (int times = 0; times < 100; times++) {
+                    play.from(ClientboundBedrockPackets.ADD_ENTITY, packet -> {
+                        packet.writeByte(2).writeByte(1);
+                        Game.string(packet, "planted:words");
+                    });
+                }
+            });
+            same(1L, said.lines().filter(line -> line.contains("couldn't be read")).count());
+            same(false, said.contains("planted"));
         });
     }
 

@@ -321,6 +321,9 @@ final class EndingTests {
             for (final ClientboundBedrockPackets kind : Unread.USELESS.keySet()) {
                 ours(down, kind);
             }
+            for (final ClientboundBedrockPackets kind : Unread.UNREADABLE.keySet()) {
+                ours(down, kind);
+            }
             final PacketMappings up = Handlers.table(Game.protocol(), "serverboundMappings");
             for (final ServerboundPackets26_3 kind : List.of(ServerboundPackets26_3.CONTAINER_CLICK, ServerboundPackets26_3.CONTAINER_CLOSE,
                 ServerboundPackets26_3.CLIENT_COMMAND, ServerboundPackets26_3.PLAYER_ACTION, ServerboundPackets26_3.SET_CARRIED_ITEM,

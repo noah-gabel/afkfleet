@@ -9,12 +9,14 @@ import java.util.TreeMap;
 import com.viaversion.viaversion.api.protocol.packet.State;
 import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMapping;
 import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMappings;
+import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 
 /**
- * The server's packets that are dropped before they're read: a bot has no use for them. They're counted by kind, and
- * the agent is told (../protocol/README.md, E, which has each kind's number). The container's log gets one line for
- * each kind and connection, at the first one: a server could fill it with more.
+ * The server's packets that are dropped: those a bot has no use for before they're read, and of a few other kinds one
+ * that can't be read, which would end the connection. They're counted by kind, and the agent is told
+ * (../protocol/README.md, E, which has each kind's number). The container's log gets one line for each kind and
+ * connection, at the first one: a server could fill it with more.
  */
 final class Unread {
     /** Sounds, particles, other players' skins and paintings: nothing of the bot's reads what comes of them. */
@@ -26,6 +28,17 @@ final class Unread {
             ClientboundBedrockPackets.LEVEL_EVENT_GENERIC, 5,
             ClientboundBedrockPackets.PLAYER_SKIN, 6,
             ClientboundBedrockPackets.ADD_PAINTING, 7);
+    /** What is in the world and what it does: one packet of these may be left out, where any other kind's may not. */
+    static final Map<ClientboundBedrockPackets, Integer> UNREADABLE = Map.of(
+            ClientboundBedrockPackets.ADD_ENTITY, 33,
+            ClientboundBedrockPackets.ADD_PLAYER, 34,
+            ClientboundBedrockPackets.ADD_ITEM_ENTITY, 35,
+            ClientboundBedrockPackets.SET_ENTITY_DATA, 36,
+            ClientboundBedrockPackets.MOB_EQUIPMENT, 37,
+            ClientboundBedrockPackets.MOB_ARMOR_EQUIPMENT, 38,
+            ClientboundBedrockPackets.ANIMATE, 39,
+            ClientboundBedrockPackets.BOSS_EVENT, 40,
+            ClientboundBedrockPackets.LEVEL_EVENT, 41);
     private static final long MINUTE_MS = 60_000;
 
     private final Session session;
@@ -43,6 +56,18 @@ final class Unread {
             wrapper.cancel();
             Session.of(wrapper.user()).unread.dropped(number, Say.USELESS);
         })));
+    }
+
+    /** Around the handler of a kind of which one may be left out. */
+    static PacketHandler guard(final int number, final PacketHandler before) {
+        return wrapper -> {
+            try {
+                before.handle(wrapper);
+            } catch (final Exception unreadable) { // its text may name anything, and is let go unread
+                wrapper.cancel();
+                Session.of(wrapper.user()).unread.dropped(number, Say.UNREADABLE);
+            }
+        };
     }
 
     private void dropped(final int kind, final Say say) {
