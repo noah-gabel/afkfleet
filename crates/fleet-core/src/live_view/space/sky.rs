@@ -3,7 +3,6 @@
 //! cave.
 
 use super::super::area::{Cell, SectionPos};
-use super::super::caps::WHOLE_SECTION;
 use super::bits::{Bits, Mask};
 use crate::script::BlockPosition;
 
@@ -12,6 +11,10 @@ const WIDE: usize = 4;
 const LAYERS: usize = Bits::WORDS / WIDE;
 /// The columns of a chunk.
 const COLUMNS: usize = 256;
+
+/// So many changed blocks above a chunk are kept one by one: four layers, for a roof with what's
+/// on it. Past that its sections are looked at anew.
+const MOST_UNSEEN: usize = 1024;
 
 /// Some of a chunk's columns, in the order a layer's cells have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -123,7 +126,7 @@ impl High {
         if SectionPos::holding(at).y >= self.down_to {
             self.unseen.push(at);
         }
-        self.unseen.len() > WHOLE_SECTION
+        self.unseen.len() > MOST_UNSEEN
     }
 
     /// Looks at one of the blocks that changed, as they all are now, and returns how many it
@@ -276,8 +279,8 @@ mod tests {
         high.take(&Mask::All);
         let at = |y| BlockPosition { x: 0, y, z: 0 };
         // Below what was looked at it will be looked at anyway.
-        assert!((0..2 * WHOLE_SECTION).all(|_| !high.mark(at(79))));
-        assert!((0..WHOLE_SECTION).all(|_| !high.mark(at(80))));
+        assert!((0..2 * MOST_UNSEEN).all(|_| !high.mark(at(79))));
+        assert!((0..MOST_UNSEEN).all(|_| !high.mark(at(80))));
         assert!(high.mark(at(80)));
     }
 

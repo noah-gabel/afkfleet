@@ -68,9 +68,10 @@ pub const MAX_DETAIL_BYTES: usize = 1024;
 /// The most entries in one open place.
 pub const MAX_DETAILS: usize = 16;
 
-/// A section with this many changed blocks waiting is sent whole: from about here on it's the
-/// smaller of the two, and no more of its changes are kept.
-pub const WHOLE_SECTION: usize = 1024;
+/// A section with this many changed blocks waiting is sent whole, and no more of its changes are
+/// kept. It's about where that's the smaller of the two, deflated: a cave net that opens in one
+/// go is 65 KB this way, and 177 KB with four times as many.
+pub const WHOLE_SECTION: usize = 256;
 
 /// The most messages an [`Encoder`](super::Encoder) makes before it hears whether the first of
 /// them went out. It's what is made again after a loss, and enough for a first picture's 25

@@ -101,7 +101,8 @@ fn what_is_dug_from_above_is_told_with_the_change() {
 /// stays closed, all that's under it is hidden.
 #[test]
 fn a_roof_that_never_rests_never_tells_what_is_under_it_again() {
-    let roof = || cuboid((0, 30, 0), (15, 30, 15));
+    // One row fewer than a layer, which would be told as a whole section.
+    let roof = || cuboid((0, 30, 0), (15, 30, 14));
     let mut rig = Rig::told(field(), Radius::One);
     let under = block(7, 23, 7);
     let mut told = Vec::new();
@@ -113,8 +114,8 @@ fn a_roof_that_never_rests_never_tells_what_is_under_it_again() {
         told.extend(rig.tell());
         rig.pass(50);
     }
-    // 6 seconds, four messages a second, 256 blocks each.
-    assert!(blocks_told(&told) <= 25 * 256, "{}", blocks_told(&told));
+    // 6 seconds, four messages a second, 240 blocks each.
+    assert!(blocks_told(&told) <= 25 * 240, "{}", blocks_told(&told));
     assert_eq!(rig.sees(under), rock(1));
 
     roof().for_each(|at| rig.change(at, rock(5)));

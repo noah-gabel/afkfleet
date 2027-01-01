@@ -358,7 +358,8 @@ fn a_section_with_many_changes_is_told_whole() {
     let few = changes_after(WHOLE_SECTION - 1);
     let many = changes_after(WHOLE_SECTION);
 
-    assert!(matches!(&few[..], [Change { now: Changed::Cells(cells), .. }] if cells.len() == 1023));
+    let kept = WHOLE_SECTION - 1;
+    assert!(matches!(&few[..], [Change { now: Changed::Cells(cells), .. }] if cells.len() == kept));
     assert!(matches!(&many[..], [Change { now: Changed::Whole(_), at }] if *at == section));
 }
 
