@@ -1,5 +1,5 @@
 {
-  "description": "The IPC contract between TauriApiClient and the Rust commands (ADR-0017): for every command in build.rs's COMMANDS, the ApiClient method and its inputs, the exact args object TauriApiClient sends, and the answer the mock app without a server profile gives. Placeholder values only; the input <onUpdate> stands for the update callback, whose channel Tauri reads from __CHANNEL__:<id>. Tested by apps/desktop/src/TauriApiClient.test.ts, src-tauri/tests/acl.rs and scripts/tauri-hardening.mjs.",
+  "description": "The IPC contract between TauriApiClient and the Rust commands (ADR-0017): for every command in build.rs's COMMANDS, the ApiClient method and its inputs, the exact args object TauriApiClient sends, and the answer the mock app without a server profile gives. Placeholder values only; the input <onUpdate> stands for the update callback, whose channel Tauri reads from __CHANNEL__:<id>, and an answer of raw bytes is written as how many there are. Tested by apps/desktop/src/TauriApiClient.test.ts, src-tauri/tests/acl.rs and scripts/tauri-hardening.mjs.",
   "commands": [
     {
       "command": "server_profile",
@@ -159,6 +159,13 @@
     {
       "command": "start_link",
       "method": "startLink",
+      "inputs": [],
+      "args": {},
+      "expect": { "error": "no_server" }
+    },
+    {
+      "command": "start_bedrock_link",
+      "method": "startBedrockLink",
       "inputs": [],
       "args": {},
       "expect": { "error": "no_server" }
@@ -746,6 +753,35 @@
           "notes": []
         }
       }
+    },
+    {
+      "command": "textures",
+      "method": "textures",
+      "inputs": [],
+      "args": {},
+      "expect": {
+        "ok": { "minecraft": "26.4.1", "download_bytes": 42629497, "now": { "state": "not_asked" } }
+      }
+    },
+    {
+      "command": "change_textures",
+      "method": "changeTextures",
+      "inputs": ["accept"],
+      "args": { "change": "accept" },
+      "expect": {
+        "ok": {
+          "minecraft": "26.4.1",
+          "download_bytes": 42629497,
+          "now": { "state": "failed", "why": "not_found" }
+        }
+      }
+    },
+    {
+      "command": "texture_pack",
+      "method": "texturePack",
+      "inputs": [{ "states": ["minecraft:stone"] }],
+      "args": { "request": { "states": ["minecraft:stone"] } },
+      "expect": { "ok": "80 raw bytes" }
     }
   ]
 }

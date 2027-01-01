@@ -5,9 +5,9 @@
 78 56 34 12                                      # picture 0x12345678
 01 00 00 00                                      # place 1
 02                                               # 2 names
-# code 2: "minecraft:New stone!":
+# code 3: "minecraft:New stone!":
 14 6d 69 6e 65 63 72 61 66 74 3a 4e 65 77 20 73 74 6f 6e 65 21
 01                                               # 1 box
 00 00 00 20 20 20                                # from 0, 0, 0 to 1, 1, 1
-0f 6d 69 6e 65 63 72 61 66 74 3a 73 74 6f 6e 65  # code 3: "minecraft:stone"
+0f 6d 69 6e 65 63 72 61 66 74 3a 73 74 6f 6e 65  # code 4: "minecraft:stone"
 00                                               # no box

@@ -163,6 +163,8 @@ pub(super) struct PlayFabAnswer {
 #[serde(rename_all = "PascalCase")]
 pub(super) struct PlayFabData {
     pub(super) session_ticket: Option<WireSecret>,
+    /// The ID of the account's player.
+    pub(super) play_fab_id: Option<String>,
     /// Yes or no. Any JSON at all, since a login that went through doesn't
     /// end over it.
     #[serde(default)]

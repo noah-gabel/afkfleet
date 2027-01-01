@@ -251,6 +251,7 @@ Columns: the actor's role.
 
 permission                    Owner  Admin  Member
 LinkAccount                   ok     ok     ok
+LinkBedrockAccount            ok     ok     404
 CreateMode private            ok     ok     ok
 CreateMode shared             ok     ok     403
 CreateMode private, a script  ok     ok     403

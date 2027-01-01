@@ -87,6 +87,13 @@ describe("TauriApiClient", () => {
 
     expect(await api.serverProfile()).toEqual({ state: "none" });
   });
+
+  it("hands a pack of textures on as the very bytes that came", async () => {
+    const pack = new ArrayBuffer(80);
+    const { api } = client(async () => pack);
+
+    expect(await api.texturePack({ states: ["minecraft:stone"] })).toBe(pack);
+  });
 });
 
 describe("TauriApiClient's watch", () => {

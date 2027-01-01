@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ACTION_KINDS } from "../features/modes/modeForm";
 import type { FactsPart } from "../generated/FactsPart";
+import type { TexturesChange } from "../generated/TexturesChange";
+import type { TexturesStatus } from "../generated/TexturesStatus";
 import type { WatchBotRequest } from "../generated/WatchBotRequest";
 import type { WatchRequest } from "../generated/WatchRequest";
 import type { ApiClient } from "./ApiClient";
@@ -23,6 +25,8 @@ import {
   SERVER_ADDRESS_MAX_CHARS,
   SERVER_SETTINGS_PAGE_MAX,
   SERVER_URL_MAX_BYTES,
+  TEXTURE_STATE_MAX_BYTES,
+  TEXTURE_STATES_MAX,
   TOKEN_MAX_CHARS,
   USERNAME_MAX_CHARS,
   WATCH_MAX_BOTS,
@@ -42,6 +46,9 @@ function client() {
     appVersion: ok,
     checkScript: ok,
     convertToScript: ok,
+    textures: ok,
+    changeTextures: ok,
+    texturePack: ok,
     serverProfile: ok,
     setServerProfile: ok,
     checkServer: ok,
@@ -63,6 +70,7 @@ function client() {
     createInvite: ok,
     revokeInvite: ok,
     startLink: ok,
+    startBedrockLink: ok,
     linkStatus: ok,
     createOfflineAccount: ok,
     accounts: ok,
@@ -219,6 +227,73 @@ describe("validated, a script's check (ADR-0045)", () => {
     ).toEqual(["source"]);
     expect(
       await refusedFields(api.checkScript({ source: "", api: 1 } as unknown as { source: string })),
+    ).toEqual([""]);
+    expect(fake.calls).toEqual([]);
+  });
+});
+
+/** Whether a text of any kind fits somewhere in `T`: `true`, or `boolean` for some of a union. */
+type HoldsText<T> = string extends T
+  ? true
+  : T extends object
+    ? { [Key in keyof T]: HoldsText<T[Key]> }[keyof T]
+    : false;
+
+/** Compiles only for `false`, so the type check fails where `T` can be true. */
+type Never<T extends false> = T;
+
+describe("validated, the live view's textures (ADR-0079)", () => {
+  it.each<TexturesChange>(["accept", "decline", "download", "cancel_download", "choose_file"])(
+    "passes the word %s on, and nothing of a file or an address with it",
+    async (change) => {
+      const { fake, api } = client();
+
+      await api.textures();
+      await api.changeTextures(change);
+
+      expect(fake.calls).toEqual([
+        { method: "textures", args: [] },
+        { method: "changeTextures", args: [change] },
+      ]);
+    },
+  );
+
+  it("answers with a type no path and no file's name fits in", () => {
+    const status: Never<HoldsText<TexturesStatus>> = false;
+    // The check itself: one text in one of several states is found.
+    const text: HoldsText<{ now: { state: "ready" } | { state: "failed"; path: string } }> = true;
+
+    expect([status, text]).toEqual([false, true]);
+  });
+
+  it("refuses any other word", async () => {
+    const { fake, api } = client();
+
+    expect(await refusedFields(api.changeTextures("Accept" as "accept"))).toEqual(["change"]);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("passes as many names as a picture has, each up to its bytes", async () => {
+    const { fake, api } = client();
+    const states = Array.from({ length: TEXTURE_STATES_MAX }, () => "minecraft:stone");
+    states[1] = "é".repeat(TEXTURE_STATE_MAX_BYTES / 2);
+
+    await api.texturePack({ states });
+
+    expect(fake.calls).toEqual([{ method: "texturePack", args: [{ states }] }]);
+  });
+
+  it("refuses one name more, a longer one and any other field", async () => {
+    const { fake, api } = client();
+    const long = `${"é".repeat(TEXTURE_STATE_MAX_BYTES / 2)}x`;
+    const many = Array.from({ length: TEXTURE_STATES_MAX + 1 }, () => "");
+
+    expect(await refusedFields(api.texturePack({ states: many }))).toEqual(["states"]);
+    expect(await refusedFields(api.texturePack({ states: ["", long] }))).toEqual(["states[1]"]);
+    expect(
+      await refusedFields(
+        api.texturePack({ states: [], path: "x" } as unknown as { states: string[] }),
+      ),
     ).toEqual([""]);
     expect(fake.calls).toEqual([]);
   });
@@ -455,6 +530,7 @@ describe("validated", () => {
     const { fake, api } = client();
 
     await api.startLink();
+    await api.startBedrockLink();
     await api.linkStatus(ID);
     await api.createOfflineAccount({ name: "AfkBot_1" });
     await api.accounts(ID, PAGE_MAX);
@@ -473,8 +549,8 @@ describe("validated", () => {
     await api.openVerificationLink();
     await api.watchEvents(() => undefined);
 
-    expect(fake.calls).toHaveLength(18);
-    expect(fake.calls[13]?.args).toEqual([ID, { username: "afkbot2", level: "control" }]);
+    expect(fake.calls).toHaveLength(19);
+    expect(fake.calls[14]?.args).toEqual([ID, { username: "afkbot2", level: "control" }]);
   });
 
   it("refuses an offline name that isn't a Minecraft name, before the call", async () => {

@@ -493,6 +493,7 @@ fn idle_link_flows(
     LinkFlowService::new(
         LinkFlowPorts {
             live_hints: std::sync::Arc::new(fleet_server::ports::live_hints::NoLiveHints),
+            bedrock: None,
             microsoft: Arc::new(
                 fleet_server::infra::msauth::ReqwestMicrosoftAuth::new(Arc::clone(&clock)).unwrap(),
             ),
@@ -567,7 +568,7 @@ fn idle_bots(db: &fleet_server::infra::sqlite::Database) -> fleet_server::app::b
         Arc::new(db.clone()),
         Arc::new(fleet_server::grpc::registry::AgentRegistry::new(clock)),
         fleet_server::app::events::EventBus::new(),
-        false,
+        fleet_core::placement::PlacePolicy::default(),
     )
 }
 

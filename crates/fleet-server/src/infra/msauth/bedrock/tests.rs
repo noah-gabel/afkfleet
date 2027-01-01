@@ -19,7 +19,7 @@ use super::super::tests::{
 };
 use super::super::{FAILED, oauth::SCOPE};
 use super::*;
-use crate::ports::bedrock_auth::DeviceKey;
+use crate::ports::bedrock_auth::{DeviceKey, PlayerFingerprint};
 use crate::ports::msauth::{MAX_ANSWER_BYTES, XboxRefusal};
 use core::time::Duration;
 
@@ -751,6 +751,7 @@ async fn each_step_refuses_a_body_over_the_cap(
 #[case::the_user_hash(Step::Xsts, "/DisplayClaims/xui/0/uhs", "uhs")]
 #[case::playfabs_data(Step::PlayFab, "/data", "SessionTicket")]
 #[case::the_ticket(Step::PlayFab, "/data/SessionTicket", "SessionTicket")]
+#[case::the_player(Step::PlayFab, "/data/PlayFabId", "PlayFabId")]
 #[case::the_sessions_result(Step::Session, "/result", "result")]
 #[case::the_header(Step::Session, "/result/authorizationHeader", "authorizationHeader")]
 #[case::the_sessions_end(Step::Session, "/result/validUntil", "validUntil")]
@@ -788,6 +789,13 @@ async fn each_step_refuses_a_missing_field(
     "/data/SessionTicket",
     "é",
     Rule::Malformed("SessionTicket")
+)]
+#[case::no_players_id(Step::PlayFab, "/data/PlayFabId", "", Rule::Malformed("PlayFabId"))]
+#[case::no_id_of_a_player(
+    Step::PlayFab,
+    "/data/PlayFabId",
+    "AF1E E7B3",
+    Rule::Malformed("PlayFabId")
 )]
 #[case::another_scheme(
     Step::Session,
@@ -946,6 +954,57 @@ async fn an_account_without_a_player_is_told_apart(#[case] body: &str) {
     assert_eq!(paths, paths_through(Step::PlayFab));
 }
 
+/// `PlayFab` says of both never to try again, so whoever asks must be able to
+/// tell them from a fault that passes.
+#[rstest]
+#[case::banned(
+    r#"{"code":403,"status":"Forbidden","error":"AccountBanned","errorCode":1002,"errorMessage":"The account is banned"}"#,
+    BedrockSessionError::Banned
+)]
+#[case::banned_by_its_number(
+    r#"{"error":"NamedAnew","errorCode":1002}"#,
+    BedrockSessionError::Banned
+)]
+#[case::banned_by_its_name(r#"{"error":"AccountBanned"}"#, BedrockSessionError::Banned)]
+#[case::deleted(
+    r#"{"code":400,"status":"BadRequest","error":"AccountDeleted","errorCode":1322}"#,
+    BedrockSessionError::Deleted
+)]
+#[case::deleted_by_its_number(r#"{"errorCode":1322}"#, BedrockSessionError::Deleted)]
+#[case::deleted_by_its_name(r#"{"error":"AccountDeleted"}"#, BedrockSessionError::Deleted)]
+#[tokio::test]
+async fn a_banned_and_a_deleted_player_are_told_apart(
+    #[case] body: &str,
+    #[case] expected: BedrockSessionError,
+    #[values(400, 401, 403)] status: u16,
+) {
+    let (error, paths) = ending_at(Step::PlayFab, Reply::Answer(status, body.to_owned())).await;
+
+    assert_eq!(error.session(), expected);
+    assert_eq!(paths, paths_through(Step::PlayFab));
+}
+
+/// What the account is refused for is `PlayFab`'s word about its own player.
+/// The same words from Minecraft's services, which nobody documents, and from
+/// a `PlayFab` that's rate limiting or broken, refuse no account.
+#[rstest]
+#[case::the_session(Step::Session, 403)]
+#[case::the_token(Step::Multiplayer, 403)]
+#[case::a_rate_limit(Step::PlayFab, 429)]
+#[case::a_broken_service(Step::PlayFab, 503)]
+#[tokio::test]
+async fn only_playfabs_own_refusal_says_that_a_player_is_banned(
+    #[case] step: Step,
+    #[case] status: u16,
+    #[values("AccountBanned", "AccountDeleted", "AccountNotFound")] word: &str,
+) {
+    let body = format!(r#"{{"code":"{word}","error":"{word}","errorCode":1002}}"#);
+
+    let (error, _) = ending_at(step, Reply::Answer(status, body)).await;
+
+    let _: Failure = error.failure();
+}
+
 #[rstest]
 #[case::playfabs(
     Step::PlayFab,
@@ -1085,6 +1144,15 @@ async fn the_whole_session_and_the_tokens_call_have_bounds_of_their_own(
 
 // --- A new player ------------------------------------------------------------
 
+/// The SHA-256 of `PLAYER`, worked out elsewhere.
+fn fingerprint() -> PlayerFingerprint {
+    PlayerFingerprint::from([
+        0x1d, 0x84, 0x4f, 0x97, 0x4f, 0x30, 0xc2, 0xba, 0x9a, 0xae, 0xca, 0x6c, 0xc6, 0x3d, 0xdb,
+        0x7d, 0x4f, 0x5f, 0xa0, 0x4a, 0x25, 0x4f, 0xb8, 0xcb, 0xbe, 0x92, 0xbb, 0x98, 0xe6, 0xc8,
+        0x75, 0x91,
+    ])
+}
+
 /// `PlayFab`'s good answer with `said` as its `NewlyCreated`; without one for
 /// `None`.
 fn playfab_saying(said: Option<Value>) -> String {
@@ -1124,13 +1192,33 @@ async fn what_playfab_says_of_a_new_player_comes_with_the_session_and_with_its_f
 
     let session = adapter.bedrock_session(&access, &device()).await.unwrap();
     assert_eq!(session.new_player, new_player);
+    assert_eq!(session.player, Some(fingerprint()));
 
     let failure = adapter
         .bedrock_session(&access, &device())
         .await
         .unwrap_err();
     assert_eq!(failure.new_player, new_player);
+    assert_eq!(failure.player, Some(fingerprint()));
     assert_eq!(failure.endpoint, Endpoint::BedrockSession);
+}
+
+/// The title and the stored fingerprints stand together: every linked
+/// account's record holds its player's under this title (ADR-0072, L17). If
+/// this fails because the title moved, or because a fingerprint is made in
+/// another way, each of those accounts would be refused at its next login.
+#[test]
+fn the_title_and_a_players_fingerprint_stay_as_the_records_have_them() {
+    assert_eq!(PLAYFAB_TITLE, "20CA2");
+    let login = super::super::answers::Answer {
+        status: 200,
+        xerr: None,
+        body: Step::PlayFab.good().to_string().into_bytes().into(),
+    };
+
+    let login = answers::playfab(&login).ok().unwrap();
+
+    assert_eq!(login.player, fingerprint());
 }
 
 #[rstest]
@@ -1144,6 +1232,7 @@ async fn a_failure_up_to_playfab_says_nothing_of_a_new_player(
         panic!("there was a session: {error:?}");
     };
     assert_eq!(failure.new_player, None);
+    assert_eq!(failure.player, None);
 }
 
 // --- Redaction -------------------------------------------------------------
@@ -1211,6 +1300,9 @@ async fn no_value_of_the_chain_reaches_a_log_at_any_level() {
     // The capture works: the failures' lines are there.
     assert!(log_capture::count("fleet_server::infra::msauth", FAILED) >= errors.len());
     let shown = format!("{errors:?} {:?} {:?} {adapter:?}", device(), flow);
+    // The ID's fingerprint as the beginning of each way to write it.
+    let [hex, upper, numbers, base64] = ["1d844f97", "1D844F97", "29, 132, 79", "HYRPl08w"];
+    assert_eq!(&STANDARD.encode(fingerprint().as_bytes())[..8], base64);
     for value in [
         ACCESS,
         REFRESH,
@@ -1232,6 +1324,10 @@ async fn no_value_of_the_chain_reaches_a_log_at_any_level() {
         "5e2d8c1b9a7f4e3d8c6b5a4f3e2d1c0b",
         &STANDARD.encode(DEVICE_NUMBER),
         &STANDARD.encode(PUBLIC_KEY),
+        hex,
+        upper,
+        numbers,
+        base64,
     ] {
         log_capture::check_absent(value).unwrap();
         assert!(!shown.contains(value), "an error or a Debug shows {value}");

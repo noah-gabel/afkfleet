@@ -182,6 +182,8 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::app::session_tokens::{LAST_STEP_BOUND, WAIT_BOUND};
+    use crate::infra::sqlite::{BUSY_TIMEOUT, DatabaseOptions};
 
     /// An error that wraps another, as hyper and reqwest do.
     #[derive(Debug)]
@@ -249,5 +251,19 @@ mod tests {
                 session: Duration::from_secs(60),
             }
         );
+    }
+
+    /// The token service begins a Bedrock login's last step only while there
+    /// are [`LAST_STEP_BOUND`] left (ADR-0072, L14). So that step must fit
+    /// into it, its write's waits for the connection and for `SQLite`'s lock
+    /// included. And the calls before it must leave that much, or a slow
+    /// Microsoft alone would mean that no login is ever made.
+    #[test]
+    fn the_calls_of_a_bedrock_login_fit_into_the_time_its_request_waits() {
+        let Timeouts { call, session, .. } = Timeouts::MICROSOFT;
+        let write = DatabaseOptions::ACQUIRE_TIMEOUT + BUSY_TIMEOUT;
+
+        assert!(call + write <= LAST_STEP_BOUND);
+        assert!(call + session + LAST_STEP_BOUND < WAIT_BOUND);
     }
 }

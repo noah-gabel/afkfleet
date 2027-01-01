@@ -2,7 +2,8 @@
 
 use rstest::rstest;
 
-use super::made_up::{Entry, Zip, assets, blocks};
+use super::assets;
+use crate::made_up::{Entry, Zip, blocks};
 use crate::zip::Fault;
 use crate::{Assets, JarIdentity, ZipError};
 

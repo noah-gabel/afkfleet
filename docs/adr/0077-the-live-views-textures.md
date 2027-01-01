@@ -1,6 +1,6 @@
 # 0077. The live view's textures are read from the person's own Minecraft jar, on their PC
 
-- **Status:** Accepted. The crate is built; no app uses it before the desktop part of the same task
+- **Status:** Accepted. The desktop app uses the crate since [ADR-0079](0079-the-textures-on-the-persons-pc.md)
 - **Date:** 2026-12-31
 - **Related:** P18.9 (group 4d) in [the archived plan](../archive/Plan-2026-12-31.md), whose rules on the textures' source are the maintainer's; [spike S3](../spikes/S3.md), section C (what a jar holds, measured); [the threat model](../threat-model.md), "Desktop app"
 
@@ -12,7 +12,7 @@ A jar is also a file from outside: a zip with JSON and PNG files, three formats 
 ## Decision
 **A crate of its own, `fleet-textures`, reads the jar, and it opens nothing:** no file, no folder, no connection. The app hands it a reader and stores what it returns.
 
-- **T1. The jar is known before it's read.** Its size and SHA-256 are constants (`MINECRAFT`), for one Minecraft version. A file is read as a stream, no further than one byte past that size, and only a match gives a `ClientJar`, the one type that can be unpacked. The SHA-256 was computed from the jar whose size and SHA-1 Mojang's version metadata names. There's no setting and no way in the app for another jar; tests and a later fuzz target make theirs up behind the feature `fuzzing`.
+- **T1. The jar is known before it's read.** Its size and SHA-256 are constants (`MINECRAFT`), for one Minecraft version. A file is read as a stream, no further than one byte past that size, and only a match gives a `ClientJar`, the one type that can be unpacked. The SHA-256 was computed from the jar whose size and SHA-1 Mojang's version metadata names. There's no setting and no way in the app for another jar; tests and the fuzz target make theirs up behind the feature `fuzzing`.
 - **T2. Everything has a bound all the same,** in one type, `Limits`: the files a zip lists, how many are kept and how large, a picture's width and height, a model's parents and boxes, a block's variants and conditions, a state's parts. Whatever grows with a file is bounded over the whole pack too, since a bound for each file is reached by thousands at once: what's inflated, the memory that everything parsed takes up until the pack is done, the models turned, the faces, the pictures and the states. Each is well above what this jar needs, and a test breaks each by one. All reached at once, a pack takes about 170 MB; the sum stands in `limits.rs`, and whoever raises a bound works it out again. The check makes them a second line for a jar; for a stored file (T5) they are the first.
 - **T3. A state that can't be drawn stands alone.** It becomes its outline and says why (no shape in the jar, unknown, unreadable, over a bound); the others keep their faces. Without a jar every state is an outline, in a colour from a table of our own by the words in its name.
 - **T4. The page gets bytes, not JSON:** states, faces and pictures in a layout with a version, whose text stands in `src/pack.rs`. Corners are whole numbers of 1/1024 block, so a pack is the same on every PC, and two golden files hold it for both sides. They're made from blocks we made up.

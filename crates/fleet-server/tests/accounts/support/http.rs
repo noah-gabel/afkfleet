@@ -32,9 +32,9 @@ use fleet_server::app::link_flows::LinkFlowService;
 use fleet_server::app::users::ActingUser;
 use fleet_server::cli::serve::{App, ServerPorts, app_with};
 use fleet_server::config::{
-    AccountsConfig, Argon2Params, AuditConfig, AuthConfig, ChatConfig, DatabaseConfig, GrpcConfig,
-    Heartbeats, HttpConfig, LogConfig, LogFormat, PkiPaths, RateLimitConfig, ServerConfig,
-    VaultConfig,
+    AccountsConfig, Argon2Params, AuditConfig, AuthConfig, BedrockConfig, ChatConfig,
+    DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, LogConfig, LogFormat, PkiPaths,
+    RateLimitConfig, ServerConfig, VaultConfig,
 };
 use fleet_server::grpc::reconciler::ReconcileTimings;
 use fleet_server::http::rate_limit::TrustedProxies;
@@ -56,6 +56,7 @@ use serde_json::Value;
 use sqlx::sqlite::SqliteConnectOptions;
 use tower::ServiceExt as _;
 
+use super::bedrock::{CountedKeys, FakeBedrockAuth};
 use super::link::IP;
 use super::msauth::FakeMicrosoftAuth;
 use super::pace::FakePace;
@@ -114,7 +115,7 @@ impl Seen {
 
 /// `[grpc]` for an app whose control plane runs over a CA the test made:
 /// its files are never read here, and nothing listens.
-fn control_plane() -> GrpcConfig {
+pub(crate) fn control_plane() -> GrpcConfig {
     let unused = |name: &str| std::env::temp_dir().join(format!("unused-{name}"));
     GrpcConfig {
         bind: GrpcConfig::DEFAULT_BIND,
@@ -160,6 +161,7 @@ pub(crate) fn config(
         },
         accounts,
         chat: ChatConfig::default(),
+        bedrock: BedrockConfig::default(),
         audit: AuditConfig::default(),
         grpc,
         metrics: None,
@@ -203,21 +205,25 @@ impl Server {
         ports: ServerPorts,
         ca: Option<CertificateAuthority>,
     ) -> Self {
+        let grpc = ca.as_ref().map(|_| control_plane());
+        Self::start_on(options, &config(limits, accounts, grpc), key, ports, ca).await
+    }
+
+    /// [`Server::start_with`] over `config` as it is.
+    async fn start_on(
+        options: SqliteConnectOptions,
+        config: &ServerConfig,
+        key: &SecretBox<[u8; 32]>,
+        ports: ServerPorts,
+        ca: Option<CertificateAuthority>,
+    ) -> Self {
         let passwords = Argon2Passwords::new(Argon2Params::default(), Arc::clone(&ports.random))
             .await
             .unwrap();
-        let grpc = ca.as_ref().map(|_| control_plane());
-        Self::start_from(
-            options,
-            &config(limits, accounts, grpc),
-            key,
-            (ports, Arc::new(passwords)),
-            ca,
-        )
-        .await
+        Self::start_from(options, config, key, (ports, Arc::new(passwords)), ca).await
     }
 
-    /// [`Server::start_with`] over `config` as it is, logging in through
+    /// [`Server::start_on`], logging in through
     /// `passwords`: a harness that starts many servers shares one, whose
     /// start hashes once (the authorization matrix, P13.1).
     pub(crate) async fn start_from(
@@ -392,6 +398,17 @@ impl Server {
         .await
     }
 
+    /// `POST /api/v1/accounts/link/bedrock` as `by`.
+    pub(crate) async fn start_bedrock_link(&self, by: &Person) -> Seen {
+        self.request(
+            Method::POST,
+            "/api/v1/accounts/link/bedrock",
+            Some(&by.access),
+            None,
+        )
+        .await
+    }
+
     /// `GET /api/v1/accounts/link/{flow}` as `by`.
     pub(crate) async fn status(&self, by: &Person, flow: &str) -> Seen {
         self.request(
@@ -447,8 +464,7 @@ impl Server {
     }
 
     /// Adds account `n` of `owner` directly, which plays Bedrock as
-    /// `gamertag` and is `xuid(n)`, in `status`, its envelope all `n`: no
-    /// route links one yet.
+    /// `gamertag` and is `xuid(n)`, in `status`, its envelope all `n`.
     pub(crate) async fn add_bedrock_account(
         &self,
         owner: UserId,
@@ -599,6 +615,9 @@ pub(crate) struct HttpSetup {
     server: Server,
     pub(crate) clock: ManualClock,
     pub(crate) fake: Arc<FakeMicrosoftAuth>,
+    /// The Bedrock sign-in, and the keys it signs in with.
+    pub(crate) bedrock: Arc<FakeBedrockAuth>,
+    pub(crate) keys: Arc<CountedKeys>,
     pub(crate) pace: Arc<FakePace>,
 }
 
@@ -631,7 +650,19 @@ impl HttpSetup {
         limits: &RateLimitConfig,
         accounts: AccountsConfig,
     ) -> Self {
-        Self::with_ca(options, limits, accounts, None).await
+        Self::on(options, config(limits, accounts, None), None).await
+    }
+
+    /// The default setup on a host with this `[bedrock]`.
+    pub(crate) async fn with_bedrock(
+        options: SqliteConnectOptions,
+        bedrock: BedrockConfig,
+    ) -> Self {
+        let config = ServerConfig {
+            bedrock,
+            ..config(&RateLimitConfig::default(), AccountsConfig::default(), None)
+        };
+        Self::on(options, config, None).await
     }
 
     /// The default setup with its control plane on over `ca`.
@@ -639,38 +670,41 @@ impl HttpSetup {
         options: SqliteConnectOptions,
         ca: CertificateAuthority,
     ) -> Self {
-        Self::with_ca(
-            options,
+        let config = config(
             &RateLimitConfig::default(),
             AccountsConfig::default(),
-            Some(ca),
-        )
-        .await
+            Some(control_plane()),
+        );
+        Self::on(options, config, Some(ca)).await
     }
 
-    async fn with_ca(
+    /// The setup on a host with this configuration.
+    pub(crate) async fn on(
         options: SqliteConnectOptions,
-        limits: &RateLimitConfig,
-        accounts: AccountsConfig,
+        config: ServerConfig,
         ca: Option<CertificateAuthority>,
     ) -> Self {
         let clock = ManualClock::new(at(T0));
         let random = SeededRandom::new(21);
         let fake = Arc::new(FakeMicrosoftAuth::new());
+        let bedrock = Arc::new(FakeBedrockAuth::new());
+        let keys = Arc::new(CountedKeys::new(22));
         let pace = Arc::new(FakePace::new(Arc::new(clock.clone())));
         let ports = ServerPorts {
             clock: Arc::new(clock.clone()),
             limiter_clock: Arc::new(clock.clone()),
             random: Arc::new(random),
             microsoft: fake.clone(),
+            bedrock: bedrock.clone(),
+            bedrock_keys: keys.clone(),
             pace: pace.clone(),
             reconcile: ReconcileTimings::default(),
             metrics: Metrics::prometheus(),
         };
         Self {
-            server: Server::start_with(
+            server: Server::start_on(
                 options,
-                (limits, accounts),
+                &config,
                 &SecretBox::new(Box::new([0x21; 32])),
                 ports,
                 ca,
@@ -678,6 +712,8 @@ impl HttpSetup {
             .await,
             clock,
             fake,
+            bedrock,
+            keys,
             pace,
         }
     }

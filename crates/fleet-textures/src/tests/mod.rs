@@ -5,7 +5,16 @@ mod bounds;
 mod cache;
 mod golden;
 mod jar;
-pub(crate) mod made_up;
-mod properties;
 mod read;
 mod zip;
+
+use crate::{Assets, JarIdentity};
+
+/// The assets of a made-up jar, checked as its own.
+fn assets(jar: &[u8]) -> Assets {
+    JarIdentity::made_up(jar)
+        .check(jar)
+        .unwrap()
+        .unpack()
+        .unwrap()
+}

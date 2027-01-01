@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT b.rowid AS \"rowid!: i64\", b.id AS \"id!\"\n           FROM bots b JOIN mc_accounts a ON a.id = b.account_id\n           WHERE a.owner_user_id = ? AND a.edition = 'bedrock'\n           ORDER BY b.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "rowid!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "bots",
+            "name": "rowid"
+          }
+        }
+      },
+      {
+        "name": "id!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "bots",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "62324206e4e4a8141664817ce6991dcdcb8890c3cb85b631214c6f86055eea65"
+}

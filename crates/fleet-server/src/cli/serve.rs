@@ -111,7 +111,7 @@ use crate::app::events::{EventBus, LiveRights};
 use crate::app::grants::GrantService;
 use crate::app::health::HealthService;
 use crate::app::invites::InviteService;
-use crate::app::link_flows::{LinkFlowPorts, LinkFlowService, LinkFlowSettings};
+use crate::app::link_flows::{BedrockLinks, LinkFlowPorts, LinkFlowService, LinkFlowSettings};
 use crate::app::live_facts::{LiveFactsService, LiveFactsSweep};
 use crate::app::lockout::LockoutService;
 use crate::app::login::LoginService;
@@ -134,12 +134,15 @@ use crate::http::rate_limit::RateLimits;
 use crate::http::router::{AppState, Services, metrics_router, router};
 use crate::http::ws::{LiveEvents, LiveSockets};
 use crate::infra::crypto::attempt_keys::HmacAttemptKeys;
+use crate::infra::crypto::bedrock_record::VaultBedrockRecords;
 use crate::infra::crypto::passwords::Argon2Passwords;
 use crate::infra::crypto::recovery_codes::Sha256RecoveryCodes;
 use crate::infra::crypto::tokens::Sha256Tokens;
 use crate::infra::crypto::totp::TotpRs;
 use crate::infra::crypto::vault::{DerivedKey, VaultKeyError, VaultKeys, XChaChaVault};
-use crate::infra::msauth::{BuildError, ReqwestMicrosoftAuth};
+use crate::infra::msauth::{
+    BedrockClient, BedrockKeySource, BuildError, ReqwestBedrockAuth, ReqwestMicrosoftAuth,
+};
 use crate::infra::pki::X509AgentNames;
 use crate::infra::pki::{AgentIssuer, CertificateAuthority, LoadedPki, PkiLoadError};
 use crate::infra::qr::SvgQr;
@@ -148,6 +151,7 @@ use crate::infra::sqlite::{Database, DatabaseOptions, OpenError};
 use crate::infra::system::{MonotonicClock, OsRandom, SystemClock, TokioPace};
 use crate::metrics::{Metrics, MetricsRender, ServerMetrics};
 use crate::ports::agent_connections::AgentConnections;
+use crate::ports::bedrock_auth::{BedrockAuthProvider, BedrockKeys};
 use crate::ports::live_hints::LiveHints;
 use crate::ports::modes::RetiredMode;
 use crate::ports::msauth::MicrosoftAuthProvider;
@@ -431,6 +435,11 @@ pub struct ServerPorts {
     pub random: Arc<dyn SecureRandom>,
     /// Microsoft's account flows.
     pub microsoft: Arc<dyn MicrosoftAuthProvider>,
+    /// The same for the Bedrock accounts. It asks nobody anything until such
+    /// an account is linked or signed in.
+    pub bedrock: Arc<dyn BedrockAuthProvider>,
+    /// The keys a Bedrock account signs in and logs in with.
+    pub bedrock_keys: Arc<dyn BedrockKeys>,
     /// The link flows' waits between their calls.
     pub pace: Arc<dyn Pace>,
     /// The reconciler's timing: [`ReconcileTimings::default`] for a real
@@ -445,21 +454,29 @@ pub struct ServerPorts {
 
 impl ServerPorts {
     /// The real ones: [`SystemClock`], a [`MonotonicClock`] for the
-    /// limiters, [`OsRandom`], [`ReqwestMicrosoftAuth`] on the system clock,
-    /// [`TokioPace`], the reconciler's default timing and a Prometheus
-    /// registry of the server's own. Only [`app`] calls it, so `serve`, `user
+    /// limiters, [`OsRandom`], [`ReqwestMicrosoftAuth`] and
+    /// [`ReqwestBedrockAuth`] on the system clock, [`BedrockKeySource`] over
+    /// the randomness, [`TokioPace`], the reconciler's default timing and a
+    /// Prometheus registry of the server's own. It opens no connection and
+    /// reads no file. Only [`app`] calls it, so `serve`, `user
     /// create-owner` and the `vault` commands stay the only places the real
     /// clock and randomness are built.
     ///
     /// # Errors
-    /// [`BuildError`] when Microsoft's HTTP client can't be built.
+    /// [`BuildError`] when an HTTP client for Microsoft can't be built.
     pub fn system() -> Result<Self, BuildError> {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let random: Arc<dyn SecureRandom> = Arc::new(OsRandom);
         Ok(Self {
             microsoft: Arc::new(ReqwestMicrosoftAuth::new(Arc::clone(&clock))?),
+            bedrock: Arc::new(ReqwestBedrockAuth::new(
+                BedrockClient::Android,
+                Arc::clone(&clock),
+            )?),
+            bedrock_keys: Arc::new(BedrockKeySource::new(Arc::clone(&random))),
             clock,
             limiter_clock: Arc::new(MonotonicClock::start()),
-            random: Arc::new(OsRandom),
+            random,
             pace: Arc::new(TokioPace),
             reconcile: ReconcileTimings::default(),
             metrics: Metrics::prometheus(),
@@ -534,14 +551,15 @@ pub fn app_with(
     let (link_flows, accounts) = account_services(
         config,
         &reconcile,
-        shared.link_flow_ports(&vault, &ports.microsoft, ports.pace, hints.live()),
+        shared.link_flow_ports(config, &vault, &ports, hints.live()),
     );
     let token_port: Arc<dyn Tokens> = Arc::new(Sha256Tokens::new(Arc::clone(&ports.random)));
+    let sign_ins = SignIns::new(&vault, &ports);
     let auth = auth_services(
         config,
         shared,
         AuthPorts {
-            vault: Arc::clone(&vault),
+            vault,
             tokens: &token_port,
             passwords,
             lockout_key,
@@ -571,8 +589,7 @@ pub fn app_with(
             limits: limits.clone(),
             ids: ids.clone(),
             registry: fleet.registry.clone(),
-            vault,
-            microsoft: ports.microsoft,
+            sign_ins,
             shutdown: shutdown.clone(),
             bus: events.clone(),
             reconcile: ports.reconcile,
@@ -732,14 +749,14 @@ struct Shared<'a> {
 }
 
 impl Shared<'_> {
-    /// The link flows' ports: these, sealing with `vault`, asking
-    /// `microsoft`, waiting at `pace`, telling the sockets through
-    /// `live_hints`.
+    /// The link flows' ports: these, sealing with `vault`, asking `ports`'
+    /// Microsoft and waiting at its pace, linking Bedrock accounts where
+    /// `config` allows them, telling the sockets through `live_hints`.
     fn link_flow_ports(
         self,
+        config: &ServerConfig,
         vault: &Arc<dyn Vault>,
-        microsoft: &Arc<dyn MicrosoftAuthProvider>,
-        pace: Arc<dyn Pace>,
+        ports: &ServerPorts,
         live_hints: Arc<dyn LiveHints>,
     ) -> LinkFlowPorts {
         LinkFlowPorts {
@@ -747,11 +764,27 @@ impl Shared<'_> {
             random: Arc::clone(self.random),
             store: Arc::clone(self.store),
             vault: Arc::clone(vault),
-            microsoft: Arc::clone(microsoft),
-            pace,
+            microsoft: Arc::clone(&ports.microsoft),
+            bedrock: bedrock_links(config, vault, ports),
+            pace: Arc::clone(&ports.pace),
             live_hints,
         }
     }
+}
+
+/// What links a Bedrock account while `config`'s `[bedrock]` is on, and
+/// nothing while it's off: this is the switch for the link routes and for
+/// what `/me` says (P18.56; ADR-0074).
+fn bedrock_links(
+    config: &ServerConfig,
+    vault: &Arc<dyn Vault>,
+    ports: &ServerPorts,
+) -> Option<BedrockLinks> {
+    config.bedrock.enabled.then(|| BedrockLinks {
+        provider: Arc::clone(&ports.bedrock),
+        keys: Arc::clone(&ports.bedrock_keys),
+        records: Arc::new(VaultBedrockRecords::new(Arc::clone(vault))),
+    })
 }
 
 /// What the sign-in side runs on besides [`Shared`]: the vault that seals
@@ -992,7 +1025,7 @@ fn bot_service(
         Arc::clone(store),
         Arc::new(registry.clone()),
         events.clone(),
-        config.accounts.allow_offline,
+        config.place_policy(),
     )
     .with_reconcile(reconcile)
     .with_live_hints(Arc::new(events.clone()))
@@ -1059,7 +1092,7 @@ fn mfa_service(
 
 /// What the control plane's services run on: the app's clock, randomness,
 /// store and tokens, the rate limits and the request IDs; for the session
-/// grants, the vault, Microsoft and serve's shutdown token; and the
+/// grants, the accounts' sign-ins and serve's shutdown token; and the
 /// reconciler's timing.
 struct EnrollmentPorts {
     clock: Arc<dyn Clock>,
@@ -1069,28 +1102,56 @@ struct EnrollmentPorts {
     limits: RateLimits,
     ids: RequestIds,
     registry: AgentRegistry,
-    vault: Arc<dyn Vault>,
-    microsoft: Arc<dyn MicrosoftAuthProvider>,
+    sign_ins: SignIns,
     shutdown: CancellationToken,
     bus: EventBus,
     reconcile: ReconcileTimings,
     metrics: ServerMetrics,
 }
 
-/// The session-token service over `ports`' Microsoft and vault, stopping
+/// What signs the bots' accounts in, of both editions.
+struct SignIns {
+    /// Seals how each of them signs in.
+    vault: Arc<dyn Vault>,
+    microsoft: Arc<dyn MicrosoftAuthProvider>,
+    bedrock: Arc<dyn BedrockAuthProvider>,
+    bedrock_keys: Arc<dyn BedrockKeys>,
+}
+
+impl SignIns {
+    /// The ones of `ports`, sealing with `vault`.
+    fn new(vault: &Arc<dyn Vault>, ports: &ServerPorts) -> Self {
+        Self {
+            vault: Arc::clone(vault),
+            microsoft: Arc::clone(&ports.microsoft),
+            bedrock: Arc::clone(&ports.bedrock),
+            bedrock_keys: Arc::clone(&ports.bedrock_keys),
+        }
+    }
+}
+
+/// The session-token service over `ports`' sign-ins, stopping
 /// with a child of serve's shutdown token (ADR-0019, S64), and the session
-/// grants over it, an offline account's bot granted only while `[accounts]
-/// allow_offline` is on (S59).
+/// grants over it, for the bots `config` lets run (S59).
 fn session_grants(
     config: &ServerConfig,
     ports: &EnrollmentPorts,
 ) -> (SessionTokenService, Arc<dyn SessionGrants>) {
+    let SignIns {
+        vault,
+        microsoft,
+        bedrock,
+        bedrock_keys,
+    } = &ports.sign_ins;
     let tokens = SessionTokenService::new(
         SessionTokenPorts {
             clock: Arc::clone(&ports.clock),
             store: Arc::clone(&ports.store),
-            vault: Arc::clone(&ports.vault),
-            microsoft: Arc::clone(&ports.microsoft),
+            vault: Arc::clone(vault),
+            microsoft: Arc::clone(microsoft),
+            bedrock_records: Arc::new(VaultBedrockRecords::new(Arc::clone(vault))),
+            bedrock: Arc::clone(bedrock),
+            bedrock_keys: Arc::clone(bedrock_keys),
             live_hints: Arc::new(ports.bus.clone()),
         },
         &ports.shutdown,
@@ -1100,7 +1161,7 @@ fn session_grants(
         Arc::clone(&ports.store),
         Arc::new(ports.registry.clone()),
         Arc::new(tokens.clone()),
-        config.accounts.allow_offline,
+        config.place_policy(),
     )
     .with_metrics(ports.metrics.clone());
     (tokens, Arc::new(grants))
@@ -1110,8 +1171,7 @@ fn session_grants(
 /// and there is a `ca`: for the gRPC port, the enrollment, signing with the
 /// CA for `[grpc] agent_cert_lifetime_days` within [`SERVER_DEADLINE`],
 /// `Connect` with `[grpc]`'s heartbeats, and the reconciler, hinted
-/// through `inbox`, placing offline accounts' bots only while `[accounts]
-/// allow_offline` is on.
+/// through `inbox`, placing the bots `config` lets run.
 fn control_plane_services(
     config: &ServerConfig,
     ca: Option<CertificateAuthority>,
@@ -1128,7 +1188,7 @@ fn control_plane_services(
         Arc::clone(&ports.clock),
         inbox,
         ports.reconcile,
-        config.accounts.allow_offline,
+        config.place_policy(),
         config.rate_limits.chat_per_bot,
     )
     .with_live_hints(Arc::new(ports.bus.clone()));
@@ -1266,6 +1326,7 @@ pub async fn run<S: ShutdownSignals>(
             Err(error) => return cant_start(&StartError::Passwords(error)),
         };
     warn_about_kept_offline_accounts(config, &database).await;
+    warn_about_bedrock(config, &database).await;
     if let Err(error) = check_backups(config).await {
         return cant_start(&StartError::Backups(error));
     }
@@ -1420,6 +1481,33 @@ async fn warn_about_kept_offline_accounts(config: &ServerConfig, database: &Data
         Err(error) => warn!(
             error = %chain(&error),
             "the offline accounts couldn't be counted at startup"
+        ),
+    }
+}
+
+/// What a start logs while `[bedrock]` is on without a server.
+const BEDROCK_NOWHERE: &str = "[bedrock] is on, but servers is empty: a Bedrock bot has nowhere to play until the host's owner lists a server there";
+
+/// What a start logs while Bedrock accounts are kept with `[bedrock]` off.
+const KEPT_BEDROCK: &str = "Bedrock accounts are kept while [bedrock] enabled is off; no bot may use them until it's on again";
+
+/// Logs one `warn` when `[bedrock]` is on and lists no server, or when it's
+/// off and Bedrock accounts exist (P18.56, ADR-0074): they stay untouched,
+/// and no bot may run on them. A failed count is a `warn` too, and the start
+/// goes on. Never a listed server's address.
+async fn warn_about_bedrock(config: &ServerConfig, database: &Database) {
+    if let Some(servers) = config.bedrock.allowed() {
+        if servers.is_empty() {
+            warn!("{BEDROCK_NOWHERE}");
+        }
+        return;
+    }
+    match database.accounts().count_bedrock().await {
+        Ok(0) => {}
+        Ok(bedrock_accounts) => warn!(bedrock_accounts, "{KEPT_BEDROCK}"),
+        Err(error) => warn!(
+            error = %chain(&error),
+            "the Bedrock accounts couldn't be counted at startup"
         ),
     }
 }
@@ -1978,8 +2066,8 @@ mod tests {
         use fleet_testkit::system::ManualClock;
 
         use crate::config::{
-            AccountsConfig, AuditConfig, AuthConfig, ChatConfig, DatabaseConfig, RateLimitConfig,
-            VaultConfig,
+            AccountsConfig, AuditConfig, AuthConfig, BedrockConfig, ChatConfig, DatabaseConfig,
+            RateLimitConfig, VaultConfig,
         };
         use crate::http::rate_limit::TrustedProxies;
         use crate::infra::sqlite::{Database, DatabaseOptions};
@@ -2030,6 +2118,7 @@ mod tests {
                 bound: ChatBound::try_new(500).unwrap(),
                 ..ChatConfig::default()
             },
+            bedrock: BedrockConfig::default(),
             audit: AuditConfig {
                 retention: AuditRetention::try_new(120).unwrap(),
             },
@@ -2069,8 +2158,8 @@ mod tests {
         use fleet_startup::config::LogConfig;
 
         use crate::config::{
-            AccountsConfig, AuditConfig, AuthConfig, ChatConfig, DatabaseConfig, RateLimitConfig,
-            VaultConfig,
+            AccountsConfig, AuditConfig, AuthConfig, BedrockConfig, ChatConfig, DatabaseConfig,
+            RateLimitConfig, VaultConfig,
         };
         use crate::infra::sqlite::{Database, DatabaseOptions};
         use crate::ports::reconcile::NoReconcile;
@@ -2108,6 +2197,7 @@ mod tests {
                 command_allowlist: CommandAllowlist::try_new(&["/spawn"]).unwrap(),
                 ..ChatConfig::default()
             },
+            bedrock: BedrockConfig::default(),
             audit: AuditConfig::default(),
             grpc: None,
             metrics: None,

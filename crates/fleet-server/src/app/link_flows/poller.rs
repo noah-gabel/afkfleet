@@ -6,7 +6,8 @@
 //!    passing failure only waits for the next poll. Declined, Expired, or
 //!    a failure that won't pass (`Certificate`, `Unexpected`) end the flow.
 //! 2. **Finishing.** After Microsoft's approval it starts a Minecraft
-//!    session, which checks the game and the profile. A passing failure is
+//!    session, which checks the game and the profile, or signs a Bedrock
+//!    account in ([`bedrock`](super::bedrock)). A passing failure is
 //!    retried after [`FINISH_BACKOFF`], for at most [`FINISH_WINDOW`] and
 //!    never past the access token's expiry; a refusal ends the flow
 //!    `refused`.
@@ -23,17 +24,19 @@ use core::time::Duration;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use fleet_core::account::RefusalReason;
+use fleet_core::account::{Edition, RefusalReason};
 use fleet_core::id::{AccountId, LinkFlowId, UserId};
 use fleet_core::time::add;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 
+use super::sign_in::{Again, Profile, SignIn, Stopped};
 use super::table::LinkFlows;
-use super::{FINISH_BACKOFF, FINISH_WINDOW, Inner, LinkFlowStatus, commit};
+use super::{FINISH_BACKOFF, FINISH_WINDOW, Inner, LinkFlowStatus, bedrock, commit};
 use crate::app::users::ActingUser;
 use crate::ports::msauth::{
-    DeviceCode, Failure, MicrosoftTokens, MinecraftSession, PollInterval, PollOutcome, SessionError,
+    DeviceCode, Failure, MicrosoftAuthProvider, MicrosoftTokens, MinecraftSession, MsAccessToken,
+    PollInterval, PollOutcome, SessionError,
 };
 
 /// What a flow's end logs.
@@ -52,8 +55,8 @@ const STALE: &str = "a link flow was approved after it was replaced; nothing was
 /// What a flow links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Target {
-    /// A new account.
-    Link,
+    /// A new account that plays this edition.
+    Link(Edition),
     /// An existing Microsoft account, again.
     Relink {
         /// The account.
@@ -69,6 +72,8 @@ pub(super) struct Running {
     pub(super) by: ActingUser,
     /// What it links.
     pub(super) target: Target,
+    /// The sign-in it goes through: the one of the account's edition.
+    pub(super) sign_in: SignIn,
     /// The device code: a secret, held only here.
     pub(super) code: DeviceCode,
     /// The interval Microsoft asked for.
@@ -156,7 +161,7 @@ async fn wait_for_approval(inner: &Inner, running: &Running) -> Waited {
             biased;
             // Dropping a poll is safe: the next one asks again.
             () = running.cancel.cancelled() => return Waited::Cancelled,
-            polled = inner.ports.microsoft.poll(&running.code) => polled,
+            polled = running.sign_in.poll(&running.code) => polled,
         };
         match polled {
             Ok(PollOutcome::Pending) => {}
@@ -181,8 +186,7 @@ async fn wait_for_approval(inner: &Inner, running: &Running) -> Waited {
     }
 }
 
-/// Starts the Minecraft session and stores the account; `None` when the
-/// flow was cancelled.
+/// Signs the account in and stores it; `None` when the flow was cancelled.
 async fn finish(
     inner: &Inner,
     running: &Running,
@@ -195,51 +199,74 @@ async fn finish(
     } = tokens;
     let deadline = add(inner.ports.clock.now(), FINISH_WINDOW).min(access_expires_at);
     let mut retries = Retries::new(deadline);
-    let session: MinecraftSession = loop {
+    let signed_in = match &running.sign_in {
+        SignIn::Java(microsoft) => {
+            java_profile(inner, running, microsoft.as_ref(), &access, &mut retries)
+                .await
+                .map(|profile| (profile, Again::Java(refresh)))
+        }
+        SignIn::Bedrock(links) => bedrock::sign_in(inner, running, links, &access, &mut retries)
+            .await
+            .map(|(profile, device, player)| {
+                let records = Arc::clone(&links.records);
+                let again = Again::Bedrock {
+                    refresh,
+                    device,
+                    player,
+                    records,
+                };
+                (profile, again)
+            }),
+    };
+    drop(access);
+    match signed_in {
+        Ok((profile, again)) => commit::store(inner, running, again, &profile, &mut retries).await,
+        Err(Stopped::Ended(status)) => Some(status),
+        Err(Stopped::Cancelled) => None,
+    }
+}
+
+/// The Java profile behind `access`, which a Minecraft session names.
+async fn java_profile(
+    inner: &Inner,
+    running: &Running,
+    microsoft: &dyn MicrosoftAuthProvider,
+    access: &MsAccessToken,
+    retries: &mut Retries,
+) -> Result<Profile, Stopped> {
+    let refused = |reason| Stopped::Ended(LinkFlowStatus::Refused(reason));
+    loop {
         let started = tokio::select! {
             biased;
             // Dropping the call is safe: nothing is stored yet.
-            () = running.cancel.cancelled() => return None,
-            started = inner.ports.microsoft.minecraft_session(&access) => started,
+            () = running.cancel.cancelled() => return Err(Stopped::Cancelled),
+            started = microsoft.minecraft_session(access) => started,
         };
         let failure = match started {
-            Ok(session) => break session,
-            Err(SessionError::NotOwned) => {
-                return Some(LinkFlowStatus::Refused(RefusalReason::NotOwned));
-            }
-            Err(SessionError::NoProfile) => {
-                return Some(LinkFlowStatus::Refused(RefusalReason::NoProfile));
-            }
+            Ok(MinecraftSession { uuid, name, .. }) => return Ok(Profile::Java { uuid, name }),
+            Err(SessionError::NotOwned) => return Err(refused(RefusalReason::NotOwned)),
+            Err(SessionError::NoProfile) => return Err(refused(RefusalReason::NoProfile)),
             Err(SessionError::Xbox(refusal)) => {
                 let (reason, xerr) = refusal.reason();
                 if let Some(xerr) = xerr {
                     info!(flow_id = %running.id, xerr, "Xbox Live refused a link flow's account");
                 }
-                return Some(LinkFlowStatus::Refused(reason));
+                return Err(refused(reason));
             }
             Err(SessionError::Failed(failure)) => failure,
         };
-        let delay = match failure {
-            Failure::Unreachable
-            | Failure::TimedOut
-            | Failure::RateLimited
-            | Failure::Unavailable { .. } => retries.next(inner.ports.clock.now()),
-            Failure::Certificate | Failure::Unexpected { .. } => None,
-        };
-        let Some(delay) = delay else {
+        let Some(delay) = retries.after(&failure, inner.ports.clock.now()) else {
             error!(flow_id = %running.id, error = %failure, "{SESSION_FAILED}");
-            return Some(LinkFlowStatus::Failed);
+            return Err(Stopped::Ended(LinkFlowStatus::Failed));
         };
         warn!(flow_id = %running.id, error = %failure, "{SESSION_RETRY}");
         if !pause(inner, &running.cancel, delay).await {
-            return None;
+            return Err(Stopped::Cancelled);
         }
-    };
-    drop(access);
-    commit::store(inner, running, refresh, session, &mut retries).await
+    }
 }
 
-/// The finishing phase's retries, one count for the session and the
+/// The finishing phase's retries, one count for the sign-in and the
 /// commit: [`FINISH_BACKOFF`] until `deadline`.
 pub(super) struct Retries {
     deadline: DateTime<Utc>,
@@ -251,6 +278,19 @@ impl Retries {
         Self {
             deadline,
             failures: 0,
+        }
+    }
+
+    /// How long to wait at `now` before trying again what ended in
+    /// `failure`: `None` for one that won't pass, and when
+    /// [`next`](Self::next) has no more.
+    pub(super) fn after(&mut self, failure: &Failure, now: DateTime<Utc>) -> Option<Duration> {
+        match failure {
+            Failure::Unreachable
+            | Failure::TimedOut
+            | Failure::RateLimited
+            | Failure::Unavailable { .. } => self.next(now),
+            Failure::Certificate | Failure::Unexpected { .. } => None,
         }
     }
 

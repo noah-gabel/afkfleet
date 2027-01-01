@@ -75,6 +75,7 @@ Moved from `CLAUDE.md` word for word; it points here. CLAUDE.md keeps the rule: 
 | Desktop | Shell | `tauri` ≥ 2.11.1, `tauri-build` |
 | | Plugins | `tauri-plugin-opener`, `tauri-plugin-single-instance`, `tauri-plugin-updater` |
 | | Keychain | `keyring-core` + `windows-native-keyring-store` |
+| | File dialog | `rfd` (Windows' own, opened by Rust alone; without default features, never `common-controls-v6`; not `tauri-plugin-dialog`, which brings `tauri-plugin-fs` and hands the path to the webview; ADR-0079) |
 | Tests | Testing crates | `rstest`, `proptest`, `insta`, `mockall`, `testcontainers`, `sysinfo` (fleet-integration's load test only: its own process's CPU time and memory, ADR-0032), `sqlx` as fleet-integration's dev-dependency (the crash cases' child process only: SQLite's hooks on the server's write connection, ADR-0033), tokio `test-util`, `log` (dev only: fleet-testkit's log capture and fleet-agent's telemetry, each to prove the `log` bridge; fleet-server's one normal use is sqlx's `LevelFilter`, and its logging macros are banned there), `tempfile` (fleet-server's database tests, fleet-integration's cases), `ipnet` (dev only: fleet-server's property test of fleet-core's `IpNet`), `hyper-util` (dev only, `tokio`: fleet-server's in-memory control-plane test hands tonic's client a pipe through `rt::TokioIo`), `peak_alloc` (dev only: fleet-script's memory test, a binary of its own, counts real allocations; ADR-0040) |
 | | Fuzzing | `libfuzzer-sys`, in `fuzz/` alone (its own workspace and lockfile; ADR-0030) |
 
@@ -98,6 +99,7 @@ Moved from `CLAUDE.md` word for word; it points here. CLAUDE.md keeps the rule: 
 | Toasts | `sonner` |
 | Code editor | `@codemirror/state`, `@codemirror/view`, `@codemirror/language`, `@codemirror/commands`, `@codemirror/autocomplete`, `@codemirror/lint`, `@codemirror/search`, `@lezer/highlight` (the script editor in its shadow root, whose constructed stylesheet is frontend.md's one exception; never the `codemirror` package; ADR-0036, D16; ADR-0045) |
 | Drag and drop | `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities` (the modes' steps, on pointer events: Tauri's `dragDropEnabled` stays on, so HTML5 drag events never fire on Windows; ADR-0020, U69) |
+| 3D | `three` (+ `@types/three`), pinned exactly (the live view's first-person picture; imported only in `packages/ui/src/features/live-view/eyes/`, a chunk that's loaded when the view is opened; ADR-0078) |
 | Tests | `vitest`, `jsdom`, `@testing-library/react` (+ its peer `@testing-library/dom`), `@testing-library/user-event`, `msw` with `@msw/playwright` (in the Playwright process only), `@playwright/test` (the installed Edge; for the screenshot baselines, the Chromium of Playwright's own Linux image at the same version, pinned by digest in `deploy/docker/shots.Dockerfile`, ADR-0020, U97, S130), `@types/node` (`apps/desktop`'s e2e config and specs) |
 | Lint & format | `@biomejs/biome` |
 | Tauri bridge | `@tauri-apps/api` (`apps/desktop` only) |

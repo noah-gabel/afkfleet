@@ -1,6 +1,6 @@
 //! The session-token service's test setup (P9.5): a fresh database behind
 //! a [`FlakyStore`], a manual clock, a vault on seeded randomness, the
-//! Microsoft fake and the service over them, plus helpers that read back
+//! Microsoft fakes and the service over them, plus helpers that read back
 //! what the service stored. Every value here is invented.
 //!
 //! The tests run on real time (sqlx's worker threads make paused time fire
@@ -22,13 +22,17 @@ use fleet_core::id::{AccountId, BotId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::value::{Gamertag, McUsername, Username, Xuid};
 use fleet_server::app::session_tokens::{SessionTokenPorts, SessionTokenService};
+use fleet_server::infra::crypto::bedrock_record::VaultBedrockRecords;
 use fleet_server::infra::crypto::vault::{VaultKeys, XChaChaVault};
+use fleet_server::infra::msauth::BedrockKeySource;
 use fleet_server::infra::sqlite::{Database, DatabaseOptions};
 use fleet_server::ports::accounts::{AccountCredential, McAccount};
 use fleet_server::ports::audit::{AuditLimit, AuditPage, AuditRecord, NewAuditEntry};
+use fleet_server::ports::bedrock_auth::{BedrockDevice, BedrockKeys as _};
+use fleet_server::ports::bedrock_record::BedrockRecords as _;
 use fleet_server::ports::bots::NewBot;
 use fleet_server::ports::envelopes::SealedRecord;
-use fleet_server::ports::msauth::{MicrosoftTokens, MinecraftSession};
+use fleet_server::ports::msauth::{MicrosoftTokens, MinecraftSession, RefreshToken};
 use fleet_server::ports::store::Store as _;
 use fleet_server::ports::users::{NewUser, PasswordHash};
 use fleet_server::ports::vault::{Vault as _, VaultPurpose};
@@ -42,6 +46,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::layer::SubscriberExt as _;
 
+use super::bedrock::{CountedKeys, Device, FakeBedrockAuth, player};
 use super::hints::Heard;
 use super::msauth::{Call, FakeMicrosoftAuth, session, tokens};
 use super::store::FlakyStore;
@@ -139,9 +144,14 @@ pub(crate) struct Setup {
     pub(crate) random: SeededRandom,
     pub(crate) vault: Arc<XChaChaVault>,
     pub(crate) fake: Arc<FakeMicrosoftAuth>,
+    /// Microsoft, for the Bedrock accounts.
+    pub(crate) bedrock: Arc<FakeBedrockAuth>,
+    /// The keys the service makes for Bedrock logins.
+    pub(crate) keys: Arc<CountedKeys>,
     pub(crate) stop: CancellationToken,
     /// What the service told the live events sockets.
     pub(crate) heard: Arc<Heard>,
+    ports: SessionTokenPorts,
     pub(crate) service: SessionTokenService,
     /// The user who owns every account [`Setup::link`] adds.
     pub(crate) owner: UserId,
@@ -157,18 +167,21 @@ impl Setup {
         let random = SeededRandom::new(9);
         let vault = Arc::new(vault_with_key(1, &random));
         let fake = Arc::new(FakeMicrosoftAuth::new());
+        let bedrock = Arc::new(FakeBedrockAuth::new());
+        let keys = Arc::new(CountedKeys::new(23));
         let stop = CancellationToken::new();
         let heard = Arc::new(Heard::new(&db));
-        let service = SessionTokenService::new(
-            SessionTokenPorts {
-                clock: clock.clone(),
-                store: store.clone(),
-                vault: vault.clone(),
-                microsoft: fake.clone(),
-                live_hints: heard.clone(),
-            },
-            &stop,
-        );
+        let ports = SessionTokenPorts {
+            clock: clock.clone(),
+            store: store.clone(),
+            vault: vault.clone(),
+            microsoft: fake.clone(),
+            bedrock_records: Arc::new(VaultBedrockRecords::new(vault.clone())),
+            bedrock: bedrock.clone(),
+            bedrock_keys: keys.clone(),
+            live_hints: heard.clone(),
+        };
+        let service = SessionTokenService::new(ports.clone(), &stop);
         let mut setup = Self {
             db,
             store,
@@ -176,13 +189,22 @@ impl Setup {
             random,
             vault,
             fake,
+            bedrock,
+            keys,
             stop,
             heard,
+            ports,
             service,
             owner: UserId::new_v7(at(T0), [0; 10]).unwrap(),
         };
         setup.owner = setup.add_user(1).await;
         setup
+    }
+
+    /// Starts the service anew, as the server's restart does: what it had in
+    /// memory is gone.
+    pub(crate) fn restart(&mut self) {
+        self.service = SessionTokenService::new(self.ports.clone(), &self.stop);
     }
 
     /// Adds the Member `user<n>`, and returns its ID.
@@ -255,13 +277,36 @@ impl Setup {
     }
 
     /// Adds account `n` of the owner, which plays Bedrock as `gamertag`, with
-    /// `status`. No service reads its sign-in yet, so its envelope holds a
-    /// text of the test's.
+    /// `status`. Its sign-in is a device of its own and the refresh token
+    /// `bedrock-refresh-0`.
     pub(crate) async fn link_bedrock(
         &self,
         n: u8,
         gamertag: &str,
         status: AccountStatus,
+    ) -> AccountId {
+        let source = BedrockKeySource::new(Arc::new(SeededRandom::new(100 + u64::from(n))));
+        let device = source.device().unwrap();
+        let envelope = self.seal_sign_in(Self::account_id(n), &device, "bedrock-refresh-0");
+        self.link_bedrock_with_envelope(n, gamertag, status, envelope)
+            .await
+    }
+
+    /// `device` and `refresh` sealed as account `id`'s sign-in.
+    fn seal_sign_in(&self, id: AccountId, device: &BedrockDevice, refresh: &str) -> Vec<u8> {
+        let refresh = RefreshToken::try_from(SecretString::from(refresh)).unwrap();
+        VaultBedrockRecords::new(self.vault.clone())
+            .seal(id, device, &player(1), &refresh)
+            .unwrap()
+    }
+
+    /// [`Setup::link_bedrock`] with `envelope` as it is.
+    pub(crate) async fn link_bedrock_with_envelope(
+        &self,
+        n: u8,
+        gamertag: &str,
+        status: AccountStatus,
+        envelope: Vec<u8>,
     ) -> AccountId {
         let id = Self::account_id(n);
         let account = McAccount {
@@ -271,15 +316,19 @@ impl Setup {
             created_at: at(T0),
             credential: AccountCredential::Bedrock {
                 xuid: xuid(n),
-                sign_in_envelope: self
-                    .vault
-                    .seal(VaultPurpose::MsBedrockSignIn, id.into(), b"sign-in")
-                    .unwrap(),
+                sign_in_envelope: envelope,
                 status,
             },
         };
         self.insert(&account).await;
         id
+    }
+
+    /// Gives the accounts' owner `role`, telling nobody.
+    pub(crate) async fn set_owner_role(&self, role: Role) {
+        let mut tx = self.db.write().await.unwrap();
+        assert!(tx.users().set_role(self.owner, role).await.unwrap());
+        tx.commit(setup_entry()).await.unwrap();
     }
 
     /// Gives account `n` its bot, as the services create one with every
@@ -347,6 +396,18 @@ impl Setup {
         String::from_utf8(plaintext.expose_secret().clone()).unwrap()
     }
 
+    /// The device and the refresh token the Bedrock account `id` stores.
+    pub(crate) async fn stored_sign_in(&self, id: AccountId) -> (Device, String) {
+        let envelope = self.envelope(id).await;
+        let sign_in = VaultBedrockRecords::new(self.vault.clone())
+            .open(id, &envelope)
+            .unwrap();
+        (
+            (&sign_in.device).into(),
+            sign_in.refresh.expose_secret().to_owned(),
+        )
+    }
+
     /// The account `id`'s status as stored.
     pub(crate) async fn status(&self, id: AccountId) -> AccountStatus {
         self.account(id).await.status()
@@ -375,6 +436,24 @@ impl Setup {
         assert!(
             tx.envelopes()
                 .swap(SealedRecord::RefreshToken(id), &old, &new)
+                .await
+                .unwrap()
+        );
+        tx.commit(setup_entry()).await.unwrap();
+    }
+
+    /// [`Setup::relink`] for a Bedrock account, which keeps its device.
+    pub(crate) async fn relink_bedrock(&self, id: AccountId, refresh: &str) {
+        let old = self.envelope(id).await;
+        let device = VaultBedrockRecords::new(self.vault.clone())
+            .open(id, &old)
+            .unwrap()
+            .device;
+        let new = self.seal_sign_in(id, &device, refresh);
+        let mut tx = self.db.write().await.unwrap();
+        assert!(
+            tx.envelopes()
+                .swap(SealedRecord::BedrockSignIn(id), &old, &new)
                 .await
                 .unwrap()
         );

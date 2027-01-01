@@ -793,6 +793,27 @@ fn nothing_under_deploy_allows_offline_accounts() {
     assert!(checked > 10, "{checked}");
 }
 
+/// Nothing under `deploy/` turns Bedrock accounts on: the host's owner does,
+/// in their own `.env` (ADR-0067). An example in a comment turns nothing on.
+#[test]
+fn nothing_under_deploy_allows_bedrock_accounts() {
+    let deploy = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy");
+    let mut checked = 0;
+    for file in files(&deploy) {
+        let Ok(text) = fs::read_to_string(&file) else {
+            continue;
+        };
+        checked += 1;
+        for line in text.lines() {
+            let line = line.trim_start().to_ascii_lowercase();
+            let on = line.starts_with("[bedrock]")
+                || (!line.starts_with('#') && line.contains("__bedrock__"));
+            assert!(!on, "{}: {line}", file.display());
+        }
+    }
+    assert!(checked > 10, "{checked}");
+}
+
 /// Every variable `text` reads (`${NAME…}`), in order.
 fn variables(text: &str) -> Vec<&str> {
     text.split("${")

@@ -163,7 +163,7 @@ pub(crate) async fn candidates(
         (status = 401, description = "No valid access token.", body = ErrorResponse),
         (status = 403, description = "The caller may see the account but not share it (Manage), or names themselves.", body = ErrorResponse),
         (status = 404, description = "No such account, or one the caller may not see.", body = ErrorResponse),
-        (status = 409, description = "The user holds a grant on the account already (change it instead), or the account is pending.", body = ErrorResponse),
+        (status = 409, description = "The user holds a grant on the account already (change it instead), or the account is pending or plays Bedrock.", body = ErrorResponse),
         (status = 415, description = "A body that isn't JSON.", body = ErrorResponse),
         (status = 422, description = "A name that isn't a username, or one that can't be given a grant: the same answer for an unknown name, a disabled user and someone who has access already.", body = ErrorResponse),
         (status = 429, description = "Too many requests, or too many grants by name in the last hour.", body = ErrorResponse,
@@ -194,7 +194,9 @@ pub(crate) async fn create(
             CreateGrantError::NotFound => ApiError::NotFound,
             CreateGrantError::SessionGone => ApiError::Unauthorized,
             CreateGrantError::Denied(error) => ApiError::from(error),
-            CreateGrantError::Pending | CreateGrantError::Exists => ApiError::Conflict,
+            CreateGrantError::Pending | CreateGrantError::Bedrock | CreateGrantError::Exists => {
+                ApiError::Conflict
+            }
             CreateGrantError::Unusable(_) => {
                 ApiError::Validation(vec![FieldError::new("username", UNGRANTABLE)])
             }
@@ -221,7 +223,7 @@ pub(crate) async fn create(
         (status = 401, description = "No valid access token.", body = ErrorResponse),
         (status = 403, description = "The caller may see the account but not share it (Manage), or names themselves.", body = ErrorResponse),
         (status = 404, description = "No such account, one the caller may not see, or no grant of this user on it.", body = ErrorResponse),
-        (status = 409, description = "A raise on a pending account, or for a user who has access through their role by now.", body = ErrorResponse),
+        (status = 409, description = "A raise on a pending account or a Bedrock one, or for a user who has access through their role by now.", body = ErrorResponse),
         (status = 415, description = "A body that isn't JSON.", body = ErrorResponse),
         (status = 429, description = "Too many requests.", body = ErrorResponse,
             headers(("Retry-After" = u32, description = "Seconds to wait before trying again."))),
@@ -246,7 +248,9 @@ pub(crate) async fn change(
             ChangeGrantError::NotFound | ChangeGrantError::NoGrant => ApiError::NotFound,
             ChangeGrantError::SessionGone => ApiError::Unauthorized,
             ChangeGrantError::Denied(error) => ApiError::from(error),
-            ChangeGrantError::Pending | ChangeGrantError::ImplicitManage => ApiError::Conflict,
+            ChangeGrantError::Pending
+            | ChangeGrantError::Bedrock
+            | ChangeGrantError::ImplicitManage => ApiError::Conflict,
             ChangeGrantError::Store(error) => ApiError::from(error),
             other @ ChangeGrantError::Audit(_) => ApiError::internal(other),
         })?;

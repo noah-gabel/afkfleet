@@ -25,6 +25,11 @@
 //! ([`update`]). The plugin is registered, but no capability grants its
 //! commands.
 //!
+//! The live view's textures (P18.9, ADR-0079) come from the person's own
+//! Minecraft jar, found, downloaded from Mojang or picked only once they said
+//! yes ([`textures`]): the app's one connection to Mojang, and its one look
+//! into another program's folder.
+//!
 //! The window starts hidden and shows once it has its colour, and its colours follow the
 //! user's theme (`window_theme`; P11.10, ADR-0020).
 
@@ -40,6 +45,7 @@ pub mod script_check;
 pub mod script_convert;
 pub mod startup;
 pub mod state;
+pub mod textures;
 pub mod update;
 mod window_theme;
 
@@ -52,6 +58,7 @@ use crate::keychain::KeychainFactory;
 use crate::profile::PROFILE_FILE;
 use crate::startup::StartError;
 use crate::state::{AppState, LinkOpener, OpenError};
+use crate::textures::{CLIENT_JAR, Dialog, TEXTURES_FOLDER, Textures, known_places};
 use crate::update::{PluginUpdates, Updater};
 
 /// The main window's label, as `tauri.conf.json` names it.
@@ -60,8 +67,9 @@ const MAIN_WINDOW: &str = "main";
 /// Registers the app's commands on `builder`: exactly the ones build.rs lists, each
 /// still refused until the `main` capability grants it, and the updater plugin, whose
 /// own commands no capability grants. Also reveals the hidden main window at setup, and
-/// repaints it when its theme changes. The caller manages an [`AppState`] and the
-/// updates ([`manage_updates`]) on the built app before any command runs.
+/// repaints it when its theme changes. The caller manages an [`AppState`], the
+/// updates ([`manage_updates`]) and the [`Textures`] on the built app before any
+/// command runs.
 #[must_use]
 pub fn configure<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder
@@ -104,6 +112,7 @@ pub fn configure<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::invites::create_invite,
             commands::invites::revoke_invite,
             commands::links::start_link,
+            commands::links::start_bedrock_link,
             commands::links::link_status,
             commands::accounts::create_offline_account,
             commands::accounts::accounts,
@@ -158,6 +167,9 @@ pub fn configure<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::update::app_version,
             commands::script::check_script,
             commands::script::convert_to_script,
+            commands::textures::textures,
+            commands::textures::change_textures,
+            commands::textures::texture_pack,
         ])
 }
 
@@ -199,9 +211,19 @@ pub fn run() -> Result<(), StartError> {
     manage_updates(&app);
     let store = windows_native_keyring_store::Store::new().map_err(|_| StartError::Keychain)?;
     let factory = KeychainFactory::windows(store, &app.config().identifier);
-    let profile_path = app.path().app_local_data_dir()?.join(PROFILE_FILE);
-    // Managed before the event loop starts, so no command can run without it.
-    app.manage(AppState::load(profile_path, factory, Arc::new(ShellOpener)));
+    let local = app.path().app_local_data_dir()?;
+    // Managed before the event loop starts, so no command can run without them.
+    app.manage(AppState::load(
+        local.join(PROFILE_FILE),
+        factory,
+        Arc::new(ShellOpener),
+    ));
+    app.manage(Textures::new(
+        local.join(TEXTURES_FOLDER),
+        known_places(&app.path().data_dir()?),
+        CLIENT_JAR,
+        Dialog::new(app.handle().clone()),
+    ));
     app.run(|_, _| {});
     Ok(())
 }

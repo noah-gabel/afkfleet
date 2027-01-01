@@ -1,6 +1,7 @@
 //! Any order of events: a viewer that follows shows the world as it is or was a moment ago,
-//! never one it wasn't; and once all is quiet, exactly the world. One that lost a message or
-//! joined late shows it with the next picture, and knows until then that it doesn't.
+//! never one it wasn't; and once all is quiet, exactly what of it is to be seen from where the
+//! bot is ([`Truth`](super::world::Truth)). One that lost a message or joined late shows it with
+//! the next picture, and knows until then that it doesn't.
 //!
 //! Between the encoder and the viewers is an [`Outbox`]. What became of a message reaches the
 //! encoder when it likes: late, twice, and after the word about a later one.
@@ -11,7 +12,8 @@ use proptest::prelude::*;
 
 use super::super::*;
 use super::world::{
-    NAMELESS, Place, Rig, World, assert_true, chunk, kind, place, point, seen, sign, state,
+    HIDDEN, NAMELESS, Place, Rig, World, assert_true, chunk, kind, place, point, rock, seen, sign,
+    state,
 };
 use crate::script::BlockPosition;
 
@@ -69,6 +71,7 @@ fn any_state() -> impl Strategy<Value = Block> {
         Just(Block::Missing),
         Just(state(NAMELESS.0)),
         (0..12_u16).prop_map(state),
+        (0..3_u16).prop_map(rock),
     ]
 }
 
@@ -326,8 +329,11 @@ impl Story {
             let past = &self.pasts[viewer.dimension().unwrap().name().as_str()];
             for at in PLACES {
                 let shown = seen(viewer, at);
+                // What's hidden now and what's to be seen now is for the end, and for
+                // `hidden.rs`.
                 assert!(
-                    shown == Block::Missing || past.blocks.contains(&(place(at), shown)),
+                    [Block::Missing, HIDDEN].contains(&shown)
+                        || past.blocks.contains(&(place(at), shown)),
                     "{shown:?} was never at {at:?}"
                 );
             }

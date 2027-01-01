@@ -44,6 +44,8 @@ mod jar;
 mod kept;
 mod limits;
 mod looks;
+#[cfg(any(test, feature = "fuzzing"))]
+pub mod made_up;
 mod model;
 mod name;
 mod pack;

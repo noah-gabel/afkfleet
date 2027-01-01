@@ -1,3 +1,9 @@
+<<<<<<< origin/main
+WARN|LibDataChannel||# juice: No local host candidates gathered
+WARN|LibDataChannel||# juice: No local host candidates gathered
+WARN|MacAddressUtil||Failed to find a usable hardware address from the network interfaces; using random bytes: #
+=======
 2 2 WARN|LibDataChannel||# juice: No local host candidates gathered
 0 2 WARN|LibDataChannel||# SCTP reset stream # failed, #
 1 1 WARN|MacAddressUtil||Failed to find a usable hardware address from the network interfaces; using random bytes: #
+>>>>>>> origin/fix/the-rehearsals-warnings

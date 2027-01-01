@@ -60,6 +60,9 @@ import type { ServerSettingsResponse } from "../generated/ServerSettingsResponse
 import type { SessionPage } from "../generated/SessionPage";
 import type { SetupStepResponse } from "../generated/SetupStepResponse";
 import type { StepUpRequest } from "../generated/StepUpRequest";
+import type { TexturePackRequest } from "../generated/TexturePackRequest";
+import type { TexturesChange } from "../generated/TexturesChange";
+import type { TexturesStatus } from "../generated/TexturesStatus";
 import type { UpdateCheck } from "../generated/UpdateCheck";
 import type { UpdateModeRequest } from "../generated/UpdateModeRequest";
 import type { UpdateServerSettingsRequest } from "../generated/UpdateServerSettingsRequest";
@@ -114,6 +117,8 @@ export interface ApiClient {
   revokeInvite(id: string): Promise<void>;
   /** Starts linking a Microsoft account; its answer carries the user code, shown this once. */
   startLink(): Promise<LinkStartedResponse>;
+  /** The same for a Bedrock account, for who `me` says may link one; its answer carries the code too. */
+  startBedrockLink(): Promise<LinkStartedResponse>;
   /** The state of the caller's link flow; it never carries the code. */
   linkStatus(id: string): Promise<LinkFlowResponse>;
   /** A new offline account, while the server allows them (test servers). */
@@ -279,6 +284,27 @@ export interface ApiClient {
    * rule reject with `invalid_input` at their fields.
    */
   convertToScript(request: ScriptConvertRequest): Promise<ScriptConversion>;
+  /**
+   * How things stand with the live view's textures on this PC, a download's progress among it:
+   * ask again while it's `looking` or `downloading` (P18.9; ADR-0079). The app answers it
+   * without the server, as the two below. No path and no file's name ever comes along.
+   */
+  textures(): Promise<TexturesStatus>;
+  /**
+   * Does what the person asked for, and answers once it's done: a download after minutes, the
+   * dialog once the file was read or the dialog closed. `TexturesChange` says what each word
+   * does; `download` and `choose_file` come from the person's click alone, and only a yes that
+   * gave no textures lets them do anything. It doesn't reject because of a jar: a failure is a
+   * state.
+   */
+  changeTextures(change: TexturesChange): Promise<TexturesStatus>;
+  /**
+   * One record for each block state, with their faces and pictures, as raw bytes whose layout is
+   * at the top of crates/fleet-textures/src/pack.rs; in plain colours while the textures aren't
+   * `ready`. It can be megabytes, so it's always a direct call: never a query, which would keep
+   * it in its cache.
+   */
+  texturePack(request: TexturePackRequest): Promise<ArrayBuffer>;
 }
 
 /** A method of the API. */
@@ -307,6 +333,7 @@ export const API_METHODS = [
   "createInvite",
   "revokeInvite",
   "startLink",
+  "startBedrockLink",
   "linkStatus",
   "createOfflineAccount",
   "accounts",
@@ -361,4 +388,7 @@ export const API_METHODS = [
   "appVersion",
   "checkScript",
   "convertToScript",
+  "textures",
+  "changeTextures",
+  "texturePack",
 ] as const satisfies readonly ApiMethod[];

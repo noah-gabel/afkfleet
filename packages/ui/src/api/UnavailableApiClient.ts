@@ -35,6 +35,7 @@ export class UnavailableApiClient implements ApiClient {
   createInvite = unavailable;
   revokeInvite = unavailable;
   startLink = unavailable;
+  startBedrockLink = unavailable;
   linkStatus = unavailable;
   createOfflineAccount = unavailable;
   accounts = unavailable;
@@ -74,6 +75,9 @@ export class UnavailableApiClient implements ApiClient {
   appVersion = unavailable;
   checkScript = unavailable;
   convertToScript = unavailable;
+  textures = unavailable;
+  changeTextures = unavailable;
+  texturePack = unavailable;
   installUpdate = unavailable;
   accountsAwaitingApproval = unavailable;
   account = unavailable;

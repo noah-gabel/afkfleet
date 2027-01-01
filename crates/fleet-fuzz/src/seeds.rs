@@ -28,6 +28,8 @@ pub fn seeds(name: &str) -> Vec<Vec<u8>> {
         .or_else(|| crate::minecraft::seeds(name))
         .or_else(|| crate::bedrock::seeds(name))
         .or_else(|| crate::gate::seeds(name))
+        .or_else(|| crate::textures::seeds(name))
+        .or_else(|| crate::live_view::seeds(name))
     {
         return seeds;
     }

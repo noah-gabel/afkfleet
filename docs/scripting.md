@@ -395,8 +395,10 @@ The log shows on the bot's page in the app.
 |---|---|
 | `world.nearest(kind)` | The nearest entity of that kind within 16 blocks, or (): kind, x, y, z, distance, occupied. |
 | `world.nearest_free(kind)` | The same, skipping vehicles someone sits in. |
-| `world.block(x, y, z)` | The block's ID there, or () further than 4 blocks from the bot. |
+| `world.block(x, y, z)` | The block's ID there, or () further than 4 blocks from the bot. On a server with anti-xray, a block inside rock can be fake until a side of it is open. |
 <!-- end of generated table -->
+
+**A block inside rock can be fake:** on a server with anti-xray, `world.block` names ores, and sometimes air, that aren't there, until a side of the block is open.
 
 An entity is a map of `kind`, `x`, `y`, `z`, `distance` and `occupied`. **A hook sees the world as it was when the hook started.** What its own actions changed shows at the next hook.
 

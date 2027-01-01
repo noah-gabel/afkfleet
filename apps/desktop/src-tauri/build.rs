@@ -32,6 +32,7 @@ const COMMANDS: &[&str] = &[
     "create_invite",
     "revoke_invite",
     "start_link",
+    "start_bedrock_link",
     "link_status",
     "create_offline_account",
     "accounts",
@@ -86,6 +87,9 @@ const COMMANDS: &[&str] = &[
     "app_version",
     "check_script",
     "convert_to_script",
+    "textures",
+    "change_textures",
+    "texture_pack",
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {

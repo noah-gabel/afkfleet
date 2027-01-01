@@ -284,6 +284,66 @@ async fn a_second_grant_to_the_same_user_and_any_grant_on_a_pending_account_are_
     assert_eq!(setup.entries(&AuditAction::GRANT_CREATE).await.len(), 0);
 }
 
+/// Bedrock is the Admins' and the Owner's alone, so nobody is given a part
+/// of a Bedrock account (ADR-0074), by nobody and at no level. The answer
+/// comes before the name is looked up.
+#[sqlx::test(migrations = false)]
+async fn a_bedrock_account_cant_be_shared(_pool: SqlitePoolOptions, options: SqliteConnectOptions) {
+    let setup = HttpSetup::new(options).await;
+    let owner = setup.person(1, Role::Owner).await;
+    let admin = setup.person(2, Role::Admin).await;
+    let member = setup.person(3, Role::Member).await;
+    let other = setup.person(4, Role::Admin).await;
+    let id = setup
+        .add_bedrock_account(admin.id, 5, "Afk Bot#1234", AccountStatus::Active)
+        .await;
+
+    for (by, username, level) in [
+        (&admin, "user3", "view"),
+        (&admin, "user4", "manage"),
+        (&owner, "user3", "control"),
+        (&owner, "nobody", "view"),
+    ] {
+        let body = json!({ "username": username, "level": level });
+        let seen = create(&setup, by, id, body).await;
+
+        assert_eq!(seen.status, 409, "{username} {level}: {}", seen.text);
+        assert_eq!(seen.code(), "conflict");
+    }
+
+    assert_eq!(setup.grant_of(id, member.id).await, None);
+    assert_eq!(setup.grant_of(id, other.id).await, None);
+    assert_eq!(setup.entries(&AuditAction::GRANT_CREATE).await.len(), 0);
+}
+
+/// No route makes a grant on a Bedrock account. One that's there all the
+/// same is never raised; it can be lowered and taken back.
+#[sqlx::test(migrations = false)]
+async fn a_grant_on_a_bedrock_account_is_never_raised(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = HttpSetup::new(options).await;
+    let admin = setup.person(1, Role::Admin).await;
+    let member = setup.person(2, Role::Member).await;
+    let id = setup
+        .add_bedrock_account(admin.id, 3, "Afk Bot#1234", AccountStatus::Active)
+        .await;
+    setup
+        .add_grant(id, member.id, GrantLevel::Control, admin.id)
+        .await;
+
+    let raised = change(&setup, &admin, id, member.id, "manage").await;
+    let after_the_raise = setup.grant_of(id, member.id).await.map(|grant| grant.level);
+    let lowered = change(&setup, &admin, id, member.id, "view").await;
+    let revoked = revoke(&setup, &admin, id, member.id).await;
+
+    assert_eq!(raised.status, 409, "{}", raised.text);
+    assert_eq!(after_the_raise, Some(GrantLevel::Control));
+    assert_eq!(lowered.status, 200, "{}", lowered.text);
+    assert_eq!(revoked.status, 204, "{}", revoked.text);
+}
+
 #[sqlx::test(migrations = false)]
 async fn only_manage_edits_grants_and_an_unseen_account_is_404(
     _pool: SqlitePoolOptions,

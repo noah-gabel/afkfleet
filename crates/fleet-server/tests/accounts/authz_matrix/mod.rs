@@ -92,8 +92,12 @@ fn route(row: &Row) -> String {
 
 /// The routes the second block asks again, and the ones a Member without
 /// a grant must be answered 404 on: everything under a bot or an account,
-/// and the watches that name a bot in their body.
+/// and the watches that name a bot in their body. A row about the cast's own
+/// account is neither: whose it is is the same in both blocks.
 fn under_a_bot_or_an_account(row: &Row) -> bool {
+    if row.about_the_casts_own() {
+        return false;
+    }
     let watches = [Fleet::WatchBot, Fleet::WatchPlace].map(Scenario::Fleet);
     watches.contains(&row.scenario)
         || ["/api/v1/bots/{id}", "/api/v1/accounts/{id}"]
@@ -116,7 +120,7 @@ fn registry() -> Vec<RouteEntry> {
 /// where `cast` asks and the holder has the role `holder`, and the one
 /// request's answer.
 async fn cell(shared: &Shared, name: String, row: &Row, cast: Cast, holder: Role) -> Cell {
-    let mut world = World::start(shared, &name, cast, holder).await;
+    let mut world = World::start(shared, &name, (cast, holder), row.allows_bedrock()).await;
     let request = arrange(row, &mut world).await;
     let answer = world.answer(row.method.clone(), request).await;
     world.end().await;

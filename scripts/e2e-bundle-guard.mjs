@@ -8,8 +8,9 @@
 // and packages/ui's web entry the way they ship (into target/e2e/), builds the e2e bundle,
 // and runs this check:
 // - no shipped bundle holds the e2e build's marker (e2e/app/marker.ts, repeated here on
-//   purpose), fetchInvoke's path `/e2e/ipc/`, or the live events hook's name
-//   (e2e/app/push.ts's `PUSH_HOOK`, repeated too; a test pins both copies to their sources);
+//   purpose), fetchInvoke's path `/e2e/ipc/`, the live events hook's name (e2e/app/push.ts's
+//   `PUSH_HOOK`) or the live view page's (`LIVE_VIEW_HOOK`, beside the marker), repeated too; a
+//   test pins every copy to its source;
 // - the e2e bundle does hold every one of them, so the search finds what it looks for;
 // - every bundle exists and holds files, so a skipped build can't pass;
 // - every bundle holds the Latin fonts as files of their own, none inlined as `data:`, which the
@@ -26,8 +27,11 @@ export const MARKER = "afkfleet-e2e-build-only";
 /** The live events hook's name: e2e/app/push.ts's `PUSH_HOOK`. */
 export const PUSH_HOOK = "__afkfleetE2ePush";
 
+/** The hook of the live view's page with made-up messages: e2e/app/marker.ts's `LIVE_VIEW_HOOK`. */
+export const LIVE_VIEW_HOOK = "__afkfleetE2eLiveView";
+
 /** What no shipped bundle may hold. */
-export const NEEDLES = [MARKER, "/e2e/ipc/", PUSH_HOOK];
+export const NEEDLES = [MARKER, "/e2e/ipc/", PUSH_HOOK, LIVE_VIEW_HOOK];
 
 /** Every file under `folder`, as `{ path, text }`, `path` relative to `folder`. */
 export function files(folder) {

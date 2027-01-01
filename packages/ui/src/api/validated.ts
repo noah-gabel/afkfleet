@@ -48,6 +48,7 @@ export function validated(client: ApiClient): ApiClient {
       client.createInvite(check(schemas.createInviteRequest, request)),
     revokeInvite: async (id) => client.revokeInvite(check(schemas.id, id, "id")),
     startLink: () => client.startLink(),
+    startBedrockLink: () => client.startBedrockLink(),
     linkStatus: async (id) => client.linkStatus(check(schemas.id, id, "id")),
     createOfflineAccount: async (request) =>
       client.createOfflineAccount(check(schemas.createOfflineAccountRequest, request)),
@@ -209,6 +210,10 @@ export function validated(client: ApiClient): ApiClient {
     checkScript: async (request) => client.checkScript(check(schemas.scriptCheckRequest, request)),
     convertToScript: async (request) =>
       client.convertToScript(check(schemas.scriptConvertRequest, request)),
+    textures: async () => client.textures(),
+    changeTextures: async (change) =>
+      client.changeTextures(check(schemas.texturesChange, change, "change")),
+    texturePack: async (request) => client.texturePack(check(schemas.texturePackRequest, request)),
   };
 }
 

@@ -1,7 +1,7 @@
 //! What's in a picture beside its blocks: the bot, entities and block entities, each with an
 //! open place for what a later release tells of it.
 
-use super::area::{SectionPos, whole};
+use super::area::whole;
 use super::bytes::{Reader, Writer};
 use super::caps::{MAX_DETAIL_BYTES, MAX_DETAILS, MAX_ENTITY_NAME};
 use super::name::Code;
@@ -132,12 +132,6 @@ impl Spot {
         }
     }
 
-    /// The section it's in.
-    pub(super) fn section(&self) -> SectionPos {
-        let [x, y, z] = self.at.map(|parts| parts.div_euclid(Self::PARTS));
-        SectionPos::holding(BlockPosition { x, y, z })
-    }
-
     /// The square of the distance to `position`, in blocks.
     pub(super) fn square_to(&self, position: Position) -> f64 {
         let [x, y, z] = self
@@ -187,18 +181,20 @@ impl Entity {
     /// An entity Minecraft numbers `id`, of this kind, `width` and `height` blocks large.
     #[must_use]
     pub fn new(id: i32, kind: Identifier, [width, height]: [f32; 2], spot: Spot) -> Self {
-        let parts = |blocks: f32| {
-            let parts = whole(f64::from(blocks) * f64::from(Spot::PARTS));
-            u16::try_from(parts.max(0)).unwrap_or(u16::MAX)
-        };
         Self {
             id,
             kind,
             name: ServerText::default(),
-            size: [parts(width), parts(height)],
+            size: [Self::parts(width), Self::parts(height)],
             spot,
             details: Details::default(),
         }
+    }
+
+    /// A width or a height in the parts it travels in.
+    pub(super) fn parts(blocks: f32) -> u16 {
+        let parts = whole(f64::from(blocks) * f64::from(Spot::PARTS));
+        u16::try_from(parts.max(0)).unwrap_or(u16::MAX)
     }
 
     /// The entity with the name a server gave it, cleaned and cut at [`MAX_ENTITY_NAME`]
@@ -492,7 +488,7 @@ mod tests {
     fn a_place_is_told_in_parts_of_a_block() {
         assert_eq!(spot(1.0).at, [64, 4128, -1]);
         assert_eq!(spot(1e300).at, [i32::MAX, 4128, -1]);
-        assert_eq!(spot(-0.5).section().chunk.x(), -1);
+        assert_eq!(spot(-0.5).at, [-32, 4128, -1]);
         assert_eq!(cow().size(), [57, 89]);
         let odd = Entity::new(1, "cow".parse().unwrap(), [-1.0, 1e9], spot(0.0));
         assert_eq!(odd.size(), [0, u16::MAX]);

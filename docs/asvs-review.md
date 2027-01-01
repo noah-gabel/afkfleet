@@ -290,7 +290,7 @@ afkfleet is an OAuth client of one authorization server, Microsoft's, for one pu
 | 14.2.4 The documented controls are in place | 2 | Met | The table below |
 | 14.3.1 Cleared from the client at a session's end | 1 | Met | The app empties its caches and its live record at a logout, at `no_session` and at a new sign-in (threat model, B2) |
 | 14.3.2 `no-store` | 2 | Met | On every response |
-| 14.3.3 Nothing sensitive in browser storage | 2 | Met | `localStorage` holds the theme's name and nothing else |
+| 14.3.3 Nothing sensitive in browser storage | 2 | Met | `localStorage` holds the theme's name and which of the live view's two pictures is large, and nothing else |
 
 ### What each kind of data gets
 | Data | At rest | In logs | Who reads it | Kept |

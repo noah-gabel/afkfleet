@@ -91,10 +91,6 @@ const KNOWN_OAUTH: [&str; 6] = [
 /// test, so that the slowest one still says its result.
 const BOUND: Duration = Duration::from_secs(570);
 
-/// `PlayFab`'s codes about the account's player there: with these it isn't let
-/// in, whatever the request.
-const THE_ACCOUNT: [&str; 2] = ["AccountBanned", "AccountDeleted"];
-
 /// `PlayFab`'s codes for a fault that may pass: the six its documentation
 /// calls safe to retry, and those of Xbox Live's faults and of rate limits.
 const MAY_PASS: [&str; 10] = [
@@ -112,7 +108,7 @@ const MAY_PASS: [&str; 10] = [
 
 /// `PlayFab`'s codes for a fault of the request or of the title, or of what
 /// `PlayFab` and Xbox Live have set up between them: they don't judge the
-/// account. Whatever is in none of the three lists doesn't say.
+/// account. Whatever is in neither list doesn't say.
 const NOT_THE_ACCOUNT: [&str; 19] = [
     "APIRequestsDisabledForTitle",
     "EncryptionKeyMissing",
@@ -354,6 +350,9 @@ async fn check(
             report.saw(again.header.expose_secret());
             if again.new_player == Some(true) {
                 report.fail(step, Says::PlayerMade, made);
+            } else if again.player != session.player {
+                // The server would refuse the account over it.
+                report.fail(step, Says::RunAgain, "PlayFab named another player");
             } else {
                 report.say(format!("{step}: pass"));
             }
@@ -671,10 +670,8 @@ fn says(failure: &Failure) -> Says {
         | Rule::Malformed(_)
         | Rule::LinkNotAllowed => false,
     };
-    let judged = matches!(rule, Rule::ServiceCode(code) if THE_ACCOUNT.contains(&code.as_str()));
     match endpoint {
         _ if !refused => Says::RunAgain,
-        Endpoint::PlayFabLogin if judged => Says::NotLetIn,
         Endpoint::PlayFabLogin => Says::Unclear,
         Endpoint::XboxDevice => Says::DeviceRefused,
         _ => Says::Refused,
@@ -684,6 +681,7 @@ fn says(failure: &Failure) -> Says {
 fn session_says(failure: &BedrockSessionFailure) -> Says {
     match &failure.error {
         BedrockSessionError::NoPlayer => Says::NoPlayer,
+        BedrockSessionError::Banned | BedrockSessionError::Deleted => Says::NotLetIn,
         BedrockSessionError::Xbox(_) => Says::Refused,
         BedrockSessionError::Key(_) => Says::RunAgain,
         BedrockSessionError::Failed(failure) => says(failure),
@@ -796,6 +794,7 @@ fn session() -> BedrockSession {
         header: SessionHeader::try_from(secret(&format!("MCToken {SESSION}"))).unwrap(),
         expires_at: after(23 * 60 + 10),
         new_player: Some(false),
+        player: Some([1; 32].into()),
     }
 }
 
@@ -813,6 +812,7 @@ fn ended(endpoint: Endpoint, error: impl Into<BedrockSessionError>) -> BedrockSe
         endpoint,
         error: error.into(),
         new_player: (endpoint == Endpoint::BedrockSession).then_some(false),
+        player: (endpoint == Endpoint::BedrockSession).then(|| [1; 32].into()),
     }
 }
 
@@ -1122,9 +1122,9 @@ async fn the_result_without_a_player_says_what_it_means_for_an_account_that_has_
 #[rstest]
 #[tokio::test(start_paused = true)]
 async fn the_result_of_a_refusal_that_is_about_the_account_says_it_too(
-    #[values("AccountBanned", "AccountDeleted")] code: &'static str,
+    #[values(BedrockSessionError::Banned, BedrockSessionError::Deleted)] error: BedrockSessionError,
 ) {
-    let scripted = refusing(move || at_playfab(known(code)));
+    let scripted = refusing(move || ended(Endpoint::PlayFabLogin, error.clone()));
 
     assert_eq!(
         result(&scripted, BedrockClient::Android).await,
@@ -1431,6 +1431,29 @@ async fn a_player_made_the_second_time_hides_nothing_else() {
     );
 }
 
+/// A bot plays only as the player its account was linked with, so the check
+/// says whether `PlayFab` names the same one twice.
+#[tokio::test(start_paused = true)]
+async fn another_player_the_second_time_is_no_pass() {
+    let scripted = Scripted {
+        session: Box::new(|before| {
+            Ok(BedrockSession {
+                player: Some([[1; 32], [2; 32]][before].into()),
+                ..session()
+            })
+        }),
+        ..Scripted::default()
+    };
+
+    let report = run_whole(&scripted, BedrockClient::Android).await;
+
+    assert_eq!(
+        lines(&report)[4],
+        "the same device once more: FAIL (PlayFab named another player)"
+    );
+    assert!(!is_pass(&report, BedrockClient::Android));
+}
+
 /// "No player was made" is measured, or it isn't said.
 #[tokio::test(start_paused = true)]
 async fn a_pass_says_so_where_playfab_didnt_tell_whether_a_player_is_new() {
@@ -1481,7 +1504,7 @@ async fn a_refusal_at_any_other_step_is_one_too(#[case] scripted: Scripted) {
 /// The account got in a moment before, so the second time can't say that it
 /// doesn't.
 #[rstest]
-#[case::banned(|| at_playfab(known("AccountBanned")))]
+#[case::banned(|| ended(Endpoint::PlayFabLogin, BedrockSessionError::Banned))]
 #[case::no_player(no_player)]
 #[case::unclear(|| at_playfab(Rule::Status(403)))]
 #[case::the_device(|| at(Endpoint::XboxDevice, Rule::Status(400)))]

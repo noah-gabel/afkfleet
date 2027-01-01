@@ -25,6 +25,7 @@
     "allow-create-invite",
     "allow-revoke-invite",
     "allow-start-link",
+    "allow-start-bedrock-link",
     "allow-link-status",
     "allow-create-offline-account",
     "allow-accounts",
@@ -78,6 +79,9 @@
     "allow-install-update",
     "allow-app-version",
     "allow-check-script",
-    "allow-convert-to-script"
+    "allow-convert-to-script",
+    "allow-textures",
+    "allow-change-textures",
+    "allow-texture-pack"
   ]
 }

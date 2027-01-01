@@ -6,6 +6,10 @@
 //! - **Starting** is every role's (`LinkAccount`); the service applies the
 //!   caps and the Member quota. The answer carries the code the user types
 //!   at Microsoft's page: this once, and to this user only.
+//! - **Starting a Bedrock link** (`POST /api/v1/accounts/link/bedrock`, P18.56)
+//!   is an Admin's and the Owner's (`LinkBedrockAccount`), while the host's
+//!   `[bedrock]` is on. Everybody else, and everybody while it's off, gets
+//!   the same 404, before any cap is looked at (ADR-0074).
 //! - **Reading** a flow is its creator's alone (`UsePersonal`): an unknown,
 //!   replaced or long finished flow, and another user's, are all 404 with
 //!   the same body.
@@ -24,8 +28,9 @@
 //!   **deleting** an account (`DeleteAccount`) are each authorized here
 //!   and again in the service's transaction.
 //! - **Linking again** (`RelinkAccount`) starts a link flow like
-//!   `POST /accounts/link`, with the same caps; it can't move the account
-//!   to another Minecraft profile.
+//!   `POST /accounts/link`, with the same caps, through the sign-in of the
+//!   account's edition; it can't move the account to another Minecraft
+//!   profile. A Bedrock account asks for `LinkBedrockAccount` beside it.
 
 use axum::Json;
 use axum::extract::State;
@@ -87,6 +92,41 @@ pub(crate) async fn start_link(
     Ok((StatusCode::CREATED, Json(started_response(&started)?)))
 }
 
+/// `POST /api/v1/accounts/link/bedrock`: starts the same flow for a Bedrock
+/// account, and answers its code, shown this once.
+///
+/// A Member gets the 404 a host without Bedrock answers everybody, word for
+/// word (ADR-0074).
+#[utoipa::path(
+    post,
+    path = "/api/v1/accounts/link/bedrock",
+    operation_id = "start_bedrock_link",
+    tag = "accounts",
+    responses(
+        (status = 201, description = "The flow started: open the link and enter the code. Read it with `GET /accounts/link/{flow_id}`.", body = LinkStartedResponse),
+        (status = 401, description = "No valid access token.", body = ErrorResponse),
+        (status = 404, description = "The host doesn't allow Bedrock accounts, or the caller may not link one (Admin or Owner): the same answer for both.", body = ErrorResponse),
+        (status = 429, description = "Too many requests, the user's daily cap of link flows, or the user's flow is finishing or starting.", body = ErrorResponse,
+            headers(("Retry-After" = u32, description = "Seconds to wait before trying again."))),
+        (status = 503, description = "Every place for a link flow is taken, Microsoft didn't answer, or the server is busy.", body = ErrorResponse,
+            headers(("Retry-After" = u32, description = "Seconds to wait before trying again."))),
+        (status = "default", description = "Any other answer the server gives, in the error envelope.", body = ErrorResponse),
+    ),
+)]
+pub(crate) async fn start_bedrock_link(
+    user: AuthUser,
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+) -> Result<(StatusCode, Json<LinkStartedResponse>), ApiError> {
+    user.require(Permission::LinkBedrockAccount, &ResourceContext::Global)?;
+    let started = state
+        .link_flows
+        .start_bedrock(&acting(&user, ip))
+        .await
+        .map_err(refused)?;
+    Ok((StatusCode::CREATED, Json(started_response(&started)?)))
+}
+
 /// A start that didn't happen, as the API answers it (ADR-0018).
 fn refused(error: LinkStartError) -> ApiError {
     match error {
@@ -106,7 +146,7 @@ fn refused(error: LinkStartError) -> ApiError {
         },
         LinkStartError::DailyCap { retry_after } => ApiError::RateLimited { retry_after },
         LinkStartError::OverQuota | LinkStartError::NotRelinkable => ApiError::Conflict,
-        LinkStartError::AccountGone => ApiError::NotFound,
+        LinkStartError::AccountGone | LinkStartError::BedrockOff => ApiError::NotFound,
         LinkStartError::Denied(error) => ApiError::from(error),
         LinkStartError::SessionGone => ApiError::Unauthorized,
         LinkStartError::Store(error) => ApiError::from(error),
@@ -417,9 +457,9 @@ pub(crate) async fn refuse(
     responses(
         (status = 201, description = "The flow started: open the link and enter the code, signing in with this account's Microsoft account. Read it with `GET /accounts/link/{flow_id}`.", body = LinkStartedResponse),
         (status = 401, description = "No valid access token.", body = ErrorResponse),
-        (status = 403, description = "The caller may see the account but not link it again (Manage).", body = ErrorResponse),
+        (status = 403, description = "The caller may see the account but not link it again (Manage; for a Bedrock account an Admin or the Owner, too).", body = ErrorResponse),
         (status = 404, description = "No such account, or one the caller may not see.", body = ErrorResponse),
-        (status = 409, description = "The account is pending (approve or refuse it first), or an offline one.", body = ErrorResponse),
+        (status = 409, description = "The account is pending (approve or refuse it first), an offline one, or a Bedrock one while the host doesn't allow them.", body = ErrorResponse),
         (status = 429, description = "Too many requests, the user's daily cap of link flows, or the user's flow is finishing or starting.", body = ErrorResponse,
             headers(("Retry-After" = u32, description = "Seconds to wait before trying again."))),
         (status = 503, description = "Every place for a link flow is taken, Microsoft didn't answer, or the server is busy.", body = ErrorResponse,

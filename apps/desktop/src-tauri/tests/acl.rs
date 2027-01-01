@@ -6,6 +6,8 @@
 //! - tauri-plugin-updater is registered, but none of its commands is granted: only the
 //!   app's own `check_update` and `install_update` reach it, from Rust (ADR-0022, S27);
 //!   `app_version` answers the app's own version, with no network call (U37)
+//! - the live view's textures have three commands of the app's own, and the dialog one of
+//!   them opens is no plugin: the webview has no command for files (ADR-0079)
 //! - every command the app registers and grants answers exactly as
 //!   `tests/ipc-contract.json` says, with the arguments `TauriApiClient` sends
 // Integration tests are test code, but clippy only applies the test allowances
@@ -14,14 +16,16 @@
 #![cfg(test)]
 
 use core::time::Duration;
+use std::net::TcpListener;
 use std::sync::{Arc, mpsc};
 
 use afkfleet_desktop::keychain::KeychainFactory;
 use afkfleet_desktop::profile::PROFILE_FILE;
 use afkfleet_desktop::state::{AppState, LinkOpener, OpenError};
+use afkfleet_desktop::textures::{JarPicker, Picked, TEXTURES_FOLDER, Textures};
 use fleet_api_types::app::{
     AppVersion, CommandError, LogoutResponse, ScriptCheck, ScriptConversion, ServerProfileState,
-    UpdateCheck,
+    TexturesState, TexturesStatus, UpdateCheck,
 };
 use fleet_client::VerifiedLink;
 use rstest::rstest;
@@ -66,10 +70,32 @@ impl LinkOpener for NeverOpens {
     }
 }
 
+/// A dialog that's closed without a file, as soon as it opens.
+struct ClosesAtOnce;
+
+impl JarPicker for ClosesAtOnce {
+    fn pick(&self) -> Picked<'_> {
+        Box::pin(async { None })
+    }
+}
+
+/// The textures as `run` manages them, on a PC without a launcher and with nobody at
+/// Mojang's address: a port that was free a moment ago. No test reaches Mojang.
+fn textures(dir: &TempDir) -> Textures {
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("https://{}/client.jar", free.local_addr().unwrap());
+    Textures::new(
+        dir.path().join(TEXTURES_FOLDER),
+        Vec::new(),
+        &address,
+        ClosesAtOnce,
+    )
+}
+
 /// The app as `run` builds it, with the real commands and the updates (off in a test
 /// build), over a profile path in `dir`
-/// (no file there: no server is set up), keyring-core's in-memory mock store and an
-/// opener that must never be called, and its main window.
+/// (no file there: no server is set up), keyring-core's in-memory mock store, an
+/// opener that must never be called and [`textures`], and its main window.
 fn app_window(dir: &TempDir) -> WebviewWindow<MockRuntime> {
     let app = afkfleet_desktop::configure(mock_builder())
         .build(tauri::generate_context!(test = true))
@@ -82,6 +108,7 @@ fn app_window(dir: &TempDir) -> WebviewWindow<MockRuntime> {
         factory,
         Arc::new(NeverOpens),
     ));
+    app.manage(textures(dir));
     WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
         .build()
         .unwrap()
@@ -188,6 +215,33 @@ fn the_updater_plugins_commands_are_refused(#[case] command: &str) {
     assert_eq!(rejection_kind(&error), "the ACL refused it", "{error}");
 }
 
+/// What a page could try with a file's path: none of the commands takes one.
+#[rstest]
+#[case::choose(serde_json::json!({ "change": "choose_file", "path": "C:\\path\\to\\client.jar" }))]
+#[case::download(serde_json::json!({ "change": "download", "address": "https://example.com/" }))]
+fn a_path_or_an_address_from_the_page_changes_nothing(#[case] args: Value) {
+    let dir = TempDir::new().unwrap();
+    let window = app_window(&dir);
+
+    let answer = invoke(&window, "change_textures", args).unwrap();
+
+    let status: TexturesStatus = serde_json::from_value(answer).unwrap();
+    assert_eq!(status.now, TexturesState::NotAsked);
+    for (command, with_a_path) in [
+        (
+            "change_textures",
+            serde_json::json!({ "change": { "choose_file": "x" } }),
+        ),
+        (
+            "texture_pack",
+            serde_json::json!({ "request": { "states": [], "path": "x" } }),
+        ),
+    ] {
+        let error = invoke(&window, command, with_a_path).expect_err("a path was taken");
+        assert_eq!(rejection_kind(&error), "Tauri couldn't read its arguments");
+    }
+}
+
 #[test]
 fn every_contract_command_passes_the_acl_and_answers_as_the_contract_says() {
     let dir = TempDir::new().unwrap();
@@ -217,7 +271,7 @@ fn every_contract_command_passes_the_acl_and_answers_as_the_contract_says() {
             (_, _, answer) => panic!("{command}: unexpected answer {answer:?}"),
         }
     }
-    assert_eq!(entries.len(), 75);
+    assert_eq!(entries.len(), 79);
 }
 
 /// The version the contract's answers name. The TypeScript tests' fakes answer it; the
@@ -272,6 +326,13 @@ fn assert_ok(command: &str, expected: &Value, value: &Value) {
             serde_json::from_value::<ScriptConversion>(expected.clone()).unwrap(),
             "{command}"
         ),
+        "textures" | "change_textures" => assert_eq!(
+            serde_json::from_value::<TexturesStatus>(value.clone()).unwrap(),
+            serde_json::from_value::<TexturesStatus>(expected.clone()).unwrap(),
+            "{command}"
+        ),
+        // Bytes, of which `invoke` says how many there are.
+        "texture_pack" => assert_eq!(value, expected, "{command}"),
         other => panic!("{other}: the contract expects no Ok answer from it"),
     }
 }

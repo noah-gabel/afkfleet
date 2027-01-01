@@ -91,7 +91,7 @@ export function ReviewActions({
           <AlertDescription className="flex flex-col gap-2 text-foreground">
             <p>
               {asking === "approve"
-                ? approveQuestion(account.name, owner)
+                ? approveQuestion(account.name, owner, account.edition)
                 : refuseQuestion(account.name, owner)}
             </p>
             <div className="flex gap-2">
