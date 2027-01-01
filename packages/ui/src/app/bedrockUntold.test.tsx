@@ -19,6 +19,12 @@ import { settings, settingsId } from "../test/servers";
 import { signedIn } from "../test/signedIn";
 import { refusal } from "../test/signIn";
 
+/**
+ * How long one screen with every press on it may take: it grows with the screen's buttons. Home's ten
+ * take 0.8 s here, and CI's runner has been more than four times slower, near Vitest's own 5 s.
+ */
+const PRESSES_MS = 20_000;
+
 /** The routes nobody is signed in on, where the app knows nobody's rights. */
 const SIGNED_OUT = ["/", "/login", "/register", "/setup"];
 
@@ -211,7 +217,9 @@ describe("that there are Bedrock accounts", () => {
       ([path]) => user.role !== "member" || !path.startsWith("/admin"),
     );
 
-    it.each(own)("on %s, nor by what a press opens there", async (_path, [url, shows, opens]) => {
+    const pressAll = { timeout: PRESSES_MS };
+    it.each(own)("on %s, nor by what a press opens there", pressAll, async (_path, row) => {
+      const [url, shows, opens] = row;
       const app = await signedIn(HANDLERS, { user });
       const pressed: string[] = [];
       await goTo(app, url);
@@ -231,6 +239,28 @@ describe("that there are Bedrock accounts", () => {
       }
       expect(pressed).toEqual(expect.arrayContaining(opens === undefined ? [] : [opens]));
     });
+
+    it.each(BOTS.map((shown) => [shown.status.why ?? "online", shown] as const))(
+      "on the page of a bot: %s",
+      async (_state, shown) => {
+        const app = await signedIn({ ...HANDLERS, bot: async () => shown }, { user });
+        await goTo(app, `/bots/${shown.id}`);
+
+        await screen.findByRole("heading", { name: shown.account.name, level: 1 });
+        expect(page()).not.toMatch(/bedrock/i);
+      },
+    );
+
+    it.each([...ACCOUNTS, account(30, { status: "pending" })])(
+      "on the page of an account: $status ($reason)",
+      async (shown) => {
+        const app = await signedIn({ ...HANDLERS, account: async () => shown }, { user });
+        await goTo(app, `/accounts/${shown.id}`);
+
+        await screen.findByRole("heading", { name: shown.name, level: 1 });
+        expect(page()).not.toMatch(/bedrock/i);
+      },
+    );
 
     it.each(ENDS)("by a link that ends $status ($reason)", async (ended) => {
       const app = await signedIn(
