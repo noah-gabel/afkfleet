@@ -128,8 +128,9 @@ pub const LAST_STEP_BOUND: Duration = Duration::from_secs(30);
 pub const REUSE_MARGIN: Duration = Duration::from_mins(10);
 
 /// How long a Bedrock account's session counts at most, from when it was
-/// started. Its service says when it ends and nobody has seen how long that
-/// may be, so a day is the most the server relies on it, as for a Java one.
+/// started. Its service says when it ends, about 4 h ahead in the user's
+/// check (ADR-0072). Should it ever say more, a day is the most the server
+/// relies on it, as for a Java one.
 pub const BEDROCK_SESSION_KEPT: Duration = Duration::from_hours(24);
 
 /// An account's backoff after a failed call: 5 s, doubling to 5 minutes.

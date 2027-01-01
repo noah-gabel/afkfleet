@@ -1437,6 +1437,8 @@ dependencies = [
  "azalea-language",
  "chrono",
  "fleet-core",
+ "parking_lot 0.13.0",
+ "rand",
  "reqwest",
  "secrecy",
  "thiserror",

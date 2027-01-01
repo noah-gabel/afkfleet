@@ -3,7 +3,7 @@
 //   node scripts/theme-guard.mjs
 //
 // A hard-coded colour looks right in one theme and wrong in the other, and nothing else would
-// say so. The sources of packages/ui/src and apps/desktop/src (no tests, no test helpers, no
+// say so. The sources of packages/ui/src, apps/desktop/src and apps/desktop/next (no tests, no test helpers, no
 // generated types) may not hold, comments aside:
 // - a Tailwind palette utility, `white` and `black` included, with any variant or opacity
 // - a hex value or a colour function in a class's `[...]`; a named colour, `_` read as a space,
@@ -37,6 +37,9 @@
 // `prefers-color-scheme` block. Every token is in both `:root` and `.dark`, each `--color-*` maps
 // to a token that exists, what the media block sets equals `.dark`'s, and Tailwind's own palette
 // stays reset, so a class this scan misses gets no colour at all.
+//
+// The new interface (ADR-0083) has a stylesheet of its own, packages/ui/src/next/styles.css, which
+// is held to every one of these rules too.
 //
 // `just scripts-test` runs the check on the real files through the tests, so CI runs it.
 // Tests: scripts/theme-guard.test.mjs.
@@ -681,7 +684,7 @@ export function isScanned(path) {
 /** The sources under `root`'s UI folders, as paths relative to `root` with `/`. */
 export function sourceFiles(root) {
   const found = [];
-  for (const folder of ["packages/ui/src", "apps/desktop/src"]) {
+  for (const folder of ["packages/ui/src", "apps/desktop/src", "apps/desktop/next"]) {
     for (const entry of readdirSync(join(root, folder), { recursive: true, withFileTypes: true })) {
       if (entry.isFile()) {
         const path = relative(root, join(entry.parentPath, entry.name)).split(sep).join("/");
@@ -693,6 +696,9 @@ export function sourceFiles(root) {
   }
   return found.sort();
 }
+
+/** The two interfaces' stylesheets (ADR-0083). */
+export const STYLESHEETS = ["packages/ui/src/styles.css", "packages/ui/src/next/styles.css"];
 
 /** Every problem in the repository at `root`, as `{ file, line, rule, match }`. */
 export function checkRepository(root) {
@@ -707,9 +713,10 @@ export function checkRepository(root) {
     }
   }
   problems.push(...checkSelects(files));
-  const styles = "packages/ui/src/styles.css";
-  for (const finding of checkStylesheet(readFileSync(join(root, styles), "utf8"))) {
-    problems.push({ file: styles, ...finding });
+  for (const styles of STYLESHEETS) {
+    for (const finding of checkStylesheet(readFileSync(join(root, styles), "utf8"))) {
+      problems.push({ file: styles, ...finding });
+    }
   }
   return problems;
 }

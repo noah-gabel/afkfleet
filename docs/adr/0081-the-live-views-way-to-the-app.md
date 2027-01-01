@@ -2,7 +2,7 @@
 
 - **Status:** Accepted. The wire is built (the messages between agent and server, and the API's types), and the app's end (W8). Every agent's hello still names level 0, no server answers, and no screen asks
 - **Date:** 2027-01-01
-- **Related:** P18.9 in [Plan.md](../../Plan.md); [ADR-0076](0076-the-live-views-form.md) (the form, F2 and F7); ADR-0080 (the reader, R3); [ADR-0063](0063-a-bots-live-facts.md) (who may see where a bot stands); [the threat model](../threat-model.md)
+- **Related:** P18.9 in [Plan.md](../../Plan.md); [ADR-0076](0076-the-live-views-form.md) (the form, F2 and F7); [ADR-0080](0080-the-live-views-reader.md) (the reader, R3); [ADR-0063](0063-a-bots-live-facts.md) (who may see where a bot stands); [the threat model](../threat-model.md)
 
 ## Context
 A picture of a bot's surroundings has up to 256 KiB deflated, and goes over the one stream that also carries the bot's states and chat. The server is a small machine, and its viewers' lines differ. An agent ends its stream at a message it can't read, and a server drops one unseen. And a picture shows where a base is, so somebody has to know who looks.

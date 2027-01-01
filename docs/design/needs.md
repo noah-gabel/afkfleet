@@ -563,7 +563,7 @@ Decided from 2026-12-30 to 2027-01-01 (D8-1 to D8-10): option C, "What works her
 - **Answered since (D8-11):** that a job was tried with a Bedrock bot is the fleet's own record, as for a server: per job and edition, set when a bot of the fleet has done it. A release never says it.
 
 ## D10: making a job
-Two options are built and the user plays them next ([D10](D10-making-a-job.md)). **What's here is the same for both:** they differ in the app alone. What a job declares is D3's ("What a script declares", "The ten controls"); this is what making one adds to it. "Today" is today's modes ([ADR-0036](../adr/0036-scripted-modes.md)).
+Decided on 2027-01-01 (D10-1 to D10-5): option A, a list of the job's parts with the live preview beside it ([D10](D10-making-a-job.md)). What a job declares is D3's ("What a script declares", "The ten controls"); this is what making one adds to it. "Today" is today's modes ([ADR-0036](../adr/0036-scripted-modes.md)).
 
 ### A job as the server keeps it
 | What | Needs | Today |
@@ -574,7 +574,7 @@ Two options are built and the user plays them next ([D10](D10-making-a-job.md)).
 | A background task of the fleet's own | The same type as a job, with when it wants its turn: every so often, at a time, when the inventory is full, or only when asked. Its turn has an end and a longest time | **New** (D3: "a job, a background task and a quick action are scripts") |
 | Who may pick it | "Only you" or everybody | `visibility` |
 | Who changes it | Whoever made it while they're an Admin, and the Owner. Anybody else who may see it in the Workshop reads, tries and copies it | As today (`editable`, `deletable`) |
-| A Member makes none | The user's word, D10-1. Today a Member can make a private list of steps | **Changes,** if the user confirms it: a Member's own stay with their bots, and nobody makes new ones |
+| A Member makes none (D10-5) | The server refuses a Member's new one and a change of an old one. What Members made stays with their bots and can still be picked by who made it; Admins and the Owner read and copy it, and delete it once no bot has it | **Changes.** Today a Member makes, changes and deletes private lists of steps, and Admins change them too |
 | Two at once | The version that was read goes with the save; another one is refused, told apart from a name that's taken | `version`, 409 `mode_changed` |
 | The last version | One version back, kept with the job, so "Go back to the last version" works after a restart | **New** |
 | A draft | Kept so that nothing is lost when the app closes. On the PC is enough; it holds no secret. It never reaches a bot or another person | **New,** in the app alone |

@@ -1,7 +1,7 @@
 # 0072. A Bedrock account's sign-in in fleet-server
 
 - **Status:** Accepted
-- **Date:** 2026-12-30; the second half (L10 to L17) 2027-01-01
+- **Date:** 2026-12-30; the second half (L10 to L17) 2027-01-01, and the maintainer's check passed that day
 - **Related:** Plan.md P18.54, P18.53, P18.10; [ADR-0067](0067-bedrock-accounts-through-a-translator.md) (the plan: this is the first half of its part D, and L4 changes one of its sentences), [ADR-0018](0018-microsoft-accounts-and-vault-conventions-and-phase-9-refinements.md) (Java's sign-in and the vault), [ADR-0071](0071-the-wire-for-bedrock-accounts.md) (the login on the wire), [ADR-0030](0030-fuzz-targets.md) (the fuzz targets); [spike S7](../spikes/S7.md), "The login, without a Microsoft token on the agent"
 
 ## Context
@@ -34,7 +34,7 @@ A Bedrock server takes a login whose token was made for one connection's key. Ge
 
 **The second half:**
 - **L10. The sealed record** is a format byte (2), the device's number (32 bytes), the device's ID (16), the fingerprint of the account's player (32; L17) and the refresh token, in this order, bound to its account and to `ms_bedrock` by the vault (ADR-0018). Whatever doesn't read exactly as that is an error, never a guess: another format, a number that is no key, a token with a character none has. A new form gets a new first byte. Form 1 had no player; no release ever wrote it, so it isn't read.
-- **L11. A login is made for one request and never kept.** The token service keeps the Minecraft session alone, in memory: until 10 minutes before its end, and 24 h at most, since nobody has seen how long it may last. Every login asks the service with it for a token, for a key pair of its own. So each one goes through its account's flight, which Java's sessions share with their refresh, their backoff and the pause after a 429. An account has ten logins at once and one more a minute: an agent that asked again and again would otherwise bring a 429, and with it that pause for everybody. `fresh` asks for nothing that the refused login can have come from. For both editions that's a session started after the request came, and for Bedrock also one that no login has left from yet: a request whose last step failed or came too late leaves such a session, and its fresh retry takes that step alone (L14), instead of signing in from the start until the bot's limit for fresh ones stops it.
+- **L11. A login is made for one request and never kept.** The token service keeps the Minecraft session alone, in memory: until 10 minutes before its end, and 24 h at most, whatever its end says. The service's last about 4 h (the maintainer's check). Every login asks the service with it for a token, for a key pair of its own. So each one goes through its account's flight, which Java's sessions share with their refresh, their backoff and the pause after a 429. An account has ten logins at once and one more a minute: an agent that asked again and again would otherwise bring a 429, and with it that pause for everybody. `fresh` asks for nothing that the refused login can have come from. For both editions that's a session started after the request came, and for Bedrock also one that no login has left from yet: a request whose last step failed or came too late leaves such a session, and its fresh retry takes that step alone (L14), instead of signing in from the start until the bot's limit for fresh ones stops it.
 - **L12. The token's Xbox ID is compared with the account's at every login,** also with a kept session. Another one refuses the account (`profile_mismatch`, with `security.account_profile_mismatch`), and the login never leaves.
 - **L13. What becomes of each refusal:**
 
@@ -58,17 +58,20 @@ A Bedrock server takes a login whose token was made for one connection's key. Ge
 - **L17. A bot plays only as the player its account was linked with.** PlayFab's answer to a login names the player (`PlayFabId`), which by its documentation is the ID of the very `master_player_account` that `NewlyCreated` speaks of. So a player that was made has another ID. The record holds the SHA-256 of the linked one's, and every start of a session compares it before anything else counts, in `SessionStart`, also where the way ended behind PlayFab's login. An answer without an ID, or with a text that is none, isn't understood: it's asked for again later, with an `error` line, and is never a match. So once an account is linked, no failed write, no restart and no lost answer lets a made player through.
   - **What's left is the link itself.** There's nothing to compare with yet, so `NewlyCreated` decides alone. Had PlayFab made a player and its answer got lost, the flow's own retry within its window, or the person's next link, would find that player and take it for the account's. It takes an account that never opened the game, and a PlayFab that does what it's asked not to.
   - **The game's title at PlayFab and the fingerprints stand together.** An ID holds for all titles of one namespace there. If Minecraft moved to a title outside it, every account would have another ID, and all would be refused at once as without a player, which would be wrong. Whoever changes `PLAYFAB_TITLE` says in the same change what becomes of the stored fingerprints. A test holds the two as they are.
-  - **Not shown yet:** that the real service names the same ID each time. `MinecraftAuth` needs it in the answer too. The user's check now compares the IDs of its two sessions, and has to run once more for it.
+  - **The real service names the same ID each time:** the maintainer's check compares the IDs of its two sessions, and passed on 2027-01-01.
 
 ## What the user's check settles
-`just test-ms-account-bedrock` (`docs/development.md`) runs this code against the real services, once, and prints fixed texts alone.
-- **Whether L3 holds:** that an account with a player gets through, and that one without is answered as `AccountNotFound`. PlayFab's documentation names that error; nobody has shown it for this title. The check can't know whether an account has played, so a missing player is never a pass, and its last lines say what it means for both kinds of account.
-- **How long the session and a token last,** which the second half's cache and an accepted risk depend on.
-- **The form of the name in the token** (ADR-0071, W12).
-- **Whether the services take a request without a `User-Agent`,** as Java's adapter sends them. The libraries we read name another program there.
+`just test-ms-account-bedrock` (`docs/development.md`) runs this code against the real services, once, and prints fixed texts alone. **The maintainer ran it on 2027-01-01, on `main` with both halves in it: `RESULT: PASS`,** as Android's app, every line a pass.
+- **L3 holds for an account with a player:** it gets through, and PlayFab said that no player was made. **Not shown:** that one without is answered as `AccountNotFound`. PlayFab's documentation names that error; nobody has seen it for this title. The check can't know whether an account has played, so a missing player is never a pass, and its last lines say what it means for both kinds of account.
+- **The same device comes back, as the same player** (L4, L17), and Microsoft gave a new refresh token at the refresh.
+- **A session lasts about 4 h, and so does a token,** whose own end says the same. L11's cache and an accepted risk of the threat model rest on it.
+- **One session serves several connections** (L11): a second token came from it.
+- **The name in the token** (ADR-0071, W12) was of the classic form: 15 characters or fewer, letters, digits and spaces, without a `#`. That's one account's.
+- **The services take a request without a `User-Agent`,** as Java's adapter sends them. The libraries we read name another program there.
+- **Microsoft's page names "Minecraft for Android",** also after the sign-in. The app says so before anybody goes there.
 
 ## Consequences
-- **A second client ID in the code,** and Microsoft's page names a program of Mojang's in this flow too, never afkfleet.
+- **A second client ID in the code,** and Microsoft's page names a program of Mojang's in this flow too, "Minecraft for Android", never afkfleet.
 - **The time bounds:** 60 s for the five requests of a session together, 20 s for a refresh or a token. At worst 100 s for a login from nothing; L14 fits them under the 120 s of a grant.
 - **A host whose clock is wrong fails at the first signed request.** Xbox Live refuses a signature whose time is off.
 - **The game's version in one request is a constant** (`GAME_VERSION`), which moves with the translator's Bedrock version. Whether the service refuses an old one isn't known (`docs/releasing.md`).

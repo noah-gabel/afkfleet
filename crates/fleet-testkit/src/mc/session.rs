@@ -7,9 +7,11 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
+use chrono::{DateTime, Utc};
 use fleet_core::chat::ChatMessage;
 use fleet_core::hud::{Board, Sidebar};
 use fleet_core::live::{LiveFacts, LiveParts, LiveSlot};
+use fleet_core::live_view::{Draft, ViewAsk};
 use fleet_core::mc::{
     Game, Guards, Liveness, MenuCommand, MenuError, Observation, SessionError, SessionEvent,
     SessionEvents, SessionHandle,
@@ -18,6 +20,8 @@ use fleet_core::mode::{GameAction, HotbarSlot};
 use fleet_core::script::menu::{MenuRefusal, Screen, ScreenId};
 use fleet_core::script::{BotFacts, Input, MouseButton, Snapshot};
 use tokio::sync::Notify;
+
+use super::view::{FakeView, FakeWorld};
 
 /// Something the code under test did in a session, in the order it happened.
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +87,8 @@ struct Shared {
     events_ready: Notify,
     /// Wakes every call that waits as a proxy moves the bot.
     moved: Notify,
+    /// When the session began, for the view's time.
+    begun: Instant,
 }
 
 #[derive(Debug, Default)]
@@ -161,6 +167,13 @@ struct State {
     looks: Vec<LiveParts>,
     /// What [`SessionHandle::sidebar`] answers with.
     sidebar: Sidebar,
+    /// What [`SessionHandle::view`] looks at.
+    view: FakeView,
+    failing_view: Option<SessionError>,
+    /// How long [`SessionHandle::view`] takes before it answers.
+    view_delay: Duration,
+    /// Every [`SessionHandle::view`] so far.
+    asks: Vec<ViewAsk>,
 }
 
 /// The server's screen as [`SessionController::open_screen`] keeps it: what
@@ -394,6 +407,17 @@ impl State {
             Ok(()) => Ok(self.sidebar.clone()),
         }
     }
+
+    /// The next message of the live view. One that's made while the view fails is lost on its
+    /// way, as in fleet-mc.
+    fn view(&mut self, ask: &ViewAsk, now: DateTime<Utc>) -> Result<Option<Draft>, SessionError> {
+        match self.ready() {
+            Err(SessionError::NotInWorld) => return Ok(None),
+            ready => ready?,
+        }
+        let made = self.view.next(ask, now, self.frozen_world.is_some());
+        self.failing_view.map_or(Ok(made), Err)
+    }
 }
 
 impl Shared {
@@ -403,7 +427,14 @@ impl Shared {
             state: Mutex::new(State::default()),
             events_ready: Notify::new(),
             moved: Notify::new(),
+            begun: now(),
         }
+    }
+
+    /// The time a view is made at, on tokio's clock.
+    fn time(&self) -> DateTime<Utc> {
+        let since = now().saturating_duration_since(self.begun);
+        fleet_core::time::add(DateTime::UNIX_EPOCH, since)
     }
 
     /// Locks the state. A test that panicked while holding the lock leaves
@@ -697,6 +728,25 @@ impl SessionHandle for FakeSession {
         async move { shared.lock().sidebar() }
     }
 
+    fn view(
+        &self,
+        ask: ViewAsk,
+    ) -> impl Future<Output = Result<Option<Draft>, SessionError>> + Send {
+        let shared = Arc::clone(&self.shared);
+        async move {
+            let delay = {
+                let mut state = shared.lock();
+                state.asks.push(ask.clone());
+                state.view_delay
+            };
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            let now = shared.time();
+            shared.lock().view(&ask, now)
+        }
+    }
+
     fn observe(&self) -> impl Future<Output = Result<Observation, SessionError>> + Send {
         let shared = Arc::clone(&self.shared);
         async move {
@@ -942,6 +992,35 @@ impl SessionController {
     #[must_use]
     pub fn looks(&self) -> Vec<LiveParts> {
         self.shared.lock().looks.clone()
+    }
+
+    /// The bot is in `world` from now on, for [`SessionHandle::view`]. Before the first there's
+    /// nothing around it to tell.
+    pub fn show_world(&self, world: FakeWorld) {
+        self.shared.lock().view.show(world);
+    }
+
+    /// Makes [`SessionHandle::view`] fail with `error` until
+    /// [`succeed_view`](Self::succeed_view). The messages it makes meanwhile are lost.
+    pub fn fail_view(&self, error: SessionError) {
+        self.shared.lock().failing_view = Some(error);
+    }
+
+    /// Lets [`SessionHandle::view`] succeed again.
+    pub fn succeed_view(&self) {
+        self.shared.lock().failing_view = None;
+    }
+
+    /// Makes every later [`SessionHandle::view`] take `delay` on tokio's clock before it answers.
+    pub fn delay_view(&self, delay: Duration) {
+        self.shared.lock().view_delay = delay;
+    }
+
+    /// Returns every [`SessionHandle::view`] so far, in order, whether the session answered or
+    /// not. None is in the [`log`](Self::log).
+    #[must_use]
+    pub fn asks(&self) -> Vec<ViewAsk> {
+        self.shared.lock().asks.clone()
     }
 
     /// Opens `screen` as a server does, with everything that goes with it, as

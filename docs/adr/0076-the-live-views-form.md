@@ -35,7 +35,7 @@ The app draws the blocks and entities around a bot. Only the agent has them, a M
 - **A viewer that falls behind all the time makes everyone's picture begin anew,** as soon as each is whole, and after 30 s where one isn't by then. Whoever builds the hand-over decides when a message is dropped, and may let a viewer go that never keeps up.
 - **A server that changes everything all the time gets a late view,** not a wrong one: the bound is the budget's.
 - **A bot in a closed room shows its room and the ground far above, and nothing between.** A cave whose only way in leads around outside the picture is hidden. A bot that's put into rock where its own cell is a fake hole would show that hole, and a server with `update-radius: 0` shows players its fakes too: nothing on the agent's side can tell either.
-- **What F10 costs the bot's thread,** in made-up worlds of 25 chunks and 24 sections, release build, the least of 3 to 15 runs on the development PC, deflated at level 6. The first picture is the same bytes without anti-xray, in mode 1, and in mode 2 with and without air among the fakes:
+- **What F10 costs the bot's thread,** in made-up worlds (a real one: ADR-0080) of 25 chunks and 24 sections, release build, the least of 3 to 15 runs on the development PC, deflated at level 6. The first picture is the same bytes without anti-xray, in mode 1, and in mode 2 with and without air among the fakes:
 
   | First picture | Before: plain / mode 1 / mode 2 | Now, all modes | Time before | Time now |
   |---|---|---|---|---|
@@ -45,7 +45,7 @@ The app draws the blocks and entities around a bot. Only the agent has them, a M
 
   A door that opens on the cave net costs 5 ms and 59 KB; closing it less than 0.5 ms, and 11 KB once it's hidden. A block put or taken high up costs less than 0.1 ms. **The worst second** of 53 hostile servers (chunks anew each tick, doors, roofs over everything that open and close, 1,000 changes a section and tick, as many that open and close nothing, noise of 40 and 55 % holes or of slabs) was 16 ms, and 5 ms a second once the work at once was used up; the worst single message 2.8 ms. A watched bot holds 0.6 to 1 MB, at most 4.3 MB in those worlds. In a world of 128 sections the picture is whole after 2 to 3.5 s instead of 0.3 s.
 - **No error and no `Debug` of an encoder, a viewer or a draft shows where a bot stands.** A decoded message's does, so none is ever logged. Who may receive the messages is the server's to decide, as for a bot's place (ADR-0063); the form says nothing of rights.
-- **Nothing uses it yet.** The reader in fleet-mc, the wire, the server's hand-over, the app and a fuzz target for the decoder come after.
+- **Nobody asks for it yet.** fleet-mc reads the world for it ([ADR-0080](0080-the-live-views-reader.md)); the wire, the server's hand-over, the app and a fuzz target for the decoder come after.
 
 ## Alternatives considered
 - **The server keeps each watched bot's picture** and gives it to whoever joins: no new picture for the others, but a parser of hostile bytes and megabytes a bot in the server.

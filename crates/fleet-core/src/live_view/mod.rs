@@ -27,6 +27,7 @@
 //! does, so whoever holds one never logs it.
 
 mod area;
+mod ask;
 mod budget;
 mod bytes;
 pub mod caps;
@@ -41,6 +42,7 @@ mod thing;
 mod viewer;
 
 pub use area::{Area, Cell, ChunkPos, Dimension, Radius, SectionPos};
+pub use ask::{Fate, ViewAsk};
 pub use budget::ByteBudget;
 pub use encoder::{Draft, Encoder, Listed, OpenSpace, Scene, Ticket};
 pub use message::{BlockEntities, Change, Changed, Message, Moves, Packet};
