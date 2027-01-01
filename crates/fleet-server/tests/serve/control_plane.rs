@@ -45,6 +45,7 @@ use fleet_server::grpc::reconciler::ReconcileTimings;
 use fleet_server::infra::crypto::passwords::Argon2Passwords;
 use fleet_server::infra::crypto::tokens::Sha256Tokens;
 use fleet_server::infra::crypto::vault::{DerivedKey, XChaChaVault};
+use fleet_server::infra::msauth::{BedrockClient, BedrockKeySource, ReqwestBedrockAuth};
 use fleet_server::infra::pki::{CertificateAuthority, Ed25519Key, LoadedPki, ServerNames};
 use fleet_server::infra::sqlite::{self, DatabaseOptions};
 use fleet_server::infra::system::{MonotonicClock, OsRandom, SystemClock, TokioPace};
@@ -1013,6 +1014,11 @@ async fn app_and_port(
         limiter_clock: Arc::new(MonotonicClock::start()),
         random: Arc::new(OsRandom),
         microsoft,
+        // Never called: these tests link no Bedrock account.
+        bedrock: Arc::new(
+            ReqwestBedrockAuth::new(BedrockClient::Android, Arc::new(SystemClock)).unwrap(),
+        ),
+        bedrock_keys: Arc::new(BedrockKeySource::new(Arc::new(OsRandom))),
         pace: Arc::new(TokioPace),
         reconcile: ReconcileTimings::default(),
         metrics: Metrics::prometheus(),

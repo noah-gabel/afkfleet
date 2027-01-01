@@ -3,6 +3,8 @@
 //! - [`attempt_keys`]: [`attempt_keys::HmacAttemptKeys`], the keys of the
 //!   `login_attempts` rows: an HMAC of the normalized username, never the
 //!   name (P7.10).
+//! - [`bedrock_record`]: [`bedrock_record::VaultBedrockRecords`], what signs
+//!   a Bedrock account in again, as one record the vault seals (P18.54).
 //! - [`passwords`]: [`passwords::Argon2Passwords`], the password service:
 //!   Argon2id with zxcvbn's strength check, in blocking tasks behind one
 //!   bounded queue.
@@ -18,6 +20,7 @@
 //!   files.
 
 pub mod attempt_keys;
+pub mod bedrock_record;
 pub mod passwords;
 pub mod recovery_codes;
 pub mod tokens;

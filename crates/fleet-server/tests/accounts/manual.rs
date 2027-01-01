@@ -62,6 +62,7 @@ use sqlx::sqlite::SqliteConnectOptions;
 use tempfile::Builder;
 use tokio::time::Instant;
 
+use crate::support::bedrock::{CountedKeys, FakeBedrockAuth};
 use crate::support::http::{Person, Server};
 use crate::support::service::bounded;
 
@@ -575,6 +576,9 @@ async fn manual_link_flow_member_then_owner() {
                 limiter_clock: Arc::new(MonotonicClock::start()),
                 random: Arc::new(OsRandom),
                 microsoft: Arc::new(adapter()),
+                // Never called: the check links a Java account.
+                bedrock: Arc::new(FakeBedrockAuth::new()),
+                bedrock_keys: Arc::new(CountedKeys::new(22)),
                 pace: Arc::new(TokioPace),
                 reconcile: ReconcileTimings::default(),
                 clock,
