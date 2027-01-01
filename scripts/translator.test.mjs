@@ -351,7 +351,13 @@ describe("the translator's image", () => {
     ]);
   });
 
-  it("has its build's shell script checked like the operators'", () => {
-    assert.ok(recipe("sh-check")[0].split(" ").includes("translator/planted/check.sh"));
+  it("has its build's shell scripts checked like the operators'", () => {
+    const planted = readdirSync(join(ROOT, "translator/planted"));
+    const scripts = planted.filter((file) => file.endsWith(".sh")).sort();
+
+    assert.deepEqual(scripts, ["check.sh", "copied.sh"]);
+    for (const script of scripts) {
+      assert.ok(recipe("sh-check")[0].split(" ").includes(`translator/planted/${script}`), script);
+    }
   });
 });

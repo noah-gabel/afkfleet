@@ -289,7 +289,7 @@ release-images-check:
 # 0.11.0 by its SHA-256; not of `check`, since this PC has no ShellCheck.
 # Check the host's shell scripts with ShellCheck (needs ShellCheck).
 sh-check:
-    shellcheck --shell=sh deploy/setup.sh deploy/files.sh deploy/host/sftp-backups.sh translator/planted/check.sh
+    shellcheck --shell=sh deploy/setup.sh deploy/files.sh deploy/host/sftp-backups.sh translator/planted/check.sh translator/planted/copied.sh
 
 # The database path, the vault key's path and the PKI's four paths must be absolute, which
 # a committed config can't hold for every machine, so the recipe passes them:

@@ -10,6 +10,8 @@
 # 3. The rehearsal: ViaProxy with our plugin, started as the image starts it, and bots with made-up logins that
 #    come and go (Rehearsal.java). Nothing of a login may be in what came out, nor in any file. Once without the
 #    keeper, beside a plugin that leaks on purpose (Leaks.java), so that a search that finds nothing can't pass.
+#    The keeper has no name for a library's warning, so what it reads is copied on the way (copied.sh), and the
+#    libraries' warnings in it are libraries.txt's and no others.
 # 4. ViaVersion looks for no update of itself: without our plugin it does, soon after its start, and with it not in
 #    twice that time.
 set -eu
@@ -30,6 +32,29 @@ run_with() {
 }
 keeper() {
 	/usr/local/bin/afkfleet-translator run "$@"
+}
+copied() {
+	keeper sh "$here/copied.sh" "$out/read" "$@"
+}
+squeezed() {
+	LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C tr -c -d 'a-z0-9\n'
+}
+# The warnings of libraries that the keeper has no name for, sorted, and masked: a build's log is public. A line with
+# anything planted in it, in whatever case and colours, keeps no word. In the others only plain words stay, and # is
+# for each that has any other character in it or is long.
+#   libraries <a log> <what was planted>
+libraries() {
+	colours="s/$(printf '\033')\\[[0-9;]*[A-Za-z]//g; s/($(printf '\302\247')|&)[0-9A-Za-z]//g"
+	squeezed <"$2" >"$out/squeezed"
+	grep -a -E '^(FATAL|ERROR|WARN)[|]' "$1" |
+		grep -a -v -E '^[A-Z]+[|](Via(Proxy|Bedrock|Version|Backwards|Rewind|Legacy|AprilFools)|LoggerPrintStream)[|]' |
+		while IFS= read -r line; do
+			if { printf '%s\n' "$line"; printf '%s\n' "$line" | LC_ALL=C sed -E "$colours"; } | squeezed | grep -q -F -f "$out/squeezed"; then
+				line="${line%%|*}|#|#|something planted"
+			fi
+			printf '%s\n' "$line"
+		done |
+		LC_ALL=C sed -E "s/[^ |]*[^] |A-Za-z.,;:()'[-][^ |]*/#/g; s/[^ |]{40,}/#/g" | LC_ALL=C sort | head -n 20
 }
 
 run_with bare -Djava.io.tmpdir=/nowhere -cp "/opt/translator/ViaProxy.jar:$classes" Natives /opt/translator/native
@@ -134,7 +159,7 @@ if grep -a -F "$looks" "$out/leaky"; then
 	exit 1
 fi
 
-as_the_image keeper >"$out/rehearsed" 2>&1 &
+as_the_image copied >"$out/rehearsed" 2>&1 &
 rehearse $! "$out/rehearsed"
 if grep -a -F -f "$out/planted" "$out/rehearsed"; then
 	echo "that came out" >&2
@@ -142,6 +167,19 @@ if grep -a -F -f "$out/planted" "$out/rehearsed"; then
 fi
 if grep -r -a -l -F -f "$out/planted" /tmp/translator; then
 	echo "a login is in that file" >&2
+	exit 1
+fi
+for file in "$out/read" "$out/planted"; do
+	test -s "$file" || { echo "nothing is in $file" >&2; exit 1; }
+done
+printf '%b\n' 'WARN|Some||of PLANTED-NAME' 'WARN|Some||of plan\033[31mted-name' 'WARN|Some||of plan\0302\0247cted-name' \
+	'WARN|Some||of \0302\0247planted-name' 'WARN|Some||of unplantedly' 'WARN|Some||a line\\nplanted-name' \
+	'planted-name, in the line behind it' 'WARN|Some||p-l-a-n t e d' 'WARN|planted||a name' 'WARN|Some|a.planted.Name|a fault' \
+	"ERROR|Other|java.net.ConnectException|can't reach 192.0.2.7 [x] (y): k=v, p\0303\0244th aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbb is left" \
+	'WARN|ViaProxy||the keeper has a name for it' 'INFO|Other||a note' >"$out/disguised"
+libraries "$out/disguised" "$out/planted" | diff "$here/masked.txt" - || { echo "the mask lets something through" >&2; exit 1; }
+if ! libraries "$out/read" "$out/planted" | diff "$here/libraries.txt" -; then
+	echo "the libraries warned of something else: < is missing, > is new" >&2
 	exit 1
 fi
 LC_ALL=C sort "$out/rehearsed" | sed 's/notes=[0-9]*/notes=N/' | diff "$here/rehearsed.txt" - || { cat "$out/rehearsed" >&2; exit 1; }
