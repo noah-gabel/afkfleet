@@ -456,7 +456,7 @@ export const SCRIPT_API: ScriptApi = {
           "name": "block",
           "kind": "method",
           "signature": "block(x, y, z)",
-          "summary": "The block's ID there, or () further than 4 blocks from the bot.",
+          "summary": "The block's ID there, or () further than 4 blocks from the bot. On a server with anti-xray, a block inside rock can be fake until a side of it is open.",
           "level": 1
         }
       ],

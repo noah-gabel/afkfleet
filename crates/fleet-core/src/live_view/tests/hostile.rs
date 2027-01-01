@@ -9,10 +9,12 @@ use rstest::rstest;
 
 use super::super::caps::{
     BURST, BYTES_A_SECOND, MAX_BLOCK_ENTITIES, MAX_DETAIL_BYTES, MAX_ENTITIES, MAX_INFLATED,
-    MAX_NAMES, MAX_NAMES_A_MESSAGE,
+    MAX_NAMES, MAX_NAMES_A_MESSAGE, WORK_A_LOOK, WORK_AT_ONCE, WORK_IN_DEBT,
 };
 use super::super::*;
-use super::world::{Rig, World, block, chunk, cow, kind, sign, start, state};
+use super::world::{
+    HIDDEN, Rig, World, around, assert_true, block, chunk, cow, kind, rock, sign, start, state,
+};
 use crate::script::Identifier;
 
 /// A world in which every block differs from the next, and changes with `turn`.
@@ -53,12 +55,20 @@ impl Scene for Noise {
         self.world.name(state)
     }
 
-    fn entities(&self) -> Listed<Entity> {
-        self.world.entities()
+    fn is_open(&self, _: StateId) -> bool {
+        true
     }
 
-    fn block_entities(&self) -> Listed<BlockEntity> {
-        self.world.block_entities()
+    fn lets_sky_through(&self, _: StateId) -> bool {
+        true
+    }
+
+    fn entities(&self, space: &OpenSpace<'_>) -> Listed<Entity> {
+        self.world.entities(space)
+    }
+
+    fn block_entities(&self, space: &OpenSpace<'_>) -> Listed<BlockEntity> {
+        self.world.block_entities(space)
     }
 }
 
@@ -132,6 +142,202 @@ fn changes_without_end_stay_within_every_bound(
     assert!(sent as u64 <= bound + MAX_INFLATED as u64, "{sent}");
 }
 
+/// All of these chunks is another block now, and the encoder hears of a layer of each section:
+/// enough to tell it whole.
+fn change_all(rig: &mut Rig, chunks: &[ChunkPos], to: Block) {
+    for at in chunks {
+        rig.world.load(*at, to);
+        for y in (-4..20).map(|section| section * 16 + 5) {
+            for (x, z) in (0..256).map(|column| (column % 16, column / 16)) {
+                let at = block(at.x() * 16 + x, y, at.z() * 16 + z);
+                rig.encoder.mark_block(at);
+            }
+        }
+    }
+    rig.encoder.settle();
+}
+
+/// A line that loses all it's handed has the same made again and again, without anything new to
+/// look at. That's work too, and it ends at the bound: nothing more is made until there's time.
+#[rstest]
+#[case::of_chunks(false)]
+#[case::of_changes_and_their_names(true)]
+fn what_is_lost_again_and_again_ends_at_the_bound(#[case] changes: bool) {
+    let mut rig = Rig::told(World::of_air(1), Radius::One);
+    if changes {
+        change_all(&mut rig, &[chunk(0, 0)], state(7));
+    } else {
+        rig.encoder.mark_chunk(chunk(0, 0));
+        rig.encoder.settle();
+    }
+    rig.world.read.borrow_mut().clear();
+
+    let mut lost = 0;
+    while let Some(packet) = rig.make() {
+        match packet.message {
+            Message::Moves(_) | Message::BlockEntities(_) => rig.send(),
+            _ => {
+                rig.lose();
+                lost += 1;
+            }
+        }
+        assert!(lost < 200, "it never ends");
+    }
+
+    assert!(lost > 10, "{lost}");
+    // The cheapest section costs 8 units.
+    let may = (WORK_AT_ONCE + WORK_IN_DEBT + 2 * WORK_A_LOOK) / 8;
+    let read = rig.world.read.borrow().len();
+    assert!(read <= usize::try_from(may).unwrap(), "{read} of {may}");
+
+    rig.pass(5000);
+    rig.tell_all();
+    let places = [block(3, 5, 3), block(3, 6, 3), block(20, 5, 3)];
+    assert_true(&rig.viewer, &rig.world, places);
+}
+
+/// A bot in a closed room in the middle of a world of air.
+fn closed_room() -> World {
+    let mut world = World::of_air(2);
+    let room = [block(0, 64, 0), block(0, 65, 0)];
+    for at in room.into_iter().flat_map(around) {
+        world.set(at, rock(1));
+    }
+    for at in room {
+        world.set(at, Block::Air);
+    }
+    world
+}
+
+/// Everything changes at once, and what's looked at first is where the bot is, whatever was told
+/// first.
+#[rstest]
+#[case::the_lowest_first(false)]
+#[case::the_highest_first(true)]
+fn what_changed_around_the_bot_is_looked_at_first(#[case] turned: bool) {
+    let mut rig = Rig::told(closed_room(), Radius::Two);
+    let mut chunks: Vec<_> = (-2..=2)
+        .flat_map(|x| (-2..=2).map(move |z| chunk(x, z)))
+        .collect();
+    if turned {
+        chunks.reverse();
+    }
+    change_all(&mut rig, &chunks, state(7));
+    rig.world.read.borrow_mut().clear();
+
+    let _ = rig.make();
+
+    let read = rig.world.read.take();
+    assert_eq!(read[0], SectionPos::holding(block(0, 64, 0)));
+}
+
+/// What no way and no light leads to any more isn't looked at, whatever changes there.
+#[test]
+fn what_changes_behind_a_closed_door_costs_no_look() {
+    let mut world = World::empty();
+    for x in -1..=1 {
+        (-1..=1).for_each(|z| world.load(chunk(x, z), rock(0)));
+    }
+    (20..=65).for_each(|y| world.set(block(0, y, 0), Block::Air));
+    let mut rig = Rig::told(world, Radius::One);
+    let hole = block(0, 24, 0);
+    assert_eq!(rig.sees(hole), Block::Air);
+    rig.change(block(0, 62, 0), rock(1));
+    rig.tell_all();
+    rig.world.read.borrow_mut().clear();
+
+    for cell in Cell::all() {
+        let at = SectionPos::holding(hole).block(cell);
+        rig.encoder.mark_block(at);
+    }
+    rig.encoder.settle();
+    rig.tell_all();
+
+    assert_eq!(rig.world.read.take(), []);
+    assert_eq!(rig.sees(hole), HIDDEN);
+}
+
+/// Blocks change in every section without end, as stone into andesite: nothing opens and nothing
+/// closes, and there's never time to look at all of it. The bot's own surroundings are looked at
+/// first all the same, whatever the server tells first: they stay told, with what goes on there.
+#[rstest]
+#[case::in_the_open(false, false)]
+#[case::in_a_closed_room_and_its_own_are_told_first(true, false)]
+#[case::in_a_closed_room_and_its_own_are_told_last(true, true)]
+fn a_flood_of_changes_never_darkens_the_bots_own_room(#[case] room: bool, #[case] last: bool) {
+    let here = block(0, 64, 0);
+    let world = if room {
+        closed_room()
+    } else {
+        World::of_air(2)
+    };
+    let mut rig = Rig::told(world, Radius::Two);
+    let mut sections: Vec<_> = (-2..=2)
+        .flat_map(|x| (-2..=2).map(move |z| chunk(x, z)))
+        .flat_map(|chunk| (-4..20).map(move |y| SectionPos { chunk, y }))
+        .collect();
+    let near = |at: &SectionPos| at.chunk.x().abs() + at.chunk.z().abs() + (at.y - 4).abs();
+    sections.sort_by_key(near);
+    if last {
+        sections.reverse();
+    }
+    let layer: Vec<_> = Cell::all().take(256).collect();
+
+    let mut told_late = 0;
+    for tick in 0..130_u16 {
+        for at in &sections {
+            for cell in &layer {
+                rig.encoder.mark_block(at.block(*cell));
+            }
+        }
+        // A flower in the room is another one every 2 seconds.
+        let flower = state(1 + tick / 40);
+        rig.change(here, flower);
+        rig.tell();
+        assert_ne!(rig.sees(here), HIDDEN, "after {tick} ticks");
+        told_late = if rig.sees(here) == flower {
+            0
+        } else {
+            told_late + 1
+        };
+        assert!(told_late < 40, "{told_late} ticks late after {tick}");
+        rig.pass(50);
+    }
+}
+
+/// Everything changes at once, into what takes a few bytes a section. No message looks at all of
+/// it all the same: what waits comes with the next.
+#[test]
+fn one_message_of_changes_looks_at_so_much_and_no_more() {
+    let mut rig = Rig::told(World::of_air(2), Radius::Two);
+    let chunks: Vec<_> = (-2..=2)
+        .flat_map(|x| (-2..=2).map(move |z| chunk(x, z)))
+        .collect();
+    change_all(&mut rig, &chunks, state(7));
+
+    let mut told = 0;
+    for _ in 0..100 {
+        rig.world.read.borrow_mut().clear();
+        while let Some(packet) = rig.make() {
+            rig.send();
+            if let Message::Changes(changes) = packet.message {
+                told += changes.len();
+            }
+            // What one look reads, at 10 units a section, what one message tells, at 8, and the
+            // rest of the chunk that ended in.
+            let read = rig.world.read.take().len();
+            let most = usize::try_from(WORK_A_LOOK / 10 + WORK_A_LOOK / 8 + 24).unwrap();
+            assert!(read <= most, "{read} of {most}");
+        }
+        rig.pass(50);
+    }
+
+    // A few are told twice: what one sees of them from a section nobody looked at yet comes later.
+    assert!((25 * 24..25 * 26).contains(&told), "{told}");
+    let places = [block(3, 5, 3), block(-30, -59, 40), block(40, 309, -30)];
+    assert_true(&rig.viewer, &rig.world, places);
+}
+
 /// The largest chunk there can be: every block its own state, with the highest codes.
 #[test]
 fn the_largest_chunk_fits_into_one_message() {
@@ -144,7 +350,12 @@ fn the_largest_chunk_fits_into_one_message() {
     encoder.enter(noise.world.dimension.clone());
     encoder.settle();
     let mut sizes = Vec::new();
-    while let Some(draft) = encoder.next(start(), &noise) {
+    let mut now = start();
+    while sizes.len() < 9 {
+        now += TimeDelta::milliseconds(50);
+        let Some(draft) = encoder.next(now, &noise) else {
+            continue;
+        };
         encoder.sent(draft.ticket());
         if matches!(
             Packet::decode(draft.bytes()).unwrap().message,
@@ -154,15 +365,15 @@ fn the_largest_chunk_fits_into_one_message() {
         }
     }
 
-    assert_eq!(sizes.len(), 9);
     assert!(
         sizes.iter().all(|size| (190_000..200_000).contains(size)),
         "{sizes:?}"
     );
 
-    // The same as changes: more than one message holds, so each has some chunks whole.
+    // The same as changes, of so many sections that the work of one message would do for two
+    // chunks and its bytes don't: each chunk comes whole in a message of its own.
     for at in [chunk(0, 0), chunk(1, 0), chunk(0, 1)] {
-        for y in -4..20 {
+        for y in -4..14 {
             for cell in Cell::all() {
                 encoder.mark_block(SectionPos { chunk: at, y }.block(cell));
             }
@@ -170,14 +381,15 @@ fn the_largest_chunk_fits_into_one_message() {
     }
     encoder.settle();
     let mut told = BTreeSet::new();
-    let mut now = start();
     while told.len() < 3 {
         now += TimeDelta::milliseconds(250);
-        let draft = encoder.next(now, &noise).unwrap();
+        let Some(draft) = encoder.next(now, &noise) else {
+            continue;
+        };
         encoder.sent(draft.ticket());
         assert!(draft.bytes().len() <= MAX_INFLATED);
         if let Message::Changes(changes) = Packet::decode(draft.bytes()).unwrap().message {
-            assert_eq!(changes.len(), 24);
+            assert_eq!(changes.len(), 18);
             told.extend(changes.iter().map(|change| change.at.chunk));
         }
     }
@@ -347,14 +559,20 @@ fn a_scene_with_twins_and_impossible_places_breaks_nothing() {
         fn name(&self, state: StateId) -> Option<Name> {
             self.0.name(state)
         }
-        fn entities(&self) -> Listed<Entity> {
+        fn is_open(&self, state: StateId) -> bool {
+            self.0.is_open(state)
+        }
+        fn lets_sky_through(&self, state: StateId) -> bool {
+            self.0.lets_sky_through(state)
+        }
+        fn entities(&self, _: &OpenSpace<'_>) -> Listed<Entity> {
             let list = vec![cow(5, 9.0), cow(5, 3.0), cow(6, 1e300), cow(7, -1e300)];
             Listed {
                 list,
                 left_out: u32::MAX,
             }
         }
-        fn block_entities(&self) -> Listed<BlockEntity> {
+        fn block_entities(&self, _: &OpenSpace<'_>) -> Listed<BlockEntity> {
             let far = block(i32::MAX, i32::MIN, i32::MAX);
             let list = vec![sign(far), sign(block(1, 64, 1)), sign(block(1, 64, 1))];
             Listed { list, left_out: 7 }

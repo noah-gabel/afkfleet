@@ -107,7 +107,7 @@ fn moves() -> Message {
         whole: true,
         left_out: 300,
         gone: Vec::new(),
-        seen: vec![cow.coded(of(5)), player.coded(of(6))],
+        seen: vec![cow.coded(of(6)), player.coded(of(7))],
         moved: Vec::new(),
     })
 }
@@ -125,11 +125,12 @@ fn changes() -> Message {
     let cells = vec![
         (cell(0), Code::AIR),
         (cell(1), Code::MISSING),
-        (cell(4095), of(2)),
+        (cell(4094), Code::HIDDEN),
+        (cell(4095), of(3)),
     ];
     Message::Changes(vec![
         change(4, Changed::Cells(cells)),
-        change(6, Changed::Whole(Section::filled(of(2)))),
+        change(6, Changed::Whole(Section::filled(of(3)))),
     ])
 }
 
@@ -137,7 +138,7 @@ fn changes() -> Message {
 fn signs() -> Message {
     let sign = |x, details| BlockEntity {
         at: block(x, 64, 0),
-        kind: of(7),
+        kind: of(8),
         details,
     };
     let open = Details::default().with(3, b"hi".to_vec()).unwrap();
@@ -228,17 +229,19 @@ fn the_files_tell_one_picture() {
     let seen = |viewer: &Viewer, x, y, z| match viewer.block(block(x, y, z)) {
         Seen::Missing => "missing".to_owned(),
         Seen::Air => "air".to_owned(),
+        Seen::Hidden => "hidden".to_owned(),
         Seen::Block(name) => name.as_str().split('[').next().unwrap().to_owned(),
     };
     let stairs = "minecraft:oak_stairs";
 
     let whole = after(4);
-    assert_eq!(seen(&whole, 7, -60, 7), "minecraft:stone");
+    assert_eq!(seen(&whole, 7, -60, 7), "hidden");
+    assert_eq!(seen(&whole, 7, -40, 7), "minecraft:stone");
     assert_eq!(seen(&whole, 7, 64, 0), stairs);
     assert_eq!(seen(&whole, 7, 64, 1), "air");
     assert_eq!(seen(&whole, 3, 65, 2), "missing");
-    let own = [0, 1, 2].map(|x| seen(&whole, x, 80, 0));
-    assert_eq!(own, ["minecraft:stone", "air", "missing"]);
+    let own = [0, 1, 2, 3].map(|x| seen(&whole, x, 80, 0));
+    assert_eq!(own, ["minecraft:stone", "air", "missing", "hidden"]);
     assert_eq!(seen(&whole, 7, 100, 7), "air");
     assert_eq!(seen(&whole, 16, 100, 7), "missing");
     assert!(whole.jumped() && whole.is_whole());
@@ -249,6 +252,7 @@ fn the_files_tell_one_picture() {
     let changed = after(6);
     let own = [0, 1, 2].map(|x| seen(&changed, x, 64, 0));
     assert_eq!(own, ["air", "missing", stairs]);
+    assert_eq!(seen(&changed, 14, 79, 15), "hidden");
     assert_eq!(seen(&changed, 15, 79, 15), "minecraft:stone");
     assert_eq!(seen(&changed, 7, 100, 7), "minecraft:stone");
     assert_eq!(changed.block_entities().count(), 2);
@@ -279,7 +283,7 @@ fn an_odd_file_is_read_and_its_names_are_put_right() {
     };
 
     let states = odd(1, include_str!("../golden/odd-state-name.hex"));
-    let names = [2, 3].map(|code| states.name(of(code)).map(Name::as_str));
+    let names = [3, 4].map(|code| states.name(of(code)).map(Name::as_str));
     assert_eq!(names, [None, Some("minecraft:stone")]);
 
     let cows = odd(3, include_str!("../golden/odd-entity-names.hex"));

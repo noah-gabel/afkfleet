@@ -4,7 +4,7 @@
 - **Every server in this document is made up,** Lantern Vale and the others, and so is every bot's name. No example here is about a real server, and none has a real date.
 - **Date:** 2026-12-29
 - **Builds on:** T-7, T-8 and T-9 (Bedrock is in the big release; its first version has no anvils, no signs and no windows with buttons, and no playing and no live view), the build track's plan [ADR-0067](../adr/0067-bedrock-accounts-through-a-translator.md), [D1](D1-structure.md) ("Add a bot", a bot's picture: D1-5), [D6](D6-setup.md) (linking an account at Microsoft, the account's sentence, a Member's limit: D6-21, D6-23, D6-29), [D9](D9-presets.md) (a preset holds a server's address and its texts), [D3](D3-modes.md) (jobs), [D4](D4-bot-page.md) (the edition stands on every bot: D4-7), [D5](D5-chat.md) and [D7](D7-view-and-takeover.md) (what chat, the view and playing lose on a Bedrock bot), and the build track's spike [S7](../spikes/S7.md).
-- **Prototype:** `prototypes/`, "D8 · Bedrock accounts": option C inside the decided screens. Option A is taken out.
+- **Prototype:** `prototypes/`: option C in the one app, with the Bedrock bots beside the Java ones and always on a made-up server. Option A is taken out.
 
 ## The problem
 The wish is that a Bedrock account is added and used like any Java account: the same page, jobs and presets. Mostly that holds, because to the app a Bedrock bot is the same bot behind a translator. **But it differs in ways a person has to know before they're bitten,** and nearly none of them is visible on a bot that works:
@@ -165,7 +165,7 @@ Told to the user before they choose.
 - **What a preset knows of its server for Bedrock:** whether it has a way in for Bedrock players, and when somebody last tried it with a Bedrock bot.
 - A needs neither. Both need the list of servers that ban, the Bedrock version before the join, and whether the sell menu keeps its items as a fact that's learnt.
 
-### Not built
+### Not built at that point
 The machine's page for an admin; the list of servers the host's owner entered, for the early version; changing a bot's job afterwards; and the app's real screens around it (the rail, the bot's page with its rooms).
 
 ## The decision
@@ -209,7 +209,9 @@ Built on 2027-01-01 by the design track itself (T-10, T-11). The small world of 
 - **"Tried" names the fleet** and a date, and is written down when a Bedrock bot of the fleet is started on a server.
 - **A server's choice has no long list.** The step has one server with a preset and "Another server"; the servers the fleet knows are under the second. For a Bedrock account every one of them is made up.
 
-**Not built:** an admin's page of a machine (D8-8); a head that's drawn differently for a Bedrock account, since every head in the prototype is drawn from the name; changing what "Bedrock" is allowed for from inside the app (the bar's "Early version" stands in for the host's setting).
+**Built when the topics were joined (2027-01-01):** an admin's page of a machine (D8-8), under Admin → Machines: whether it can run Bedrock bots, what that takes in memory, where the guide for setting it up is, and its bots.
+
+**Not built:** a head that's drawn differently for a Bedrock account, since every head in the prototype is drawn from the name; changing what "Bedrock" is allowed for from inside the app ("Make it happen" has the early version, in the place of the host's setting).
 
 **Checked:** `pnpm typecheck`, `npx biome ci prototypes`, `pnpm mine` and `pnpm single` ("Nothing of Mojang's in it"), each exit 0. `node scripts/look-d8.mjs` in the user's own file at 800×600 in dark and in the friends' file at 1100×720 in light, 21 steps, "Nothing failed.": the fleet with both editions, the two cards, the code, the servers, the jobs, the task to its end, the list in both places, the room without a view, three kicks, "online already", the restarting translator, the question before the second edition starts, a Member in the early version, an account without an Xbox profile, the second edition of one account, and a Java account's way without the word "Bedrock". `look-d7.mjs`, `look-d5.mjs` and `look-all.mjs` in the user's own file, each "Nothing failed.", since D8 changed files the other topics share. Seven pictures looked at. After D8-10 and the change to made-up servers, the same four scripts ran again, and `look-d8.mjs` now also fails if a Bedrock account's way, its list or its page names a real server or a date; two pictures looked at. No reviewer, no contrast run and no run by the keys alone (T-10).
 
@@ -222,7 +224,7 @@ All at once, after both options were tried, each with the design track's recomme
 4. **A server nobody tried with a Bedrock bot:** allowed, with "not tried" (recommended); or only servers whose preset says it works.
 5. **"A Bedrock account is only for servers that allow bots.":** where the account is linked and behind the word "Bedrock" on the bot's page (recommended); or where it's linked alone.
 6. **Slower selling:** said once, in the list or on A's page (recommended); or nowhere.
-7. **For admins, a machine that can't run Bedrock bots:** its page says whether it can, what it costs in memory, and where the guide for setting it up is (recommended; not built).
+7. **For admins, a machine that can't run Bedrock bots:** its page says whether it can, what it costs in memory, and where the guide for setting it up is (recommended).
 8. **The early version, for admins alone:** a Member's "Add a bot" has no Bedrock card at all (recommended); or the card is there and says who can.
 9. **The second bot of one Microsoft account on the same server:** the warning's words as built (recommended), or other words.
 

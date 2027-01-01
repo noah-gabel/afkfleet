@@ -3,7 +3,7 @@
 - **Status:** decided on 2026-12-23: option A, built on what a job's script declares (see "What was decided"). The options, the reviews and the first recommendation stay below as the record of how it got there.
 - **Date:** 2026-12-23
 - **Builds on:** [D1](D1-structure.md) (the structure, option E) and [spike S6](S6-jobs-and-tasks.md) (a job, its tasks and quick actions on one bot).
-- **Prototype:** the options below, clickable, inside D1's structure, on the design track's local branch (`prototypes/`).
+- **Prototype:** the options below, clickable, inside D1's structure, on the design track's local branch (`prototypes/`). Since 2027-01-01 all topics are one app there, with what was chosen alone.
 
 ## The problem
 Today a bot has a **mode**: a list of steps, or a script. An admin writes it in the mode editor; a person picks it from a list on the bot's page. That is powerful, and it's the wrong thing to hand a friend.

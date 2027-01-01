@@ -320,9 +320,24 @@ impl Area {
         self.radius
     }
 
+    /// The lowest section that's shown.
+    pub(super) const fn lowest(&self) -> i32 {
+        self.lowest
+    }
+
+    /// How many sections are shown, one above the other.
+    pub(super) const fn sections(&self) -> u8 {
+        self.sections
+    }
+
+    /// The section above the highest one that's shown.
+    pub(super) fn top(&self) -> i32 {
+        self.lowest + i32::from(self.sections)
+    }
+
     /// The heights that are shown, in sections, the lowest first.
     pub fn heights(&self) -> impl Iterator<Item = i32> + use<> {
-        self.lowest..self.lowest + i32::from(self.sections)
+        self.lowest..self.top()
     }
 
     /// Whether the area holds this chunk.
@@ -337,27 +352,9 @@ impl Area {
         self.has_chunk(at.chunk) && self.has_height(at.y)
     }
 
-    /// Whether something in the section `at` is shown.
-    pub(super) fn view_of(&self, at: SectionPos) -> InView {
-        match (self.has_chunk(at.chunk), self.has_height(at.y)) {
-            (true, true) => InView::Shown,
-            (true, false) => InView::Cut,
-            (false, _) => InView::Outside,
-        }
-    }
-
-    /// Whether whoever is in the section `at` is shown. Over the world's highest block and under
-    /// its lowest there's room that no section stands for, as over the roof a bot stands on: it
-    /// belongs to the highest and the lowest section.
-    pub(super) fn room_of(&self, at: SectionPos, dimension: &Dimension) -> InView {
-        let highest = dimension.lowest + i32::from(dimension.sections) - 1;
-        let y = at.y.clamp(dimension.lowest, highest);
-        self.view_of(SectionPos { y, ..at })
-    }
-
     /// Whether sections at this height are shown.
     pub(super) fn has_height(&self, y: i32) -> bool {
-        y >= self.lowest && y < self.lowest + i32::from(self.sections)
+        y >= self.lowest && y < self.top()
     }
 
     /// Whether `other` shows the same heights: a chunk that is in both was told whole.
@@ -402,16 +399,6 @@ impl Area {
         })
         .ok_or(refused)
     }
-}
-
-/// Whether a picture shows something, by its place.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum InView {
-    Shown,
-    /// Its chunk is shown and its height isn't: it's counted as left out.
-    Cut,
-    /// Its chunk isn't shown.
-    Outside,
 }
 
 /// The block a point is in.
