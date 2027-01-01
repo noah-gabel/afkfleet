@@ -37,6 +37,7 @@ mod parts;
 mod sky;
 mod states;
 
+use core::cmp::Reverse;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -78,9 +79,9 @@ struct Room {
     links: [Vec<(u16, u16)>; 6],
     /// The blocks that changed since it was looked at.
     unseen: Mask,
-    /// Whether the last walk or its light came to it, so that a change in it may change what's
-    /// open.
-    beside: bool,
+    /// As which of all the last walk or its light came to it; `None` where neither did, so that
+    /// no change in it can change what's open.
+    arrival: Option<usize>,
     /// Whether its parts are others than in the last walk.
     anew: bool,
     /// Its open cells that the sky's light doesn't fall through.
@@ -153,8 +154,9 @@ struct Walk {
     looks: u32,
     /// What noting its reach cost.
     reaches: u32,
-    /// How many parts it came to.
+    /// How many parts it came to, and to how many sections.
     steps: usize,
+    arrivals: usize,
     /// Whether it stopped at a section it had no time to look at.
     missed: bool,
 }
@@ -166,6 +168,7 @@ impl Walk {
             looks: 0,
             reaches: 0,
             steps: 0,
+            arrivals: 0,
             missed: false,
         }
     }
@@ -222,7 +225,7 @@ impl Space {
             && let Some(room) = self.rooms.get_mut(index)
             && room.parts.is_some()
         {
-            if room.unseen.is_none() && room.beside {
+            if room.unseen.is_none() && room.arrival.is_some() {
                 self.changed.push(index);
             }
             room.unseen.add(Cell::holding(at));
@@ -309,6 +312,12 @@ impl Space {
         effort: &mut Effort,
     ) {
         let mut walk = Walk::new();
+        // In the order the last walk came to them, the bot's own surroundings first: where a
+        // server changes more than there's time to look at, those are never what's left out.
+        let rooms = &self.rooms;
+        let arrival = |index: &usize| rooms.get(*index).and_then(|room| room.arrival);
+        self.changed
+            .sort_unstable_by_key(|index| Reverse(arrival(index)));
         // Most changes change no way: then nothing needs a walk.
         while !self.stale
             && walk.may_look()
@@ -371,7 +380,7 @@ impl Space {
         for room in &mut self.rooms {
             core::mem::swap(&mut room.before, &mut room.reached);
             room.reached.clear();
-            room.beside = false;
+            room.arrival = None;
         }
         let under = self.under;
         (self.under, self.over) = (false, false);
@@ -581,7 +590,10 @@ impl Space {
         if self.there.get(chunk) != Some(&true) {
             return false;
         }
-        room.beside = true;
+        if room.arrival.is_none() {
+            room.arrival = Some(walk.arrivals);
+            walk.arrivals += 1;
+        }
         if room.parts.is_some() && room.unseen.is_none() {
             return true;
         }

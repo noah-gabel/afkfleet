@@ -12,7 +12,9 @@ use super::super::caps::{
     MAX_NAMES, MAX_NAMES_A_MESSAGE, WORK_A_LOOK, WORK_AT_ONCE, WORK_IN_DEBT,
 };
 use super::super::*;
-use super::world::{Rig, World, assert_true, block, chunk, cow, kind, sign, start, state};
+use super::world::{
+    HIDDEN, Rig, World, around, assert_true, block, chunk, cow, kind, rock, sign, start, state,
+};
 use crate::script::Identifier;
 
 /// A world in which every block differs from the next, and changes with `turn`.
@@ -192,6 +194,115 @@ fn what_is_lost_again_and_again_ends_at_the_bound(#[case] changes: bool) {
     rig.tell_all();
     let places = [block(3, 5, 3), block(3, 6, 3), block(20, 5, 3)];
     assert_true(&rig.viewer, &rig.world, places);
+}
+
+/// A bot in a closed room in the middle of a world of air.
+fn closed_room() -> World {
+    let mut world = World::of_air(2);
+    let room = [block(0, 64, 0), block(0, 65, 0)];
+    for at in room.into_iter().flat_map(around) {
+        world.set(at, rock(1));
+    }
+    for at in room {
+        world.set(at, Block::Air);
+    }
+    world
+}
+
+/// Everything changes at once, and what's looked at first is where the bot is, whatever was told
+/// first.
+#[rstest]
+#[case::the_lowest_first(false)]
+#[case::the_highest_first(true)]
+fn what_changed_around_the_bot_is_looked_at_first(#[case] turned: bool) {
+    let mut rig = Rig::told(closed_room(), Radius::Two);
+    let mut chunks: Vec<_> = (-2..=2)
+        .flat_map(|x| (-2..=2).map(move |z| chunk(x, z)))
+        .collect();
+    if turned {
+        chunks.reverse();
+    }
+    change_all(&mut rig, &chunks, state(7));
+    rig.world.read.borrow_mut().clear();
+
+    let _ = rig.make();
+
+    let read = rig.world.read.take();
+    assert_eq!(read[0], SectionPos::holding(block(0, 64, 0)));
+}
+
+/// What no way and no light leads to any more isn't looked at, whatever changes there.
+#[test]
+fn what_changes_behind_a_closed_door_costs_no_look() {
+    let mut world = World::empty();
+    for x in -1..=1 {
+        (-1..=1).for_each(|z| world.load(chunk(x, z), rock(0)));
+    }
+    (20..=65).for_each(|y| world.set(block(0, y, 0), Block::Air));
+    let mut rig = Rig::told(world, Radius::One);
+    let hole = block(0, 24, 0);
+    assert_eq!(rig.sees(hole), Block::Air);
+    rig.change(block(0, 62, 0), rock(1));
+    rig.tell_all();
+    rig.world.read.borrow_mut().clear();
+
+    for cell in Cell::all() {
+        let at = SectionPos::holding(hole).block(cell);
+        rig.encoder.mark_block(at);
+    }
+    rig.encoder.settle();
+    rig.tell_all();
+
+    assert_eq!(rig.world.read.take(), []);
+    assert_eq!(rig.sees(hole), HIDDEN);
+}
+
+/// Blocks change in every section without end, as stone into andesite: nothing opens and nothing
+/// closes, and there's never time to look at all of it. The bot's own surroundings are looked at
+/// first all the same, whatever the server tells first: they stay told, with what goes on there.
+#[rstest]
+#[case::in_the_open(false, false)]
+#[case::in_a_closed_room_and_its_own_are_told_first(true, false)]
+#[case::in_a_closed_room_and_its_own_are_told_last(true, true)]
+fn a_flood_of_changes_never_darkens_the_bots_own_room(#[case] room: bool, #[case] last: bool) {
+    let here = block(0, 64, 0);
+    let world = if room {
+        closed_room()
+    } else {
+        World::of_air(2)
+    };
+    let mut rig = Rig::told(world, Radius::Two);
+    let mut sections: Vec<_> = (-2..=2)
+        .flat_map(|x| (-2..=2).map(move |z| chunk(x, z)))
+        .flat_map(|chunk| (-4..20).map(move |y| SectionPos { chunk, y }))
+        .collect();
+    let near = |at: &SectionPos| at.chunk.x().abs() + at.chunk.z().abs() + (at.y - 4).abs();
+    sections.sort_by_key(near);
+    if last {
+        sections.reverse();
+    }
+    let layer: Vec<_> = Cell::all().take(256).collect();
+
+    let mut told_late = 0;
+    for tick in 0..130_u16 {
+        for at in &sections {
+            for cell in &layer {
+                rig.encoder.mark_block(at.block(*cell));
+            }
+        }
+        // A flower in the room is another one every 2 seconds.
+        let flower = state(1 + tick / 40);
+        rig.change(here, flower);
+        rig.tell();
+        assert_ne!(rig.sees(here), HIDDEN, "after {tick} ticks");
+        told_late = if rig.sees(here) == flower {
+            0
+        } else {
+            told_late + 1
+        };
+        assert!(told_late < 40, "{told_late} ticks late after {tick}");
+        rig.pass(50);
+    }
 }
 
 /// Everything changes at once, into what takes a few bytes a section. No message looks at all of
