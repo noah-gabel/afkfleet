@@ -28,7 +28,7 @@ The way of working changed that day: no more coder sessions in panes with briefs
 They are in ADR-0067, in the section "The user's decisions of 2026-12-31" (on part A's branch until #215 is merged), and in the answers files here. In short:
 - The sign-in names the game's Android app; it never creates a Bedrock player; an account without one is told "Open Minecraft Bedrock once with this account, then try again."
 - A packet the translator can't read, of a closed list of kinds, is dropped and counted by kind, and the count shows in the agent's log.
-- Only a real transfer to another address counts as one: the bot stops like after a kick, and the admin alone sees that it was a transfer and which address it named. A move behind the same proxy must keep working, tested in the rig.
+- Only a real transfer to another address counts as one: the bot stops like after a kick, and the Owner and Admins see that it was a transfer and which address it named (the maintainer, 2026-12-31, in place of "the admin alone"); Members don't. A move behind the same proxy must keep working, tested in the rig.
 - A question the plugin holds back is asked as soon as the menu is closed; until then a script is told "not confirmed".
 - The translator's memory limit must hold (proven in part A). Before any friend gets Bedrock, in C2 and G2: the agent remembers which server a bot had just joined when the translator died, and stops that server's bots after the second time.
 - No friend gets Bedrock before C and F are done. No takeover and no live view for a Bedrock bot in the first version.

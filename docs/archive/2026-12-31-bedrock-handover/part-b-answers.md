@@ -16,10 +16,12 @@ The plan is [part-b-plan.md](part-b-plan.md); its section 8 has the questions. A
 | D8, a transfer ends the connection and is never followed | Yes, with the maintainer's addition below |
 | D9, `per_tick` counts clicks, two for each stack, at least one whole stack | Yes |
 | D10 names, D11 the files outside the Java folder, D12 two pull requests | Yes |
+| D15, at a move behind a proxy the agent throws away what a script asked for before it | Yes, in G1, as the plan's section 3a, G, point 4 |
+| D16, what the agent logs of the dropped packets | Yes, as the plan's section 3a, G, point 3; the 10,000 a minute is checked in the rig (B2) |
 
 ## The maintainer's additions (2026-12-31)
 - **Dropped packets (D7):** "count them by kind and show the count in the agent's log, so we notice if a server sends many of them." So the plugin tells the bot's agent (a message on its channel: a kind's fixed number and its count, bounded in size and in how often it comes), and part G1 logs it. A kind is a fixed name of ours, never a text of the server's.
-- **A server that sends the bot elsewhere (D8):** "this means only a real transfer to another address." A real transfer counts like a kick: the bot stops with that reason and doesn't join again by itself. The plugin tells the agent the address the server named, as a bounded value treated as a server's text; the app shows it to the admin alone. **A move behind the same proxy (quadrants, world borders, `/tpa`) must keep working:** three rig tests with the real plugin (a move while standing, by `/tpa`, with a menu open), in B2. Following a transfer later, to an address on the list with a new login, isn't built and mustn't be made impossible.
+- **A server that sends the bot elsewhere (D8):** "this means only a real transfer to another address." A real transfer counts like a kick: the bot stops with that reason and doesn't join again by itself. The plugin tells the agent the address the server named, as a bounded value treated as a server's text; the app shows it to the Owner and Admins (the maintainer, later that day, in place of "the admin alone"). **A move behind the same proxy (quadrants, world borders, `/tpa`) must keep working:** three rig tests with the real plugin (a move while standing, by `/tpa`, with a menu open), in B2. Following a transfer later, to an address on the list with a new login, isn't built and mustn't be made impossible.
 - **A held-back question (D6):** "ask it as soon as the menu is closed. Until then the script is told 'not confirmed', never 'ok'."
 
 ## Two more pieces for B1

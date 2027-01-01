@@ -5,33 +5,41 @@ One page: now, next, waiting for the maintainer, later. Only the first mate chan
 **A session that starts fresh reads:** `CLAUDE.md`, this page, `REVIEW.md`, then `gh pr list`. For Bedrock: [where each part stood](docs/archive/2026-12-31-bedrock-handover/README.md) and [ADR-0067](docs/adr/0067-bedrock-accounts-through-a-translator.md).
 
 ## Now
-The repository was made lighter on 2026-12-31 (#216 to #220: `CLAUDE.md`, `REVIEW.md`, this page, CI's Windows tests in three parts, `just quick`); nothing of it is open.
+**The Bedrock early version** (ADR-0067): one Bedrock bot of the maintainer's own, AFK and `/sell`, through the real product; off by default, for an admin only, and only for servers the host's owner entered. Merged so far: part 0, the wire, the gate (C1), the sign-in in fleet-server (part D, first half) and the translator's image (part A). **The live view runs beside it** wherever the two share no file.
 
-**The Bedrock early version** (ADR-0067): one Bedrock bot of the maintainer's own, AFK and `/sell`, through the real product; off by default, for an admin only, and only for servers the host's owner entered. Merged so far: part 0, the wire, the gate (C1, both halves), and **the sign-in in fleet-server** (part D, first half; ADR-0072; the maintainer's check with a real account passed on 2026-12-31). Open:
-- **#215, the translator's image** (part A; ADR-0070): reviewed. The maintainer merges it when every check is green, its stack and chaos jobs included; main is merged in, and it adds `translator/**` to the slow tests' paths. Its cage test ran on Linux for the first time in CI: read a red stack job's log before anything else.
+Side by side since 2026-12-31, each on a branch of its own from `main`:
+
+| What | Branch | ADR |
+|---|---|---|
+| **Part E1, first pull request:** the database, and the rule that a Bedrock bot goes only to an agent with a translator | `p18/p18.56-an-accounts-edition` | 0074 |
+| **Part B1:** the plugin's login; it holds the one container slot | `p18/p18.52-the-translators-plugin` | 0075 |
+| **Live view, the data form** in fleet-core, which its other parts build on | `p18/p18.9-live-view-form` | 0076 |
+| **Live view, the textures** from the PC's own Minecraft: a crate of its own | `p18/p18.9-textures` | 0077 |
+| **The gate's two fuzz targets** (ADR-0073) | `p18/p18.55-the-gates-fuzz-targets` | - |
+
+The plans for E1, B and D: [the Bedrock handover](docs/archive/2026-12-31-bedrock-handover/README.md).
 
 ## Next
-In this order:
-1. **Part E1's first pull request, alone, since it's a migration:** the database and the rule that a Bedrock bot goes only to an agent with a translator. Begun on `p18/p18.56-an-accounts-edition`; read [where it stopped](docs/archive/2026-12-31-bedrock-handover/part-e1-handover.md) first. Then its second (the configuration, the route, the flow) and third (the app).
-2. **Part B, the plugin,** from [its plan](docs/archive/2026-12-31-bedrock-handover/part-b-plan.md): B1 the login, then B2 the play. It needs #215 merged.
-3. **Part D's second half** (the vault's record, the token service, the grant): [what it inherits](docs/archive/2026-12-31-bedrock-handover/part-d-second-half.md).
-4. **The gate's two leftovers** (ADR-0073): its fuzz targets (the bodies are in `crates/fleet-agent/tests/gate/bodies.rs`), and the rig's gate cases as slow tests, once A and B1 are merged.
-5. **Part G1** (a Bedrock bot's session on the agent, with F's one rule: a kicked Bedrock bot stops), then **H1** (the runbook's section for turning the early version on). Then the maintainer's check with their own bot.
-6. **The live view, beside Bedrock** where it shares no files (archived plan, P18.9; plain boxes first; watching it needs Manage).
-7. **azalea's released 0.18.0 in place of our pinned commit:** a pull request of its own, not before 2027-01-07.
+**Bedrock,** in this order:
+1. **E1's second** (the configuration, the route, the flow) and **part D's second half** ([what it inherits](docs/archive/2026-12-31-bedrock-handover/part-d-second-half.md)), side by side once E1's first is merged. Then E1's third (the app; the edition stands on every account, "Java" too).
+2. **B2, the play,** after B1; then the rig's gate cases as slow tests.
+3. **Part G1** (a Bedrock bot's session on the agent, with F's one rule: a kicked Bedrock bot stops; a transfer's address for the Owner and Admins), then **H1** (the runbook's section for turning the early version on). Then the maintainer's check with their own bot.
+
+**The live view** (archived plan, P18.9; plain boxes first; watching it needs Manage):
+1. **The reader** in fleet-mc and fleet-runtime, and **the renderer** in `packages/ui` (three.js), side by side once the form is merged; the desktop's part of the textures (finding the jar, the download on a click) after the crate.
+2. **The way to the app** (fleet-proto, the agent's lane, the server's own socket, fleet-client, the Tauri channel): after the form and after E1's first, since both change fleet-server.
+3. **Its room on the bot's page:** after the design track's D7 is decided.
+
+**azalea's released 0.18.0 in place of our pinned commit:** a pull request of its own, not before 2027-01-07.
 
 ## Waiting for the maintainer
-- **Merge:** #215 once its checks are green.
+- **D7** (the design track): what the live view's room shows. Nothing else of the live view waits for it.
 - **Before the first release that carries the translator:** make its new package on GitHub's registry public; decide on the library inside ViaProxy's jar that states no licence (#215's description).
-- **Questions put to them, each with what was assumed meanwhile:**
-  - The edition's label: on Bedrock accounts only (assumed), or "Java" on every Java account too?
-  - Who sees that a bot was sent to another address, and which: the Owner alone (assumed), or Admins too?
-  - A translator that hangs at its memory limit: the keeper ends it itself in part G2 (assumed), or sooner?
-  - The runbook's uninstall leaves Caddy's network and volume behind on a host that changed its proxy path: a small task of its own after the early version (assumed)?
 - **After G1:** their one bot through the product onto a server that allows it: join, stand AFK, the sell menu; cross a quadrant once, and once by `/tpa`.
 
 ## Later
-- **Before any friend gets Bedrock** (ADR-0067): C2 (a bound over all of an agent's gates; a relay's replies checked with the passwords the gate holds), F (the kicks), E2, G2 (**a must:** the agent remembers which server a bot had just joined when the translator died, and stops that server's bots after the second time), H2. No takeover and no live view for a Bedrock bot in the first version.
+- **Before any friend gets Bedrock** (ADR-0067): C2 (a bound over all of an agent's gates; a relay's replies checked with the passwords the gate holds), F (the kicks), E2, G2 (**a must:** the agent remembers which server a bot had just joined when the translator died, and stops that server's bots after the second time; and the keeper ends a translator that hangs at its memory limit), H2. No takeover and no live view for a Bedrock bot in the first version.
+- **After the early version, a small task:** the runbook's uninstall leaves Caddy's network and volume behind on a host that changed its proxy path.
 - **P18.50,** a bot that hardly walks after some minecart rides: only after the early version, and first only the test that finds the cause.
 - **The takeover** (P18.8; playing as a bot needs Manage), the rest of a server's HUD values (P18.11), the launchers (P18.12), the live view's later steps (P18.15 to P18.19), the backends that wait for the design track (P18.13, P18.22 to P18.26).
 - **Phase 19, the new interface:** the design track's topics (P19.1 to P19.11) and their documents under `docs/design/`.
