@@ -2,7 +2,7 @@
 
 - **Status:** Accepted. Types and rules alone: no agent starts a Bedrock session yet. Two pull requests: B6 to B8 and what the translator itself refuses (`server_bans_translators`, `translator_unavailable`) come with the second
 - **Date:** 2027-01-01
-- **Related:** Plan.md P18.57; [ADR-0067](0067-bedrock-accounts-through-a-translator.md) (the plan: the one rule of its part F, and G1's shared types), [ADR-0071](0071-the-wire-for-bedrock-accounts.md) (the login for one connection), [ADR-0010](0010-fleet-core-conventions-and-phase-2-refinements.md) (the lifecycle), [ADR-0062](0062-a-packet-azalea-cant-read.md) (a newer reason beside what an older peer reads); [the translator's protocol](../../translator/protocol/README.md)
+- **Related:** P18.57; [ADR-0067](0067-bedrock-accounts-through-a-translator.md) (the plan: the one rule of its part F, and G1's shared types), [ADR-0071](0071-the-wire-for-bedrock-accounts.md) (the login for one connection), [ADR-0010](0010-fleet-core-conventions-and-phase-2-refinements.md) (the lifecycle), [ADR-0062](0062-a-packet-azalea-cant-read.md) (a newer reason beside what an older peer reads); [the translator's protocol](../../translator/protocol/README.md)
 
 ## Context
 A Java bot takes an unknown kick for a passing fault and comes back. The maintainer wants a Bedrock bot to stop instead: after a ban, or while they play with the same account, it would knock every few minutes. A Bedrock server can also send a player on to another address, and the translator itself can refuse a server or not be there. fleet-mc and fleet-agent build the session next, side by side, and both need these types.
