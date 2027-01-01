@@ -160,9 +160,10 @@ const fn fail_to_wire(reason: FailReason) -> wire::FailReason {
         // What an older peer reads the newer reasons as: a bot that stays
         // stopped until its Reset. The message's own field beside it says
         // which it is (ADR-0062).
-        FailReason::CrashLoop | FailReason::KickUnread | FailReason::ConnectionHung => {
-            wire::FailReason::CrashLoop
-        }
+        FailReason::CrashLoop
+        | FailReason::KickUnread
+        | FailReason::ConnectionHung
+        | FailReason::Kicked => wire::FailReason::CrashLoop,
     }
 }
 
@@ -171,7 +172,7 @@ const fn fail_to_wire(reason: FailReason) -> wire::FailReason {
 /// whether it's set and what it says. One is only ever set with the crash
 /// loop, and never two at once.
 fn newer_from_wire(
-    fields: [(&'static str, bool, FailReason); 2],
+    fields: [(&'static str, bool, FailReason); 3],
     mut reason: Option<&mut FailReason>,
 ) -> Result<(), ConvertError> {
     for (field, set, newer) in fields {
@@ -209,6 +210,7 @@ impl TryFrom<BotState> for wire::BotState {
         let failed = |reason| state == BotState::Failed { reason };
         let kick_unread = failed(FailReason::KickUnread);
         let connection_hung = failed(FailReason::ConnectionHung);
+        let kicked = failed(FailReason::Kicked);
         let state = match state {
             BotState::Stopped => State::Stopped(wire::Unit {}),
             BotState::AwaitingSession { attempt, fresh, .. } => {
@@ -241,6 +243,7 @@ impl TryFrom<BotState> for wire::BotState {
             state: Some(state),
             kick_unread,
             connection_hung,
+            kicked,
         })
     }
 }
@@ -263,6 +266,7 @@ impl TryFrom<wire::BotState> for BotState {
                 state.connection_hung,
                 FailReason::ConnectionHung,
             ),
+            ("BotState.kicked", state.kicked, FailReason::Kicked),
         ];
         let mut state = match required("BotState.state", state.state)? {
             State::Stopped(wire::Unit {}) => Self::Stopped,
@@ -315,6 +319,7 @@ impl From<StickyState> for wire::StickyState {
         Self {
             kick_unread: sticky == StickyState::Failed(FailReason::KickUnread),
             connection_hung: sticky == StickyState::Failed(FailReason::ConnectionHung),
+            kicked: sticky == StickyState::Failed(FailReason::Kicked),
             state: Some(match sticky {
                 StickyState::Paused(reason) => State::Paused(pause_to_wire(reason).into()),
                 StickyState::Failed(reason) => State::Failed(fail_to_wire(reason).into()),
@@ -339,6 +344,7 @@ impl TryFrom<wire::StickyState> for StickyState {
                 sticky.connection_hung,
                 FailReason::ConnectionHung,
             ),
+            ("StickyState.kicked", sticky.kicked, FailReason::Kicked),
         ];
         let mut sticky = match required("StickyState.state", sticky.state)? {
             State::Paused(reason) => Self::Paused(pause_from_wire("StickyState.paused", reason)?),
@@ -360,6 +366,7 @@ impl From<BotNotification> for wire::BotNotification {
         Self {
             kick_unread: failed(FailReason::KickUnread),
             connection_hung: failed(FailReason::ConnectionHung),
+            kicked: failed(FailReason::Kicked),
             notification: Some(match notification {
                 BotNotification::Paused { reason } => {
                     Notification::Paused(pause_to_wire(reason).into())
@@ -387,6 +394,11 @@ impl TryFrom<wire::BotNotification> for BotNotification {
                 "BotNotification.connection_hung",
                 notification.connection_hung,
                 FailReason::ConnectionHung,
+            ),
+            (
+                "BotNotification.kicked",
+                notification.kicked,
+                FailReason::Kicked,
             ),
         ];
         let mut notification =

@@ -106,6 +106,10 @@ pub enum FailReason {
     /// The bot's sessions kept hanging: [`Hangs::MOST`] of them within
     /// [`Hangs::WINDOW`], and the watchdog gave each of them up.
     ConnectionHung,
+    /// The server put a Bedrock bot off: kicked it, or sent it to another
+    /// address (ADR-0082). Only a person starts it again. A Java bot never
+    /// fails for this.
+    Kicked,
 }
 
 /// Why a bot is [`BotState::Paused`].

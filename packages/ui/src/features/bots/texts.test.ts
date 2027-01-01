@@ -79,6 +79,7 @@ describe("a bot's reason", () => {
     ["crash_loop", "Crash loop"],
     ["kick_unread", "Kicked, the reason couldn't be read"],
     ["connection_hung", "Stopped responding several times within an hour: Reset to try again"],
+    ["kicked", "Kicked by the server: Reset to try again"],
     ["a_newer_reason", "a_newer_reason"],
   ] as [BotStatus["reason"] & string, string][])(
     "paused or failed for %s reads %s",

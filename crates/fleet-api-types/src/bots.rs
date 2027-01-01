@@ -207,6 +207,9 @@ pub enum BotStateReason {
     KickUnread,
     /// Failed: its connection stopped answering several times within an hour.
     ConnectionHung,
+    /// Failed: the server put this Bedrock bot off, and it doesn't start again
+    /// by itself.
+    Kicked,
 }
 
 impl OpenEnum for BotStateReason {
@@ -222,6 +225,7 @@ impl OpenEnum for BotStateReason {
         Self::CrashLoop,
         Self::KickUnread,
         Self::ConnectionHung,
+        Self::Kicked,
     ];
 
     fn as_str(self) -> &'static str {
@@ -237,6 +241,7 @@ impl OpenEnum for BotStateReason {
             Self::CrashLoop => "crash_loop",
             Self::KickUnread => "kick_unread",
             Self::ConnectionHung => "connection_hung",
+            Self::Kicked => "kicked",
         }
     }
 }
@@ -261,6 +266,7 @@ impl BotStateReason {
             LastState::Failed(FailReason::CrashLoop) => Self::CrashLoop,
             LastState::Failed(FailReason::KickUnread) => Self::KickUnread,
             LastState::Failed(FailReason::ConnectionHung) => Self::ConnectionHung,
+            LastState::Failed(FailReason::Kicked) => Self::Kicked,
             LastState::Stopped
             | LastState::AwaitingSession
             | LastState::Connecting

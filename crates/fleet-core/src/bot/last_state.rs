@@ -56,7 +56,7 @@ pub enum LastState {
 
 impl LastState {
     /// Every value, for the tests that check them all.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Stopped,
         Self::AwaitingSession,
         Self::Connecting,
@@ -85,6 +85,7 @@ impl LastState {
         Self::Failed(FailReason::CrashLoop),
         Self::Failed(FailReason::KickUnread),
         Self::Failed(FailReason::ConnectionHung),
+        Self::Failed(FailReason::Kicked),
         Self::Stopping,
     ];
 
@@ -206,7 +207,7 @@ const PAUSE_REASONS: [PauseReason; 1] = [PauseReason::Conflict {
 }];
 
 /// Every fail reason, for reading one back by its name.
-const FAIL_REASONS: [FailReason; 10] = [
+const FAIL_REASONS: [FailReason; 11] = [
     FailReason::Permanent {
         kind: PermanentKind::Banned,
     },
@@ -227,6 +228,7 @@ const FAIL_REASONS: [FailReason; 10] = [
     FailReason::CrashLoop,
     FailReason::KickUnread,
     FailReason::ConnectionHung,
+    FailReason::Kicked,
 ];
 
 /// A pause reason's stored name.
@@ -254,6 +256,7 @@ const fn fail_name(reason: FailReason) -> &'static str {
         FailReason::CrashLoop => "crash_loop",
         FailReason::KickUnread => "kick_unread",
         FailReason::ConnectionHung => "connection_hung",
+        FailReason::Kicked => "kicked",
     }
 }
 
@@ -334,6 +337,7 @@ mod tests {
         "failed",
         Some("connection_hung")
     )]
+    #[case::kicked(LastState::Failed(FailReason::Kicked), "failed", Some("kicked"))]
     #[case::stopping(LastState::Stopping, "stopping", None)]
     fn every_state_has_its_stored_names(
         #[case] state: LastState,
@@ -458,6 +462,7 @@ mod tests {
             FailReason::CrashLoop,
             FailReason::KickUnread,
             FailReason::ConnectionHung,
+            FailReason::Kicked,
         ])
     }
 

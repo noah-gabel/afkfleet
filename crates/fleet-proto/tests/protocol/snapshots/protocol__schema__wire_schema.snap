@@ -82,6 +82,7 @@ message fleet.v1.BotNotification
   2 failed: fleet.v1.FailReason (oneof notification)
   3 kick_unread: bool
   4 connection_hung: bool
+  5 kicked: bool
 message fleet.v1.BotSnapshot
   1 bot_id: bytes
   2 state: fleet.v1.BotState
@@ -107,6 +108,7 @@ message fleet.v1.BotState
   8 stopping: fleet.v1.BotState.Stopping (oneof state)
   9 kick_unread: bool
   10 connection_hung: bool
+  11 kicked: bool
 message fleet.v1.BotState.AwaitingSession
   1 attempt: uint32
   2 fresh: bool
@@ -350,6 +352,7 @@ message fleet.v1.StickyState
   2 failed: fleet.v1.FailReason (oneof state)
   3 kick_unread: bool
   4 connection_hung: bool
+  5 kicked: bool
 message fleet.v1.UnassignBot
   1 bot_id: bytes
 message fleet.v1.Unit

@@ -164,6 +164,8 @@ export function stateReasonText(reason: BotStateReason): string {
       return KICK_UNREAD;
     case "connection_hung":
       return "Stopped responding several times within an hour: Reset to try again";
+    case "kicked":
+      return "Kicked by the server: Reset to try again";
     default:
       return String(reason);
   }

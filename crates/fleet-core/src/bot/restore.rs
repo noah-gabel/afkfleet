@@ -304,6 +304,7 @@ mod tests {
                 FailReason::CrashLoop,
                 FailReason::KickUnread,
                 FailReason::ConnectionHung,
+                FailReason::Kicked,
             ])
             .prop_map(|reason| BotState::Failed { reason }),
         ]

@@ -880,7 +880,8 @@ expression: document
           "session_denied",
           "crash_loop",
           "kick_unread",
-          "connection_hung"
+          "connection_hung",
+          "kicked"
         ],
         "type": "string"
       },

@@ -1862,6 +1862,7 @@ mod tests {
             Just(FailReason::CrashLoop),
             Just(FailReason::KickUnread),
             Just(FailReason::ConnectionHung),
+            Just(FailReason::Kicked),
         ]
     }
 

@@ -95,6 +95,10 @@ message BotState {
   // hanging. A peer from before this field reads the crash loop, and keeps the
   // bot stopped.
   bool connection_hung = 10;
+  // Only with FAIL_REASON_CRASH_LOOP: the bot failed because the server put it
+  // off, which only a Bedrock bot does. A peer from before this field reads
+  // the crash loop, and keeps the bot stopped (ADR-0082).
+  bool kicked = 11;
 
   // Waiting for session credentials.
   message AwaitingSession {
@@ -180,6 +184,8 @@ message StickyState {
   bool kick_unread = 3;
   // As BotState.connection_hung.
   bool connection_hung = 4;
+  // As BotState.kicked.
+  bool kicked = 5;
 }
 
 // An alert for a human: the bot paused or failed.
@@ -195,6 +201,8 @@ message BotNotification {
   bool kick_unread = 3;
   // As BotState.connection_hung.
   bool connection_hung = 4;
+  // As BotState.kicked.
+  bool kicked = 5;
 }
 
 // Why a Minecraft session ended.
