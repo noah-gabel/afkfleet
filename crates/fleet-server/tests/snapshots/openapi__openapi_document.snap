@@ -8133,6 +8133,257 @@ expression: document
         ]
       }
     },
+    "/api/v1/bots/{id}/view": {
+      "get": {
+        "operationId": "live_view",
+        "parameters": [
+          {
+            "description": "The bot's ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A ticket from `POST /api/v1/bots/{id}/view` for this bot, issued to the same session within 30 s, and never used before.",
+            "in": "query",
+            "name": "ticket",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "The socket (`fleet_api_types::live_view`): binary frames, each a message of the view, deflated, and JSON text frames, a `LiveViewStatus` each, one of them first. The client sends a `LiveViewAsk`, pongs and a close."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not a WebSocket upgrade, or (after the upgrade's checks) a query that isn't one `ticket`."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller may see the bot but doesn't manage it."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such bot, or one the caller may not see; and one answer for every ticket that opens nothing: malformed, unknown, used, expired, another session's or another bot's; and for a session that no longer counts. Ask for a new ticket, and back off before trying again."
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A method that isn't `GET` (a `HEAD`)."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`busy`: the server is shutting down, or the session couldn't be checked."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any other answer the server gives, in the error envelope."
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ],
+        "summary": "`GET /api/v1/bots/{id}/view?ticket=…`: the live view's socket, its checks in\nthe order this module's docs give.",
+        "tags": [
+          "bots"
+        ],
+        "x-websocket-client-message": {
+          "$ref": "#/components/schemas/LiveViewAsk"
+        },
+        "x-websocket-message": {
+          "$ref": "#/components/schemas/LiveViewStatus"
+        }
+      },
+      "post": {
+        "operationId": "live_view_ticket",
+        "parameters": [
+          {
+            "description": "The bot's ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveViewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveViewResponse"
+                }
+              }
+            },
+            "description": "A single-use ticket for `GET /api/v1/bots/{id}/view`, with this session's access token, within `expires_in` seconds: a secret, never log or show it. Or `refused`, and nothing changed: `agent_too_old` (the bot's agent can't send a view: it needs the next release), `machine_full` (as many views run as fit; it doesn't say where), `elsewhere` (this person has a view open in another session: ask again with `take_over` to end it), `bedrock` (a Bedrock bot has none in this version). A person has one view at a time; a new ticket takes the place of the one this session has, and ends its socket."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not JSON, or not this shape."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller may see the bot but doesn't manage it: a picture tells where it stands."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such bot, or one the caller may not see."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests: this spends the caller's `per_user_per_sec`, as every request does, and then their `live_views_per_user_per_min`.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any other answer the server gives, in the error envelope."
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ],
+        "summary": "`POST /api/v1/bots/{id}/view`: a ticket for one socket of the bot's live\nview, or why there's none.",
+        "tags": [
+          "bots"
+        ]
+      }
+    },
     "/api/v1/events": {
       "get": {
         "operationId": "events",

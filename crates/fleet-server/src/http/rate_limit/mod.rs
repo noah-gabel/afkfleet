@@ -8,7 +8,7 @@
 //!   [`ClientIp`] ([`RateLimits::check_ip`]).
 //! - **A route spends its class's limit** ([`RateClass`]): the login routes
 //!   share one per-IP bucket, refresh and register have their own, and
-//!   `Standard` and `Watch` spend nothing more per IP. It's a route layer, so a
+//!   `Standard`, `Watch` and `LiveView` spend nothing more per IP. It's a route layer, so a
 //!   404 or 405 spends no class token ([`RateLimits::check_class`]).
 //! - **Every authed request spends its user's limit,** in `AuthUser`, right
 //!   after authentication ([`RateLimits::check_user`]). On a route of the
@@ -16,7 +16,9 @@
 //!   bots' live facts too ([`RateLimits::check_facts_watch`],
 //!   [`RateLimits::check_authed`]; Plan.md P18.7; ADR-0063, F6). How many of
 //!   a user's sessions watch at once is `app::live_facts`'s to bound; what it
-//!   refuses counts here ([`RateLimits::facts_session_refused`]).
+//!   refuses counts here ([`RateLimits::facts_session_refused`]). On one of the
+//!   class `LiveView` it spends the user's own limit of tickets for a live view
+//!   ([`RateLimits::check_live_view`]; P18.9; ADR-0081, W4).
 //! - **Creating a grant by a username spends its own per-user limit** too,
 //!   in its handler, since each one tries a name
 //!   ([`RateLimits::check_grant_by_name`]; ADR-0018, group E).
@@ -198,6 +200,8 @@ pub struct Refusals {
     pub facts_watches: u64,
     /// The most sessions of one user that watch live facts at once.
     pub facts_sessions: u64,
+    /// The per-user limit of tickets for a bot's live view.
+    pub live_views: u64,
     /// The per-IP limit of `Enroll` calls on the gRPC port.
     pub enroll: u64,
     /// The per-certificate limit of `Connect` calls on the gRPC port.
@@ -228,6 +232,7 @@ impl Refusals {
             && self.screen_reads == 0
             && self.facts_watches == 0
             && self.facts_sessions == 0
+            && self.live_views == 0
             && self.enroll == 0
             && self.connect == 0
             && self.bot_actions == 0
@@ -251,6 +256,7 @@ struct Counters {
     screen_reads: AtomicU64,
     facts_watches: AtomicU64,
     facts_sessions: AtomicU64,
+    live_views: AtomicU64,
     enroll: AtomicU64,
     connect: AtomicU64,
     bot_actions: AtomicU64,
@@ -272,6 +278,7 @@ struct Limiters {
     grant_candidates: Limiter<UserId>,
     screen_reads: Limiter<UserId>,
     facts_watches: Limiter<UserId>,
+    live_views: Limiter<UserId>,
     enroll: Limiter<IpAddr>,
     connect: Limiter<CertFingerprint>,
     bot_actions: Limiter<BotId>,
@@ -324,6 +331,7 @@ impl RateLimits {
                 grant_candidates: limiter(config.grant_candidates, &clock),
                 screen_reads: limiter(config.screen_reads, &clock),
                 facts_watches: limiter(config.facts_watches, &clock),
+                live_views: limiter(config.live_views, &clock),
                 enroll: limiter(config.enroll, &clock),
                 connect: limiter(config.connect, &clock),
                 bot_actions: limiter(config.bot_actions, &clock),
@@ -372,14 +380,15 @@ impl RateLimits {
     }
 
     /// Spends one of `ip`'s requests of `class`; `Standard` spends nothing,
-    /// and `Watch` spends its user's ([`check_authed`](Self::check_authed)).
+    /// and `Watch` and `LiveView` spend their user's
+    /// ([`check_authed`](Self::check_authed)).
     ///
     /// # Errors
     /// [`Refused`] when its bucket is empty.
     pub fn check_class(&self, class: RateClass, ip: IpAddr) -> Result<(), Refused> {
         let limits = &self.0;
         let (limiter, refused, limit) = match class {
-            RateClass::Standard | RateClass::Watch => return Ok(()),
+            RateClass::Standard | RateClass::Watch | RateClass::LiveView => return Ok(()),
             RateClass::Login => (&limits.login, &limits.refused.login, Limit::Login),
             RateClass::Refresh => (&limits.refresh, &limits.refused.refresh, Limit::Refresh),
             RateClass::Register => (&limits.register, &limits.refused.register, Limit::Register),
@@ -450,8 +459,9 @@ impl RateLimits {
     /// Spends one of `user`'s requests to a route of `class`, which
     /// `AuthUser` does once it knows them: one of all their requests, and on a
     /// [`RateClass::Watch`] route then one of their watches too (Plan.md
-    /// P18.7; ADR-0063, F6). A request the first limit refuses spends nothing
-    /// of the second.
+    /// P18.7; ADR-0063, F6), on a [`RateClass::LiveView`] one a ticket for a
+    /// live view. A request the first limit refuses spends nothing of the
+    /// second.
     ///
     /// # Errors
     /// [`Refused`] when one of the buckets is empty.
@@ -459,6 +469,7 @@ impl RateLimits {
         self.check_user(user)?;
         match class {
             RateClass::Watch => self.check_facts_watch(user),
+            RateClass::LiveView => self.check_live_view(user),
             RateClass::Standard | RateClass::Login | RateClass::Refresh | RateClass::Register => {
                 Ok(())
             }
@@ -479,6 +490,23 @@ impl RateLimits {
                 &limits.clock,
                 &user,
                 &limits.refused.facts_watches,
+            ),
+        )
+    }
+
+    /// Spends one of `user`'s tickets for a bot's live view (Plan.md P18.9).
+    ///
+    /// # Errors
+    /// [`Refused`] when their bucket is empty.
+    pub fn check_live_view(&self, user: UserId) -> Result<(), Refused> {
+        let limits = &self.0;
+        self.counted(
+            Limit::LiveViews,
+            spend(
+                &limits.live_views,
+                &limits.clock,
+                &user,
+                &limits.refused.live_views,
             ),
         )
     }
@@ -643,6 +671,7 @@ impl RateLimits {
         limits.grant_candidates.retain_recent();
         limits.screen_reads.retain_recent();
         limits.facts_watches.retain_recent();
+        limits.live_views.retain_recent();
         limits.enroll.retain_recent();
         limits.connect.retain_recent();
         limits.bot_actions.retain_recent();
@@ -689,6 +718,7 @@ impl RateLimits {
             + limits.grant_candidates.len()
             + limits.screen_reads.len()
             + limits.facts_watches.len()
+            + limits.live_views.len()
             + limits.enroll.len()
             + limits.connect.len()
             + limits.bot_actions.len()
@@ -712,6 +742,7 @@ impl RateLimits {
             grant_candidates: take(&refused.grant_candidates),
             screen_reads: take(&refused.screen_reads),
             facts_watches: take(&refused.facts_watches),
+            live_views: take(&refused.live_views),
             facts_sessions: take(&refused.facts_sessions),
             enroll: take(&refused.enroll),
             connect: take(&refused.connect),
@@ -847,6 +878,7 @@ mod tests {
             grant_candidates: rate,
             screen_reads: rate,
             facts_watches: rate,
+            live_views: rate,
             enroll: rate,
             connect: rate,
             bot_actions: rate,
@@ -1269,6 +1301,9 @@ mod tests {
         for _ in 0..11 {
             let _ = limits.check_facts_watch(user(1));
         }
+        for _ in 0..20 {
+            let _ = limits.check_live_view(user(1));
+        }
         for _ in 0..2 {
             limits.facts_session_refused();
         }
@@ -1290,6 +1325,7 @@ mod tests {
                 grant_candidates: 0,
                 screen_reads: 0,
                 facts_watches: 9,
+                live_views: 18,
                 facts_sessions: 2,
                 enroll: 1,
                 connect: 4,

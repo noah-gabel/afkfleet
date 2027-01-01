@@ -65,6 +65,7 @@ use crate::app::auth::{SocketCheckError, SocketSession, TokenService};
 use crate::app::event_tickets::EventTickets;
 use crate::app::events::{BusEvent, EVENT_BUS_CAPACITY, EventBus, LiveRights};
 use crate::app::live_facts::LiveFactsService;
+use crate::app::live_view::LiveViewService;
 use crate::http::error::ApiError;
 use crate::http::rate_limit::SocketSlot;
 
@@ -188,7 +189,8 @@ impl LiveSockets {
 
 /// What the live events routes share: the tickets, the bus, the sockets'
 /// owner, the rights every socket judges its events on, the watches of the
-/// bots' live facts, and the sockets' timings. Clones share them.
+/// bots' live facts, the bots' live views, and the sockets' timings. Clones
+/// share them.
 #[derive(Debug, Clone)]
 pub struct LiveEvents {
     pub(crate) tickets: EventTickets,
@@ -196,13 +198,14 @@ pub struct LiveEvents {
     pub(crate) sockets: LiveSockets,
     pub(crate) rights: LiveRights,
     pub(crate) facts: LiveFactsService,
+    pub(crate) views: LiveViewService,
     pub(crate) timings: SocketTimings,
 }
 
 impl LiveEvents {
     /// The live events over `tickets` and `bus`, their sockets owned by
     /// `sockets` and judging what they send on `rights`, with the bots' live
-    /// facts of `facts` and the default timings.
+    /// facts of `facts`, their live views of `views` and the default timings.
     #[must_use]
     pub fn new(
         tickets: EventTickets,
@@ -210,6 +213,7 @@ impl LiveEvents {
         sockets: LiveSockets,
         rights: LiveRights,
         facts: LiveFactsService,
+        views: LiveViewService,
     ) -> Self {
         Self {
             tickets,
@@ -217,6 +221,7 @@ impl LiveEvents {
             sockets,
             rights,
             facts,
+            views,
             timings: SocketTimings::default(),
         }
     }
@@ -237,6 +242,24 @@ impl LiveEvents {
     #[must_use]
     pub const fn facts(&self) -> &LiveFactsService {
         &self.facts
+    }
+
+    /// The bots' live views (P18.9).
+    #[must_use]
+    pub const fn views(&self) -> &LiveViewService {
+        &self.views
+    }
+
+    /// The bus every socket takes its events from.
+    #[must_use]
+    pub const fn bus(&self) -> &EventBus {
+        &self.bus
+    }
+
+    /// The sockets' timings.
+    #[must_use]
+    pub const fn timings(&self) -> SocketTimings {
+        self.timings
     }
 
     /// The rights every socket judges what it sends on (S30).

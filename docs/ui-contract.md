@@ -139,7 +139,7 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 - **No agent can run such a bot yet** ([ADR-0067](adr/0067-bedrock-accounts-through-a-translator.md), part G1), so none of these can be helped. Beside them the app says that no bot can play on a Bedrock account yet and that there's nothing to do; at linking and at approving one, too.
 
 ## A bot's live view
-*Built: contract, app (P18.9, [ADR-0081](adr/0081-the-live-views-way-to-the-app.md)). The types and the app's command are there and tested; no server answers, no agent sends and no screen asks yet: the new interface's Live view room will.*
+*Built: contract, app, server (P18.9, [ADR-0081](adr/0081-the-live-views-way-to-the-app.md)). No agent sends a picture yet, so the server answers every request with `agent_too_old`, and no screen asks yet: the new interface's Live view room will.*
 
 What a bot sees, and the map around it, as moving pictures. Watching needs Manage on the bot, as its coordinates do. The app holds one view at a time.
 
@@ -193,7 +193,7 @@ Each area's routes, answers, rights and limits are described in [the developers'
 | Chat | Read a bot's chat (View); send a line or a command (Control; Manage for a command off the allowlist) | `ChatPage`, `ChatLine`, `ChatSendRequest`, `ChatCommandRequest`, `ChatSendResponse` | "Chat" |
 | What a bot sees | Read the open screen or the inventory once, on demand (View) | `BotScreenResponse` | "What a bot sees" |
 | Modes | List, create, edit, copy and delete modes, step modes and scripted ones | `ModePage`, `ModeResponse`, `CreateModeRequest`, `UpdateModeRequest` | "Modes" |
-| Live events | One socket per app with `bot`, `bot_removed`, `bot_died`, `bot_alert`, `chat`, `chat_sent`, `chat_failed`, `mode`, `mode_removed`, `bot_script`, `bot_script_log`, `bot_facts`, and in the contract `bot_watchers` ("A bot's live view") | `EventMessage` | "Live events" |
+| Live events | One socket per app with `bot`, `bot_removed`, `bot_died`, `bot_alert`, `chat`, `chat_sent`, `chat_failed`, `mode`, `mode_removed`, `bot_script`, `bot_script_log`, `bot_facts`, `bot_watchers` ("A bot's live view") | `EventMessage` | "Live events" |
 | Accounts and sharing | Link a Microsoft account, create an offline one, list, approve, refuse, delete, link again; share with a person at a level, change, revoke, leave | `AccountResponse`, `GrantResponse`, `GrantPage`, `ChangeGrantRequest`, `GrantCandidates` | "Linking a Microsoft account" to "Sharing" |
 | The person | Profile, password, sessions, 2FA | the types of `me`, `sessions` and `mfa` | "The user's own routes", "2FA" |
 | Admin | Users and roles, invites, the audit log, agents, Minecraft servers' settings | `AuditPage`, `AgentPage`, `ServerSettingsPage`, `HeldGrantPage` and the users' and invites' types | "The admins' routes", "Managing agents", "Servers' settings" |

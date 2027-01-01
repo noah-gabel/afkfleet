@@ -721,6 +721,19 @@ impl LiveFactsService {
             .collect())
     }
 
+    /// The bot whose page `session` has open: the one it watches with its
+    /// place or its inventory, of which a watch names one at most.
+    #[must_use]
+    pub fn page_of(&self, session: SessionId) -> Option<BotId> {
+        let state = self.inner.state();
+        let lease = state.leases.get(&session)?;
+        lease
+            .bots
+            .iter()
+            .find(|(_, parts)| is_a_page(**parts))
+            .map(|(bot, _)| *bot)
+    }
+
     /// Ends `session`'s watch, if it's still the one that `session`'s own
     /// request made.
     fn end(&self, session: &SocketSession) {
@@ -1071,6 +1084,11 @@ fn first_end(state: &State, user: UserId) -> Option<DateTime<Utc>> {
     (theirs.clone().count() >= LEASES_PER_USER)
         .then(|| theirs.min())
         .flatten()
+}
+
+/// Whether a watch of `parts` of a bot is its page's.
+pub(crate) fn is_a_page(parts: LiveParts) -> bool {
+    parts.contains(LivePart::Place) || parts.contains(LivePart::Inventory)
 }
 
 /// Every part but `parts`.

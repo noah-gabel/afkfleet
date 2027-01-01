@@ -6,10 +6,10 @@
 //! base64url without padding, behind its kind's prefix ([`TokenKind`]): a
 //! session's `afk_at_` and `afk_rt_`, the login's challenges `afk_mt_` and
 //! `afk_st_`, the invites' `afk_iv_`, the agents' enrollment tokens'
-//! `afk_et_` and the live events' tickets' `afk_wt_`, so secret scanners spot
-//! them. Only their SHA-256 hash is stored, and a presented token is
-//! compared with a stored hash in constant time ([`TokenHash::ct_eq`]), or
-//! looked up by it first. The hash isn't a secret a client could use,
+//! `afk_et_`, the live events' tickets' `afk_wt_` and the live views'
+//! `afk_vt_`, so secret scanners spot them. Only their SHA-256 hash is stored,
+//! and a presented token is compared with a stored hash in constant time
+//! ([`TokenHash::ct_eq`]), or looked up by it first. The hash isn't a secret a client could use,
 //! but its `Debug` shows none of its bytes all the same, and no type here
 //! shows a token.
 
@@ -21,7 +21,7 @@ use subtle::ConstantTimeEq as _;
 
 /// Which kind of token: a session's two, one of the login's challenges
 /// (group D), an invite's code (group E), an agent's enrollment token
-/// (P10.3), or a live events ticket (P11.5).
+/// (P10.3), a live events ticket (P11.5), or a live view's (P18.9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenKind {
     /// The access token, sent with every request: `afk_at_…`.
@@ -41,6 +41,9 @@ pub enum TokenKind {
     /// A live events ticket, for opening one socket: `afk_wt_…` (P11.5;
     /// ADR-0020, S29).
     EventTicket,
+    /// A live view's ticket, for opening one socket of one bot's view:
+    /// `afk_vt_…` (P18.9; ADR-0081).
+    LiveViewTicket,
 }
 
 impl TokenKind {
@@ -55,6 +58,7 @@ impl TokenKind {
             Self::Invite => "afk_iv_",
             Self::Enrollment => "afk_et_",
             Self::EventTicket => "afk_wt_",
+            Self::LiveViewTicket => "afk_vt_",
         }
     }
 }
@@ -214,6 +218,7 @@ mod tests {
         assert_eq!(TokenKind::Invite.prefix(), "afk_iv_");
         assert_eq!(TokenKind::Enrollment.prefix(), "afk_et_");
         assert_eq!(TokenKind::EventTicket.prefix(), "afk_wt_");
+        assert_eq!(TokenKind::LiveViewTicket.prefix(), "afk_vt_");
         assert_eq!(
             TokenKind::Enrollment.prefix(),
             fleet_core::enrollment::TOKEN_PREFIX

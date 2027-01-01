@@ -154,6 +154,10 @@ pub(crate) enum Fleet {
     WatchPlace,
     /// A watch that names no bot.
     EndWatch,
+    /// The holder's bot's live view, asked for (ADR-0081).
+    View,
+    /// Its socket, with a ticket of the cast's for it, if they get one.
+    ViewSocket,
 }
 
 /// The rows of modes and the servers' settings.
@@ -204,6 +208,14 @@ impl Row {
                     | Account::RelinkMyBedrock { on: true }
                     | Account::ShareBedrockWithFriend
             )
+        )
+    }
+
+    /// Whether the row opens a socket, whose answer is 101.
+    pub(crate) const fn opens_a_socket(&self) -> bool {
+        matches!(
+            self.scenario,
+            Scenario::Socket | Scenario::Fleet(Fleet::ViewSocket)
         )
     }
 
@@ -510,6 +522,12 @@ async fn fleet(case: Fleet, path: &str, world: &World) -> Call {
             "bots": [{ "bot_id": world.bot.to_string(), "parts": ["vitals", "place"] }],
         })),
         Fleet::EndWatch => Call::to(path).with(json!({ "bots": [] })),
+        Fleet::View => Call::to(bot).with(json!({ "take_over": false })),
+        Fleet::ViewSocket => {
+            let ticket = world.my_view_ticket(&bot).await;
+            let ticket = ticket.as_deref().unwrap_or("no-ticket");
+            Call::to(format!("{bot}?ticket={ticket}")).over(Over::Socket)
+        }
     }
 }
 
@@ -700,6 +718,8 @@ fn fleet_rows() -> Vec<Row> {
         POST "/api/v1/bots/{id}/chat" "an allowlisted command, a bot that isn't online" => F::BotWith(r#"{ "message": "/spawn" }"#);
         POST "/api/v1/bots/{id}/command" "a command off the allowlist, a bot that isn't online" => F::BotWith(r#"{ "message": "/home base" }"#);
         GET "/api/v1/bots/{id}/screen" "a bot that isn't online" => F::Bot;
+        POST "/api/v1/bots/{id}/view" "a bot that runs nowhere, whose view waits" => F::View;
+        GET "/api/v1/bots/{id}/view" "an upgrade with a ticket of the caller's, if they get one" => F::ViewSocket;
         POST "/api/v1/events/ticket" "" => Plain;
         GET "/api/v1/events" "an upgrade with the session's ticket" => Socket;
         PUT "/api/v1/events/watch" "a bot's vitals and inventory" => F::WatchBot;

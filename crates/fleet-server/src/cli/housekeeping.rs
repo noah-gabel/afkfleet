@@ -149,6 +149,7 @@ impl Housekeeping {
                 screen_reads = limits.screen_reads,
                 facts_watches = limits.facts_watches,
                 facts_sessions = limits.facts_sessions,
+                live_views = limits.live_views,
                 enroll = limits.enroll,
                 connect = limits.connect,
                 bot_actions = limits.bot_actions,

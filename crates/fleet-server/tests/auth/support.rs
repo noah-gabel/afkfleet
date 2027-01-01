@@ -36,12 +36,13 @@ use fleet_server::app::events::{EventBus, LiveRights};
 use fleet_server::app::health::HealthService;
 use fleet_server::app::invites::InviteService;
 use fleet_server::app::live_facts::LiveFactsService;
+use fleet_server::app::live_view::LiveViewService;
 use fleet_server::app::lockout::LockoutService;
 use fleet_server::app::login::LoginService;
 use fleet_server::app::mfa::{MfaPorts, MfaService};
 use fleet_server::app::modes::{Compiler, ModeService};
 use fleet_server::app::users::UserService;
-use fleet_server::config::{Argon2Params, HttpConfig, RateLimitConfig};
+use fleet_server::config::{Argon2Params, HttpConfig, LiveViewConfig, RateLimitConfig};
 use fleet_server::grpc::registry::AgentRegistry;
 use fleet_server::http::middleware::RequestIds;
 use fleet_server::http::openapi::ApiDocs;
@@ -198,6 +199,8 @@ pub(crate) struct Options {
     /// What checks a scripted mode's text at save: fleet-script's, unless a
     /// test watches it or makes it fail (ADR-0036, D14).
     pub(crate) compiler: Compiler,
+    /// `[live_view]`: how many bots and viewers at once (ADR-0081, W4).
+    pub(crate) views: LiveViewConfig,
 }
 
 impl Default for Options {
@@ -211,6 +214,7 @@ impl Default for Options {
             chat_wait: ChatWait::default(),
             sockets: SocketTimings::default(),
             compiler: Compiler::fleet_script(),
+            views: LiveViewConfig::default(),
         }
     }
 }
@@ -1429,6 +1433,7 @@ pub(crate) async fn setup_with(options: SqliteConnectOptions, settings: Options)
         (token_port, &hooked),
         (&events, &registry),
         (settings.sockets, settings.limits.ws_connections_per_user),
+        settings.views,
     );
     let state = AppState::new(Services {
         health: HealthService::new(Arc::new(db.clone())),
@@ -1521,22 +1526,33 @@ fn token_service(
 
 /// The live events as serve builds them: tickets on `clock`, as many a user
 /// as their sockets, the bus chat waits on, an owner of their own, the
-/// rights read through `hooked`, and the live facts `registry`'s streams
-/// tell (P18.7), with `timings`.
+/// rights read through `hooked`, and the live facts and live views
+/// `registry`'s streams tell (P18.7, P18.9), with `timings` and the views'
+/// `bounds`.
 fn build_live_events(
     clock: &ManualClock,
     (tokens, hooked): (Arc<Sha256Tokens>, &HookedStore),
     (bus, registry): (&EventBus, &AgentRegistry),
     (timings, per_user): (SocketTimings, core::num::NonZeroU32),
+    bounds: LiveViewConfig,
 ) -> LiveEvents {
     let facts = LiveFactsService::new(Arc::new(clock.clone()), Arc::new(registry.clone()));
     registry.keep_facts_in(&facts.keeper());
+    let views = LiveViewService::new(
+        Arc::new(clock.clone()),
+        tokens.clone(),
+        Arc::new(registry.clone()),
+        bus.clone(),
+        bounds,
+    );
+    registry.keep_views_in(&views.keeper());
     LiveEvents::new(
         EventTickets::new(Arc::new(clock.clone()), tokens).with_per_user(per_user),
         bus.clone(),
         LiveSockets::new(tokio_util::sync::CancellationToken::new()),
         LiveRights::new(Arc::new(hooked.clone())),
         facts,
+        views,
     )
     .with_timings(timings)
 }

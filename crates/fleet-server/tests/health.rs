@@ -605,14 +605,23 @@ fn idle_events(db: &fleet_server::infra::sqlite::Database) -> fleet_server::http
     let tokens = fleet_server::infra::crypto::tokens::Sha256Tokens::new(Arc::new(
         fleet_testkit::system::SeededRandom::new(77),
     ));
+    let tokens = Arc::new(tokens);
+    let registry = Arc::new(fleet_server::grpc::registry::AgentRegistry::new(
+        clock.clone(),
+    ));
+    let bus = fleet_server::app::events::EventBus::new();
     fleet_server::http::ws::LiveEvents::new(
-        fleet_server::app::event_tickets::EventTickets::new(clock.clone(), Arc::new(tokens)),
-        fleet_server::app::events::EventBus::new(),
+        fleet_server::app::event_tickets::EventTickets::new(clock.clone(), tokens.clone()),
+        bus.clone(),
         fleet_server::http::ws::LiveSockets::new(tokio_util::sync::CancellationToken::new()),
         fleet_server::app::events::LiveRights::new(Arc::new(db.clone())),
-        fleet_server::app::live_facts::LiveFactsService::new(
-            clock.clone(),
-            Arc::new(fleet_server::grpc::registry::AgentRegistry::new(clock)),
+        fleet_server::app::live_facts::LiveFactsService::new(clock.clone(), registry.clone()),
+        fleet_server::app::live_view::LiveViewService::new(
+            clock,
+            tokens,
+            registry,
+            bus,
+            fleet_server::config::LiveViewConfig::default(),
         ),
     )
 }

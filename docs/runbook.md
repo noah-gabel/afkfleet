@@ -200,10 +200,10 @@ The server believes `X-Forwarded-For` from that path's proxy alone. Success: [In
 With your own proxy, it does what afkfleet's Caddy would:
 
 - **TLS** for your domain, with a certificate the friends' Windows trusts (or a CA you hand them: [First login and inviting friends](#first-login-and-inviting-friends)).
-- **Only these routes** to the server's port 8080: `/api/v1/*` (WebSocket upgrades included: `/api/v1/events`), `/health/live` and `/health/ready`. Everything else 404. Never route a metrics port (9480, 9481).
+- **Only these routes** to the server's port 8080: `/api/v1/*` (WebSocket upgrades included: `/api/v1/events`, and `/api/v1/bots/<id>/view` for the live views), `/health/live` and `/health/ready`. Everything else 404. Never route a metrics port (9480, 9481).
 - **`X-Forwarded-For`** set to the client's address, never passed on from the client.
 - **HSTS** (`Strict-Transport-Security: max-age=31536000`).
-- **No `ticket` and no `q` in its logs:** `/api/v1/events?ticket=…` carries a single-use secret, and `q` on `…/grant-candidates` is what a user typed. Drop both from logged URIs, or log no query strings at all.
+- **No `ticket` and no `q` in its logs:** `/api/v1/events?ticket=…` and `/api/v1/bots/<id>/view?ticket=…` carry a single-use secret, and `q` on `…/grant-candidates` is what a user typed. Drop both from logged URIs, or log no query strings at all.
 - **From a container:** it joins the network `afkfleet_edge` at `AFKFLEET_PROXY_ADDRESS` (`172.30.1.2` by default), the one address the server trusts. **On the host:** it connects to `127.0.0.1:8080` (`AFKFLEET_HTTP_PORT`), and the server trusts the fleet network's gateway.
 
 ## Installing
@@ -735,7 +735,7 @@ The key metrics (all counters end in `_total`; times are Unix seconds, 0 until t
 |---|---|---|
 | **Server** | | |
 | `afkfleet_refresh_token_reuses_total` | | Refresh tokens presented again after their rotation, each revoking its session: any is a possible token theft |
-| `afkfleet_rate_limit_refusals_total` | `limit`: `per_ip`, `per_user`, `login`, `refresh`, `register`, `enroll`, `connect`, `bot_actions`, `chat_per_bot`, `chat_per_user`, `grants_by_name`, `grant_candidates`, `screen_reads`, `facts_watches`, `facts_sessions`, `ws_connections`, `fresh_sessions` | Requests a rate limit refused |
+| `afkfleet_rate_limit_refusals_total` | `limit`: `per_ip`, `per_user`, `login`, `refresh`, `register`, `enroll`, `connect`, `bot_actions`, `chat_per_bot`, `chat_per_user`, `grants_by_name`, `grant_candidates`, `screen_reads`, `facts_watches`, `facts_sessions`, `ws_connections`, `live_views`, `fresh_sessions` | Requests a rate limit refused |
 | `afkfleet_login_lockout_refusals_total` | `reason`: `locked`, `in_flight` | Logins the per-username lockout refused |
 | `afkfleet_agent_connects_refused_total` | `reason`: `revoked`, `expired`, `disabled`, `san_mismatch`, `name_mismatch`, `unknown_certificate`, `no_certificate`, `already_connected` | Agent connections refused, past the audit log's daily cap too |
 | `afkfleet_agent_identity_conflicts_total` | | Two processes found holding one agent's identity, every time |

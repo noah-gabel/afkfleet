@@ -79,6 +79,7 @@ afkfleet_rate_limit_refusals_total{limit="facts_watches"} 0
 afkfleet_rate_limit_refusals_total{limit="fresh_sessions"} 0
 afkfleet_rate_limit_refusals_total{limit="grant_candidates"} 0
 afkfleet_rate_limit_refusals_total{limit="grants_by_name"} 0
+afkfleet_rate_limit_refusals_total{limit="live_views"} 0
 afkfleet_rate_limit_refusals_total{limit="login"} 0
 afkfleet_rate_limit_refusals_total{limit="per_ip"} 0
 afkfleet_rate_limit_refusals_total{limit="per_user"} 0

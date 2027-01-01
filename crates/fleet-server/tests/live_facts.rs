@@ -238,6 +238,8 @@ impl Rig {
                         translator: false,
                     },
                     facts: level,
+                    views: fleet_proto::control::ViewSupport::NONE,
+                    taken: fleet_server::grpc::registry::TakenBytes::default(),
                     running: Vec::new(),
                     welcome: fleet_proto::generated::ServerMessage::default(),
                 },

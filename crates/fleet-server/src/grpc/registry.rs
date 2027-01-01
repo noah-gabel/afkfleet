@@ -59,6 +59,8 @@
 //!   it. Whoever keeps the facts ([`AgentRegistry::keep_facts_in`]) is told
 //!   of every bot placed, let go or lost with its stream, once the lock is
 //!   released.
+//! - **The live view** (P18.9; ADR-0081) follows the same rules with a level
+//!   of its own, in [`views`].
 //! - **Hints** (S37): a welcome, a `Settled` verdict and a live stream's end
 //!   tell the reconciler to look again, once the lock is released.
 //! - **Conflicts** (S26): a message on the live stream after a refused claim
@@ -96,7 +98,7 @@ use fleet_core::value::{AgentCapacity, AgentName};
 use fleet_proto::control::{
     AgentMessage, BotEventKind, BotFacts, FACTS_LEVEL, LifecycleCommand, MAX_SERVER_MESSAGE_BYTES,
     ScreenOutcome, ScreenRequest, ScreenRequestId, SendChat, ServerMessage, SessionDenied,
-    SessionGrant, SessionRequest, SessionRequestId, WatchFacts, server_message_len,
+    SessionGrant, SessionRequest, SessionRequestId, ViewSupport, WatchFacts, server_message_len,
 };
 use fleet_proto::generated as wire;
 use tokio::sync::{mpsc, oneshot};
@@ -116,7 +118,12 @@ use crate::ports::live_agents::{
     ScreenRefused, ScreenWait, SessionAnswer, SessionOutcome, WatchRefused,
 };
 use crate::ports::live_facts::FactsKeeper;
+use crate::ports::live_view::{ViewKeeper, ViewSource};
 use crate::ports::reconcile::{Change, NoReconcile, Reconcile};
+
+mod views;
+
+pub use self::views::TakenBytes;
 
 /// How often the sweep checks the live streams' certificates (S27).
 pub const SWEEP_INTERVAL: Duration = Duration::from_secs(5);
@@ -151,16 +158,22 @@ struct Shared {
     /// Whoever keeps the bots' live facts, told after the lock is released
     /// (Plan.md P18.7). Weak: the keeper holds this registry.
     facts: OnceLock<Weak<dyn FactsKeeper>>,
+    /// The same for whoever keeps the bots' live views (Plan.md P18.9).
+    views: OnceLock<Weak<dyn ViewKeeper>>,
     state: Mutex<State>,
 }
 
 impl Shared {
-    /// Tells whoever keeps the facts that `bots` may have another source of
-    /// them now. Never while the lock is held.
+    /// Tells whoever keeps the facts and the views that `bots` may have
+    /// another source of them now. Never while the lock is held.
     fn moved(&self, bots: &[BotId]) {
-        if !bots.is_empty()
-            && let Some(keeper) = self.facts.get().and_then(Weak::upgrade)
-        {
+        if bots.is_empty() {
+            return;
+        }
+        if let Some(keeper) = self.facts.get().and_then(Weak::upgrade) {
+            keeper.moved(bots);
+        }
+        if let Some(keeper) = self.views.get().and_then(Weak::upgrade) {
             keeper.moved(bots);
         }
     }
@@ -228,6 +241,10 @@ struct Live {
     runs: Runs,
     /// The facts level its hello named (ADR-0063, F5).
     facts: u32,
+    /// What its hello said of the live view (ADR-0081, W6).
+    views: ViewSupport,
+    /// What its agent is told of the views' bytes taken from it.
+    taken: TakenBytes,
     /// Whether its welcome was reconciled yet.
     welcome: Welcome,
     holds: HashMap<BotId, HoldEntry>,
@@ -404,6 +421,11 @@ pub struct Activation {
     /// The facts level its hello named: 0 for an agent from before live
     /// facts (ADR-0063, F5).
     pub facts: u32,
+    /// What its hello said of the live view: [`ViewSupport::NONE`] for an
+    /// agent from before it (ADR-0081, W6).
+    pub views: ViewSupport,
+    /// What the stream tells its agent of the views' bytes taken from it.
+    pub taken: TakenBytes,
     /// The bots its hello listed.
     pub running: Vec<BotSnapshot>,
     /// Its `Welcome`, queued first.
@@ -417,6 +439,7 @@ impl fmt::Debug for Activation {
             .field("capacity", &self.capacity)
             .field("runs", &self.runs)
             .field("facts", &self.facts)
+            .field("views", &self.views)
             .field("running", &self.running.len())
             .finish_non_exhaustive()
     }
@@ -595,6 +618,9 @@ pub enum Verdict {
     /// names that placement: they go to whoever keeps them
     /// ([`AgentRegistry::tell_facts`]), who drops what wasn't asked for.
     Facts(FactsSource),
+    /// The same of a part of a bot's live view, or of how it stands
+    /// ([`AgentRegistry::tell_view`]).
+    View(ViewSource),
 }
 
 /// What one agent sent that was refused since the last report: reports
@@ -649,6 +675,7 @@ impl AgentRegistry {
                 screen_requests: AtomicU64::new(0),
                 reconcile,
                 facts: OnceLock::new(),
+                views: OnceLock::new(),
                 state: Mutex::new(State::default()),
             }),
             metrics: ServerMetrics::off(),
@@ -786,6 +813,8 @@ impl AgentRegistry {
                     capacity: activation.capacity,
                     runs: activation.runs,
                     facts: activation.facts,
+                    views: activation.views,
+                    taken: activation.taken,
                     welcome: Welcome::Listed(listed),
                     holds: HashMap::new(),
                     placed: HashMap::new(),
@@ -1376,8 +1405,8 @@ fn needs(message: &ServerMessage) -> Needs {
         | ServerMessage::Lifecycle(_)
         | ServerMessage::ReadScreen(_)
         | ServerMessage::WatchFacts(_)
-        // Nothing sends these two yet. Whoever first does asks the hello's
-        // `views` level before, as for a watch of facts (ADR-0081).
+        // Only `views` sends these two, and each asks the hello's `views`
+        // level first, as a watch of facts asks its own (ADR-0081).
         | ServerMessage::WatchView(_)
         | ServerMessage::ViewTaken(_) => Needs::default(),
     }
@@ -1824,12 +1853,9 @@ fn judge(
         now,
     } = stream;
     match message {
-        // No live view is watched yet, so nobody asked for what one tells. Like
-        // facts, it goes nowhere and isn't counted against the agent (ADR-0081).
-        AgentMessage::Hello(_)
-        | AgentMessage::Heartbeat
-        | AgentMessage::ViewPart(_)
-        | AgentMessage::ViewStatus(_) => Verdict::Pass,
+        AgentMessage::Hello(_) | AgentMessage::Heartbeat => Verdict::Pass,
+        AgentMessage::ViewPart(part) => live.judge_part(agent, generation, part),
+        AgentMessage::ViewStatus(status) => live.judge_view(agent, generation, status.bot_id),
         // Only of a bot it holds assigned; whoever keeps the facts drops
         // what it wasn't asked for. One can be on its way when a watch or
         // an assignment ends, so it's never counted against the agent
@@ -1941,6 +1967,7 @@ fn judge(
 #[cfg(test)]
 mod tests {
     mod facts;
+    mod views;
 
     use std::sync::Mutex as StdMutex;
 
@@ -2015,6 +2042,8 @@ mod tests {
             capacity: AgentCapacity::try_from(10_u32).unwrap(),
             runs: scripts(1),
             facts: 1,
+            views: ViewSupport::NONE,
+            taken: TakenBytes::default(),
             running,
             welcome: welcome(),
         }

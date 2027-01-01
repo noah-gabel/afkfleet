@@ -34,6 +34,7 @@
 //!   records its summary at the stop, before the database closes.
 //! - **The live facts' sweep** (P18.7; ADR-0063) is one more of them: every
 //!   second it ends the watches nobody renewed and those of ended sessions.
+//!   **The live views' sweep** (P18.9; ADR-0081) looks over those as often.
 //! - **The link flows** (P9.4) poll Microsoft on their service's own
 //!   tasks; a task on the same `JoinSet` stops them at the first signal and
 //!   waits for them (ADR-0018).
@@ -113,6 +114,7 @@ use crate::app::health::HealthService;
 use crate::app::invites::InviteService;
 use crate::app::link_flows::{BedrockLinks, LinkFlowPorts, LinkFlowService, LinkFlowSettings};
 use crate::app::live_facts::{LiveFactsService, LiveFactsSweep};
+use crate::app::live_view::{LiveViewService, LiveViewSweep};
 use crate::app::lockout::LockoutService;
 use crate::app::login::LoginService;
 use crate::app::mfa::{MfaPorts, MfaService};
@@ -356,6 +358,9 @@ pub struct App {
     /// it ends the watches nobody renews and those of ended sessions
     /// (P18.7; ADR-0063).
     pub facts: LiveFactsSweep,
+    /// The background task that looks over the bots' live views: tickets that
+    /// ran out, and what the agents are still to be asked (P18.9; ADR-0081).
+    pub views: LiveViewSweep,
     /// The shutdown's token, which [`serve`] cancels at the first signal:
     /// the session-token service keeps a child of it (ADR-0019, S64).
     pub shutdown: CancellationToken,
@@ -569,20 +574,20 @@ pub fn app_with(
     let limits =
         RateLimits::new(&config.rate_limits, ports.limiter_clock).with_metrics(metrics.clone());
     let ids = RequestIds::new(Arc::clone(&ports.clock), Arc::clone(&ports.random));
-    let audit = AuditService::new(Arc::clone(&ports.clock), Arc::clone(&store));
     let certificates = certificate_watch(config.grpc.is_some() && ca.is_some(), shared);
     let fleet = fleet_services(config, shared, &hints, &events, reconcile);
     let retention = retention(config, &ports.clock, &store).with_metrics(metrics.clone());
     let shutdown = CancellationToken::new();
-    let facts = live_facts(&ports.clock, &fleet.registry);
-    let (sockets, live) = live_events(&auth.tickets, &events, &store, facts.clone(), &shutdown);
-    let facts_sweep = LiveFactsSweep::new(facts, auth.tokens.clone(), live.rights().clone());
+    let views = live_views(config, &ports.clock, &token_port, &fleet.registry, &events);
+    let watched = (live_facts(&ports.clock, &fleet.registry), views);
+    let (sockets, live) = live_events(&auth.tickets, &events, &store, watched, &shutdown);
+    let (facts, views) = sweeps(&live, &auth.tokens);
     let grpc = control_plane_services(
         config,
         ca,
         inbox,
         EnrollmentPorts {
-            clock: ports.clock,
+            clock: Arc::clone(&ports.clock),
             random: ports.random,
             store: Arc::clone(&store),
             tokens: token_port,
@@ -597,6 +602,7 @@ pub fn app_with(
         },
     );
     let state = AppState::new(Services {
+        audit: AuditService::new(Arc::clone(&ports.clock), Arc::clone(&store)),
         health: HealthService::new(store),
         tokens: auth.tokens,
         limits: limits.clone(),
@@ -612,7 +618,6 @@ pub fn app_with(
         modes: fleet.modes,
         server_settings: fleet.server_settings,
         events: live,
-        audit,
     });
     let (router, metrics) = routers(config, state, ids, ports.metrics.render());
     App {
@@ -632,7 +637,8 @@ pub fn app_with(
         grpc,
         events,
         sockets,
-        facts: facts_sweep,
+        facts,
+        views,
         shutdown,
     }
 }
@@ -663,14 +669,35 @@ fn live_facts(clock: &Arc<dyn Clock>, registry: &AgentRegistry) -> LiveFactsServ
     facts
 }
 
+/// The bots' live views, bounded by `config`, asked of `registry`'s streams,
+/// which tell them what their agents sent; `events` hears whose watchers
+/// changed (P18.9).
+fn live_views(
+    config: &ServerConfig,
+    clock: &Arc<dyn Clock>,
+    tokens: &Arc<dyn Tokens>,
+    registry: &AgentRegistry,
+    events: &EventBus,
+) -> LiveViewService {
+    let views = LiveViewService::new(
+        Arc::clone(clock),
+        Arc::clone(tokens),
+        Arc::new(registry.clone()),
+        events.clone(),
+        config.live_view,
+    );
+    registry.keep_views_in(&views.keeper());
+    views
+}
+
 /// The live events over `tickets` and `events`, their rights read through
-/// `store`, with the bots' live facts of `facts`, and their sockets'
-/// owner, stopped with `shutdown`.
+/// `store`, with the bots' live facts and live views as they're `watched`, and
+/// their sockets' owner, stopped with `shutdown`.
 fn live_events(
     tickets: &EventTickets,
     events: &EventBus,
     store: &Arc<dyn Store>,
-    facts: LiveFactsService,
+    (facts, views): (LiveFactsService, LiveViewService),
     shutdown: &CancellationToken,
 ) -> (LiveSockets, LiveEvents) {
     let sockets = LiveSockets::new(shutdown.child_token());
@@ -680,8 +707,16 @@ fn live_events(
         sockets.clone(),
         LiveRights::new(Arc::clone(store)),
         facts,
+        views,
     );
     (sockets, live)
+}
+
+/// The tasks that look over the live facts and the live views of `live`, the
+/// facts' sessions checked through `tokens`.
+fn sweeps(live: &LiveEvents, tokens: &TokenService) -> (LiveFactsSweep, LiveViewSweep) {
+    let facts = LiveFactsSweep::new(live.facts().clone(), tokens.clone(), live.rights().clone());
+    (facts, LiveViewSweep::new(live.views().clone()))
 }
 
 /// The fleet's side of the app.
@@ -1535,6 +1570,7 @@ pub async fn serve<S: ShutdownSignals>(
     background.spawn(app.housekeeping.run(shutdown.child_token()));
     background.spawn(app.retention.run(shutdown.child_token()));
     background.spawn(app.facts.run(shutdown.child_token()));
+    background.spawn(app.views.run(shutdown.child_token()));
     let flows_stop = shutdown.child_token();
     let link_flows = app.link_flows;
     background.spawn(async move {
@@ -2067,7 +2103,7 @@ mod tests {
 
         use crate::config::{
             AccountsConfig, AuditConfig, AuthConfig, BedrockConfig, ChatConfig, DatabaseConfig,
-            RateLimitConfig, VaultConfig,
+            LiveViewConfig, RateLimitConfig, VaultConfig,
         };
         use crate::http::rate_limit::TrustedProxies;
         use crate::infra::sqlite::{Database, DatabaseOptions};
@@ -2122,6 +2158,7 @@ mod tests {
             audit: AuditConfig {
                 retention: AuditRetention::try_new(120).unwrap(),
             },
+            live_view: LiveViewConfig::default(),
             grpc: None,
             metrics: None,
         };
@@ -2159,7 +2196,7 @@ mod tests {
 
         use crate::config::{
             AccountsConfig, AuditConfig, AuthConfig, BedrockConfig, ChatConfig, DatabaseConfig,
-            RateLimitConfig, VaultConfig,
+            LiveViewConfig, RateLimitConfig, VaultConfig,
         };
         use crate::infra::sqlite::{Database, DatabaseOptions};
         use crate::ports::reconcile::NoReconcile;
@@ -2199,6 +2236,7 @@ mod tests {
             },
             bedrock: BedrockConfig::default(),
             audit: AuditConfig::default(),
+            live_view: LiveViewConfig::default(),
             grpc: None,
             metrics: None,
         };

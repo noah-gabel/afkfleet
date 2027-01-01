@@ -16,8 +16,8 @@ use super::raw::{
 use super::{
     AccountsConfig, Argon2Params, AuditConfig, AuthConfig, BackupConfig, BedrockConfig, Bounds,
     ChatConfig, ConfigError, DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, KeyPath,
-    LinkFlowLimits, LogConfig, LogFilter, LogFormat, PkiPaths, ProblemKind, Problems, Rate,
-    RateLimitConfig, ServerConfig, VaultConfig,
+    LinkFlowLimits, LiveViewConfig, LogConfig, LogFilter, LogFormat, PkiPaths, ProblemKind,
+    Problems, Rate, RateLimitConfig, ServerConfig, VaultConfig,
 };
 use fleet_core::auth::{InviteTtl, LockoutPolicy, SessionPolicy};
 use fleet_core::authz::{CommandAllowlist, CommandAllowlistError};
@@ -37,21 +37,7 @@ use crate::http::rate_limit::{IpNet, TrustedProxies};
 /// with every problem, sorted by key.
 pub(crate) fn validate(raw: &RawConfig) -> Result<ServerConfig, ConfigError> {
     let mut problems = Problems::default();
-    if let Err(report) = garde::Validate::validate(raw) {
-        for (path, error) in report.iter() {
-            let key = path
-                .to_string()
-                .split('.')
-                .fold(KeyPath::root(), |key, part| key.key(part));
-            problems.push(
-                key,
-                ProblemKind::OutOfRange {
-                    message: error.message().to_owned(),
-                },
-            );
-        }
-    }
-
+    ranges(raw, &mut problems);
     let bind = bind(raw.http.bind.as_deref(), &mut problems);
     let http = http(raw, bind, &mut problems);
     let path = database_path(raw.database.path.as_deref(), &mut problems);
@@ -66,6 +52,8 @@ pub(crate) fn validate(raw: &RawConfig) -> Result<ServerConfig, ConfigError> {
     let bedrock = bedrock(&raw.bedrock, &mut problems);
     let chat = chat(&raw.chat, &mut problems);
     let audit = audit(&raw.audit, &mut problems);
+    // garde has checked both ranges.
+    let live_view = LiveViewConfig::try_new(raw.live_view.max_bots, raw.live_view.max_viewers);
     // The metrics port is checked against `[grpc] bind` even while the
     // rest of `[grpc]` has problems, so every mistake is named at once.
     let (grpc, grpc_bind) = grpc(raw.grpc.as_ref(), bind, &mut problems);
@@ -93,6 +81,7 @@ pub(crate) fn validate(raw: &RawConfig) -> Result<ServerConfig, ConfigError> {
         Some(bedrock),
         Some(chat),
         Some(audit),
+        Some(live_view),
         Ok(grpc),
         Ok(metrics),
         Ok(backups),
@@ -111,6 +100,7 @@ pub(crate) fn validate(raw: &RawConfig) -> Result<ServerConfig, ConfigError> {
         bedrock,
         chat,
         audit,
+        live_view,
         grpc,
         metrics,
         backups,
@@ -135,9 +125,29 @@ pub(crate) fn validate(raw: &RawConfig) -> Result<ServerConfig, ConfigError> {
         bedrock,
         chat,
         audit,
+        live_view,
         grpc,
         metrics,
     })
+}
+
+/// The ranges garde checks, each with its key.
+fn ranges(raw: &RawConfig, problems: &mut Problems) {
+    let Err(report) = garde::Validate::validate(raw) else {
+        return;
+    };
+    for (path, error) in report.iter() {
+        let key = path
+            .to_string()
+            .split('.')
+            .fold(KeyPath::root(), |key, part| key.key(part));
+        problems.push(
+            key,
+            ProblemKind::OutOfRange {
+                message: error.message().to_owned(),
+            },
+        );
+    }
 }
 
 /// A section with problems, each already reported.
@@ -620,6 +630,7 @@ fn rate_limits(raw: &RawRateLimits) -> Option<RateLimitConfig> {
         grant_candidates: Rate::per_hour(count(raw.grant_candidates_per_user_per_hour)?),
         screen_reads: Rate::per_minute(count(raw.screen_reads_per_user_per_min)?),
         facts_watches: Rate::per_minute(count(raw.facts_watches_per_user_per_min)?),
+        live_views: Rate::per_minute(count(raw.live_views_per_user_per_min)?),
         enroll: Rate::per_minute(count(raw.enroll_per_ip_per_min)?),
         connect: Rate::per_minute(count(raw.connect_per_cert_per_min)?),
         bot_actions: Rate::per_minute(count(raw.bot_actions_per_bot_per_min)?),

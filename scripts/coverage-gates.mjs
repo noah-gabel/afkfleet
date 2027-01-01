@@ -62,6 +62,11 @@ export const GATES = [
       "crates/fleet-server/src/app/event_tickets.rs",
       "crates/fleet-server/src/http/ws.rs",
       "crates/fleet-server/src/http/handlers/events.rs",
+      // A bot's live view: its places and tickets, its socket and its handlers
+      // (P18.9; ADR-0081).
+      "crates/fleet-server/src/app/live_view/",
+      "crates/fleet-server/src/http/view_socket.rs",
+      "crates/fleet-server/src/http/handlers/live_view.rs",
       // The bus and the rights every socket judges its events on (P11.5;
       // ADR-0020, U16).
       "crates/fleet-server/src/app/events.rs",

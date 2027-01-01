@@ -734,6 +734,18 @@ impl World {
         Some(seen.body["ticket"].as_str().unwrap().to_owned())
     }
 
+    /// A ticket of the cast's for the live view at `path`, from its route: none
+    /// if they have no session, or may not watch.
+    pub(crate) async fn my_view_ticket(&self, path: &str) -> Option<String> {
+        let token = self.my_token()?;
+        let body = json!({ "take_over": false });
+        let seen = self
+            .server
+            .request(Method::POST, path, Some(token), Some(body))
+            .await;
+        (seen.status == 200).then(|| seen.body["ticket"].as_str().unwrap().to_owned())
+    }
+
     // --- The request ---------------------------------------------------------------------
 
     /// What `method` to `call` is answered.

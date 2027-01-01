@@ -102,6 +102,7 @@ async fn setup(options: SqliteConnectOptions) -> Setup {
             grant_candidates: one,
             screen_reads: one,
             facts_watches: one,
+            live_views: one,
             enroll: one,
             connect: one,
             bot_actions: one,
@@ -212,6 +213,7 @@ async fn a_run_sums_up_the_refusals_since_the_last_one_in_one_line(
     for _ in 0..2 {
         let _ = setup.limits.check_grant_by_name(grantor);
         let _ = setup.limits.check_facts_watch(grantor);
+        let _ = setup.limits.check_live_view(grantor);
         let _ = setup.limits.check_enroll("192.0.2.30".parse().unwrap());
         let _ = setup
             .limits
@@ -250,6 +252,7 @@ async fn a_run_sums_up_the_refusals_since_the_last_one_in_one_line(
     assert_eq!(line["grant_candidates"], 0);
     assert_eq!(line["facts_watches"], 1);
     assert_eq!(line["facts_sessions"], 1);
+    assert_eq!(line["live_views"], 1);
     assert_eq!(line["enroll"], 1);
     assert_eq!(line["connect"], 1);
     assert_eq!(line["bot_actions"], 1);
@@ -297,6 +300,8 @@ async fn a_run_logs_one_line_per_agent_whose_reports_session_requests_or_chat_we
                     translator: false,
                 },
                 facts: 0,
+                views: fleet_proto::control::ViewSupport::NONE,
+                taken: fleet_server::grpc::registry::TakenBytes::default(),
                 running: Vec::new(),
                 welcome: fleet_proto::generated::ServerMessage::default(),
             },

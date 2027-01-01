@@ -19,7 +19,7 @@
 //!   the optional `[grpc]`, and `[chat]`'s command allowlist with the bots'
 //!   endpoints (ADR-0019); Phase 11 adds `[chat]`'s retention and `[audit]`
 //!   (ADR-0020); Phase 12 adds `[database]`'s backup keys (ADR-0022); Phase
-//!   18 adds `[bedrock]` (ADR-0074).
+//!   18 adds `[bedrock]` (ADR-0074) and `[live_view]` (ADR-0081).
 //! - **Secrets never go in this file.** A key for a secret names the file
 //!   that holds it and ends in `_file` or `_files`; a test checks every
 //!   key's name (security rule 4). fleet-startup's `secret_file` reads those
@@ -33,6 +33,7 @@ mod bedrock;
 mod chat;
 mod error;
 mod heartbeats;
+mod live_view;
 mod rate_limits;
 mod raw;
 mod validate;
@@ -62,6 +63,7 @@ pub use fleet_startup::config::{
     ParseSource, UnknownLogFormatError,
 };
 pub use heartbeats::{Heartbeats, HeartbeatsError};
+pub use live_view::LiveViewConfig;
 pub use rate_limits::{LinkFlowLimits, Rate, RateLimitConfig};
 
 /// The prefix of the environment variables that override config keys:
@@ -94,6 +96,8 @@ pub struct ServerConfig {
     pub chat: ChatConfig,
     /// How long the audit log is kept (`[audit]`).
     pub audit: AuditConfig,
+    /// How many watch the bots' live views at once (`[live_view]`).
+    pub live_view: LiveViewConfig,
     /// How the server logs (`[log]`).
     pub log: LogConfig,
     /// The agents' control plane (`[grpc]`), or `None` when the section is

@@ -98,6 +98,8 @@ async fn a_watch_nobody_renews_ends_while_serve_runs() {
                     translator: false,
                 },
                 facts: 1,
+                views: fleet_proto::control::ViewSupport::NONE,
+                taken: fleet_server::grpc::registry::TakenBytes::default(),
                 running: Vec::new(),
                 welcome: wire::ServerMessage::default(),
             },

@@ -592,7 +592,9 @@ pub(crate) fn is_invalid(error: &CommandError, path: &str) -> bool {
 /// Fails if `answer`'s JSON holds anything like a token.
 pub(crate) fn assert_no_token(answer: &impl serde::Serialize) {
     let json = serde_json::to_string(answer).unwrap();
-    for prefix in ["afk_at_", "afk_rt_", "afk_mt_", "afk_st_"] {
+    for prefix in [
+        "afk_at_", "afk_rt_", "afk_mt_", "afk_st_", "afk_wt_", "afk_vt_",
+    ] {
         assert!(!json.contains(prefix), "{prefix} in {json}");
     }
 }

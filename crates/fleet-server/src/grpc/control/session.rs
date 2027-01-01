@@ -40,7 +40,7 @@ use fleet_core::system::Clock;
 use fleet_core::value::AgentCapacity;
 use fleet_proto::control::{
     AgentMessage, BotEvent, BotEventKind, Hello, RejectReason, ServerMessage, SessionRequest,
-    Welcome, read_hello,
+    ViewSupport, Welcome, read_hello,
 };
 use fleet_proto::generated as wire;
 use tokio::sync::{mpsc, oneshot};
@@ -56,7 +56,7 @@ use super::{
     HELLO_TOO_SLOW, MESSAGE_UNREADABLE, ONE_HELLO, SHUTTING_DOWN, TOO_LARGE, TOO_SLOW, refused,
 };
 use crate::grpc::listener::Connection;
-use crate::grpc::registry::{Activation, AgentRegistry, Halt, Lease, Verdict};
+use crate::grpc::registry::{Activation, AgentRegistry, Halt, Lease, TakenBytes, Verdict};
 use crate::grpc::status::refusal;
 use crate::http::error::chain;
 use crate::http::rate_limit::RateLimits;
@@ -75,6 +75,8 @@ pub(super) struct Session {
     pub(super) queue: mpsc::Sender<wire::ServerMessage>,
     /// The stream's switch, which stops its answers but the last.
     pub(super) halt: Halt,
+    /// What the stream's answers tell of the live views' bytes taken from it.
+    pub(super) taken: TakenBytes,
     /// The connection, whose age a welcomed stream lifts.
     pub(super) connection: Connection,
     /// The app's side of the stream.
@@ -100,12 +102,14 @@ pub(super) struct Session {
 }
 
 /// What an accepted hello hands its welcome: when it was accepted, and its
-/// capacity, what it runs, its facts level and its bots.
+/// capacity, what it runs, its facts level, what it can do of the live view
+/// and its bots.
 struct Accepted {
     connected_at: DateTime<Utc>,
     capacity: AgentCapacity,
     runs: Runs,
     facts: u32,
+    views: ViewSupport,
     running: Vec<BotSnapshot>,
 }
 
@@ -240,6 +244,8 @@ impl Session {
             capacity = hello.capacity.get(),
             script_api = hello.script_api,
             facts = hello.facts,
+            views = hello.views.level,
+            views_at_once = hello.views.at_once,
             translator = hello.translator,
             "an agent connected"
         );
@@ -253,6 +259,7 @@ impl Session {
                     translator: hello.translator,
                 },
                 facts: hello.facts,
+                views: hello.views,
                 running: hello.running,
             },
         ))
@@ -283,6 +290,8 @@ impl Session {
                     capacity: accepted.capacity,
                     runs: accepted.runs,
                     facts: accepted.facts,
+                    views: accepted.views,
+                    taken: self.taken.clone(),
                     running: accepted.running,
                     welcome,
                 },
@@ -471,6 +480,7 @@ impl Session {
                     self.registry.tell_facts(source, facts);
                 }
             }
+            Verdict::View(source) => self.registry.tell_view(source, message),
         }
     }
 

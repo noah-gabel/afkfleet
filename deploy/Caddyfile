@@ -17,9 +17,10 @@
 		protocols h1 h2
 	}
 	# Caddy's own log, JSON on stderr. Its error lines hold a request's URI
-	# (a 502 while the server restarts, say), so the live events' ticket and
-	# the share search's q are deleted from every URI it logs (ADR-0020, S28,
-	# S127). There is no access log.
+	# (a 502 while the server restarts, say), so the tickets of the live
+	# events and of a live view, and the share search's q, are deleted from
+	# every URI it logs (ADR-0020, S28, S127; ADR-0081). There is no access
+	# log.
 	log default {
 		output stderr
 		format filter {

@@ -3,7 +3,7 @@
 //! facts pass, and when whoever keeps them is told that a bot moved.
 
 use fleet_core::live::{Food, Health, LivePart, LiveUpdate, Vitals};
-use fleet_proto::control::{BotFacts, ViewLacks, ViewMessage, ViewStatus, WatchFacts};
+use fleet_proto::control::{BotFacts, WatchFacts};
 use rstest::rstest;
 
 use super::*;
@@ -303,33 +303,6 @@ fn facts_of_a_bot_the_stream_holds_assigned_pass_with_their_source() {
         *heard.told.lock().unwrap(),
         [(from, bot(1), facts(bot(1)).update)]
     );
-}
-
-/// Nobody can ask for a live view yet (ADR-0081). What an agent says of one
-/// unasked goes nowhere and ends nothing, even of a bot its stream holds.
-#[test]
-fn a_live_view_nobody_asked_for_goes_nowhere_and_never_ends_the_stream() {
-    let (registry, heard) = keeping();
-    let (lease, _queued, mut ended) = live_at(&registry, 1, 8, &[(1, Hold::Assigned)]);
-    let part = ViewMessage::try_new(vec![1, 2, 3], true)
-        .unwrap()
-        .parts(bot(1))
-        .next()
-        .unwrap();
-    let status = ViewStatus {
-        bot_id: bot(1),
-        no_picture: true,
-        lacks: ViewLacks::Unreadable,
-    };
-
-    let verdicts = [
-        registry.admit(&lease, &AgentMessage::ViewPart(part)).0,
-        registry.admit(&lease, &AgentMessage::ViewStatus(status)).0,
-    ];
-
-    assert_eq!(verdicts, [Verdict::Pass, Verdict::Pass]);
-    assert!(heard.told.lock().unwrap().is_empty());
-    assert!(ended.try_recv().is_err(), "the stream goes on");
 }
 
 /// One can be on its way when a watch or an assignment ends (F8): it goes
