@@ -84,6 +84,16 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-qr-background: var(--qr-background);
+  --color-head-skin-1: var(--head-skin-1);
+  --color-head-skin-2: var(--head-skin-2);
+  --color-head-skin-3: var(--head-skin-3);
+  --color-head-hair-1: var(--head-hair-1);
+  --color-head-hair-2: var(--head-hair-2);
+  --color-head-hair-3: var(--head-hair-3);
+  --color-head-hair-4: var(--head-hair-4);
+  --color-head-hair-5: var(--head-hair-5);
+  --color-head-eye: var(--head-eye);
+  --color-head-mouth: var(--head-mouth);
 }
 
 :root {
@@ -136,6 +146,17 @@
   --view-unseen-dot: #8d949d;
   /* The same in both themes: the server's QR code draws its own white, and this is its margin. */
   --qr-background: #fff;
+  /* The same in both themes: a head the app draws itself (components/DrawnHead.tsx). */
+  --head-skin-1: #e3b98f;
+  --head-skin-2: #b9835b;
+  --head-skin-3: #7b5339;
+  --head-hair-1: #3a2a1f;
+  --head-hair-2: #8b5a2b;
+  --head-hair-3: #d8b15e;
+  --head-hair-4: #5b6068;
+  --head-hair-5: #8a2d56;
+  --head-eye: #1c1f24;
+  --head-mouth: #6e3a3a;
 }
 
 .dark {
@@ -184,6 +205,17 @@
   --view-unseen: #31363c;
   --view-unseen-dot: #535a62;
   --qr-background: #fff;
+  /* The same in both themes: a head the app draws itself (components/DrawnHead.tsx). */
+  --head-skin-1: #e3b98f;
+  --head-skin-2: #b9835b;
+  --head-skin-3: #7b5339;
+  --head-hair-1: #3a2a1f;
+  --head-hair-2: #8b5a2b;
+  --head-hair-3: #d8b15e;
+  --head-hair-4: #5b6068;
+  --head-hair-5: #8a2d56;
+  --head-eye: #1c1f24;
+  --head-mouth: #6e3a3a;
 }
 
 /* Until the bundled script sets `.light` or `.dark`: nothing but the page's canvas shows yet. */
