@@ -360,6 +360,16 @@ On 2027-01-01, after the user had tried the mended build. The words are in [deci
 - **Nothing of the game's own screen lies over a picture** (this closes D4-2).
 - **Under the pictures, in words:** who's near, and how the view is drawn.
 
+### Built and checked
+Built into the prototype on 2027-01-01 by the design track itself (T-10). A, B and the screen of its own are out of the prototype's bar.
+
+- **At 800×600** the bot's eyes are about 485 px wide and the map 210. The small map has the bot, its spot and a dot for everybody, without names; the names stand on the large map and in the words under the pictures.
+- **The picture that becomes small goes back to the bot first,** since it can't be moved there.
+- **A PC that can't draw in 3D** has the map as wide as the room, with "This PC can't draw what BerryBot sees, so the map has the whole room." under it.
+- **The box behind "?"** is one for both pictures. It has the map's signs and the sentence "The map shows only what's open to the sky or to BerryBot. Nothing inside rock is drawn: servers send made-up blocks there."
+- **What the prototype doesn't show:** its farm has no closed cave, so D7-2 is said and not seen. The choice is kept until "Start over", not over a restart.
+- **Checked:** `pnpm typecheck`, `npx biome ci prototypes`, `pnpm mine` and `pnpm single` ("Nothing of Mojang's in it"), each exit 0. `node scripts/look-d7.mjs` in the user's own file at 800×600 in dark and in the friends' file at 1100×720 in light, "Nothing failed.": the two pictures, the swap and that it's kept over another room, the "?" box, the filled window, the task once, somebody else playing, a PC that can't draw in 3D, a slow PC, a Bedrock bot, and a person with Control. Three pictures looked at. The long checks of the rounds before weren't run again; their steps for C no longer fit.
+
 ### What the design track settled itself
 Each is the recommendation the user was given with the build on 2026-12-31. The numbers are the questions below.
 
