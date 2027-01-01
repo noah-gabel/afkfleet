@@ -34,6 +34,7 @@ import type { BotResponse } from "../../../generated/BotResponse";
 import type { CommandError } from "../../../generated/CommandError";
 import { useRetryWait } from "../../../hooks/useRetryWait";
 import { useAlive } from "../../../hooks/useStepGuard";
+import { BEDROCK_SERVERS } from "../../../lib/edition";
 import { fieldErrorsOf, showFieldErrors } from "../../../lib/formErrors";
 import { useWriteAction } from "../../admin/hooks/useWriteAction";
 import { MODES_HEADING } from "../../modes/texts";
@@ -263,7 +264,11 @@ function ServerSetting({ bot }: { bot: BotResponse }) {
       <FormField
         id={fieldId}
         label={SETTINGS.address}
-        hint={SETTINGS.addressHint}
+        hint={
+          bot.account.edition === "bedrock"
+            ? `${SETTINGS.addressHint}. ${BEDROCK_SERVERS}`
+            : SETTINGS.addressHint
+        }
         error={form.formState.errors.server_address?.message}
       >
         {(control) => (

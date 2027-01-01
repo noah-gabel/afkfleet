@@ -1,10 +1,11 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ApiClient } from "../../api/ApiClient";
 import { fakeApiError, fakeWatch } from "../../api/FakeApiClient";
 import { accountKey, BOTS_LIST_KEY } from "../../api/queries";
 import type { AccountResponse } from "../../generated/AccountResponse";
+import type { Edition } from "../../generated/Edition";
 import type { GrantResponse } from "../../generated/GrantResponse";
 import { formatTime } from "../../lib/time";
 import { account, accountId, BOB_ID, grant, seenBelowManage } from "../../test/accounts";
@@ -20,7 +21,7 @@ import {
   NOBODY_ELSE,
   NOT_FOUND,
   PENDING_NOT_SHARED,
-  PENDING_NOTE,
+  pendingNote,
   reasonText,
   THEN_LINK_AGAIN,
 } from "./texts";
@@ -104,10 +105,20 @@ describe("an account's screen", () => {
     await accountScreen({ account: account(1, { owner: { id: BOB_ID, username: "bob" } }) });
 
     expect(fact("Type")).toBe("Microsoft");
+    expect(fact("Edition")).toBe("Java");
     expect(screen.getByText("Active").closest("[data-slot=status-line]")).not.toBeNull();
     expect(fact("Your access")).toBe("Manage");
     expect(fact("Linked by")).toBe("bob");
     expect(fact("Linked on")).toBe(formatTime("2026-10-15T10:00:00.000Z"));
+  });
+
+  it("names the edition of a Bedrock account, and one this version doesn't know as it came", async () => {
+    await accountScreen({ account: account(1, { name: "Afk Bot#1234", edition: "bedrock" }) });
+    expect(fact("Edition")).toBe("Bedrock");
+    cleanup();
+
+    await accountScreen({ account: account(1, { edition: "console" as Edition }) });
+    expect(fact("Edition")).toBe("console");
   });
 
   it("leaves out the owner for a viewer below Manage, and offers no writes", async () => {
@@ -180,7 +191,7 @@ describe("an account's screen", () => {
   it("notes that a pending link waits for approval", async () => {
     await accountScreen({ account: account(1, { status: "pending" }) });
 
-    expect(screen.getByText(PENDING_NOTE)).toBeDefined();
+    expect(screen.getByText(pendingNote("java"))).toBeDefined();
     expect(screen.queryByRole("link", { name: "Link again" })).toBeNull();
   });
 
@@ -199,7 +210,7 @@ describe("an account's screen", () => {
     await app.user.click(screen.getByRole("button", { name: "Approve" }));
 
     expect(await screen.findByText("AfkBot1 approved.")).toBeDefined();
-    expect(screen.queryByText(PENDING_NOTE)).toBeNull();
+    expect(screen.queryByText(pendingNote("java"))).toBeNull();
   });
 
   it("prompts a manager to link again an account Microsoft no longer accepts", async () => {

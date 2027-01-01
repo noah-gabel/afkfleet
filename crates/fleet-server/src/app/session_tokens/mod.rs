@@ -1,18 +1,19 @@
-//! [`SessionTokenService`]: the server's one source of Minecraft session
-//! tokens for linked Microsoft accounts (Plan.md P9.5, ADR-0018). The
-//! session grants (P10.6) hand its tokens to the agent that runs an
-//! account's bot, through [`MinecraftSessions`]; refresh tokens never leave
-//! the server (security rule 6).
+//! [`SessionTokenService`]: the server's one source of what linked Microsoft
+//! accounts play with: a Java account's Minecraft session (Plan.md P9.5,
+//! ADR-0018), and a Bedrock account's login (P18.54, ADR-0072). The session
+//! grants (P10.6) hand them to the agent that runs an account's bot, through
+//! [`MinecraftSessions`]; refresh tokens never leave the server (security
+//! rule 6).
 //!
-//! # Who gets a session
-//! Only an active Microsoft account that plays Java, and whose owner isn't
-//! disabled. An unknown, offline, Bedrock, pending, `reauth_required` or
-//! `refused` account, or a disabled owner, is refused without asking
-//! Microsoft. The account and its owner are
-//! read on every request, so a cached token is never handed out for an
+//! # Who gets one
+//! Only an active Microsoft account whose owner isn't disabled, and only
+//! what its edition plays with. An unknown, offline, pending,
+//! `reauth_required` or `refused` account, one of the other edition, or a
+//! disabled owner, is refused without asking Microsoft. The account and its
+//! owner are read on every request, so a cached session is never used for an
 //! account that stopped being usable.
 //!
-//! # A session
+//! # A Java session
 //! Every new Minecraft token is a refresh, whose rotated refresh token is
 //! stored first, then [`MicrosoftAuthProvider::minecraft_session`]. No
 //! Microsoft access token is kept. The session's profile must have the
@@ -20,6 +21,15 @@
 //! (`account.rename`). Each session is cached until [`REUSE_MARGIN`] before
 //! it expires, read from the [`Clock`]. A fresh request, after a rejected
 //! session, reuses only a session whose minting started after it arrived.
+//!
+//! # A Bedrock login
+//! The same refresh, then [`BedrockAuthProvider::bedrock_session`], from the
+//! device that's stored with the refresh token. That session is kept as a
+//! Java one is, for [`BEDROCK_SESSION_KEPT`] at most, and never leaves the
+//! server. Each login asks with it for a token of its own, for a key pair of
+//! its own, and neither is ever kept. The token's Xbox ID must be the
+//! account's. Everything below holds for both editions; what differs is in
+//! the module `bedrock`, with a table of every refusal.
 //!
 //! # One refresh at a time, never lost
 //! Each account has a slot with a flight lock. A request that needs
@@ -48,6 +58,10 @@
 //!   `profile_mismatch` (`security.account_profile_mismatch`).
 //! - Each change is made only while the account is still active and holds
 //!   the envelope that was used.
+//! - One of a Bedrock account that couldn't be stored waits in the slot like
+//!   a rotated token, and the next request stores it before anybody is asked.
+//!   `PlayFab` says of two of them never to ask again. A Java account's are
+//!   asked for again instead: each says the same then.
 //!
 //! # Backoff
 //! Every other failure backs the account off ([`ACCOUNT_BACKOFF`]), and a
@@ -55,9 +69,15 @@
 //! needs Microsoft gets [`SessionTokenError::BackingOff`] at once; a cached
 //! session is still handed out. A session minted for an account ends its
 //! backoff, and starts the pause's run over.
+//!
+//! Every wait, and how long a session still counts, is counted down from when
+//! it was last looked at. So a clock that's set back makes none of them
+//! longer.
 
+mod bedrock;
 mod error;
 mod flight;
+mod sign_in;
 mod slot;
 
 use core::fmt;
@@ -69,18 +89,22 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use fleet_core::account::AccountStatus;
 use fleet_core::id::AccountId;
+use fleet_core::mc::BedrockLogin;
 use fleet_core::resilience::Doubling;
 use fleet_core::system::Clock;
-use fleet_core::value::{AccountName, McUuid};
+use fleet_core::value::{AccountName, McUuid, Xuid};
+use tokio::sync::OwnedMutexGuard;
 use tokio::time::{Instant, timeout_at};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tracing::{error, warn};
 
 pub use self::error::{SessionTokenError, WaitBoundError};
-use self::slot::{Backoff, Slot, later};
+use self::slot::{Backoff, Flight, Slot, later};
 use super::audit::AuditService;
 use crate::ports::accounts::AccountCredential;
+use crate::ports::bedrock_auth::{BedrockAuthProvider, BedrockKeys};
+use crate::ports::bedrock_record::BedrockRecords;
 use crate::ports::live_hints::LiveHints;
 use crate::ports::msauth::{Failure, MicrosoftAuthProvider, MinecraftSession};
 use crate::ports::store::Store;
@@ -91,10 +115,22 @@ use crate::ports::vault::Vault;
 /// and 60 s session plus a few database acquires of 5 s.
 pub const WAIT_BOUND: Duration = Duration::from_mins(2);
 
+/// The longest the last step of a Bedrock login takes: the adapter's 20 s
+/// for a multiplayer token, and a write of 10 s at worst, a new name's or a
+/// refusal's. A login has one call more than a Java session, and with every
+/// wait at its longest it would outlast [`WAIT_BOUND`]. So the step is only
+/// begun while the request has this much left.
+pub const LAST_STEP_BOUND: Duration = Duration::from_secs(30);
+
 /// How long before it expires a cached session stops being handed out: the
 /// agent's connect timeout, clock skew and the hop to the agent fit well
 /// inside.
 pub const REUSE_MARGIN: Duration = Duration::from_mins(10);
+
+/// How long a Bedrock account's session counts at most, from when it was
+/// started. Its service says when it ends and nobody has seen how long that
+/// may be, so a day is the most the server relies on it, as for a Java one.
+pub const BEDROCK_SESSION_KEPT: Duration = Duration::from_hours(24);
 
 /// An account's backoff after a failed call: 5 s, doubling to 5 minutes.
 pub const ACCOUNT_BACKOFF: Doubling = Doubling::new(Duration::from_secs(5), Duration::from_mins(5));
@@ -103,13 +139,13 @@ pub const ACCOUNT_BACKOFF: Doubling = Doubling::new(Duration::from_secs(5), Dura
 /// doubling to 10 minutes.
 pub const GLOBAL_PAUSE: Doubling = Doubling::new(Duration::from_secs(30), Duration::from_mins(10));
 
-/// Where the session grants get an account's Minecraft session (P10.6;
+/// Where the session grants get what an account plays with (P10.6;
 /// ADR-0019, R46): the [`SessionTokenService`] in the server, a fake in the
 /// gRPC port's tests, which run no Microsoft.
 #[async_trait]
 pub trait MinecraftSessions: Send + Sync + fmt::Debug {
-    /// A Minecraft session for `account`; with `fresh`, none minted before
-    /// this request.
+    /// A Minecraft session for `account`, which plays Java; with `fresh`,
+    /// none minted before this request.
     ///
     /// # Errors
     /// A [`SessionTokenError`].
@@ -118,6 +154,17 @@ pub trait MinecraftSessions: Send + Sync + fmt::Debug {
         account: AccountId,
         fresh: bool,
     ) -> Result<MinecraftSession, SessionTokenError>;
+
+    /// A login for one connection of `account`, which plays Bedrock; with
+    /// `fresh`, from no session that an earlier login left with.
+    ///
+    /// # Errors
+    /// A [`SessionTokenError`].
+    async fn bedrock_login(
+        &self,
+        account: AccountId,
+        fresh: bool,
+    ) -> Result<BedrockLogin, SessionTokenError>;
 }
 
 /// The ports the service runs on.
@@ -127,10 +174,16 @@ pub struct SessionTokenPorts {
     pub clock: Arc<dyn Clock>,
     /// The accounts, their owners and the audit log.
     pub store: Arc<dyn Store>,
-    /// Opens and seals the refresh tokens.
+    /// Opens and seals the Java accounts' refresh tokens.
     pub vault: Arc<dyn Vault>,
-    /// Microsoft.
+    /// Microsoft, for the Java accounts.
     pub microsoft: Arc<dyn MicrosoftAuthProvider>,
+    /// Opens and seals the Bedrock accounts' sign-ins.
+    pub bedrock_records: Arc<dyn BedrockRecords>,
+    /// Microsoft, for the Bedrock accounts.
+    pub bedrock: Arc<dyn BedrockAuthProvider>,
+    /// Makes each Bedrock login's key pair.
+    pub bedrock_keys: Arc<dyn BedrockKeys>,
     /// The live events sockets, told which bot a change of its account's
     /// status or name changed (ADR-0020, S42).
     pub live_hints: Arc<dyn LiveHints>,
@@ -162,19 +215,68 @@ struct Inner {
     pause: Mutex<Backoff>,
 }
 
-/// An account that may get a session, as read for a request.
-struct Usable {
-    /// The profile's UUID the session must have.
-    uuid: McUuid,
+/// An account that may play, as read for a request.
+struct Usable<P> {
+    /// Who it is there, which what it signs in to must be too: a Java
+    /// profile's UUID, or an Xbox ID.
+    player: P,
     /// The name as stored.
     name: AccountName,
-    /// Its refresh token's envelope.
+    /// What signs it in again, sealed.
     envelope: Vec<u8>,
 }
 
+/// A request, as it came.
+#[derive(Debug, Clone, Copy)]
+struct Arrived {
+    /// When.
+    at: DateTime<Utc>,
+    /// Whether it may use nothing started before it.
+    fresh: bool,
+    /// The last session started before it.
+    seen: u64,
+}
+
 impl Inner {
-    /// Reads `id` and its owner: the account if it may get a session.
-    async fn usable(&self, id: AccountId) -> Result<Usable, SessionTokenError> {
+    /// Reads `id` and its owner: the account if it may get a Java session.
+    async fn usable(&self, id: AccountId) -> Result<Usable<McUuid>, SessionTokenError> {
+        self.active(id, |credential| match credential {
+            AccountCredential::Microsoft {
+                uuid,
+                refresh_envelope,
+                status,
+            } => Ok((uuid, refresh_envelope, status)),
+            // What's sealed for it is no refresh token alone.
+            AccountCredential::Bedrock { .. } => Err(SessionTokenError::Bedrock),
+            AccountCredential::Offline => Err(SessionTokenError::Offline),
+        })
+        .await
+    }
+
+    /// Reads `id` and its owner: the account if it may get a Bedrock login.
+    async fn usable_bedrock(&self, id: AccountId) -> Result<Usable<Xuid>, SessionTokenError> {
+        self.active(id, |credential| match credential {
+            AccountCredential::Bedrock {
+                xuid,
+                sign_in_envelope,
+                status,
+            } => Ok((xuid, sign_in_envelope, status)),
+            AccountCredential::Microsoft { .. } => Err(SessionTokenError::Java),
+            AccountCredential::Offline => Err(SessionTokenError::Offline),
+        })
+        .await
+    }
+
+    /// Reads `id` and its owner: the account if `sign_in` finds what its
+    /// edition signs in with, it's active and its owner isn't disabled.
+    async fn active<P>(
+        &self,
+        id: AccountId,
+        sign_in: impl FnOnce(
+            AccountCredential,
+        ) -> Result<(P, Vec<u8>, AccountStatus), SessionTokenError>
+        + Send,
+    ) -> Result<Usable<P>, SessionTokenError> {
         let account = self
             .ports
             .store
@@ -182,16 +284,7 @@ impl Inner {
             .find(id)
             .await?
             .ok_or(SessionTokenError::NotFound)?;
-        let (uuid, refresh_envelope, status) = match account.credential {
-            AccountCredential::Microsoft {
-                uuid,
-                refresh_envelope,
-                status,
-            } => (uuid, refresh_envelope, status),
-            // What's sealed for it is no refresh token of this service's.
-            AccountCredential::Bedrock { .. } => return Err(SessionTokenError::Bedrock),
-            AccountCredential::Offline => return Err(SessionTokenError::Offline),
-        };
+        let (player, envelope, status) = sign_in(account.credential)?;
         if status != AccountStatus::Active {
             return Err(SessionTokenError::NotActive { status });
         }
@@ -201,9 +294,9 @@ impl Inner {
             return Err(SessionTokenError::OwnerDisabled);
         }
         Ok(Usable {
-            uuid,
+            player,
             name: account.name,
-            envelope: refresh_envelope,
+            envelope,
         })
     }
 
@@ -245,24 +338,34 @@ impl Inner {
         if matches!(refusal, SessionTokenError::NotFound) {
             // A flight that holds the lock finds the row gone itself.
             if let Ok(mut flight) = slot.flight.try_lock() {
-                flight.unsaved = None;
+                *flight = Flight::default();
             }
         }
     }
 
-    /// Until when a call to Microsoft for `slot`'s account waits at `now`:
-    /// the later of its backoff and the pause.
-    fn backoff_until(&self, slot: &Slot, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    /// Refuses a request that needs Microsoft while `slot`'s account backs
+    /// off or every account is paused, until the later of both ends.
+    fn not_backing_off(&self, slot: &Slot) -> Result<(), SessionTokenError> {
+        let now = self.ports.clock.now();
         let pause = self.pause().active_until(now);
-        later(slot.backoff_until(now), pause)
+        match later(slot.backoff_until(now), pause) {
+            Some(until) => Err(SessionTokenError::BackingOff { until }),
+            None => Ok(()),
+        }
     }
 
-    /// Records `failure` at `now`: the account backs off, and a 429 pauses
-    /// every account.
-    fn record_failure(&self, slot: &Slot, failure: &Failure, now: DateTime<Utc>) {
-        slot.fail(ACCOUNT_BACKOFF, now);
+    /// Backs `slot`'s account off after a fault that no other account has to
+    /// wait for.
+    fn back_off(&self, slot: &Slot) {
+        slot.fail(ACCOUNT_BACKOFF, self.ports.clock.now());
+    }
+
+    /// Records `failure`: the account backs off, and a 429 pauses every
+    /// account.
+    fn record_failure(&self, slot: &Slot, failure: &Failure) {
+        self.back_off(slot);
         if matches!(failure, Failure::RateLimited) {
-            let until = self.pause().fail(GLOBAL_PAUSE, now);
+            let until = self.pause().fail(GLOBAL_PAUSE, self.ports.clock.now());
             warn!(%until, "Microsoft is rate limiting the server; every account waits");
         }
     }
@@ -321,10 +424,7 @@ impl SessionTokenService {
     ) -> Result<MinecraftSession, SessionTokenError> {
         let deadline = Instant::now() + self.wait_bound;
         // First, before any await: which minting a fresh request saw.
-        let seen = self
-            .inner
-            .existing_slot(account)
-            .map_or(0, |slot| slot.mint());
+        let seen = self.seen(account);
         if let Err(refusal) = self.inner.usable(account).await {
             self.inner.forget(account, &refusal);
             return Err(refusal);
@@ -334,28 +434,84 @@ impl SessionTokenService {
         if !fresh && let Some(session) = slot.reusable(clock.now(), false, seen) {
             return Ok(session);
         }
-        let flight = tokio::select! {
-            biased;
-            // Both are cancel-safe: a dropped `lock_owned` leaves the queue.
-            () = self.inner.stop.cancelled() => return Err(SessionTokenError::ShuttingDown),
-            locked = timeout_at(deadline, Arc::clone(&slot.flight).lock_owned()) => {
-                locked.map_err(|_| SessionTokenError::InFlight)?
-            }
-        };
-        let now = clock.now();
-        if let Some(session) = slot.reusable(now, fresh, seen) {
+        let flight = self.flight(&slot, deadline).await?;
+        if let Some(session) = slot.reusable(clock.now(), fresh, seen) {
             return Ok(session);
         }
-        if flight.unsaved.is_none()
-            && let Some(until) = self.inner.backoff_until(&slot, now)
-        {
-            return Err(SessionTokenError::BackingOff { until });
+        if flight.unsaved.is_none() {
+            self.inner.not_backing_off(&slot)?;
         }
-        // The flight checks the stop again right before it sends a refresh.
-        let task =
-            self.inner
-                .tasks
-                .spawn(flight::fly(Arc::clone(&self.inner), account, slot, flight));
+        let task = flight::fly(Arc::clone(&self.inner), account, slot, flight);
+        self.answer(account, task, deadline).await
+    }
+
+    /// A login for one connection of `account`, which plays Bedrock. With
+    /// `fresh`, after a rejected one, a session started before this request
+    /// isn't used once a login left with it.
+    ///
+    /// # Errors
+    /// A [`SessionTokenError`]; [`SessionTokenError::retryable`] tells
+    /// whether asking again later may help.
+    pub async fn bedrock_login(
+        &self,
+        account: AccountId,
+        fresh: bool,
+    ) -> Result<BedrockLogin, SessionTokenError> {
+        let deadline = Instant::now() + self.wait_bound;
+        // First, before any await: which session a fresh request saw.
+        let arrived = Arrived {
+            at: self.inner.ports.clock.now(),
+            fresh,
+            seen: self.seen(account),
+        };
+        if let Err(refusal) = self.inner.usable_bedrock(account).await {
+            self.inner.forget(account, &refusal);
+            return Err(refusal);
+        }
+        let slot = self.inner.slot(account);
+        let flight = self.flight(&slot, deadline).await?;
+        // A kept session doesn't help here: a login always asks Minecraft's
+        // service.
+        if !flight.owes_a_write() {
+            self.inner.not_backing_off(&slot)?;
+        }
+        let task = bedrock::fly(Arc::clone(&self.inner), account, slot, flight, arrived);
+        self.answer(account, task, deadline).await
+    }
+
+    /// The last session started for `account`.
+    fn seen(&self, account: AccountId) -> u64 {
+        self.inner
+            .existing_slot(account)
+            .map_or(0, |slot| slot.mint())
+    }
+
+    /// `slot`'s flight, once no other request has it, until `deadline`.
+    async fn flight(
+        &self,
+        slot: &Slot,
+        deadline: Instant,
+    ) -> Result<OwnedMutexGuard<Flight>, SessionTokenError> {
+        tokio::select! {
+            biased;
+            // Both are cancel-safe: a dropped `lock_owned` leaves the queue.
+            () = self.inner.stop.cancelled() => Err(SessionTokenError::ShuttingDown),
+            locked = timeout_at(deadline, Arc::clone(&slot.flight).lock_owned()) => {
+                locked.map_err(|_| SessionTokenError::InFlight)
+            }
+        }
+    }
+
+    /// Runs `flight` for `account` in a task of its own, and gives its answer
+    /// if it comes until `deadline`. The flight checks the stop again right
+    /// before it sends a refresh.
+    async fn answer<T: Send + 'static>(
+        &self,
+        account: AccountId,
+        flight: impl Future<Output = Result<T, SessionTokenError>> + Send + 'static,
+        deadline: Instant,
+    ) -> Result<T, SessionTokenError> {
+        let task = self.inner.tasks.spawn(flight);
         match timeout_at(deadline, task).await {
             Ok(Ok(answer)) => answer,
             Ok(Err(_)) => {
@@ -393,6 +549,14 @@ impl MinecraftSessions for SessionTokenService {
         fresh: bool,
     ) -> Result<MinecraftSession, SessionTokenError> {
         Self::session(self, account, fresh).await
+    }
+
+    async fn bedrock_login(
+        &self,
+        account: AccountId,
+        fresh: bool,
+    ) -> Result<BedrockLogin, SessionTokenError> {
+        Self::bedrock_login(self, account, fresh).await
     }
 }
 

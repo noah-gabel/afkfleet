@@ -25,6 +25,7 @@
     "allow-create-invite",
     "allow-revoke-invite",
     "allow-start-link",
+    "allow-start-bedrock-link",
     "allow-link-status",
     "allow-create-offline-account",
     "allow-accounts",
