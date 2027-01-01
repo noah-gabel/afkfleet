@@ -1,6 +1,6 @@
 # 0082. How a Bedrock bot's session ends, and what the bot does then
 
-- **Status:** Accepted. Types and rules alone: no agent starts a Bedrock session yet. Two pull requests: B6 to B8 and what the translator itself refuses (`server_bans_translators`, `translator_unavailable`) come with the second
+- **Status:** Accepted. Types and rules alone: no agent starts a Bedrock session yet
 - **Date:** 2027-01-01
 - **Related:** P18.57; [ADR-0067](0067-bedrock-accounts-through-a-translator.md) (the plan: the one rule of its part F, and G1's shared types), [ADR-0071](0071-the-wire-for-bedrock-accounts.md) (the login for one connection), [ADR-0010](0010-fleet-core-conventions-and-phase-2-refinements.md) (the lifecycle), [ADR-0062](0062-a-packet-azalea-cant-read.md) (a newer reason beside what an older peer reads); [the translator's protocol](../../translator/protocol/README.md)
 
@@ -32,6 +32,7 @@ A Java bot takes an unknown kick for a passing fault and comes back. The maintai
 - **Going back:** a server from before this takes the stored reasons `kicked` and `server_bans_translators` for a corrupt row. Going back needs the backup anyway ([ADR-0074](0074-an-accounts-edition-in-the-database.md)).
 - **A server that kicks for a short while** ("full", "idle too long") keeps its Bedrock bot out until a person resets it. That's the maintainer's choice.
 - **Open: two cases don't wait the 45 s yet,** when the agent itself died and starts again, and when a person stops the bot in its wait and starts it. The bot connects at once, its server may still hold the old session and answers "already logged in", and the bot pauses as if a human played, until somebody resumes it. An agent that died has also forgotten the tries of B2 and begins with the first. The agent's part of G1 closes all of this before any release carries a Bedrock bot.
+- **Open: azalea's own lines can name a transfer's address.** It writes a kick whole, with what the translator put into it. The agent holds azalea's lines back, unless its operator names azalea in `[log] filter`. The agent's part of G1 closes that as well.
 - **Which kick says that a server is restarting** is the plugin's to tell (ADR-0075, L11): only the key counts here, never words.
 
 ## Options not taken
