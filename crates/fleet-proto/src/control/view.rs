@@ -16,8 +16,12 @@
 //!   ends its stream at a message it can't read, so the server never sends it
 //!   a [`WatchView`] or a [`ViewTaken`]. And an agent sends a [`ViewPart`] or a
 //!   [`ViewStatus`] only to a server that sent it a [`WatchView`]: an older
-//!   server ends the stream at one. A level 2 that says more to the server
-//!   needs the server's word first that it reads it.
+//!   server drops each with a `debug` line, as it drops whatever doesn't
+//!   convert, and the stream goes on. Nobody would see the view, and since
+//!   that server never sends a [`ViewTaken`], the agent would stop behind its
+//!   first [`VIEW_UNTAKEN_MAX_BYTES`]. So a level 2 that says more to the
+//!   server needs the server's word first that it reads it: what it can't read
+//!   is lost, and the agent never learns of it.
 //!
 //! # The watch
 //! - **[`WatchView::ask`] is the newest ask for a picture.** It rises whenever

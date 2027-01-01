@@ -123,8 +123,9 @@ mod before {
 }
 
 /// Why the server asks the hello's `views` level first: an agent from before
-/// the live view finds no message in one of its, and ends its stream there,
-/// with every bot's.
+/// the live view finds no message in one of its. That's a message it can't
+/// read, and an agent ends its stream at one, with every bot's (fleet-agent's
+/// `link::an_unreadable_first_message_is_said_at_error`).
 #[rstest]
 #[case::a_watch(watch(Some(ViewAsk::FIRST)))]
 #[case::the_end_of_one(watch(None))]
@@ -145,7 +146,10 @@ fn an_older_agent_finds_no_message_in_a_live_views(#[case] message: ServerMessag
 }
 
 /// Why an agent waits for a `WatchView` first: a server from before the live
-/// view ends the stream at one of its messages.
+/// view finds no message in one of its. It drops that one and the stream goes
+/// on (fleet-server's
+/// `grpc_control::session::a_message_that_doesnt_convert_is_dropped_and_the_stream_stays`),
+/// so the view would go nowhere, and no `ViewTaken` would ever come.
 #[rstest]
 #[case::a_part(AgentMessage::ViewPart(small_part(true)))]
 #[case::a_status(status(false, ViewLacks::Nothing))]
@@ -164,8 +168,9 @@ fn an_older_server_finds_no_message_in_a_live_views(#[case] message: AgentMessag
     );
 }
 
-/// A later agent's reason for what a view lacks would end this server's stream:
-/// so it needs this server's word first that it reads one.
+/// A later agent's reason for what a view lacks doesn't convert, so this server
+/// drops the whole status, `no_picture` too, and the agent never learns of it:
+/// it needs the server's word first that it reads one.
 #[test]
 fn a_reason_this_version_doesnt_know_is_refused() {
     let later = wire::AgentMessage {

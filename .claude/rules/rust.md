@@ -63,7 +63,7 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 
 ## The live view on the wire (ADR-0081)
 - **A message is cut and joined by fleet-proto's `control/view.rs` alone** (`ViewMessage::parts`, `ViewParts`), and its module docs are the contract of both ends.
-- **Whoever sends a `WatchView` or a `ViewTaken` asks the hello's `views` level first;** whoever sends a `ViewPart` or a `ViewStatus` waits for a `WatchView`. An older peer ends its stream at one, with every bot's.
+- **Whoever sends a `WatchView` or a `ViewTaken` asks the hello's `views` level first;** an older agent ends its stream at one, with every bot's. Whoever sends a `ViewPart` or a `ViewStatus` waits for a `WatchView`: an older server drops what it can't read with a `debug` line, so the view would go nowhere and nothing of it would ever be named as taken.
 - **The first message of every watch is a `ViewStatus`,** also with nothing to say, and every `ViewPart` counts in `ViewTaken`, a dropped one too.
 - **"Still coming" and "couldn't be read" stay two facts** up to the app: never one word for both, and a new picture doesn't end the second.
 - **No `Debug`, error or log line has a byte of a view.** A wire message that carries some joins `REDACTED` in fleet-proto's `build.rs`.

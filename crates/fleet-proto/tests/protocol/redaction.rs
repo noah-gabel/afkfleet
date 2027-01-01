@@ -270,18 +270,21 @@ fn a_live_views_bytes_never_print() {
     })
     .unwrap_err();
 
-    for shown in [
-        format!("{part:?}"),
-        format!("{envelope:?}"),
-        format!("{read:?}"),
-        format!("{message:?}"),
-        format!("{parts:?}"),
-        format!("{too_long:?} {too_long}"),
+    // Each says how many there are, by the field's name: the bot's ID has a 7
+    // of its own.
+    for (shown, count) in [
+        (format!("{part:?}"), "bytes: 7"),
+        (format!("{envelope:?}"), "bytes: 7"),
+        (format!("{read:?}"), "bytes: 7"),
+        (format!("{message:?}"), "bytes: 7"),
+        (format!("{parts:?}"), "bytes: 7"),
+        (format!("{too_long:?}"), "len: 32768"),
+        (too_long.to_string(), "32768 bytes"),
     ] {
         for form in ["199", "c7", "C7"] {
             assert!(!shown.contains(form), "{form} in {shown}");
         }
-        assert!(shown.contains('7') || shown.contains("32768"), "{shown}");
+        assert!(shown.contains(count), "no {count} in {shown}");
     }
 }
 
