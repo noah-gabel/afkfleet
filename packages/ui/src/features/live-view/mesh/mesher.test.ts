@@ -229,6 +229,12 @@ describe("the mesher, without a pack", () => {
     expect(mesh(looks, alone(withBlocks([[1, 1, 1, SHAPELESS]]))).quads).toBe(6);
   });
 
+  it("takes a code it has no name for as missing, never as air", () => {
+    expect(looks.of(MARKS + NAMES.length).kind).toBe("missing");
+    const { solid } = mesh(looks, alone(withBlocks([[1, 1, 1, MARKS + NAMES.length]])));
+    expect(solid.map(({ picture }) => picture)).toEqual(SIDES.map(() => UNKNOWN));
+  });
+
   it("is nothing where nothing is known", () => {
     const world: World = { around: () => "missing" };
     expect(new Mesher(looks, 1).mesh(world, HERE)).toBeUndefined();
@@ -300,6 +306,24 @@ describe("the mesher, with the pack of made-up blocks", () => {
     expect(first).toBe(2);
     expect(second).toBeLessThan(2);
     expect(second).toBeGreaterThan(1.99);
+  });
+
+  it("draws every face of a block that has more than two on a side", () => {
+    // Stone with the faces of all the states up to grass, behind each other.
+    const bytes = MADE_UP.slice();
+    const states = new DataView(bytes.buffer, 64);
+    const last = (GRASS - MARKS) * 16;
+    const count = states.getUint32(last, true) + states.getUint16(last + 4, true);
+    states.setUint32((ROCK - MARKS) * 16, 0, true);
+    states.setUint16((ROCK - MARKS) * 16 + 4, count, true);
+    const looks = dressed(bytes);
+    const sides = Array.from({ length: count }, (_, face) => looks.pack?.cull(face));
+    const { solid } = mesh(looks, alone(withBlocks([[2, 2, 2, ROCK]])));
+    for (const side of SIDES) {
+      const faces = sides.filter((one) => one === side).length;
+      expect(faces).toBeGreaterThan(2);
+      expect(solid.filter((quad) => quad.side === side)).toHaveLength(faces);
+    }
   });
 
   it("repeats the picture over sides that became one", () => {

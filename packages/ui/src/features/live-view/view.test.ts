@@ -74,6 +74,7 @@ function opened({
     }
   }
   const canvas = document.createElement("canvas");
+  const givenBack = vi.fn();
   const view = new View(
     places,
     {
@@ -101,7 +102,11 @@ function opened({
           return undefined;
         }
         place.append(canvas);
-        return { canvas, context: {} as WebGL2RenderingContext, pictures: 512 };
+        const context = {
+          getExtension: (name: string) =>
+            name === "WEBGL_lose_context" ? { loseContext: () => givenBack() } : null,
+        };
+        return { canvas, context: context as unknown as WebGL2RenderingContext, pictures: 512 };
       },
       loadEyes: () =>
         loads
@@ -127,6 +132,7 @@ function opened({
     breaks: () => breaks(),
     lose: (lost: boolean) => lose(lost),
     closed: () => hostClosed,
+    givenBack,
     state: () => states.at(-1),
   };
 }
@@ -189,6 +195,19 @@ describe("View", () => {
     expect(state()?.big).toBe("map");
     says({ kind: "scene", scene: SCENE });
     await frame();
+  });
+
+  it("gives the graphics card's context back where the eyes never took it", async () => {
+    // A browser has room for a few, and keeps each until its canvas is collected.
+    const failed = opened({ loads: false });
+    await frame();
+    expect(failed.givenBack).toHaveBeenCalledOnce();
+    const early = opened();
+    early.view.close();
+    await frame();
+    expect(early.givenBack).toHaveBeenCalledOnce();
+    expect(early.places.eyes.childElementCount).toBe(0);
+    expect(early.eyes.closed).toBe(0);
   });
 
   it("draws one frame for whatever changed, and none while nothing does", async () => {

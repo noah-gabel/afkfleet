@@ -44,7 +44,11 @@ export function inPage(answer: (message: FromCore) => void): Host {
     },
   );
   return {
-    send: take,
+    send: (message) => {
+      if (open) {
+        take(message);
+      }
+    },
     close: () => {
       open = false;
       for (const timer of timers) {

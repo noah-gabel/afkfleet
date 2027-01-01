@@ -4,7 +4,7 @@
 import { type Host, openHost } from "./core/host";
 import type { FromCore, Scene } from "./core/protocol";
 import type { Graphics } from "./eyes/context";
-import { openGraphics } from "./eyes/context";
+import { closeGraphics, openGraphics } from "./eyes/context";
 import type { Eyes, EyesInfo } from "./eyes/eyes";
 import { HEARTBEAT } from "./form/caps";
 import { Motion } from "./glide";
@@ -108,9 +108,11 @@ export class View {
       this.waiting = [];
       this.load(graphics, means).catch(() => {
         // Its file didn't load, or the card refused what it was given: the map goes on.
-        this.eyes = undefined;
         this.waiting = undefined;
-        graphics.canvas.remove();
+        const { eyes } = this;
+        this.eyes = undefined;
+        eyes?.close();
+        closeGraphics(graphics);
         if (this.open) {
           this.become({ eyes: "unavailable", big: "map" });
         }
@@ -122,7 +124,7 @@ export class View {
   private async load(graphics: Graphics, means: Means): Promise<void> {
     const { Eyes } = await means.loadEyes();
     if (!this.open) {
-      graphics.canvas.remove();
+      closeGraphics(graphics);
       return;
     }
     const eyes = new Eyes(graphics, (lost) => {

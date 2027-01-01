@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Suspense } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MARKS } from "./form/caps";
 import { LiveView } from "./index";
@@ -43,6 +43,14 @@ function held(packFor = vi.fn(async () => null)) {
   return { element, states, messages, ended, tell, packFor, taking: () => take !== undefined };
 }
 
+/** The farm's faces are made here in the page, in slices: on a busy PC that takes its time. */
+const DRAWN = { timeout: 4_000 };
+
+// Transforming its chunk can take longer than a test waits for a role, on a PC with much to do.
+beforeAll(async () => {
+  await import("./LiveView");
+}, 30_000);
+
 beforeEach(() => {
   stubCanvas();
 });
@@ -73,8 +81,8 @@ describe("LiveView", () => {
     render(holder.element());
     await screen.findByRole("region");
     act(() => holder.tell("<b>Bessie</b>"));
-    await waitFor(() => expect(holder.states.at(-1)?.picture).toEqual({ kind: "current" }));
-    const words = await screen.findByText(/The bot stands at 0, 64, 1 in overworld/);
+    await waitFor(() => expect(holder.states.at(-1)?.picture).toEqual({ kind: "current" }), DRAWN);
+    const words = await screen.findByText(/The bot stands at 0, 64, 1 in overworld/, {}, DRAWN);
     expect(words.textContent).toContain("<b>Bessie</b> (cow), 14 blocks south");
     expect(words.querySelector("b")).toBeNull();
     expect(screen.getByRole("status").textContent).not.toContain("picture");
@@ -85,9 +93,9 @@ describe("LiveView", () => {
     const { rerender } = render(holder.element());
     await screen.findByRole("region");
     act(() => holder.tell());
-    await waitFor(() => expect(holder.packFor).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(holder.packFor).toHaveBeenCalledTimes(1), DRAWN);
     rerender(holder.element(2));
-    await waitFor(() => expect(holder.packFor).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(holder.packFor).toHaveBeenCalledTimes(2), DRAWN);
     expect(holder.messages).toHaveBeenCalledTimes(1);
   });
 

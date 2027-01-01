@@ -42,5 +42,13 @@ Moved from `CLAUDE.md` word for word; it points here.
 - TypeScript strict; no `any`; no non-null `!` without a comment.
 - Tests use Testing Library (query by role or label), with a `FakeApiClient` or MSW standing in for the API. Playwright covers flows.
 
+## The live view (ADR-0078)
+- **`src/features/live-view/index.ts` is its one entrance:** bytes and a pack in, typed states out. Nothing else of the folder is imported from outside, or the app's start grows by it. Only `eyes/` imports `three`; `core/`, `form/`, `pack/`, `mesh/` and `map/raster.ts` run in a worker and touch no DOM.
+- **Missing and hidden are never drawn as air or as a block.** Whatever draws the world asks `mesh/looks.ts`, which answers them as kinds of their own; a code it doesn't know is missing.
+- **The reader counts before it takes:** a refused message changes nothing but that the viewer is behind. A bound or a mark is a constant in `form/caps.ts`, named like fleet-core's; a change to the form changes both readers and the golden files together (ADR-0076).
+- **Whatever it makes has an end in `close()`:** a buffer, a texture, a listener, a frame that was asked for. A frame is asked for only when something changed.
+- **A kind's shape is `shapes.ts`'s to say,** and a colour of the world is a token that `palette.ts` reads.
+- **Its page for development and the specs** is `apps/desktop/e2e/app/liveView.tsx` (`/?page=live-view`), with worlds made up in `testing/`: never one of Mojang's pictures, in a test or a screenshot.
+
 ## The desktop app's IPC types
 - The desktop app's IPC types (`CommandError`, the login step, the logout outcome, the server profile's types, the live events' updates) live in `fleet-api-types::app`: exported by `just gen` with the DTOs, left out of the `OpenAPI` document (ADR-0017).

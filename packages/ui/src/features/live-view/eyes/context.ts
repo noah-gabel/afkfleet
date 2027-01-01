@@ -26,3 +26,12 @@ export function openGraphics(place: HTMLElement): Graphics | undefined {
   const pictures: unknown = context.getParameter(context.MAX_ARRAY_TEXTURE_LAYERS);
   return { canvas, context, pictures: typeof pictures === "number" ? pictures : 256 };
 }
+
+/**
+ * Gives it back where the eyes never took it. The browser would keep the context until its canvas
+ * is collected, and it has room for only a few.
+ */
+export function closeGraphics({ canvas, context }: Graphics): void {
+  context.getExtension("WEBGL_lose_context")?.loseContext();
+  canvas.remove();
+}

@@ -52,6 +52,33 @@ describe("a host without workers", () => {
     await vi.runAllTimersAsync();
     expect(heard).toHaveLength(before);
     expect(vi.getTimerCount()).toBe(0);
+    for (const bytes of messages()) {
+      host.send({ kind: "message", bytes: bytes.slice() });
+    }
+    expect(vi.getTimerCount()).toBe(0);
+    expect(heard).toHaveLength(before);
+  });
+
+  it("answers nothing more once one of its answers closed it", async () => {
+    vi.stubGlobal("Worker", undefined);
+    const heard: FromCore["kind"][] = [];
+    const host = openHost(
+      ({ kind }) => {
+        heard.push(kind);
+        if (kind === "sections") {
+          // More of them were to come in the same slice.
+          host.close();
+        }
+      },
+      () => {},
+    );
+    host.send({ kind: "open", pictures: 2048 });
+    for (const bytes of messages()) {
+      host.send({ kind: "message", bytes: bytes.slice() });
+    }
+    await vi.runAllTimersAsync();
+    expect(heard.at(-1)).toBe("sections");
+    expect(heard.filter((kind) => kind === "sections")).toHaveLength(1);
   });
 });
 
