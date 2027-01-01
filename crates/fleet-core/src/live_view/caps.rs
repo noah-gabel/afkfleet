@@ -134,9 +134,9 @@ pub const LEAST_COST: u32 = 1024;
 pub const MOST_PARTS: usize = 8 * 1024;
 
 /// How much work a second watching one bot may be, in units of 0.5 to 0.8 µs on the PC they were
-/// measured on (ADR-0076). Other bots run on the same thread, and what there is to look at
-/// is the server's choice. Past it nothing of blocks or entities is told until there's time to
-/// see what's still open.
+/// measured on (ADR-0076). The bot plays on the same thread, all bots share the machine's
+/// processors, and what there is to look at is the server's choice. Past it nothing of blocks
+/// or entities is told until there's time to see what's still open.
 pub const WORK_A_SECOND: u32 = 8_000;
 
 /// How much work watching one bot may be at once: a first picture takes about 11,000 units, and one
@@ -147,7 +147,7 @@ pub const WORK_AT_ONCE: u32 = 12_000;
 pub const WORK_IN_DEBT: u32 = 2 * WORK_A_LOOK;
 
 /// How much work looking at the world for one message may be, and as much again for telling what
-/// was found: so no message keeps the thread's other bots waiting for long.
+/// was found: so no message holds up the bot's own ticks for long.
 pub const WORK_A_LOOK: u32 = 1_500;
 
 const _: () = {

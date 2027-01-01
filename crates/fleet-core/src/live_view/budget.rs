@@ -44,7 +44,7 @@ impl Purse {
     }
 }
 
-/// How much work watching one bot may be to the thread it runs on, beside the other bots there:
+/// How much work watching one bot may be to the thread the bot plays on:
 /// [`WORK_A_SECOND`] after [`WORK_AT_ONCE`]. What something costs is known only once it's done,
 /// so one thing may take it below nothing; the next waits until that's paid.
 ///
