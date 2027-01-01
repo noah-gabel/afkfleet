@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ForkJoinPool;
 
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.protocol.packet.State;
@@ -40,6 +41,7 @@ public final class Tests {
         claims();
         sounds();
         drops();
+        test("Java's shared pool has one thread here, so nothing can wait on it unseen", () -> same(1, ForkJoinPool.getCommonPoolParallelism()));
         EndingTests.add();
         Gate.protocol = Path.of(args[0]);
         LoginTests.add(Gate.protocol);

@@ -142,14 +142,7 @@ final class GateTests {
         } catch (final java.io.IOException fault) {
             throw new IllegalStateException(fault);
         }
-        final String host = hand.handshake(); // and nothing else of it is kept
-        return CompletableFuture.supplyAsync(() -> {
-            try {
-                return Bot.joins(host);
-            } catch (final java.io.IOException fault) {
-                throw new IllegalStateException(fault);
-            }
-        });
+        return Bot.joining(hand.handshake()); // and nothing else of it is kept
     }
 
     /** What's fixed in one of the files is in the request too: its first line but for the numbers, and each header. */

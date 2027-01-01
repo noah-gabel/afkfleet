@@ -68,13 +68,7 @@ public final class Rehearsal {
             final Hand hand = planted(gate.hand());
             server.behind(gate);
             same(0, hand.over(Game.logins));
-            final CompletableFuture<String> bot = CompletableFuture.supplyAsync(() -> {
-                try {
-                    return Bot.joins(hand.handshake());
-                } catch (final IOException fault) {
-                    throw new IllegalStateException(fault);
-                }
-            });
+            final CompletableFuture<String> bot = Bot.joining(hand.handshake());
             same(new String(hand.token, StandardCharsets.US_ASCII), server.login().proof().get("Token").getAsString());
             server.send(ClientboundBedrockPackets.DISCONNECT, packet -> {
                 BedrockTypes.VAR_INT.writePrimitive(packet, DisconnectFailReason.Unknown.getValue());

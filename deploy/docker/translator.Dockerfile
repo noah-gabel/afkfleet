@@ -37,10 +37,14 @@ ADD --chmod=644 --checksum=sha256:d2e5a69bea90e3b5d9e1c8be182070f9af22b008d1ba2d
 COPY log4j2.xml viabedrock.yml NOTICES.md ./
 COPY plugin /plugin
 COPY protocol /protocol
+# The plugin's tests get one thread in Java's shared pool, as the running image
+# has with its one core. The transport needs that thread for each of a gate's
+# answers: whatever waits on it fails here, on a machine with many cores too.
 RUN --network=none set -eu; \
     javac --release 17 -encoding UTF-8 -cp /opt/translator/ViaProxy.jar -d /out $(find /plugin/src -name '*.java' | sort); \
     javac -encoding UTF-8 -cp /opt/translator/ViaProxy.jar:/out -d /tests $(find /plugin/test -name '*.java' | sort); \
-    (cd "$(mktemp -d)" && java -XX:MarkSweepDeadRatio=0 -Dlog4j2.configurationFile=/opt/translator/log4j2.xml \
+    (cd "$(mktemp -d)" && java -XX:MarkSweepDeadRatio=0 -Djava.util.concurrent.ForkJoinPool.common.parallelism=1 \
+        -Dlog4j2.configurationFile=/opt/translator/log4j2.xml \
         -cp /opt/translator/ViaProxy.jar:/out:/tests:/plugin/test afkfleet.translator.Tests /protocol); \
     cp /plugin/viaproxy.yml /out/; \
     mkdir /opt/translator/plugins; \

@@ -8,6 +8,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
@@ -25,6 +26,26 @@ final class Bot {
     /** Joins with this server's host and answers the text that ended it, or null where it was only closed. */
     static String joins(final String host) throws IOException {
         return connects(host, LOGIN, InetAddress.getLoopbackAddress());
+    }
+
+    /**
+     * Joins like that on a thread of the bot's own, as a bot is a program of its own. Java's shared pool isn't for
+     * that: it has a thread fewer than the machine has cores, and Java's HTTP client, which the transport uses, hands
+     * each answer over on one of them (HttpClientImpl.sendAsync). Bots that wait in it keep them all, and then
+     * nobody here hears from a gate.
+     */
+    static CompletableFuture<String> joining(final String host) {
+        final CompletableFuture<String> ended = new CompletableFuture<>();
+        final Thread thread = new Thread(() -> {
+            try {
+                ended.complete(joins(host));
+            } catch (final Throwable fault) {
+                ended.completeExceptionally(fault);
+            }
+        }, "a bot");
+        thread.setDaemon(true);
+        thread.start();
+        return ended;
     }
 
     /**

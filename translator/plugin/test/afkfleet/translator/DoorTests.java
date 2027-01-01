@@ -60,7 +60,7 @@ final class DoorTests {
                 same(0, hand.over(Game.logins));
                 final List<CompletableFuture<String>> joining = new ArrayList<>();
                 for (int i = 0; i < 6; i++) {
-                    joining.add(CompletableFuture.supplyAsync(() -> joins(hand.handshake())));
+                    joining.add(Bot.joining(hand.handshake()));
                 }
                 final List<String> ended = joining.stream().map(CompletableFuture::join).sorted().toList();
                 same(List.of(NO_CONNECTION, NO_LOGIN, NO_LOGIN, NO_LOGIN, NO_LOGIN, NO_LOGIN), ended);
@@ -191,14 +191,6 @@ final class DoorTests {
         };
         return new PreConnectEvent(new InetSocketAddress("127.0.0.1", 1), ProtocolConstants.JAVA_VERSION, ProtocolConstants.JAVA_VERSION,
             HostAndPort.fromParts(host, 25568), IntendedState.LOGIN, bot);
-    }
-
-    private static String joins(final String host) {
-        try {
-            return Bot.joins(host);
-        } catch (final IOException fault) {
-            throw new IllegalStateException(fault);
-        }
     }
 
     /** A gate that hangs up on everybody and counts them. */
