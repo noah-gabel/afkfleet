@@ -477,6 +477,22 @@ fn a_buried_bot_sees_nothing_but_itself() {
     assert_eq!(ids(&rig), [1]);
 }
 
+/// In another world no way of the last one counts, though the bot stands at the same place in it
+/// and nobody says that its chunks are others.
+#[test]
+fn another_world_has_ways_of_its_own() {
+    let mut rig = with_open_hall();
+    let mut world = in_rock();
+    world.dimension = Dimension::new(kind("test:other"), 0, 2).unwrap();
+
+    rig.encoder.enter(world.dimension.clone());
+    rig.world = world;
+    rig.encoder.settle();
+    rig.tell_all();
+
+    assert_true(&rig.viewer, &rig.world, all());
+}
+
 /// In doubt it's closed: a block the reader can't say, and one nobody can name, even where the
 /// reader says that one sees through it.
 #[rstest]

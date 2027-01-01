@@ -398,6 +398,29 @@ fn a_picture_of_other_heights_looks_at_its_sky_anew() {
     assert_true(&rig.viewer, &rig.world, some);
 }
 
+/// It climbs step by step: the heights that come into the picture are looked at, though the bot
+/// never left what it saw before.
+#[test]
+fn a_bot_that_climbs_step_by_step_sees_the_heights_that_come() {
+    let mut world = World::of_air(1);
+    world.dimension = Dimension::new(kind("test:high"), 0, 64).unwrap();
+    world.walk_to(0.5, 300.0, 0.5);
+    let mut rig = Rig::told(world, Radius::One);
+    let first = rig.viewer.area().unwrap().top();
+
+    let mut y = 300.0;
+    while rig.viewer.area().unwrap().top() == first {
+        y += 8.0;
+        rig.world.walk_to(0.5, y, 0.5);
+        rig.tell_all();
+    }
+
+    let area = rig.viewer.area().unwrap();
+    for y in area.heights().map(|section| section * 16 + 9) {
+        assert_eq!(rig.sees(block(9, y, 9)), Block::Air, "{y}");
+    }
+}
+
 /// A chunk that isn't there has no sky, and one that comes has its own.
 #[test]
 fn a_chunk_that_comes_is_lit_from_its_own_top() {
