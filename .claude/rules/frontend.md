@@ -13,6 +13,9 @@ Moved from `CLAUDE.md` word for word; it points here.
 - **Today's code never imports from `next`, and `next` never shows a screen of today's,** however far down (`scripts/next-imports.mjs`). What it shares is the layer under the screens: `.ts` files of `api/`, `app/` and `features/`. A `.tsx` both show stands by its name in that script's `SHARED`. Something only a screen of today's holds and `next` needs moves into a `.ts` of its own, or is written anew in `next`.
 - **A place is a folder:** `next/places/<place>/route.tsx`, one line in `places/index.ts`, and its rows in `apps/desktop/e2e/specs/next/<place>.rows.spec.ts` (`nextTest` of the fixtures), which are its screenshots too. Nothing else of a place goes into a shared file (`scripts/next-places.test.mjs`).
 - `next` and its e2e page have a `tsconfig.next.json`, since one program can register only one router. Its stylesheet is `next/styles.css`, held to the same rules as today's, which leaves the folder out (`@source not`).
+- **Its look is `next/styles.css` and `next/parts/`** (the user's, D2-1): a screen says what a part is (`surface-card`, `<Row>`, `<State tone>`) and never which shadow, corner or grey that has. Look at the page with every part first (`/parts`, "Show the parts"); a new part, or a new state of one, goes onto it. Its corner steps are `sm`, `md`, `lg`, `xl`, `2xl` (a sheet) and `pill`; its text sizes are the stylesheet's own, without Tailwind's. Classes are joined with `parts/cx.ts`, never `cn`, which would drop `text-note` beside a colour.
+- **Density follows the window by itself** (D2-4): no screen asks for it, and only `<Dense>` sets it, around a table.
+- **Its rows go through `row()`** (`e2e/specs/next/row.ts`), which holds the line around each control at 3:1 on top of today's checks.
 - The mark `--afkfleet-next-interface` in `next/frame/rootRoute.tsx` and `next/styles.css` is how the check on releases finds the new interface in a built file. It stays.
 
 **Structure**

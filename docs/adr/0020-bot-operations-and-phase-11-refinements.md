@@ -6,6 +6,8 @@
 
 > Superseded in part by [ADR-0028](0028-a-session-is-enough.md) (2026-11-11, the user's decision): the step-up in S4, S8, S16, S17, S49, S51 and U54 is gone: `/command`, the modes' `/with-commands` twins, deleting a mode, the servers' settings, releasing an agent's bots and leaving a shared account are plain authed routes, and the app follows the two pointers without a prompt. Everything else here stands.
 
+> Replaced for the new interface ([ADR-0083](0083-two-interfaces-and-the-switch.md), I7; the user's decision, [D2-1](../design/decisions.md)): U91's direction, U92's palette, U100's 4 px corners, and the steps of U101's corner scale. U101's rule itself holds there too, and so do the typefaces, the wordmark and the logo (U93 to U95). Today's interface keeps all of them until its screens are deleted.
+
 ## Context
 Phase 11 makes the fleet usable from the app day to day: chat, modes, live events, retention, the Tauri side of the events, the screens, dark mode and a design pass. Phase 10 built P11.1 and P11.2 already (ADR-0019, U1), and left one follow-up for Phase 11's first group: U24, a refused login's next session request stays fresh.
 

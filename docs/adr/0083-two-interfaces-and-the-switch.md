@@ -16,11 +16,13 @@ The new interface takes about twenty pull requests until it can do what today's 
 - **I4. The sources stay apart** (`scripts/next-imports.mjs`): today's interface never imports from the new one, and the new one never shows a screen of today's, however far down the import is.
 - **I5. A place is a folder.** `next/places/<place>/` with its route, one line in `places/index.ts`, and its rows in `apps/desktop/e2e/specs/next/<place>.rows.spec.ts`, with their screenshots in a folder of their own. So several places can be built at once.
 - **I6. The same gates.** The new interface has an e2e build beside today's, over the same fake server and under the release CSP; its rows hold the same contrast and focus checks, and its stylesheet the same rules of `scripts/theme-guard.mjs`.
+- **I7. The look** is the user's, "Soft depth" (D2-1), and stands in two places: `next/styles.css` says what a ground, a corner, a text size and a state look like, and `next/parts/` has the parts that screens are made of. Cards and sheets are rounder than controls and labels have round ends, all as multiples of one `--radius`; `scripts/theme-guard.mjs` holds each interface to its own steps. A window under 960 px is compact by itself, in CSS alone (D2-4). A page of the new build shows every part, and its rows hold what D2-5 asks on top of today's checks: the line around each control at 3:1, and the texts of a control while it has the focus. What's switched off is exempt from the standard; its faintest text is at 2.29:1 in light and 2.7:1 in dark, and a test holds that it gets no fainter.
 
 **From here on today's interface gets fixes only.** A security fix goes into the shared layer, or into both.
 
 ## How number 21 turns it, and the way back
 - `apps/desktop/src/main.tsx` and `packages/ui/src/main.tsx` take the new interface. The check on releases then looks for today's instead, and `just dev-app` needs no word.
+- The page with every part goes, with its row file and its way in from the start.
 - The colour that Rust gives the window before the page is there has to become the new interface's. Until then `just dev-app next` opens with a short flash of today's grey.
 - That release changes nothing on the server or in what the app stores. So going back is installing the version before by hand, which number 21 tries once.
 - Number 22 deletes today's screens, once a release with the new ones has proved itself.
