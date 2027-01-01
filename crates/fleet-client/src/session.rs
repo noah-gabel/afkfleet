@@ -95,6 +95,7 @@ use fleet_api_types::events::EventTicketResponse;
 use fleet_api_types::facts::{WatchRequest, WatchResponse};
 use fleet_api_types::ids::AgentId;
 use fleet_api_types::invites::{CreateInviteRequest, CreatedInviteResponse, InvitePage};
+use fleet_api_types::live_view::{LiveViewRefusal, LiveViewRequest, LiveViewResponse};
 use fleet_api_types::me::{MeResponse, PasswordChangeRequest};
 use fleet_api_types::mfa::{
     CODE_MAX_CHARS, MfaConfirmRequest, MfaConfirmResponse, MfaEnrollResponse, MfaResetResponse,
@@ -109,7 +110,7 @@ use fleet_api_types::server_settings::{
 use fleet_api_types::sessions::SessionPage;
 use fleet_api_types::users::{UserPage, UserPatchRequest, UserResponse};
 use fleet_api_types::{
-    AccountId, BotId, ErrorCode, ErrorResponse, InviteId, LinkFlowId, ModeId, PageQuery,
+    AccountId, BotId, ErrorCode, ErrorResponse, InviteId, LinkFlowId, ModeId, Open, PageQuery,
     SecretText, ServerSettingsId, SessionId, UserId,
 };
 use reqwest::{Method, Url};
@@ -307,14 +308,14 @@ impl<S, T> Core<S, T> {
         self.epochs.subscribe()
     }
 
-    /// The transport, for the live events socket's unit tests.
+    /// The transport, for the sockets' unit tests.
     #[cfg(test)]
     pub(crate) const fn transport(&self) -> &T {
         &self.transport
     }
 
     /// Gives the session `token` as its access token, as a login would
-    /// have, for the live events socket's unit tests.
+    /// have, for the sockets' unit tests.
     #[cfg(test)]
     pub(crate) fn hold_access(&self, token: &str) {
         let mut state = self.state();
@@ -1141,15 +1142,54 @@ impl<S: SessionStore, T: Transport> Core<S, T> {
     pub(crate) async fn events_ticket(
         self: &Arc<Self>,
     ) -> Result<(SecretString, SecretString), Box<TicketFailure>> {
+        let url = self.server.api(&["events", "ticket"]);
+        let (ticket, bearer) = self.ticket::<EventTicketResponse>(url, None).await?;
+        Ok((SecretString::from(ticket.ticket.expose()), bearer))
+    }
+
+    /// `POST /bots/{id}/view`: a ticket for one connect of `bot`'s live view
+    /// and the access token it goes with, as [`Core::events_ticket`]; or why
+    /// there's none (ADR-0081, W1).
+    pub(crate) async fn view_ticket(
+        self: &Arc<Self>,
+        bot: BotId,
+        take_over: bool,
+    ) -> Result<ViewTicket, Box<TicketFailure>> {
+        let url = self.server.api(&["bots", &bot.to_string(), "view"]);
+        let request = LiveViewRequest { take_over };
+        let (answer, bearer) = self
+            .ticket::<LiveViewResponse>(url, Some(json(&request)))
+            .await?;
+        match (answer.ticket, answer.refused) {
+            (Some(ticket), None) => Ok(ViewTicket::Opens {
+                ticket: SecretString::from(ticket.expose()),
+                bearer,
+            }),
+            (None, Some(why)) => Ok(ViewTicket::Refused(why)),
+            // Both, or neither: no answer of this route's.
+            _ => Err(TicketFailure::unanswered(ClientError::UnexpectedResponse {
+                status: 200,
+                reason: Unexpected::Body,
+            })),
+        }
+    }
+
+    /// The answer to a ticket's `POST`, and the access token a ticket in it
+    /// goes with.
+    async fn ticket<R: DeserializeOwned>(
+        self: &Arc<Self>,
+        url: Url,
+        body: Option<Vec<u8>>,
+    ) -> Result<(R, SecretString), Box<TicketFailure>> {
         let answer = self
-            .authed(Method::POST, self.server.api(&["events", "ticket"]), None)
+            .authed(Method::POST, url, body)
             .await
             .map_err(TicketFailure::unanswered)?;
         let refusal = Refusal {
             status: answer.status,
             retry_after: answer.retry_after,
         };
-        let ticket: EventTicketResponse = expect_json(answer, 200).map_err(|error| {
+        let answer = expect_json(answer, 200).map_err(|error| {
             Box::new(TicketFailure {
                 error,
                 refusal: (refusal.status != 200).then_some(refusal),
@@ -1160,10 +1200,10 @@ impl<S: SessionStore, T: Transport> Core<S, T> {
         let access = self
             .current_access()
             .ok_or_else(|| TicketFailure::unanswered(ClientError::NoSession))?;
-        Ok((SecretString::from(ticket.ticket.expose()), access.token))
+        Ok((answer, access.token))
     }
 
-    /// Sends `request`, the live events socket's upgrade, over the
+    /// Sends `request`, a socket's upgrade, over the
     /// transport (ADR-0020, U25).
     pub(crate) async fn upgrade(
         &self,
@@ -1534,7 +1574,18 @@ fn transport_error(error: TransportError) -> ClientError {
     }
 }
 
-/// Why a live events ticket wasn't had: the error, and the answer's status
+/// What a live view's `POST` answered.
+pub(crate) enum ViewTicket {
+    /// The ticket, and the access token it goes with.
+    Opens {
+        ticket: SecretString,
+        bearer: SecretString,
+    },
+    /// There's no view now.
+    Refused(Open<LiveViewRefusal>),
+}
+
+/// Why a socket's ticket wasn't had: the error, and the answer's status
 /// and `Retry-After` when the server refused, whatever its body (a proxy's
 /// 429 or 503 is plain text; ADR-0020, G2's first commit, point c).
 #[derive(Debug)]

@@ -42,6 +42,8 @@ import type { InvitePage } from "@afkfleet/ui/generated/InvitePage";
 import type { LinkFlowResponse } from "@afkfleet/ui/generated/LinkFlowResponse";
 import type { LinkStartedResponse } from "@afkfleet/ui/generated/LinkStartedResponse";
 import type { LiveUpdateMessage } from "@afkfleet/ui/generated/LiveUpdateMessage";
+import type { LiveViewAct } from "@afkfleet/ui/generated/LiveViewAct";
+import type { LiveViewNews } from "@afkfleet/ui/generated/LiveViewNews";
 import type { LoginRequest } from "@afkfleet/ui/generated/LoginRequest";
 import type { LoginStepResponse } from "@afkfleet/ui/generated/LoginStepResponse";
 import type { LogoutResponse } from "@afkfleet/ui/generated/LogoutResponse";
@@ -435,6 +437,27 @@ export class TauriApiClient implements ApiClient {
 
   watchFacts(request: WatchRequest): Promise<WatchResponse> {
     return this.#call("watch_facts", { request });
+  }
+
+  openLiveView(botId: string, takeOver: boolean): Promise<LiveViewNews> {
+    return this.#liveView({ act: "open", bot_id: botId, take_over: takeOver });
+  }
+
+  // A message comes as an ArrayBuffer, as Tauri hands over a command's raw answer.
+  nextLiveView(view: number): Promise<ArrayBuffer | LiveViewNews> {
+    return this.#liveView({ act: "next", view });
+  }
+
+  async askLiveViewPicture(view: number): Promise<void> {
+    await this.#liveView({ act: "picture", view });
+  }
+
+  async closeLiveView(view: number): Promise<void> {
+    await this.#liveView({ act: "close", view });
+  }
+
+  #liveView<T>(act: LiveViewAct): Promise<T> {
+    return this.#call("live_view", { act });
   }
 
   async watchEvents(onUpdate: (update: LiveUpdateMessage) => void): Promise<void> {

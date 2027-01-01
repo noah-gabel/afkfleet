@@ -94,6 +94,22 @@ describe("TauriApiClient", () => {
 
     expect(await api.texturePack({ states: ["minecraft:stone"] })).toBe(pack);
   });
+
+  it("hands a live view's message on as the very bytes that came, and its news as it is", async () => {
+    const answers: unknown[] = [new ArrayBuffer(80), { news: "quiet" }];
+    const { api } = client(async () => answers.shift());
+    const [message] = answers;
+
+    expect(await api.nextLiveView(1)).toBe(message);
+    expect(await api.nextLiveView(1)).toEqual({ news: "quiet" });
+  });
+
+  it("answers nothing once a live view's picture is asked for or it's closed", async () => {
+    const { api } = client(async () => ({ news: "done" }));
+
+    expect(await api.askLiveViewPicture(1)).toBeUndefined();
+    expect(await api.closeLiveView(1)).toBeUndefined();
+  });
 });
 
 describe("TauriApiClient's watch", () => {

@@ -29,7 +29,7 @@ Moved from `CLAUDE.md` word for word; it points here. CLAUDE.md keeps the rule: 
 | | Translations | `azalea-language` (fleet-mc only, for its bounded renderer; chat components come from `azalea::chat`) |
 | | Time zones | `jiff` `=1.0.1` (fleet-script only, for `clock.local`: `std` and `tzdb-bundle-always`, so the IANA data is compiled in and never read from the system; chrono stays the time type, and `chrono-tz` is never added; ADR-0038, ADR-0052) |
 | | Script engine | `rhai` `=1.27.0` (fleet-script only, by a `deny.toml` wrapper entry; `sync`, `no_module`, `no_time`, `no_custom_syntax`, never `unchecked` or `internals`; ADR-0036, ADR-0040) |
-| | Textures from a client jar | `flate2` (`rust_backend` alone) and `png` (fleet-textures only; the zip container is read by the crate's own bounded reader, never a zip crate; ADR-0077) |
+| | Textures from a client jar | `flate2` (`rust_backend` alone; fleet-client too, to inflate a live view's messages up to their bound, ADR-0081) and `png` (fleet-textures only; the zip container is read by the crate's own bounded reader, never a zip crate; ADR-0077) |
 | | MS auth | fleet-server's own adapter over `reqwest`; never `azalea-auth` directly (ADR-0018) |
 | | Async runtime | `tokio` |
 | | Cancellation | `tokio-util` (`CancellationToken`, `TaskTracker`) |

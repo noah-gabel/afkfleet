@@ -1,4 +1,5 @@
-//! The live events socket's handshake (ADR-0020, U25, S54): the HTTP/1.1
+//! The handshake of the client's sockets, the live events' and a live view's
+//! (ADR-0020, U25, S54; ADR-0081): the HTTP/1.1
 //! upgrade fleet-client sends through its own reqwest client, so the socket's
 //! TLS is reqwest's, and the checks its 101 must pass before a frame is read.
 //!
@@ -7,6 +8,7 @@
 //! with the bearer marked sensitive, and the answer is checked here against
 //! RFC 6455's rules, then the connection is framed as the client's end.
 
+use reqwest::Url;
 use reqwest::header::{
     CONNECTION, HeaderMap, HeaderValue, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_EXTENSIONS,
     SEC_WEBSOCKET_PROTOCOL, UPGRADE,
@@ -18,19 +20,89 @@ use tokio_tungstenite::tungstenite::handshake::client::generate_key;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
+use super::policy::{End, Refused, refused};
 use crate::MAX_RESPONSE_BYTES;
-use crate::transport::UpgradeRequest;
-use crate::url::ServerUrl;
+use crate::error::{ClientError, Unexpected};
+use crate::session::{Core, TicketFailure, upgrade_refusal};
+use crate::store::SessionStore;
+use crate::transport::{Transport, Upgrade, UpgradeRequest};
 
-/// The longest frame and message the socket reads: a frame the server would
+/// The longest frame and message the live events socket reads: a frame the server would
 /// never send ends the socket rather than filling memory (S54).
 pub(crate) const MAX_EVENT_FRAME: usize = MAX_RESPONSE_BYTES;
 
-/// The upgrade to the live events socket of `server`, spending `ticket`,
-/// with the session's `bearer` and a fresh `Sec-WebSocket-Key`.
-pub(crate) fn request(server: &ServerUrl, ticket: &str, bearer: SecretString) -> UpgradeRequest {
+/// Why a socket didn't open: how it reads to the policy, and the error that
+/// says it.
+pub(crate) struct NotOpened {
+    pub(crate) end: End,
+    pub(crate) error: Box<ClientError>,
+}
+
+impl NotOpened {
+    /// A ticket that wasn't had: a refused answer's status and wait, whatever
+    /// its body, as an upgrade's.
+    pub(crate) fn ticket(failure: TicketFailure) -> Self {
+        let TicketFailure { error, refusal } = failure;
+        Self {
+            end: End::Ticket(refusal.map_or_else(
+                || refused(&error),
+                |refusal| Refused::Status {
+                    status: refusal.status,
+                    retry_after: refusal.retry_after,
+                },
+            )),
+            error: Box::new(error),
+        }
+    }
+}
+
+/// Opens a socket of `core`'s server: the upgrade at `url`, which holds its
+/// ticket, with the session's `bearer`, and the 101's checks. The socket
+/// reads frames and messages of at most `max` bytes.
+pub(crate) async fn open<S, T>(
+    core: &Core<S, T>,
+    url: Url,
+    bearer: SecretString,
+    max: usize,
+) -> Result<WebSocketStream<T::Socket>, NotOpened>
+where
+    S: SessionStore,
+    T: Transport,
+{
+    let request = request(url, bearer);
+    let key = request.key.clone();
+    let switched = core.upgrade(request).await.map_err(|error| NotOpened {
+        end: End::Upgrade(refused(&error)),
+        error: Box::new(error),
+    })?;
+    match switched {
+        Upgrade::Refused(answer) => Err(NotOpened {
+            end: End::Upgrade(Refused::Status {
+                status: answer.status,
+                retry_after: answer.retry_after,
+            }),
+            error: Box::new(upgrade_refusal(answer)),
+        }),
+        Upgrade::Switched { headers, socket } => {
+            if checked(&headers, &key).is_err() {
+                return Err(NotOpened {
+                    end: End::Handshake,
+                    error: Box::new(ClientError::UnexpectedResponse {
+                        status: 101,
+                        reason: Unexpected::Handshake,
+                    }),
+                });
+            }
+            Ok(framed(socket, max).await)
+        }
+    }
+}
+
+/// The upgrade at `url`, with the session's `bearer` and a fresh
+/// `Sec-WebSocket-Key`.
+fn request(url: Url, bearer: SecretString) -> UpgradeRequest {
     UpgradeRequest {
-        url: server.events(ticket),
+        url,
         bearer,
         key: generate_key(),
     }
@@ -83,20 +155,20 @@ pub(crate) fn checked(headers: &HeaderMap, key: &str) -> Result<(), Handshake> {
     Ok(())
 }
 
-/// The socket's limits: frames and messages of at most [`MAX_EVENT_FRAME`].
-pub(crate) fn config() -> WebSocketConfig {
+/// A socket's limits: frames and messages of at most `max` bytes.
+fn config(max: usize) -> WebSocketConfig {
     WebSocketConfig::default()
-        .max_frame_size(Some(MAX_EVENT_FRAME))
-        .max_message_size(Some(MAX_EVENT_FRAME))
+        .max_frame_size(Some(max))
+        .max_message_size(Some(max))
 }
 
 /// `socket`, the connection a checked 101 handed over, framed as the client's
-/// end of the WebSocket.
-pub(crate) async fn framed<S>(socket: S) -> WebSocketStream<S>
+/// end of the WebSocket, with messages of at most `max` bytes.
+pub(crate) async fn framed<S>(socket: S, max: usize) -> WebSocketStream<S>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    WebSocketStream::from_raw_socket(socket, Role::Client, Some(config())).await
+    WebSocketStream::from_raw_socket(socket, Role::Client, Some(config(max))).await
 }
 
 #[cfg(test)]
@@ -111,6 +183,7 @@ mod tests {
     use secrecy::ExposeSecret as _;
 
     use super::*;
+    use crate::url::ServerUrl;
 
     /// A 101's headers that answer `key` as they should.
     fn answering(key: &str) -> HeaderMap {
@@ -128,8 +201,9 @@ mod tests {
     fn an_upgrade_spends_its_ticket_with_the_bearer_and_a_fresh_key() {
         let server = ServerUrl::parse("https://example.com").unwrap();
 
-        let first = request(&server, "afk_wt_one", SecretString::from("afk_at_one"));
-        let second = request(&server, "afk_wt_two", SecretString::from("afk_at_one"));
+        let bearer = || SecretString::from("afk_at_one");
+        let first = request(server.events("afk_wt_one"), bearer());
+        let second = request(server.events("afk_wt_two"), bearer());
 
         assert_eq!(
             first.url.as_str(),
@@ -203,7 +277,7 @@ mod tests {
 
     #[test]
     fn the_socket_reads_frames_and_messages_of_at_most_a_mebibyte() {
-        let config = config();
+        let config = config(MAX_EVENT_FRAME);
 
         assert_eq!(config.max_frame_size, Some(1024 * 1024));
         assert_eq!(config.max_message_size, Some(1024 * 1024));

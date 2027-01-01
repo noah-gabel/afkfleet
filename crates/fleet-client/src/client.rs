@@ -54,6 +54,7 @@ use crate::store::SessionStore;
 use crate::transport::{ReqwestTransport, Timeouts};
 use crate::trust::Trust;
 use crate::url::ServerUrl;
+use crate::view::{LiveView, ViewOpening};
 
 /// Which server, and which certificates it may present.
 #[derive(Debug, Clone)]
@@ -1005,6 +1006,24 @@ impl<S: SessionStore> Client<S> {
     #[must_use]
     pub fn live_events(&self) -> LiveEvents<S> {
         LiveEvents::new(Arc::clone(&self.core))
+    }
+
+    /// Asks for `bot`'s live view (`POST /bots/{id}/view`, P18.9;
+    /// ADR-0081): a [`LiveView`] its caller drives with `recv`, or why
+    /// there's none. With `take_over` it ends the view this person has open
+    /// elsewhere; a reconnect never does. Neither a ticket nor the access
+    /// token ever leaves the client.
+    ///
+    /// # Errors
+    /// The server's 403 (`forbidden`: below Manage on the bot), 404 or 429,
+    /// as [`ClientError::Api`]; any other error as for every authenticated
+    /// call.
+    pub async fn open_live_view(
+        &self,
+        bot: BotId,
+        take_over: bool,
+    ) -> Result<ViewOpening<S>, ClientError> {
+        LiveView::open(Arc::clone(&self.core), bot, take_over).await
     }
 }
 

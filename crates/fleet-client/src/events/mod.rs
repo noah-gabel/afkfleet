@@ -4,18 +4,20 @@
 //! session's access token it opens with never leave the client: each connect
 //! spends a new ticket on an upgrade of the client's own HTTP connection
 //! (U25), so no WebSocket client's handshake logs either, and the reconnect
-//! policy's waits and constants are this module's too (S54).
+//! policy's waits and constants are this module's too (S54). A live view's
+//! socket ([`crate::view`]) opens, closes and comes back by the same parts.
 
+pub(crate) mod closing;
 mod live;
 pub(crate) mod policy;
 pub(crate) mod upgrade;
 
+pub use closing::CLOSE_TIMEOUT;
 use fleet_api_types::events::EventMessage;
 pub use fleet_api_types::events::{Received, SocketClose};
 pub use live::{Disconnect, LiveEnd, LiveEvents, LiveStop, LiveUpdate, RefetchReason};
 pub use policy::{
-    CLOSE_TIMEOUT, READY_TIMEOUT, RECONNECT_BASE, RECONNECT_MAX, RETRY_AFTER_MAX, SILENCE_TIMEOUT,
-    STABLE_AFTER,
+    READY_TIMEOUT, RECONNECT_BASE, RECONNECT_MAX, RETRY_AFTER_MAX, SILENCE_TIMEOUT, STABLE_AFTER,
 };
 
 /// What a client makes of one text frame, by the protocol's reading rules

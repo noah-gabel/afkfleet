@@ -37,6 +37,7 @@ import type { InvitePage } from "../generated/InvitePage";
 import type { LinkFlowResponse } from "../generated/LinkFlowResponse";
 import type { LinkStartedResponse } from "../generated/LinkStartedResponse";
 import type { LiveUpdateMessage } from "../generated/LiveUpdateMessage";
+import type { LiveViewNews } from "../generated/LiveViewNews";
 import type { LoginRequest } from "../generated/LoginRequest";
 import type { LoginStepResponse } from "../generated/LoginStepResponse";
 import type { LogoutResponse } from "../generated/LogoutResponse";
@@ -437,6 +438,22 @@ export class FakeApiClient implements ApiClient {
 
   async watchFacts(request: WatchRequest): Promise<WatchResponse> {
     return this.#handler("watchFacts", [request])(request);
+  }
+
+  async openLiveView(botId: string, takeOver: boolean): Promise<LiveViewNews> {
+    return this.#handler("openLiveView", [botId, takeOver])(botId, takeOver);
+  }
+
+  async nextLiveView(view: number): Promise<ArrayBuffer | LiveViewNews> {
+    return this.#handler("nextLiveView", [view])(view);
+  }
+
+  async askLiveViewPicture(view: number): Promise<void> {
+    return this.#handler("askLiveViewPicture", [view])(view);
+  }
+
+  async closeLiveView(view: number): Promise<void> {
+    return this.#handler("closeLiveView", [view])(view);
   }
 }
 

@@ -222,7 +222,7 @@ pub(crate) fn message(update: LiveUpdate) -> LiveUpdateMessage {
 
 /// `wait` in whole seconds, rounded up, so only no wait at all is 0.
 #[must_use]
-fn whole_secs(wait: Duration) -> u32 {
+pub(crate) fn whole_secs(wait: Duration) -> u32 {
     let secs = wait
         .as_secs()
         .saturating_add(u64::from(wait.subsec_nanos() > 0));

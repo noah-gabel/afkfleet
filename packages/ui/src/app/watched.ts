@@ -126,6 +126,13 @@ export function watched(client: ApiClient, stores: AppStores, events: WatchEvent
     openVerificationLink: watch(() => client.openVerificationLink()),
     watchEvents: watchLive,
     watchFacts: watch((request) => client.watchFacts(request)),
+    openLiveView: watch((botId, takeOver) => client.openLiveView(botId, takeOver)),
+    // Not watched: they only ask the app for what it has, never the server, so their success says
+    // nothing about it. A view that lost the server says so itself; the banner stays the live
+    // events' to raise (ADR-0081).
+    nextLiveView: (view) => client.nextLiveView(view),
+    askLiveViewPicture: (view) => client.askLiveViewPicture(view),
+    closeLiveView: (view) => client.closeLiveView(view),
     bots: watch((before, limit) => client.bots(before, limit)),
     bot: watch((id) => client.bot(id)),
     modes: watch((before, limit) => client.modes(before, limit)),

@@ -8,6 +8,7 @@
 //!   `app_version` answers the app's own version, with no network call (U37)
 //! - the live view's textures have three commands of the app's own, and the dialog one of
 //!   them opens is no plugin: the webview has no command for files (ADR-0079)
+//! - a bot's live view is one command with four acts, and has no channel (ADR-0081)
 //! - every command the app registers and grants answers exactly as
 //!   `tests/ipc-contract.json` says, with the arguments `TauriApiClient` sends
 // Integration tests are test code, but clippy only applies the test allowances
@@ -25,8 +26,8 @@ use afkfleet_desktop::profile::PROFILE_FILE;
 use afkfleet_desktop::state::{AppState, LinkOpener, OpenError};
 use afkfleet_desktop::textures::{JarPicker, Picked, TEXTURES_FOLDER, Textures};
 use fleet_api_types::app::{
-    AppVersion, CommandError, LogoutResponse, ScriptCheck, ScriptConversion, ServerProfileState,
-    TexturesState, TexturesStatus, UpdateCheck,
+    AppVersion, CommandError, LiveViewNews, LogoutResponse, ScriptCheck, ScriptConversion,
+    ServerProfileState, TexturesState, TexturesStatus, UpdateCheck,
 };
 use fleet_client::VerifiedLink;
 use rstest::rstest;
@@ -272,6 +273,33 @@ fn an_act_on_a_bot_that_isnt_a_word_of_its_command_is_refused_before_it_runs(#[c
     }
 }
 
+/// What the page makes up for a live view never gets as far as the command either: an
+/// act it doesn't have, one without its view or with another's fields, and a number or a
+/// bot's ID that's none.
+#[rstest]
+#[case::made_up(serde_json::json!({ "act": "list" }))]
+#[case::no_act(serde_json::json!({ "view": 1 }))]
+#[case::a_word_alone(serde_json::json!("next"))]
+#[case::without_a_view(serde_json::json!({ "act": "next" }))]
+#[case::a_negative_view(serde_json::json!({ "act": "next", "view": -1 }))]
+#[case::a_view_past_the_last(serde_json::json!({ "act": "close", "view": 4_294_967_296_u64 }))]
+#[case::with_more_in_it(serde_json::json!({ "act": "picture", "view": 1, "ticket": "x" }))]
+#[case::without_a_word_on_taking_over(
+    serde_json::json!({ "act": "open", "bot_id": "01900000-0000-7000-8000-00000000000b" })
+)]
+#[case::a_bot_that_is_none(
+    serde_json::json!({ "act": "open", "bot_id": "../me", "take_over": false })
+)]
+fn an_act_on_a_live_view_that_isnt_one_is_refused_before_it_runs(#[case] act: Value) {
+    let dir = TempDir::new().unwrap();
+    let window = app_window(&dir);
+
+    let answer = invoke(&window, "live_view", serde_json::json!({ "act": act }));
+
+    let error = answer.expect_err("the act was taken");
+    assert_eq!(rejection_kind(&error), "Tauri couldn't read its arguments");
+}
+
 /// The five commands that the two took the place of.
 #[rstest]
 #[case::start("start_bot")]
@@ -322,13 +350,13 @@ fn every_contract_command_passes_the_acl_and_answers_as_the_contract_says() {
             (_, _, answer) => panic!("{command}: unexpected answer {answer:?}"),
         }
     }
-    assert_eq!(entries.len(), 79);
+    assert_eq!(entries.len(), 83);
     // A command with several acts has an entry for each.
     let commands: BTreeSet<_> = entries
         .iter()
         .map(|entry| entry["command"].as_str())
         .collect();
-    assert_eq!(commands.len(), 76);
+    assert_eq!(commands.len(), 77);
 }
 
 /// The version the contract's answers name. The TypeScript tests' fakes answer it; the
@@ -381,6 +409,11 @@ fn assert_ok(command: &str, expected: &Value, value: &Value) {
         "convert_to_script" => assert_eq!(
             serde_json::from_value::<ScriptConversion>(value.clone()).unwrap(),
             serde_json::from_value::<ScriptConversion>(expected.clone()).unwrap(),
+            "{command}"
+        ),
+        "live_view" => assert_eq!(
+            serde_json::from_value::<LiveViewNews>(value.clone()).unwrap(),
+            serde_json::from_value::<LiveViewNews>(expected.clone()).unwrap(),
             "{command}"
         ),
         "textures" | "change_textures" => assert_eq!(

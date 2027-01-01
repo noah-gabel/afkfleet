@@ -482,6 +482,9 @@ export const texturesChange = z.enum([
 ]);
 
 /** The block states a pack of textures is for, within the live view's own bounds (ADR-0079). */
+/** A live view's number, as the app hands it out: a u32. */
+export const liveView = z.uint32();
+
 export const texturePackRequest = z.strictObject({
   states: z
     .array(

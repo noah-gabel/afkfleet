@@ -1,4 +1,5 @@
-//! The live events socket's reconnect policy (ADR-0020, S54): what the
+//! The live events socket's reconnect policy (ADR-0020, S54), and a live
+//! view's wherever that one comes back by itself ([`crate::view`]): what the
 //! socket does after each end and each refused connect, and how long it
 //! waits. [`decide`] reads an end by S54's table; [`Backoff`] turns the
 //! decision into a wait.
@@ -28,6 +29,8 @@ use std::hash::{BuildHasher as _, Hasher as _, RandomState};
 
 use tracing::Level;
 
+use crate::error::ClientError;
+
 /// The first backoff step.
 pub const RECONNECT_BASE: Duration = Duration::from_secs(1);
 
@@ -47,10 +50,6 @@ pub const READY_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long a live socket goes without any frame before it takes the server
 /// for gone.
 pub const SILENCE_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// How long the socket's own close, and the drain after the server's,
-/// may take.
-pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// What an attempt ended in, as the policy reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -315,6 +314,29 @@ impl Backoff {
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
+    }
+}
+
+/// How `error`, a request's failure, reads to the policy.
+pub(crate) fn refused(error: &ClientError) -> Refused {
+    match error {
+        ClientError::Api(failure) => Refused::Status {
+            status: failure.status,
+            retry_after: failure.retry_after,
+        },
+        ClientError::UnexpectedResponse { status, .. } if *status >= 400 => Refused::Status {
+            status: *status,
+            retry_after: None,
+        },
+        ClientError::UnexpectedResponse { .. } | ClientError::TooLarge => Refused::Malformed,
+        ClientError::Unreachable(_) => Refused::Unreachable,
+        ClientError::TimedOut(_) => Refused::TimedOut,
+        ClientError::Certificate(_) => Refused::Certificate,
+        ClientError::NoSession
+        | ClientError::NoPendingStep
+        | ClientError::AlreadyLoggedIn
+        | ClientError::Store(_)
+        | ClientError::Interrupted(_) => Refused::Local,
     }
 }
 

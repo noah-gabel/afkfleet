@@ -12,8 +12,9 @@
 //!   the app), and the password step's mfa or setup token only in its
 //!   memory. Methods take codes, never tokens, and nothing the client
 //!   returns, logs or formats holds one. The live events socket opens inside
-//!   the client too ([`LiveEvents`]): its tickets and the access token it
-//!   upgrades with stay there (ADR-0020, U25, S53, R80). The crate has no
+//!   the client too ([`LiveEvents`]), and so does a live view's
+//!   ([`LiveView`]): their tickets and the access token they
+//!   upgrade with stay there (ADR-0020, U25, S53, R80; ADR-0081). The crate has no
 //!   features, and `just tauri-check` fails if the desktop app's build ever
 //!   resolves one (S57).
 //! - **One refresh at a time, and only on a 401 `unauthorized` from an
@@ -30,15 +31,21 @@
 //!   `session.rs`.
 //! - **Bounded:** a connection gets [`CONNECT_TIMEOUT`], a whole request
 //!   [`REQUEST_TIMEOUT`], each store call [`STORE_TIMEOUT`], and a response
-//!   body at most [`MAX_RESPONSE_BYTES`]. The live events socket's upgrade
-//!   gets the request's timeout too, and each of its frames at most
-//!   [`MAX_RESPONSE_BYTES`].
+//!   body at most [`MAX_RESPONSE_BYTES`]. A socket's upgrade
+//!   gets the request's timeout too. Each of the live events' frames has at
+//!   most [`MAX_RESPONSE_BYTES`]; a live view's has at most
+//!   [`LIVE_VIEW_MESSAGE_MAX_BYTES`](fleet_api_types::live_view::LIVE_VIEW_MESSAGE_MAX_BYTES),
+//!   and inflates to at most
+//!   [`LIVE_VIEW_INFLATED_MAX_BYTES`](fleet_api_types::live_view::LIVE_VIEW_INFLATED_MAX_BYTES).
 //! - **No redirects, no proxies, no automatic retries.** A 429 or 503 comes
-//!   back with its `retry_after`. The one thing that tries again by itself
-//!   is the live events socket, by its own reconnect policy: jittered waits
+//!   back with its `retry_after`. Only two things try again by
+//!   themselves. The live events socket does, by its own reconnect policy:
+//!   jittered waits
 //!   of 1 to 30 s, a `Retry-After` up to 60 s, one prompt reconnect for the
 //!   4001 an access token's end brings, and a new ticket every time
-//!   ([`LiveEvents`]; ADR-0020, S54). A REST call never retries.
+//!   ([`LiveEvents`]; ADR-0020, S54). A live view does with the same waits,
+//!   after the ends that aren't final ([`LiveView`]; ADR-0081). A REST call
+//!   never retries.
 //! - **Certificates are always checked:** against the system's roots, or
 //!   only against a configured CA ([`Trust`]).
 //!
@@ -53,7 +60,9 @@
 //! 4000, 4002, 1008, a code the protocol doesn't name, silence and a missing
 //! `ready`; `info` for the expected 4001, a 1001 and the other waits;
 //! `debug` for a 4001 again before a socket stayed live and a cause repeated
-//! in a row; never its ticket, its URL or a frame. tungstenite logs every
+//! in a row; never its ticket, its URL or a frame. A live view logs the
+//! same of its socket, and `info` or `warn` once when it's over; of a message
+//! never more than its length. tungstenite logs every
 //! frame at `trace`, so every binary's filter caps its targets at `info`
 //! (fleet-startup; ADR-0020, S56).
 
@@ -66,6 +75,7 @@ pub mod link;
 pub mod store;
 pub mod trust;
 pub mod url;
+pub mod view;
 
 mod session;
 mod transport;
@@ -77,6 +87,7 @@ pub use link::{VerifiedLink, VerifiedLinkError};
 pub use store::{MemoryStore, SessionStore, StoreError, StoreOp};
 pub use trust::{CaError, CustomCa, Trust};
 pub use url::{ServerUrl, ServerUrlError};
+pub use view::{LiveView, ViewEnd, ViewMessage, ViewOpening, ViewUpdate};
 
 /// How long connecting may take: DNS, TCP and the TLS handshake.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);

@@ -8,6 +8,8 @@
 //!   the old client after a switch. A command takes the guard exactly once.
 //!   The live events watch holds its shared guard for its whole life, so a
 //!   switch stops it first, once the new server answered (the `live` module).
+//!   A live view holds it only while it opens, and a switch to another profile
+//!   ends the view under its exclusive guard (the `view` module).
 //! - **A stored session resumes only under the exact profile it was created
 //!   with.** Setting a profile identical to the current one (same origin,
 //!   same certificates) changes nothing. Any other profile logs out of the
@@ -29,8 +31,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use fleet_api_types::app::{
-    CommandError, CommandErrorCode, LogoutResponse, ProfileUnreadable, ServerProfileRequest,
-    ServerProfileResponse, ServerProfileState,
+    CommandError, CommandErrorCode, LiveViewEnd, LogoutResponse, ProfileUnreadable,
+    ServerProfileRequest, ServerProfileResponse, ServerProfileState,
 };
 use fleet_client::{Client, ClientError, VerifiedLink};
 use garde::Validate as _;
@@ -40,6 +42,7 @@ use crate::error;
 use crate::keychain::StoreFactory;
 use crate::live::{Exclusive, LiveSlot};
 use crate::profile::{self, Loaded, ServerProfile};
+use crate::view::Views;
 
 /// Opens a checked link to Microsoft's sign-in page in the default browser.
 /// The app's one is tauri-plugin-opener's `open_url`; tests record the
@@ -74,6 +77,8 @@ pub struct AppState<F: StoreFactory> {
     /// The live events watch that may run ([`crate::live`]). Its guard is
     /// held only to read or replace it, never across an `.await`.
     pub(crate) live: Mutex<LiveSlot>,
+    /// The live view that may run ([`crate::view`]).
+    pub(crate) view: Views,
 }
 
 /// The current connection, or why there's none.
@@ -93,6 +98,11 @@ pub(crate) struct Connection<S> {
 }
 
 impl<S> Conn<S> {
+    /// Whether it's a connection with exactly `profile`.
+    fn is_at(&self, profile: &ServerProfile) -> bool {
+        matches!(self, Self::Set(current) if current.profile.same_as(profile))
+    }
+
     /// The client, or `no_server`.
     pub(crate) fn client(&self) -> Result<&Client<S>, CommandError> {
         match self {
@@ -125,6 +135,7 @@ impl<F: StoreFactory> AppState<F> {
             opener,
             link: Mutex::new(None),
             live: Mutex::new(LiveSlot::default()),
+            view: Views::default(),
         }
     }
 
@@ -191,6 +202,12 @@ impl<F: StoreFactory> AppState<F> {
         let client = connect(&self.factory, &profile)?;
         client.health_live().await.map_err(error::client)?;
 
+        // To another profile, a live view goes at once. One that still opens
+        // holds its read guard until it's over, and the ticket it waits for
+        // opens nothing any more.
+        if !self.conn.read().await.is_at(&profile) {
+            self.view.end(LiveViewEnd::SignedOut);
+        }
         // The live events watch stops once the new server answered, before the
         // exclusive guard, and a watch that registers meanwhile, its read
         // taken before this writer asked for the guard, starts stopped: none
@@ -200,13 +217,15 @@ impl<F: StoreFactory> AppState<F> {
         // new connection.
         let switching = self.begin_switch();
         let mut conn = Exclusive::new(switching, self.conn.write().await);
-        if let Conn::Set(current) = &*conn
-            && current.profile.same_as(&profile)
-        {
+        if conn.is_at(&profile) {
             return Ok(ServerProfileResponse::Unchanged {
-                profile: current.profile.view(),
+                profile: profile.view(),
             });
         }
+        // A live view that began meanwhile too, and its task and its socket are
+        // gone before anything else, so nothing of the old client's is left
+        // running.
+        self.view.end_and_wait(LiveViewEnd::SignedOut).await;
         // The old session ends first: for the same origin with another CA,
         // its logout still finds its token to revoke with.
         let logout = match &*conn {

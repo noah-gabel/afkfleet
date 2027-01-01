@@ -93,4 +93,8 @@ export class UnavailableApiClient implements ApiClient {
   openVerificationLink = unavailable;
   watchEvents = unavailable;
   watchFacts = unavailable;
+  openLiveView = unavailable;
+  nextLiveView = unavailable;
+  askLiveViewPicture = unavailable;
+  closeLiveView = unavailable;
 }

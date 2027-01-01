@@ -139,22 +139,25 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 - **No agent can run such a bot yet** ([ADR-0067](adr/0067-bedrock-accounts-through-a-translator.md), part G1), so none of these can be helped. Beside them the app says that no bot can play on a Bedrock account yet and that there's nothing to do; at linking and at approving one, too.
 
 ## A bot's live view
-*Built: contract (P18.9, [ADR-0081](adr/0081-the-live-views-way-to-the-app.md)). The types are there and tested; no server answers, no agent sends and no command exists yet.*
+*Built: contract, app (P18.9, [ADR-0081](adr/0081-the-live-views-way-to-the-app.md)). The types and the app's command are there and tested; no server answers, no agent sends and no screen asks yet.*
 
 What a bot sees, and the map around it, as moving pictures. Watching needs Manage on the bot, as its coordinates do. The app holds one view at a time.
 
-**The command will be `live_view`,** with one `LiveViewAct` a call: `open` (a bot, and whether to `take_over` from elsewhere), `next`, `picture` and `close`. The page asks for the `next` message again and again, so nothing piles up behind a page that's busy. It answers a message's bytes (an `ArrayBuffer`, inflated, for the picture's decoder) or a `LiveViewNews`:
+**The command is `live_view`,** with one `LiveViewAct` a call, and a method of `ApiClient` for each: `openLiveView(botId, takeOver)`, `nextLiveView(view)`, `askLiveViewPicture(view)` (a new picture from its beginning) and `closeLiveView(view)`. The page asks for the next message again and again, so nothing piles up behind a page that's busy: at most 8 wait in the app, and then it reads no more from the server. `nextLiveView` answers a message's bytes (an `ArrayBuffer`, inflated, for the picture's decoder) or a `LiveViewNews`:
 
 | `news` | What it means |
 |---|---|
 | `opened` with `view` | The view's number, which every later act names |
-| `done`, `quiet` | The act is done; nothing came for a while, so ask again |
+| `done`, `quiet` | The act is done; nothing came for 10 s, so ask again |
 | `status` with `status` | How the view stands (below) |
 | `refused` with `why` | There's no view: `agent_too_old`, `machine_full`, `elsewhere` (the person has one open already; `open` with `take_over` ends that one) or `bedrock`. Any other word reads as "not right now" |
 | `reconnecting` with `retry_in_secs` | The connection is down and comes back by itself. What's shown stays until the next picture |
 | `window` with `shown` | The app's window went out of sight, or came back |
-| `ended` with `why` | It's over and doesn't come back by itself: `closed`, `taken_over`, `not_allowed`, `too_slow`, `signed_out` or `failed` |
+| `ended` with `why` | It's over and doesn't come back by itself: `closed`, `taken_over`, `not_allowed`, `too_slow`, `idle`, `signed_out` or `failed` |
 
+- **Ask without a pause, also while the window is out of sight.** After 30 s without a `next` the view ends as `idle`: the PC slept, or the page hung. Nothing is wrong then, and the page opens it again by itself. A hidden window alone ends nothing: `window` says so, and the page closes the view itself when it has been hidden for long enough.
+- **`ended` and `refused` stay:** each later `next` of that view answers the same. A newer view, a sign-out and another server each end the one before.
+- **Only `openLiveView` fails with an error** (no server, no session, 403, 404, 429), and only that raises the banner. A view that loses its server says `reconnecting`, and the banner stays the live events' to raise.
 - **Two reasons for an empty picture, and two sentences** (`LiveViewStatus`). `lacks: "nothing"`: what isn't there is still coming. `lacks: "unreadable"`: something the Minecraft server sent couldn't be read, and it comes back only when that server sends it again, for a bot that stands still when it connects the next time. The second can be true while a picture runs, and a new picture doesn't end it.
 - **`no_picture`** says that what was shown no longer holds. The next message begins a new picture.
 - **What the bot is doing** (connecting, paused, stopped) its status says, never this.

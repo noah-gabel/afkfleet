@@ -336,6 +336,40 @@
       "expect": { "error": "no_server" }
     },
     {
+      "command": "live_view",
+      "method": "openLiveView",
+      "inputs": ["01900000-0000-7000-8000-00000000000b", false],
+      "args": {
+        "act": {
+          "act": "open",
+          "bot_id": "01900000-0000-7000-8000-00000000000b",
+          "take_over": false
+        }
+      },
+      "expect": { "error": "no_server" }
+    },
+    {
+      "command": "live_view",
+      "method": "nextLiveView",
+      "inputs": [1],
+      "args": { "act": { "act": "next", "view": 1 } },
+      "expect": { "ok": { "news": "ended", "why": "closed" } }
+    },
+    {
+      "command": "live_view",
+      "method": "askLiveViewPicture",
+      "inputs": [1],
+      "args": { "act": { "act": "picture", "view": 1 } },
+      "expect": { "ok": { "news": "done" } }
+    },
+    {
+      "command": "live_view",
+      "method": "closeLiveView",
+      "inputs": [1],
+      "args": { "act": { "act": "close", "view": 1 } },
+      "expect": { "ok": { "news": "done" } }
+    },
+    {
       "command": "bots",
       "method": "bots",
       "inputs": ["01900000-0000-7000-8000-00000000000b", 10],

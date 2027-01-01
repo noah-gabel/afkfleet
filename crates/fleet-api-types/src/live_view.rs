@@ -18,13 +18,20 @@
 //! **The open socket is the lease:** nothing renews it. A person has one view
 //! at a time over all their sessions. Another is refused as `elsewhere`, and
 //! asked again with `take_over` it ends the first, which is told so
-//! ([`LiveViewClose::TakenOver`]).
+//! ([`LiveViewClose::TakenOver`]). **A request by the session that holds the
+//! place is never `elsewhere`:** it ends that session's own older socket. So a
+//! client whose connection broke gets its place back at once, though the server
+//! hasn't noticed yet, and never has to ask with `take_over` for it.
 //!
 //! # Frames
 //! - **The server sends a binary frame for each message** of the form
 //!   fleet-core's [`live_view`](fleet_core::live_view) describes, whole and
-//!   still deflated: at most [`LIVE_VIEW_MESSAGE_MAX_BYTES`]. Whoever inflates
-//!   one stops at [`LIVE_VIEW_INFLATED_MAX_BYTES`].
+//!   still deflated: at most [`LIVE_VIEW_MESSAGE_MAX_BYTES`]. It's a zlib
+//!   stream (RFC 1950), each message its own, with nothing behind its end.
+//!   Whoever inflates one stops at [`LIVE_VIEW_INFLATED_MAX_BYTES`]. One that
+//!   goes on past it, that's cut short, that has bytes behind its end, whose
+//!   checksum is wrong, or that's a raw deflate stream is broken, and none of
+//!   it is used.
 //! - **Every picture begins with the message that begins it.** What a viewer
 //!   was too slow for is left out whole, up to the beginning of the next
 //!   picture: so the frames that come always belong together.
