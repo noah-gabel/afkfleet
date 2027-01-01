@@ -2035,6 +2035,10 @@ expression: document
             "maxLength": 36,
             "type": "string"
           },
+          "may_link_bedrock": {
+            "description": "Whether the user may link a Bedrock account\n(`POST /accounts/link/bedrock`): `true` for an Admin and the Owner on a\nhost that allows them, and otherwise left out, so that nobody else\nlearns whether the host does.",
+            "type": "boolean"
+          },
           "mfa_confirmed_at": {
             "maxLength": 24,
             "type": "string"
@@ -4017,6 +4021,103 @@ expression: document
         ]
       }
     },
+    "/api/v1/accounts/link/bedrock": {
+      "post": {
+        "description": "A Member gets the 404 a host without Bedrock answers everybody, word for\nword (ADR-0074).",
+        "operationId": "start_bedrock_link",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkStartedResponse"
+                }
+              }
+            },
+            "description": "The flow started: open the link and enter the code. Read it with `GET /accounts/link/{flow_id}`."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The host doesn't allow Bedrock accounts, or the caller may not link one (Admin or Owner): the same answer for both."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests, the user's daily cap of link flows, or the user's flow is finishing or starting.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Every place for a link flow is taken, Microsoft didn't answer, or the server is busy.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Any other answer the server gives, in the error envelope."
+          }
+        },
+        "security": [
+          {
+            "access_token": []
+          }
+        ],
+        "summary": "`POST /api/v1/accounts/link/bedrock`: starts the same flow for a Bedrock\naccount, and answers its code, shown this once.",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
     "/api/v1/accounts/link/{flow_id}": {
       "get": {
         "operationId": "link_status",
@@ -4867,7 +4968,7 @@ expression: document
                 }
               }
             },
-            "description": "The user holds a grant on the account already (change it instead), or the account is pending."
+            "description": "The user holds a grant on the account already (change it instead), or the account is pending or plays Bedrock."
           },
           "415": {
             "content": {
@@ -5210,7 +5311,7 @@ expression: document
                 }
               }
             },
-            "description": "A raise on a pending account, or for a user who has access through their role by now."
+            "description": "A raise on a pending account or a Bedrock one, or for a user who has access through their role by now."
           },
           "415": {
             "content": {
@@ -5407,7 +5508,7 @@ expression: document
                 }
               }
             },
-            "description": "The caller may see the account but not link it again (Manage)."
+            "description": "The caller may see the account but not link it again (Manage; for a Bedrock account an Admin or the Owner, too)."
           },
           "404": {
             "content": {
@@ -5427,7 +5528,7 @@ expression: document
                 }
               }
             },
-            "description": "The account is pending (approve or refuse it first), or an offline one."
+            "description": "The account is pending (approve or refuse it first), an offline one, or a Bedrock one while the host doesn't allow them."
           },
           "429": {
             "content": {
@@ -6683,7 +6784,7 @@ expression: document
                 }
               }
             },
-            "description": "An address that isn't a host and an optional port."
+            "description": "An address that isn't a host and an optional port, or, for a Bedrock account's bot, a server the host doesn't list."
           },
           "429": {
             "content": {

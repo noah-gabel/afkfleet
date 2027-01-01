@@ -284,8 +284,7 @@ async fn a_pending_an_offline_or_a_bedrock_account_is_409_before_microsoft_is_as
         .add_account(alice.id, 2, Some(AccountStatus::Pending))
         .await;
     let offline = setup.add_account(alice.id, 3, None).await;
-    // This flow ends at a Java profile, which a Bedrock account isn't one of
-    // (ADR-0074).
+    // The host's `[bedrock]` is off, as it is by default (ADR-0074).
     let bedrock = setup
         .add_bedrock_account(alice.id, 4, "Afk Bot#1234", AccountStatus::ReauthRequired)
         .await;

@@ -39,4 +39,11 @@ recovery_codes_left: number,
  * The wrong 2FA codes since the previous login, without the newest
  * login's own typos.
  */
-failed_code_attempts: FailedCodeAttempts, };
+failed_code_attempts: FailedCodeAttempts, 
+/**
+ * Whether the user may link a Bedrock account
+ * (`POST /accounts/link/bedrock`): `true` for an Admin and the Owner on a
+ * host that allows them, and otherwise left out, so that nobody else
+ * learns whether the host does.
+ */
+may_link_bedrock?: boolean, };

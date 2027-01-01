@@ -111,7 +111,7 @@ use crate::app::events::{EventBus, LiveRights};
 use crate::app::grants::GrantService;
 use crate::app::health::HealthService;
 use crate::app::invites::InviteService;
-use crate::app::link_flows::{LinkFlowPorts, LinkFlowService, LinkFlowSettings};
+use crate::app::link_flows::{BedrockLinks, LinkFlowPorts, LinkFlowService, LinkFlowSettings};
 use crate::app::live_facts::{LiveFactsService, LiveFactsSweep};
 use crate::app::lockout::LockoutService;
 use crate::app::login::LoginService;
@@ -551,7 +551,7 @@ pub fn app_with(
     let (link_flows, accounts) = account_services(
         config,
         &reconcile,
-        shared.link_flow_ports(&vault, &ports.microsoft, ports.pace, hints.live()),
+        shared.link_flow_ports(config, &vault, &ports, hints.live()),
     );
     let token_port: Arc<dyn Tokens> = Arc::new(Sha256Tokens::new(Arc::clone(&ports.random)));
     let auth = auth_services(
@@ -751,14 +751,14 @@ struct Shared<'a> {
 }
 
 impl Shared<'_> {
-    /// The link flows' ports: these, sealing with `vault`, asking
-    /// `microsoft`, waiting at `pace`, telling the sockets through
-    /// `live_hints`.
+    /// The link flows' ports: these, sealing with `vault`, asking `ports`'
+    /// Microsoft and waiting at its pace, linking Bedrock accounts where
+    /// `config` allows them, telling the sockets through `live_hints`.
     fn link_flow_ports(
         self,
+        config: &ServerConfig,
         vault: &Arc<dyn Vault>,
-        microsoft: &Arc<dyn MicrosoftAuthProvider>,
-        pace: Arc<dyn Pace>,
+        ports: &ServerPorts,
         live_hints: Arc<dyn LiveHints>,
     ) -> LinkFlowPorts {
         LinkFlowPorts {
@@ -766,11 +766,27 @@ impl Shared<'_> {
             random: Arc::clone(self.random),
             store: Arc::clone(self.store),
             vault: Arc::clone(vault),
-            microsoft: Arc::clone(microsoft),
-            pace,
+            microsoft: Arc::clone(&ports.microsoft),
+            bedrock: bedrock_links(config, vault, ports),
+            pace: Arc::clone(&ports.pace),
             live_hints,
         }
     }
+}
+
+/// What links a Bedrock account while `config`'s `[bedrock]` is on, and
+/// nothing while it's off: this is the switch for the link routes and for
+/// what `/me` says (P18.56; ADR-0074).
+fn bedrock_links(
+    config: &ServerConfig,
+    vault: &Arc<dyn Vault>,
+    ports: &ServerPorts,
+) -> Option<BedrockLinks> {
+    config.bedrock.enabled.then(|| BedrockLinks {
+        provider: Arc::clone(&ports.bedrock),
+        keys: Arc::clone(&ports.bedrock_keys),
+        records: Arc::new(VaultBedrockRecords::new(Arc::clone(vault))),
+    })
 }
 
 /// What the sign-in side runs on besides [`Shared`]: the vault that seals

@@ -14,7 +14,7 @@ use chrono::DateTime;
 use fleet_core::audit::AuditAction;
 use fleet_core::authz::Role;
 use fleet_core::bot::{
-    BotAccount, BotSnapshot, BotState, Hangs, ShownState, UnplacedWhy, UnreadKicks,
+    BotAccount, BotSnapshot, BotState, DesiredRunState, Hangs, ShownState, UnplacedWhy, UnreadKicks,
 };
 use fleet_core::id::BotId;
 use fleet_core::mc::GrantedSession;
@@ -23,6 +23,8 @@ use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
 use fleet_proto::PROTOCOL_VERSION;
 use fleet_proto::control::{AgentMessage, Assignment, Hello, ServerMessage, SessionGrant};
 use fleet_proto::generated as wire;
+use fleet_server::app::users::UserChange;
+use fleet_server::grpc::reconciler::ReconcileTimings;
 use fleet_server::ports::live_agents::LiveAgents as _;
 use fleet_server::ports::session_grants::{GrantRequest, SessionGrants as _};
 use secrecy::ExposeSecret as _;
@@ -261,6 +263,54 @@ async fn a_bedrock_bot_the_host_no_longer_allows_gets_no_login(
         );
         let counted = format!("afkfleet_session_denials_total{{reason=\"{why}\"}}");
         assert_eq!(port.metric(&counted).as_deref(), Some("1"), "{why}");
+    }
+    port.stop().await;
+}
+
+/// The maintainer's rule that Bedrock is the Admins' and the Owner's alone
+/// holds for an account from before a demotion: its bot stops with the
+/// demotion, not at the reconciler's next look, and runs again once its owner
+/// is an Admin again. Their Java bot runs on.
+#[sqlx::test(migrations = false)]
+async fn a_demoted_admins_bedrock_bot_stops_at_once(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let mut settings = Settings::reconciling();
+    settings.reconcile = Some(ReconcileTimings {
+        interval: Duration::from_hours(1),
+        ..ReconcileTimings::default()
+    });
+    let port = start(options, settings).await;
+    let agent = port.enroll(1, "agent-1").await;
+    let bedrock = port.bedrock_bot(1).await;
+    let java = port.bot(2).await;
+    let mut call = welcomed_translating(&port, &agent, Vec::new()).await;
+    assert_eq!(ids(&call.reconciled().await), [bedrock, java]);
+    let admin = port.acting(1).await.actor.id;
+    port.set_role(2, Role::Owner).await;
+    let owner = port.acting(2).await;
+    let users = port.users().await;
+
+    users
+        .set(&owner, admin, UserChange::Role(Role::Member))
+        .await
+        .unwrap();
+    let demoted = call.next().await;
+    users
+        .set(&owner, admin, UserChange::Role(Role::Admin))
+        .await
+        .unwrap();
+    let promoted = call.next().await;
+
+    for (told, desired) in [
+        (demoted, DesiredRunState::Stopped),
+        (promoted, DesiredRunState::Running),
+    ] {
+        assert!(
+            matches!(&told, Ok(Some(ServerMessage::Update(spec))) if spec.id == bedrock && spec.desired == desired),
+            "{desired:?}: {told:?}"
+        );
     }
     port.stop().await;
 }

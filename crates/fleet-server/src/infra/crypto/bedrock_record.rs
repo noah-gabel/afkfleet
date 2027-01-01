@@ -6,7 +6,7 @@
 //!
 //! | bytes | what |
 //! |---|---|
-//! | 1 | the form, [`FORM_1`] |
+//! | 1 | the form, `FORM_1` |
 //! | 32 | the device's private number, the highest byte first |
 //! | 16 | the device's ID, as a UUID's bytes |
 //! | the rest, 1 to 16,384 | the refresh token, visible ASCII |

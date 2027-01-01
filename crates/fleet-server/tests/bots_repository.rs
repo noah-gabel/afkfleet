@@ -25,7 +25,9 @@ use fleet_core::chat::ChatFormats;
 use fleet_core::disconnect::{ConflictKind, ConflictTexts};
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, ServerSettingsId, UserId};
 use fleet_core::mode::ModePreset;
-use fleet_core::value::{AgentName, McUsername, ServerAddress, ServerKey, Username};
+use fleet_core::value::{
+    AgentName, Gamertag, McUsername, ServerAddress, ServerKey, Username, Xuid,
+};
 use fleet_server::app::events::Rights;
 use fleet_server::infra::sqlite::{Database, DatabaseOptions, MIGRATOR, PoolRole, connect_options};
 use fleet_server::ports::accounts::{AccountCredential, DeletedAccount, McAccount};
@@ -96,6 +98,26 @@ async fn add_account(db: &Database, owner: UserId, n: u8) -> AccountId {
         name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
         created_at: at(T0 + i64::from(n)),
         credential: AccountCredential::Offline,
+    };
+    let mut tx = db.write().await.unwrap();
+    tx.accounts().insert(&account).await.unwrap();
+    tx.commit(setup_entry()).await.unwrap();
+    account.id
+}
+
+/// Active Bedrock account `n` of `owner`, whose envelope is never opened.
+async fn add_bedrock_account(db: &Database, owner: UserId, n: u8) -> AccountId {
+    let name = Gamertag::try_from(format!("Afk Bot#{n}").as_str()).unwrap();
+    let account = McAccount {
+        id: AccountId::new_v7(at(T0 + i64::from(n)), [n; 10]).unwrap(),
+        owner,
+        name: name.into(),
+        created_at: at(T0 + i64::from(n)),
+        credential: AccountCredential::Bedrock {
+            xuid: Xuid::try_from(2_535_285_000_000_000 + u64::from(n)).unwrap(),
+            sign_in_envelope: vec![n; 64],
+            status: AccountStatus::Active,
+        },
     };
     let mut tx = db.write().await.unwrap();
     tx.accounts().insert(&account).await.unwrap();
@@ -1257,6 +1279,31 @@ async fn a_transaction_finds_an_accounts_bot_an_owners_bots_and_an_agents_bots(
         "the agent's, whoever owns them"
     );
     assert_eq!(assigned_to_idle, Vec::new());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_transaction_finds_an_owners_bedrock_bots_alone(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let db = database(options).await;
+    let owner = add_user_with(&db, 1, Role::Admin).await;
+    let other = add_user_with(&db, 2, Role::Admin).await;
+    let (_, java) = add_account_with_bot(&db, owner, 10).await;
+    let mut bots = Vec::new();
+    for (owner, n) in [(owner, 13), (owner, 12), (other, 14)] {
+        let account = add_bedrock_account(&db, owner, n).await;
+        let bot = new_bot(account, n);
+        insert(&db, &bot).await.unwrap();
+        bots.push(bot.id);
+    }
+    let mut tx = db.write().await.unwrap();
+
+    let all = tx.bots().owned_by(owner).await.unwrap();
+    let bedrock = tx.bots().bedrock_owned_by(owner).await.unwrap();
+
+    assert!(all.contains(&java) && all.len() == 3, "{all:?}");
+    assert_eq!(bedrock, [bots[1], bots[0]]);
 }
 
 // --- Each bot's chat formats in the rights' read (ADR-0020, S79, S81, R146) -------------

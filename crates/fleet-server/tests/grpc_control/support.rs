@@ -40,8 +40,8 @@ use fleet_server::app::bots::BotService;
 use fleet_server::app::enrollment::EnrollmentService;
 use fleet_server::app::events::EventBus;
 use fleet_server::app::session_tokens::{MinecraftSessions, SessionTokenError};
-use fleet_server::app::users::ActingUser;
-use fleet_server::config::{Heartbeats, RateLimitConfig};
+use fleet_server::app::users::{ActingUser, UserService};
+use fleet_server::config::{Argon2Params, Heartbeats, RateLimitConfig};
 use fleet_server::grpc::control::{
     ControlPorts, ControlTimings, REQUEST_ID, Sessions, control_service,
 };
@@ -51,6 +51,7 @@ use fleet_server::grpc::reconciler::{HINT_QUEUE, Hints, ReconcileTimings, Reconc
 use fleet_server::grpc::registry::{AgentRegistry, SWEEP_INTERVAL};
 use fleet_server::http::middleware::RequestIds;
 use fleet_server::http::rate_limit::RateLimits;
+use fleet_server::infra::crypto::passwords::Argon2Passwords;
 use fleet_server::infra::crypto::tokens::Sha256Tokens;
 use fleet_server::infra::pki::{
     AgentIssuer, CertificateAuthority, Ed25519Key, LoadedPki, ServerNames, X509AgentNames,
@@ -1077,6 +1078,25 @@ impl Port {
             Arc::new(self.registry.clone()),
             self.events.clone(),
             allowing_all(),
+        );
+        match &self.hints {
+            Some(hints) => service.with_reconcile(Arc::new(hints.clone())),
+            None => service,
+        }
+    }
+
+    /// The users' service over the port's database, hinting the port's
+    /// reconciler after each write, as serve builds it.
+    pub(crate) async fn users(&self) -> UserService {
+        let random: Arc<dyn fleet_core::system::SecureRandom> = Arc::new(self.random.clone());
+        let passwords = Argon2Passwords::new(Argon2Params::default(), Arc::clone(&random))
+            .await
+            .unwrap();
+        let service = UserService::new(
+            Arc::new(self.clock.clone()),
+            random,
+            Arc::new(self.db.clone()),
+            Arc::new(passwords),
         );
         match &self.hints {
             Some(hints) => service.with_reconcile(Arc::new(hints.clone())),

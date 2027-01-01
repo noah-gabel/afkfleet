@@ -56,6 +56,11 @@ use crate::ports::page::Paged;
 /// not see: one text for both, so modes can't be probed.
 pub(super) const UNUSABLE_MODE: &str = "isn't a mode you can use";
 
+/// The field message of a server the host's `[bedrock]` doesn't list, for a
+/// Bedrock account's bot (ADR-0074). It never says which are listed.
+const UNLISTED_SERVER: &str =
+    "This host allows Bedrock bots only on the servers in its configuration.";
+
 /// `GET /api/v1/bots`: the bots the caller may see, newest first.
 #[utoipa::path(
     get,
@@ -132,7 +137,7 @@ pub(crate) async fn get(
         (status = 401, description = "No valid access token.", body = ErrorResponse),
         (status = 403, description = "The caller may see the bot but not configure it (Manage).", body = ErrorResponse),
         (status = 404, description = "No such bot, or one the caller may not see.", body = ErrorResponse),
-        (status = 422, description = "An address that isn't a host and an optional port.", body = ErrorResponse),
+        (status = 422, description = "An address that isn't a host and an optional port, or, for a Bedrock account's bot, a server the host doesn't list.", body = ErrorResponse),
         (status = 429, description = "Too many requests, or too many actions on this bot.", body = ErrorResponse,
             headers(("Retry-After" = u32, description = "Seconds to wait before trying again."))),
         (status = "default", description = "Any other answer the server gives, in the error envelope.", body = ErrorResponse),
@@ -385,6 +390,9 @@ pub(super) fn writing(error: BotWriteError) -> ApiError {
         BotWriteError::Denied(error) => ApiError::from(error),
         BotWriteError::UnusableMode => {
             ApiError::Validation(vec![FieldError::new("mode_id", UNUSABLE_MODE)])
+        }
+        BotWriteError::ServerNotListed => {
+            ApiError::Validation(vec![FieldError::new("server_address", UNLISTED_SERVER)])
         }
         BotWriteError::AgentTooOld => ApiError::AgentTooOld,
         BotWriteError::Refused(refusal) => match refusal {
