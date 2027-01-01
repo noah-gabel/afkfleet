@@ -781,7 +781,7 @@ Every action a hook was given `ok` for gets exactly one `on_click(result)`: the 
 `unanswered` means that **the server didn't say whether the click counted. It may have.** The bot doesn't click again by itself, closes nothing and takes nothing back. The menu stays open, and takes no other click, until the script closes it. Look at what really changed before you click again, above all before a purchase or a sale:
 
 - **The menu and the inventory** show what the server said last. Only the slots that the click itself touched show what it would have done, until the server says otherwise. Close the menu and open it anew: what it shows then, the bot's own slots in it included, is the server's word.
-- **The cursor:** `menu.cursor` shows the stack that the click took, and it may really lie there. Closing the menu puts it back into the inventory, or on the ground where there's no room.
+- **The cursor:** `menu.cursor` shows the stack that the click took, and it may really lie there, also a moment after the hook. When the menu closes, the server puts that stack back into the inventory, **or throws it on the ground if the inventory is full.** That's Minecraft's own rule, for Java and Bedrock bots alike. So look for a free slot before you close, as the four examples that sell or list do: without one they leave the menu open and say so in the log.
 - **The balance:** a script can't read the sidebar. Ask for it with a declared command, and read the answer with a pattern, as [the balance example](#paying-out-a-balance) does.
 - **A purchase or a listing that none of this shows stays unclear.** Don't try it again: leave that listing or that item out, and say so in the log.
 - **Some servers never answer.** Count the rounds that had such a click, and stop after a few.
@@ -896,6 +896,8 @@ fn on_timer(name) {
         }
     } else if name == "step" {
         step();
+    } else if name == "leave" {
+        leave();
     }
 }
 
@@ -905,6 +907,7 @@ fn on_menu_open() {
     }
     if menu.title == "Sell Items" && state.silent < 3 {
         state.pressed = false;
+        state.stuck = false;
         later();
     }
 }
@@ -941,14 +944,46 @@ fn no_word() {
     }
 }
 
-// Nobody knows whether the click counted: nothing more is clicked here.
+// Nobody knows whether the click counted: nothing more is clicked here. What
+// it left on the cursor may show only a moment later.
 fn no_answer() {
     state.round = "silent";
     state.look = true;
-    if menu.open {
-        menu.close();
-    }
+    timer.after(1000, "leave");
     no_word();
+}
+
+// Closes the menu. The server puts a potion on the cursor back into the
+// inventory then, but throws it on the ground if that's full: so the menu
+// stays open until there's a free slot.
+fn leave() {
+    if !menu.open {
+        return;
+    }
+    if !carries() || has_room() {
+        menu.close();
+        return;
+    }
+    if !state.stuck {
+        state.stuck = true;
+        log.info("There's no free slot for the item on the cursor: the menu stays open until there is.");
+    }
+    timer.after(10000, "leave");
+}
+
+// Whether the cursor holds a potion, and not only a button's picture.
+fn carries() {
+    let on_it = menu.cursor;
+    on_it != () && turtle_master(on_it)
+}
+
+fn has_room() {
+    for n in menu.player {
+        if menu.slot(n).empty {
+            return true;
+        }
+    }
+    false
 }
 
 fn later() {
@@ -963,6 +998,11 @@ fn step() {
     let sell = menu.slot(49);
     if sell.id != "minecraft:emerald" || sell.name != "Sell" {
         menu.close();
+        return;
+    }
+    if carries() {
+        // The server put back a click and left its stack there.
+        leave();
         return;
     }
     // The menu is there, and with it what the bot really carries.
@@ -1332,6 +1372,8 @@ fn on_timer(name) {
         }
     } else if name == "step" {
         step();
+    } else if name == "leave" {
+        leave();
     }
 }
 
@@ -1349,6 +1391,7 @@ fn on_menu_open() {
         return;
     }
     state.pressed = false;
+    state.stuck = false;
     later();
 }
 
@@ -1388,13 +1431,45 @@ fn no_word() {
     }
 }
 
-// Nobody knows whether the click counted: nothing more is clicked here.
+// Nobody knows whether the click counted: nothing more is clicked here. What
+// it left on the cursor may show only a moment later.
 fn no_answer() {
     state.round = "silent";
-    if menu.open {
-        menu.close();
-    }
+    timer.after(1000, "leave");
     no_word();
+}
+
+// Closes the menu. The server puts a stack on the cursor back into the
+// inventory then, but throws it on the ground if that's full: so the menu
+// stays open until there's a free slot.
+fn leave() {
+    if !menu.open {
+        return;
+    }
+    if !carries() || has_room() {
+        menu.close();
+        return;
+    }
+    if !state.stuck {
+        state.stuck = true;
+        log.info("There's no free slot for the item on the cursor: the menu stays open until there is, and it doesn't farm.");
+    }
+    timer.after(10000, "leave");
+}
+
+// Whether the cursor holds a potion or junk, and not only a button's picture.
+fn carries() {
+    let on_it = menu.cursor;
+    on_it != () && (turtle_master(on_it) || on_it.id == junk())
+}
+
+fn has_room() {
+    for n in menu.player {
+        if menu.slot(n).empty {
+            return true;
+        }
+    }
+    false
 }
 
 fn later() {
@@ -1410,6 +1485,11 @@ fn step() {
     let sell = menu.slot(49);
     if sell.id != "minecraft:emerald" || sell.name != "Sell" {
         menu.close();
+        return;
+    }
+    if carries() {
+        // The server put back a click and left its stack there.
+        leave();
         return;
     }
     for n in menu.player {
@@ -1523,6 +1603,8 @@ fn on_timer(name) {
         }
     } else if name == "step" {
         step();
+    } else if name == "leave" {
+        leave();
     }
 }
 
@@ -1531,6 +1613,7 @@ fn on_menu_open() {
         state.round = "opened";
     }
     state.on = menu.title;
+    state.stuck = false;
     later();
 }
 
@@ -1593,15 +1676,42 @@ fn no_word() {
     }
 }
 
-// Nobody knows whether the click counted: nothing more is clicked here.
+// Nobody knows whether the click counted: nothing more is clicked here. What
+// it left on the cursor may show only a moment later.
 fn no_answer() {
-    if menu.open {
-        menu.close();
-    }
+    timer.after(1000, "leave");
     if state.round != "silent" {
         state.round = "silent";
         no_word();
     }
+}
+
+// Closes the menu. The server puts a potion on the cursor back into the
+// inventory then, but throws it on the ground if that's full: so the menu
+// stays open until there's a free slot. After a confirm it's only
+// the button's picture.
+fn leave() {
+    if !menu.open {
+        return;
+    }
+    if state.confirmed || menu.cursor == () || has_room() {
+        menu.close();
+        return;
+    }
+    if !state.stuck {
+        state.stuck = true;
+        log.info("There's no free slot for the item on the cursor: the menu stays open until there is.");
+    }
+    timer.after(10000, "leave");
+}
+
+fn has_room() {
+    for n in menu.player {
+        if menu.slot(n).empty {
+            return true;
+        }
+    }
+    false
 }
 
 // Asks for the expired listings.
@@ -1793,6 +1903,8 @@ fn on_timer(name) {
         }
     } else if name == "step" {
         step();
+    } else if name == "leave" {
+        leave();
     }
 }
 
@@ -1816,18 +1928,48 @@ fn start() {
 }
 
 fn stop(why) {
+    give_up(why);
+    leave();
+}
+
+fn give_up(why) {
     log.info(`Listing stopped: ${why}.`);
     state.listing = false;
     timer.cancel("watchdog");
-    if menu.open {
-        menu.close();
+}
+
+// Closes the menu. The server puts a potion on the cursor back into the
+// inventory then, but throws it on the ground if that's full: so the menu
+// stays open until there's a free slot.
+fn leave() {
+    if !menu.open {
+        return;
     }
+    if menu.cursor == () || !turtle_master(menu.cursor) || has_room() {
+        menu.close();
+        return;
+    }
+    if !state.stuck {
+        state.stuck = true;
+        log.info("There's no free slot for the item on the cursor: the menu stays open until there is.");
+    }
+    timer.after(10000, "leave");
+}
+
+fn has_room() {
+    for n in menu.player {
+        if menu.slot(n).empty {
+            return true;
+        }
+    }
+    false
 }
 
 fn on_menu_open() {
     if state.round == "asked" {
         state.round = "opened";
     }
+    state.stuck = false;
     if state.listing {
         later();
     } else {
@@ -1894,10 +2036,12 @@ fn no_word() {
     }
 }
 
-// Nobody knows whether the click counted: nothing more is clicked here.
+// Nobody knows whether the click counted: nothing more is clicked here. What
+// it left on the cursor may show only a moment later.
 fn no_answer() {
     state.round = "silent";
-    stop("a click got no answer");
+    give_up("a click got no answer");
+    timer.after(1000, "leave");
     no_word();
 }
 

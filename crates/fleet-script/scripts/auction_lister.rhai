@@ -61,6 +61,8 @@ fn on_timer(name) {
         }
     } else if name == "step" {
         step();
+    } else if name == "leave" {
+        leave();
     }
 }
 
@@ -69,6 +71,7 @@ fn on_menu_open() {
         state.round = "opened";
     }
     state.on = menu.title;
+    state.stuck = false;
     later();
 }
 
@@ -131,15 +134,42 @@ fn no_word() {
     }
 }
 
-// Nobody knows whether the click counted: nothing more is clicked here.
+// Nobody knows whether the click counted: nothing more is clicked here. What
+// it left on the cursor may show only a moment later.
 fn no_answer() {
-    if menu.open {
-        menu.close();
-    }
+    timer.after(1000, "leave");
     if state.round != "silent" {
         state.round = "silent";
         no_word();
     }
+}
+
+// Closes the menu. The server puts a potion on the cursor back into the
+// inventory then, but throws it on the ground if that's full: so the menu
+// stays open until there's a free slot. After a confirm it's only
+// the button's picture.
+fn leave() {
+    if !menu.open {
+        return;
+    }
+    if state.confirmed || menu.cursor == () || has_room() {
+        menu.close();
+        return;
+    }
+    if !state.stuck {
+        state.stuck = true;
+        log.info("There's no free slot for the item on the cursor: the menu stays open until there is.");
+    }
+    timer.after(10000, "leave");
+}
+
+fn has_room() {
+    for n in menu.player {
+        if menu.slot(n).empty {
+            return true;
+        }
+    }
+    false
 }
 
 // Asks for the expired listings.

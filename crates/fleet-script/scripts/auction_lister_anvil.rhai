@@ -61,6 +61,8 @@ fn on_timer(name) {
         }
     } else if name == "step" {
         step();
+    } else if name == "leave" {
+        leave();
     }
 }
 
@@ -84,18 +86,48 @@ fn start() {
 }
 
 fn stop(why) {
+    give_up(why);
+    leave();
+}
+
+fn give_up(why) {
     log.info(`Listing stopped: ${why}.`);
     state.listing = false;
     timer.cancel("watchdog");
-    if menu.open {
-        menu.close();
+}
+
+// Closes the menu. The server puts a potion on the cursor back into the
+// inventory then, but throws it on the ground if that's full: so the menu
+// stays open until there's a free slot.
+fn leave() {
+    if !menu.open {
+        return;
     }
+    if menu.cursor == () || !turtle_master(menu.cursor) || has_room() {
+        menu.close();
+        return;
+    }
+    if !state.stuck {
+        state.stuck = true;
+        log.info("There's no free slot for the item on the cursor: the menu stays open until there is.");
+    }
+    timer.after(10000, "leave");
+}
+
+fn has_room() {
+    for n in menu.player {
+        if menu.slot(n).empty {
+            return true;
+        }
+    }
+    false
 }
 
 fn on_menu_open() {
     if state.round == "asked" {
         state.round = "opened";
     }
+    state.stuck = false;
     if state.listing {
         later();
     } else {
@@ -162,10 +194,12 @@ fn no_word() {
     }
 }
 
-// Nobody knows whether the click counted: nothing more is clicked here.
+// Nobody knows whether the click counted: nothing more is clicked here. What
+// it left on the cursor may show only a moment later.
 fn no_answer() {
     state.round = "silent";
-    stop("a click got no answer");
+    give_up("a click got no answer");
+    timer.after(1000, "leave");
     no_word();
 }
 

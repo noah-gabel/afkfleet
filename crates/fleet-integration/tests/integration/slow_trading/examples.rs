@@ -195,7 +195,13 @@ async fn auction_scan(world: Rc<World>, paper: Rc<Paper>) -> (Agent, ()) {
     // 2. The other player buys the listing picked while its confirm screen
     // is open: the confirm finds it gone, and nothing is bought.
     rcon(&paper, &format!("harness snipe {OTHER} confirm")).await;
-    until_logged(&world, "Line", "No diamond came for the listing for 1200", 1).await;
+    until_logged(
+        &world,
+        "Line",
+        "No diamond came for the listing for 1200",
+        1,
+    )
+    .await;
 
     // 3. The other player buys the listing it will pick the tick after its
     // auction house opens: the bot's click meets a listing that's gone, and
