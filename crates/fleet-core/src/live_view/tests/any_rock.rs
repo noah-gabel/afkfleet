@@ -8,7 +8,7 @@ use proptest::prelude::*;
 use super::super::*;
 use super::hidden::in_rock;
 use super::world::{
-    NAMELESS, Place, Rig, SLAB, Truth, World, assert_true, block, chunk, kind, rock, sign, spot,
+    NAMELESS, Place, Rig, SLAB, Truth, World, assert_true_to, block, chunk, kind, rock, sign, spot,
     state, state_name,
 };
 use crate::script::BlockPosition;
@@ -203,9 +203,10 @@ impl Judge {
             self.rig.pass(500);
         }
         let area = self.area.unwrap();
-        let truth = Truth::of(&self.rig.world, &area);
-        let some = all_of(&area).step_by(7).chain(truth.seen());
-        assert_true(&self.rig.viewer, &self.rig.world, some);
+        assert_eq!(self.rig.viewer.area(), Some(area));
+        let truth = Truth::of(&self.rig.world, &area).worked_out();
+        let some = every(7, &area).chain(truth.seen());
+        assert_true_to(&truth, &self.rig.viewer, &self.rig.world, some);
     }
 
     /// Makes a message and holds it against what's to be seen now.
@@ -303,12 +304,14 @@ fn name_of(block: Block) -> Option<String> {
     }
 }
 
-fn all_of(area: &Area) -> impl Iterator<Item = BlockPosition> {
-    let heights: Vec<_> = area.heights().collect();
-    area.chunks().flat_map(move |chunk| {
-        let sections = heights.clone().into_iter();
-        sections.flat_map(move |y| Cell::all().map(move |cell| SectionPos { chunk, y }.block(cell)))
-    })
+/// One block of so many in the whole picture. The others aren't even made: that took a third of the
+/// time of a case.
+fn every(nth: usize, area: &Area) -> impl Iterator<Item = BlockPosition> {
+    let chunks = area.chunks();
+    let sections = chunks.flat_map(|chunk| area.heights().map(move |y| SectionPos { chunk, y }));
+    let (sections, cells): (Vec<_>, Vec<_>) = (sections.collect(), Cell::all().collect());
+    let all = (0..sections.len() * cells.len()).step_by(nth);
+    all.map(move |at| sections[at / cells.len()].block(cells[at % cells.len()]))
 }
 
 /// A block is told as it is, or as hidden: then it's told later what it is, if it's to be seen.
@@ -347,6 +350,7 @@ proptest! {
 }
 
 proptest! {
+    // CI's `PROPTEST_CASES` wins over this number: there it's 1,000 of these large worlds.
     #![proptest_config(ProptestConfig {
         cases: 24,
         max_shrink_iters: 100,
