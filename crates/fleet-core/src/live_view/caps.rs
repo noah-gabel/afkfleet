@@ -133,7 +133,7 @@ pub const LEAST_COST: u32 = 1024;
 /// cave net of 25 chunks have 250, so only a world made for it has more.
 pub const MOST_PARTS: usize = 8 * 1024;
 
-/// How much work a second watching one bot may be, in units of 0.5 to 0.7 µs on the PC they were
+/// How much work a second watching one bot may be, in units of 0.5 to 0.8 µs on the PC they were
 /// measured on (ADR-0076). Other bots run on the same thread, and what there is to look at
 /// is the server's choice. Past it nothing of blocks or entities is told until there's time to
 /// see what's still open.

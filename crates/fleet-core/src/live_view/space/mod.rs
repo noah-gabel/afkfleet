@@ -2,12 +2,13 @@
 //!
 //! Many servers write fake ores and fake holes into rock (Paper's anti-xray does), and every
 //! server sends caves and chests no player has found. So a picture tells only the **open space**
-//! and what stands beside it, and a cell is open in two ways, both through blocks one can see
-//! through or that don't fill their cube ([`Scene::is_open`]):
-//! - **a way leads to it from the bot,** whose own cells it begins in;
-//! - **it has open sky straight above it,** from the world's own top down ([`sky`]). That's what
-//!   a map shows, wherever the bot is. No way goes on from there: a cave whose mouth is on the
-//!   surface is hidden to a bot that isn't joined to it.
+//! and what stands beside it, and a cell is open in two ways:
+//! - **a way leads to it from the bot,** whose own cells it begins in, through blocks one can see
+//!   through or that don't fill their cube ([`Scene::is_open`]);
+//! - **it has open sky straight above it,** from the world's own top down ([`sky`]), through
+//!   those of them that are no roof ([`Scene::lets_sky_through`]). That's what a map shows,
+//!   wherever the bot is. No way goes on from there: a cave whose mouth is on the surface is
+//!   hidden to a bot that isn't joined to it.
 //!
 //! Nothing else begins open space: not a hole, not the picture's edge, and not its upper one
 //! where the world goes on above it.

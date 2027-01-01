@@ -295,12 +295,13 @@ enum Beginning {
 /// too much costs bytes, and marking a block twice costs nothing.
 ///
 /// # What of the world is told
-/// What a player could see from where the bot is or under open sky, and no more: the cells a way
-/// leads to from the bot, those with nothing but open cells above them up to the world's top, and
-/// the blocks beside either ([`Scene::is_open`], ADR-0076 F10). Every other block is
-/// [`Code::HIDDEN`]. What an opening brings to light is told with the change that made it. Of
-/// what a closing hides nothing more is told from that moment on; the viewers keep what they had
-/// of it for [`HIDE_AFTER`](super::caps::HIDE_AFTER), and are then told that it's hidden.
+/// What a player could see from where the bot is or under open sky, and no more (ADR-0076, F10):
+/// the cells a way leads to from the bot ([`Scene::is_open`]), those the sky's light falls into
+/// from the world's top ([`Scene::lets_sky_through`]), and the blocks beside either. Every other
+/// block is [`Code::HIDDEN`]. What an opening brings to light is told with the change that made
+/// it. Of what a closing hides nothing more is told from that moment on; the viewers keep what
+/// they had of it for [`HIDE_AFTER`](super::caps::HIDE_AFTER), and are then told that it's
+/// hidden.
 pub struct Encoder {
     radius: Radius,
     dimension: Option<Dimension>,
