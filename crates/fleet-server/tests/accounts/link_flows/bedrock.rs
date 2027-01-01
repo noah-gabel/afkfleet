@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use super::{approval, script_link};
-use crate::support::bedrock::{BedrockCall, Device, Token, bedrock_session, no_session};
+use crate::support::bedrock::{BedrockCall, Device, Token, bedrock_session, no_session, player};
 use crate::support::link::{IP, LinkSetup, USER_CODE, meta};
 use crate::support::msauth::{Script, gated, refresh_token};
 use crate::support::service::{DAY, T0, at, bounded, json_logs, levels, setup_entry, xuid};
@@ -880,7 +880,7 @@ async fn add_bedrock(
             xuid: xuid(n),
             sign_in_envelope: setup
                 .records
-                .seal(id, &device, &refresh_token("old"))
+                .seal(id, &device, &player(1), &refresh_token("old"))
                 .unwrap(),
             status,
         },
@@ -949,6 +949,47 @@ async fn a_bedrock_account_is_linked_again_through_its_own_sign_in(
     ] {
         assert_eq!(meta(entry, key), Some(&text(value)), "{key}");
     }
+}
+
+/// Which player the account has at `PlayFab` is sealed with its sign-in: the
+/// one of the session that linked it, and after a new link the one it has
+/// then. Its owner decided that by linking it again.
+#[sqlx::test(migrations = false)]
+async fn a_link_seals_the_player_and_a_new_link_the_one_it_has_then(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = LinkSetup::new(options).await;
+    let owner = setup.person(1, Role::Owner).await;
+    let session = |n| {
+        Script::Answer(Ok(BedrockSession {
+            player: Some(player(n)),
+            ..bedrock_session(&format!("session-{n}"), at(T0 + DAY))
+        }))
+    };
+    approved(&setup, 1);
+    setup.bedrock.script_session(session(7));
+    // The first session isn't taken any more, so a second one links it.
+    setup
+        .bedrock
+        .script_token(Script::Answer(Err(MultiplayerError::SessionRefused)));
+    setup.bedrock.script_session(session(3));
+    script_token(&setup, token(1, GAMERTAG));
+    let flow = setup.started_bedrock(&owner, "device-code-1").await;
+    let LinkFlowStatus::Linked { account, .. } = setup.ended(flow).await else {
+        panic!("it links");
+    };
+    let linked = setup.stored_player(account).await;
+    approved(&setup, 1);
+    setup.bedrock.script_session(session(4));
+    script_token(&setup, token(1, GAMERTAG));
+
+    let flow = relinking(&setup, &owner, account).await;
+    let ended = setup.ended(flow).await;
+
+    assert!(matches!(ended, LinkFlowStatus::Linked { .. }), "{ended:?}");
+    assert_eq!(linked, player(3));
+    assert_eq!(setup.stored_player(account).await, player(4));
 }
 
 #[sqlx::test(migrations = false)]

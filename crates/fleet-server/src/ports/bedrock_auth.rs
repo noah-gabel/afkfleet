@@ -27,6 +27,7 @@
 //! the server either. A bot's agent gets the multiplayer token and its key,
 //! as it gets Java's session token (security rule 6).
 
+mod player;
 mod signed_token;
 
 use core::fmt;
@@ -40,9 +41,10 @@ use secrecy::{ExposeSecret as _, SecretBox, SecretString};
 
 use super::msauth::{
     DeviceCode, DeviceFlow, Endpoint, Failure, MicrosoftTokens, MsAccessToken, PollOutcome,
-    RefreshError, RefreshToken, XboxRefusal, check_token,
+    RefreshError, RefreshToken, Rule, XboxRefusal, check_token,
 };
 
+pub use self::player::PlayerFingerprint;
 pub use self::signed_token::{LoginTokenError, MadeLogin, SignedToken};
 
 /// Why bytes aren't a [`DeviceKey`]. It never holds a byte of them.
@@ -276,6 +278,9 @@ pub struct BedrockSession {
     /// Whether `PlayFab`'s login made the account's player just then, if its
     /// answer says so. It's asked never to.
     pub new_player: Option<bool>,
+    /// The account's player there. Without one the session can't be used:
+    /// [`SessionStart::read`] refuses it.
+    pub player: Option<PlayerFingerprint>,
 }
 
 /// A Bedrock session that couldn't be started: at which request, and why.
@@ -289,6 +294,8 @@ pub struct BedrockSessionFailure {
     /// What [`BedrockSession::new_player`] would say: a request behind
     /// `PlayFab`'s login can fail when the player is made.
     pub new_player: Option<bool>,
+    /// The account's player, if `PlayFab` named it before the session ended.
+    pub player: Option<PlayerFingerprint>,
 }
 
 /// The request's name, once, and why.
@@ -341,10 +348,19 @@ pub enum BedrockSessionError {
 #[derive(Debug, Clone)]
 pub enum SessionStart {
     /// It can play, with this session.
-    Session(BedrockSession),
+    Session {
+        /// The session.
+        session: BedrockSession,
+        /// Who it plays as.
+        player: PlayerFingerprint,
+    },
     /// `PlayFab` made it a player just then, whatever became of the session.
     /// Nobody asked for one, so the session is never used.
     NewPlayer,
+    /// `PlayFab` has another player for it than when it was linked, whatever
+    /// became of the session. That's one it made without our hearing of it,
+    /// so the session is never used either.
+    OtherPlayer,
     /// It can't play, and asking again doesn't change that.
     Refused {
         /// What its owner sees.
@@ -356,17 +372,44 @@ pub enum SessionStart {
     Failed(BedrockSessionFailure),
 }
 
-impl From<Result<BedrockSession, BedrockSessionFailure>> for SessionStart {
-    fn from(started: Result<BedrockSession, BedrockSessionFailure>) -> Self {
-        let (Ok(BedrockSession { new_player, .. }) | Err(BedrockSessionFailure { new_player, .. })) =
-            &started;
-        // Before anything else the answer says: behind a new player it's all
-        // about that one.
+impl SessionStart {
+    /// What `started` says of an account that was `linked` with that player.
+    /// While it's being linked there's none to compare with.
+    #[must_use]
+    pub fn read(
+        started: Result<BedrockSession, BedrockSessionFailure>,
+        linked: Option<&PlayerFingerprint>,
+    ) -> Self {
+        let (Ok(BedrockSession {
+            new_player, player, ..
+        })
+        | Err(BedrockSessionFailure {
+            new_player, player, ..
+        })) = &started;
+        // Before anything else the answer says: behind another player it's
+        // all about that one.
         if *new_player == Some(true) {
             return Self::NewPlayer;
         }
+        if let (Some(linked), Some(player)) = (linked, player)
+            && linked != player
+        {
+            return Self::OtherPlayer;
+        }
         let failure = match started {
-            Ok(session) => return Self::Session(session),
+            Ok(session) => match session.player.clone() {
+                Some(player) => return Self::Session { session, player },
+                // Nobody knows who it would play as. That's never a match.
+                None => BedrockSessionFailure {
+                    endpoint: Endpoint::PlayFabLogin,
+                    error: BedrockSessionError::Failed(Failure::Unexpected {
+                        endpoint: Endpoint::PlayFabLogin,
+                        rule: Rule::Missing("PlayFabId"),
+                    }),
+                    new_player: session.new_player,
+                    player: None,
+                },
+            },
             Err(failure) => failure,
         };
         let (reason, xerr) = match &failure.error {
@@ -455,7 +498,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::ports::msauth::{MAX_TOKEN_BYTES, Rule};
+    use crate::ports::msauth::MAX_TOKEN_BYTES;
 
     /// P-256's order (`n` in SP 800-186), the first number that's no private
     /// key.
@@ -580,23 +623,29 @@ mod tests {
                 .unwrap(),
             expires_at: at,
             new_player: Some(false),
+            player: Some([0x5a; 32].into()),
         };
 
         assert_eq!(
             format!("{session:?}"),
             format!(
-                "BedrockSession {{ header: SessionHeader(..), expires_at: {at:?}, new_player: Some(false) }}"
+                "BedrockSession {{ header: SessionHeader(..), expires_at: {at:?}, new_player: Some(false), player: Some(PlayerFingerprint(..)) }}"
             )
         );
     }
 
     // --- What a start says of the account ------------------------------------
 
+    fn player(n: u8) -> PlayerFingerprint {
+        PlayerFingerprint::from([n; PlayerFingerprint::LEN])
+    }
+
     fn failure(error: BedrockSessionError, new_player: Option<bool>) -> BedrockSessionFailure {
         BedrockSessionFailure {
             endpoint: Endpoint::PlayFabLogin,
             error,
             new_player,
+            player: None,
         }
     }
 
@@ -622,7 +671,7 @@ mod tests {
         #[case] expected: (RefusalReason, Option<u32>),
         #[values(None, Some(false))] new_player: Option<bool>,
     ) {
-        let said = SessionStart::from(Err(failure(error, new_player)));
+        let said = SessionStart::read(Err(failure(error, new_player)), Some(&player(1)));
 
         let SessionStart::Refused { reason, xerr } = said else {
             panic!("no refusal: {said:?}");
@@ -639,7 +688,7 @@ mod tests {
     ) {
         let fault = failure(error, new_player);
 
-        let said = SessionStart::from(Err(fault.clone()));
+        let said = SessionStart::read(Err(fault.clone()), Some(&player(1)));
 
         let SessionStart::Failed(kept) = said else {
             panic!("no fault: {said:?}");
@@ -652,6 +701,7 @@ mod tests {
             header: SessionHeader::try_from(secret("MCToken abc")).unwrap(),
             expires_at: DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
             new_player,
+            player: Some(player(1)),
         }
     }
 
@@ -659,9 +709,52 @@ mod tests {
     fn a_session_without_a_new_player_is_one_to_use(
         #[values(None, Some(false))] new_player: Option<bool>,
     ) {
-        let said = SessionStart::from(Ok(session(new_player)));
+        for linked in [None, Some(&player(1))] {
+            let said = SessionStart::read(Ok(session(new_player)), linked);
 
-        assert!(matches!(said, SessionStart::Session(_)), "{said:?}");
+            assert!(
+                matches!(&said, SessionStart::Session { player: it, .. } if *it == player(1)),
+                "{said:?}"
+            );
+        }
+    }
+
+    /// A player the account wasn't linked with was made, whatever else is
+    /// said, and also if nothing is said of a new one.
+    #[rstest]
+    #[case::with_a_session(Ok(session(Some(false))))]
+    #[case::with_nothing_said(Ok(session(None)))]
+    #[case::behind_a_fault(Err(BedrockSessionFailure {
+        player: Some(player(1)),
+        ..failure(BedrockSessionError::Failed(Failure::TimedOut), Some(false))
+    }))]
+    #[case::behind_a_refusal(Err(BedrockSessionFailure {
+        player: Some(player(1)),
+        ..failure(BedrockSessionError::Xbox(XboxRefusal::ChildAccount), None)
+    }))]
+    fn another_player_than_the_linked_one_counts_before_anything_else(
+        #[case] started: Result<BedrockSession, BedrockSessionFailure>,
+    ) {
+        let said = SessionStart::read(started, Some(&player(2)));
+
+        assert!(matches!(said, SessionStart::OtherPlayer), "{said:?}");
+    }
+
+    #[test]
+    fn a_session_of_nobody_named_is_a_fault_and_never_a_match() {
+        for linked in [None, Some(&player(1))] {
+            let unnamed = BedrockSession {
+                player: None,
+                ..session(Some(false))
+            };
+
+            let said = SessionStart::read(Ok(unnamed), linked);
+
+            let SessionStart::Failed(failure) = said else {
+                panic!("no fault: {said:?}");
+            };
+            assert_eq!(failure.to_string(), "playfab login: `PlayFabId` is missing");
+        }
     }
 
     /// Whatever else was said: a refusal would name a reason that isn't the
@@ -679,9 +772,11 @@ mod tests {
     fn a_new_player_counts_before_anything_else(
         #[case] started: Result<BedrockSession, BedrockSessionFailure>,
     ) {
-        let said = SessionStart::from(started);
+        for linked in [None, Some(&player(1))] {
+            let said = SessionStart::read(started.clone(), linked);
 
-        assert!(matches!(said, SessionStart::NewPlayer), "{said:?}");
+            assert!(matches!(said, SessionStart::NewPlayer), "{said:?}");
+        }
     }
 
     // --- Texts -------------------------------------------------------------
@@ -744,6 +839,7 @@ mod tests {
             endpoint,
             error,
             new_player: None,
+            player: None,
         };
 
         assert_eq!(failure.to_string(), text);

@@ -545,6 +545,7 @@ mod tests {
             endpoint: Endpoint::BedrockSession,
             error,
             new_player: None,
+            player: None,
         })
     }
 

@@ -27,6 +27,7 @@
 //! | no player, or a deleted one | `refused`, `no_bedrock_player` | refused here |
 //! | a banned player | `refused`, `bedrock_banned` | refused here |
 //! | a player was made | `refused`, `no_bedrock_player` | refused here |
+//! | another player than the linked one | `refused`, `no_bedrock_player` | refused here |
 //! | another account's token | `refused`, `profile_mismatch` | refused here |
 //! | a kept session isn't taken | stays active | this one starts a new one |
 //! | everything else | stays active | after the backoff |
@@ -50,13 +51,18 @@ use super::sign_in::{SignIn, open_bedrock};
 use super::slot::{Flight, KeptRefusal, KeptSession, Refusal, Slot};
 use super::{Arrived, Inner, LAST_STEP_BOUND, SessionTokenError, Usable, WAIT_BOUND};
 use crate::ports::bedrock_auth::{
-    BedrockDevice, BedrockSession, BedrockSessionError, MultiplayerError, SessionStart,
+    BedrockDevice, BedrockSession, BedrockSessionError, MultiplayerError, PlayerFingerprint,
+    SessionStart,
 };
 use crate::ports::msauth::MsAccessToken;
 
 /// What a login that made a player logs: the one thing the fleet promises
 /// never to do to an account (ADR-0072, L3).
 const NEW_PLAYER: &str = "PlayFab made a new player for an account, although it was asked for none; the account was refused";
+/// What a login that finds another player than the linked one logs: one that
+/// was made, and nobody heard of it.
+const OTHER_PLAYER: &str =
+    "PlayFab has another player for an account than when it was linked; the account was refused";
 /// What a session the service ended early logs.
 const SESSION_OVER: &str = "Minecraft's services no longer take an account's Bedrock session";
 /// What a refusal that couldn't be stored logs.
@@ -140,7 +146,7 @@ impl Login<'_> {
             inner, id, slot, ..
         } = *self;
         let stored = open_bedrock(inner, id, &self.account.envelope)?;
-        let device = stored.device.clone();
+        let (device, player) = (stored.device.clone(), stored.player.clone());
         if inner.stop.is_cancelled() {
             return Err(SessionTokenError::ShuttingDown);
         }
@@ -149,7 +155,7 @@ impl Login<'_> {
         let (access, envelope) = refresh(inner, id, slot, self.flight, &sign_in, used).await?;
         self.account.envelope = envelope;
         let mint = slot.begin_mint();
-        let session = self.started(&access, &device).await?;
+        let session = self.started(&access, &device, &player).await?;
         let kept = KeptSession {
             session,
             device: device.id,
@@ -159,12 +165,13 @@ impl Login<'_> {
         Ok(kept)
     }
 
-    /// Starts a session with `access` from `device`, or what its refusal
-    /// makes of the account.
+    /// Starts a session with `access` from `device`, as the player it was
+    /// `linked` with, or what its refusal makes of the account.
     async fn started(
         &mut self,
         access: &MsAccessToken,
         device: &BedrockDevice,
+        linked: &PlayerFingerprint,
     ) -> Result<BedrockSession, SessionTokenError> {
         // Bounded by the port (60 s), like the refresh.
         let started = self
@@ -173,13 +180,18 @@ impl Login<'_> {
             .bedrock
             .bedrock_session(access, device)
             .await;
-        match SessionStart::from(started) {
-            SessionStart::Session(session) => Ok(session),
-            SessionStart::NewPlayer => {
+        let start = SessionStart::read(started, Some(linked));
+        match start {
+            SessionStart::Session { session, .. } => Ok(session),
+            SessionStart::NewPlayer | SessionStart::OtherPlayer => {
                 // The account had no player, so it stands where one without a
                 // player does: its owner decides, never the next request,
-                // which would find the player and play as it.
-                error!(account_id = %self.id, "{NEW_PLAYER}");
+                // which would find the player.
+                if matches!(start, SessionStart::NewPlayer) {
+                    error!(account_id = %self.id, "{NEW_PLAYER}");
+                } else {
+                    error!(account_id = %self.id, "{OTHER_PLAYER}");
+                }
                 let refusal = Refusal::Reason {
                     reason: RefusalReason::NoBedrockPlayer,
                     xerr: None,

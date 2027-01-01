@@ -14,7 +14,7 @@ use fleet_server::ports::store::StoreError;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use super::{GAMERTAG, asked, ends, link, login, script_refresh, script_session, script_token};
-use crate::support::bedrock::{Token, bedrock_session, no_session};
+use crate::support::bedrock::{Token, bedrock_session, no_session, player};
 use crate::support::msauth::{Script, gated};
 use crate::support::service::{
     DAY, Setup, T0, assert_targets, at, bounded, json_logs, levels, metadata, profile, text, xuid,
@@ -26,6 +26,8 @@ const MISMATCH: &str =
     "an account's refresh token leads to another Minecraft profile; the account was refused";
 const NEW_PLAYER: &str = "PlayFab made a new player for an account, although it was asked for none; the account was refused";
 
+const OTHER_PLAYER: &str =
+    "PlayFab has another player for an account than when it was linked; the account was refused";
 /// What a refusal that couldn't be stored logs.
 const KEPT: &str = "an account's refusal couldn't be stored; nobody is asked for the account again before a later request stores it";
 
@@ -520,4 +522,64 @@ async fn a_kept_refusal_says_nothing_of_a_new_link(
     assert!(answer.is_ok(), "{answer:?}");
     assert_eq!(setup.status(id).await, AccountStatus::Active);
     assert_eq!(asked(&setup)[2..], ["relinked", "access-2", "session-2"]);
+}
+
+/// What `PlayFab` said of the player it made can get lost: with a write the
+/// database had no time for and a restart behind it, or with the answer
+/// itself. The next login finds the player and is told of nothing new. But it
+/// isn't the one the account was linked with, so nobody plays as it.
+#[sqlx::test(migrations = false)]
+async fn a_player_made_unnoticed_is_never_played_as(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let mut setup = Setup::new(options).await;
+    let said = Ok(BedrockSession {
+        new_player: Some(true),
+        player: Some(player(9)),
+        ..bedrock_session("bedrock-session-1", at(T0 + DAY))
+    });
+    let lost = Err(no_session(
+        Endpoint::PlayFabLogin,
+        BedrockSessionError::Failed(Failure::TimedOut),
+    ));
+    // The session that finds it, or one that fails behind `PlayFab`'s login.
+    let found = Ok(BedrockSession {
+        player: Some(player(9)),
+        ..bedrock_session("bedrock-session-2", at(T0 + DAY))
+    });
+    let found_behind_a_fault = Err(BedrockSessionFailure {
+        player: Some(player(9)),
+        ..no_session(
+            Endpoint::BedrockSession,
+            BedrockSessionError::Failed(Failure::TimedOut),
+        )
+    });
+    let (logs, guard) = json_logs();
+
+    for (n, first, next) in [(1_u8, said, found), (2, lost, found_behind_a_fault)] {
+        let id = link(&setup, n).await;
+        script_refresh(&setup, 1);
+        setup.bedrock.script_session(Script::Answer(first));
+        setup.store.fail_writes_after(1, 1);
+        login(&setup, id).await.unwrap_err();
+        setup.store.fail_next_writes(0);
+        let status_meanwhile = setup.status(id).await;
+        setup.restart();
+        script_refresh(&setup, 2);
+        setup.bedrock.script_session(Script::Answer(next));
+        let before = asked(&setup).len();
+
+        let answer = login(&setup, id).await;
+        let again = login(&setup, id).await;
+
+        assert_eq!(status_meanwhile, AccountStatus::Active);
+        let refused = AccountStatus::Refused(RefusalReason::NoBedrockPlayer);
+        assert_not_active(&answer, refused);
+        assert_not_active(&again, refused);
+        assert_eq!(setup.status(id).await, refused);
+        assert_eq!(asked(&setup)[before..], ["refresh-1", "access-2"]);
+    }
+    drop(guard);
+    assert_eq!(levels(&logs, OTHER_PLAYER), ["ERROR"; 2], "{}", logs.text());
 }

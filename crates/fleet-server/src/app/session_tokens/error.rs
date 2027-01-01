@@ -183,6 +183,7 @@ mod tests {
         endpoint: Endpoint::PlayFabLogin,
         error: BedrockSessionError::Failed(Failure::RateLimited),
         new_player: None,
+        player: None,
     }))]
     #[case::bedrock_token(SessionTokenError::BedrockToken(MultiplayerError::SessionRefused))]
     #[case::bedrock_login(SessionTokenError::BedrockLogin(LoginTokenError::OtherKey))]

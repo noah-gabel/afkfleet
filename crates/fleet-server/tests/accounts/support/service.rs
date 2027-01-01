@@ -46,7 +46,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::layer::SubscriberExt as _;
 
-use super::bedrock::{CountedKeys, Device, FakeBedrockAuth};
+use super::bedrock::{CountedKeys, Device, FakeBedrockAuth, player};
 use super::hints::Heard;
 use super::msauth::{Call, FakeMicrosoftAuth, session, tokens};
 use super::store::FlakyStore;
@@ -151,6 +151,7 @@ pub(crate) struct Setup {
     pub(crate) stop: CancellationToken,
     /// What the service told the live events sockets.
     pub(crate) heard: Arc<Heard>,
+    ports: SessionTokenPorts,
     pub(crate) service: SessionTokenService,
     /// The user who owns every account [`Setup::link`] adds.
     pub(crate) owner: UserId,
@@ -170,19 +171,17 @@ impl Setup {
         let keys = Arc::new(CountedKeys::new(23));
         let stop = CancellationToken::new();
         let heard = Arc::new(Heard::new(&db));
-        let service = SessionTokenService::new(
-            SessionTokenPorts {
-                clock: clock.clone(),
-                store: store.clone(),
-                vault: vault.clone(),
-                microsoft: fake.clone(),
-                bedrock_records: Arc::new(VaultBedrockRecords::new(vault.clone())),
-                bedrock: bedrock.clone(),
-                bedrock_keys: keys.clone(),
-                live_hints: heard.clone(),
-            },
-            &stop,
-        );
+        let ports = SessionTokenPorts {
+            clock: clock.clone(),
+            store: store.clone(),
+            vault: vault.clone(),
+            microsoft: fake.clone(),
+            bedrock_records: Arc::new(VaultBedrockRecords::new(vault.clone())),
+            bedrock: bedrock.clone(),
+            bedrock_keys: keys.clone(),
+            live_hints: heard.clone(),
+        };
+        let service = SessionTokenService::new(ports.clone(), &stop);
         let mut setup = Self {
             db,
             store,
@@ -194,11 +193,18 @@ impl Setup {
             keys,
             stop,
             heard,
+            ports,
             service,
             owner: UserId::new_v7(at(T0), [0; 10]).unwrap(),
         };
         setup.owner = setup.add_user(1).await;
         setup
+    }
+
+    /// Starts the service anew, as the server's restart does: what it had in
+    /// memory is gone.
+    pub(crate) fn restart(&mut self) {
+        self.service = SessionTokenService::new(self.ports.clone(), &self.stop);
     }
 
     /// Adds the Member `user<n>`, and returns its ID.
@@ -290,7 +296,7 @@ impl Setup {
     fn seal_sign_in(&self, id: AccountId, device: &BedrockDevice, refresh: &str) -> Vec<u8> {
         let refresh = RefreshToken::try_from(SecretString::from(refresh)).unwrap();
         VaultBedrockRecords::new(self.vault.clone())
-            .seal(id, device, &refresh)
+            .seal(id, device, &player(1), &refresh)
             .unwrap()
     }
 

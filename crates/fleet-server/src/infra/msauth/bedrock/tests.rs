@@ -19,7 +19,7 @@ use super::super::tests::{
 };
 use super::super::{FAILED, oauth::SCOPE};
 use super::*;
-use crate::ports::bedrock_auth::DeviceKey;
+use crate::ports::bedrock_auth::{DeviceKey, PlayerFingerprint};
 use crate::ports::msauth::{MAX_ANSWER_BYTES, XboxRefusal};
 use core::time::Duration;
 
@@ -751,6 +751,7 @@ async fn each_step_refuses_a_body_over_the_cap(
 #[case::the_user_hash(Step::Xsts, "/DisplayClaims/xui/0/uhs", "uhs")]
 #[case::playfabs_data(Step::PlayFab, "/data", "SessionTicket")]
 #[case::the_ticket(Step::PlayFab, "/data/SessionTicket", "SessionTicket")]
+#[case::the_player(Step::PlayFab, "/data/PlayFabId", "PlayFabId")]
 #[case::the_sessions_result(Step::Session, "/result", "result")]
 #[case::the_header(Step::Session, "/result/authorizationHeader", "authorizationHeader")]
 #[case::the_sessions_end(Step::Session, "/result/validUntil", "validUntil")]
@@ -788,6 +789,13 @@ async fn each_step_refuses_a_missing_field(
     "/data/SessionTicket",
     "é",
     Rule::Malformed("SessionTicket")
+)]
+#[case::no_players_id(Step::PlayFab, "/data/PlayFabId", "", Rule::Malformed("PlayFabId"))]
+#[case::no_id_of_a_player(
+    Step::PlayFab,
+    "/data/PlayFabId",
+    "AF1E E7B3",
+    Rule::Malformed("PlayFabId")
 )]
 #[case::another_scheme(
     Step::Session,
@@ -1136,6 +1144,15 @@ async fn the_whole_session_and_the_tokens_call_have_bounds_of_their_own(
 
 // --- A new player ------------------------------------------------------------
 
+/// The SHA-256 of `PLAYER`, worked out elsewhere.
+fn fingerprint() -> PlayerFingerprint {
+    PlayerFingerprint::from([
+        0x1d, 0x84, 0x4f, 0x97, 0x4f, 0x30, 0xc2, 0xba, 0x9a, 0xae, 0xca, 0x6c, 0xc6, 0x3d, 0xdb,
+        0x7d, 0x4f, 0x5f, 0xa0, 0x4a, 0x25, 0x4f, 0xb8, 0xcb, 0xbe, 0x92, 0xbb, 0x98, 0xe6, 0xc8,
+        0x75, 0x91,
+    ])
+}
+
 /// `PlayFab`'s good answer with `said` as its `NewlyCreated`; without one for
 /// `None`.
 fn playfab_saying(said: Option<Value>) -> String {
@@ -1175,13 +1192,33 @@ async fn what_playfab_says_of_a_new_player_comes_with_the_session_and_with_its_f
 
     let session = adapter.bedrock_session(&access, &device()).await.unwrap();
     assert_eq!(session.new_player, new_player);
+    assert_eq!(session.player, Some(fingerprint()));
 
     let failure = adapter
         .bedrock_session(&access, &device())
         .await
         .unwrap_err();
     assert_eq!(failure.new_player, new_player);
+    assert_eq!(failure.player, Some(fingerprint()));
     assert_eq!(failure.endpoint, Endpoint::BedrockSession);
+}
+
+/// The title and the stored fingerprints stand together: every linked
+/// account's record holds its player's under this title (ADR-0072, L17). If
+/// this fails because the title moved, or because a fingerprint is made in
+/// another way, each of those accounts would be refused at its next login.
+#[test]
+fn the_title_and_a_players_fingerprint_stay_as_the_records_have_them() {
+    assert_eq!(PLAYFAB_TITLE, "20CA2");
+    let login = super::super::answers::Answer {
+        status: 200,
+        xerr: None,
+        body: Step::PlayFab.good().to_string().into_bytes().into(),
+    };
+
+    let login = answers::playfab(&login).ok().unwrap();
+
+    assert_eq!(login.player, fingerprint());
 }
 
 #[rstest]
@@ -1195,6 +1232,7 @@ async fn a_failure_up_to_playfab_says_nothing_of_a_new_player(
         panic!("there was a session: {error:?}");
     };
     assert_eq!(failure.new_player, None);
+    assert_eq!(failure.player, None);
 }
 
 // --- Redaction -------------------------------------------------------------

@@ -26,7 +26,7 @@ use fleet_server::infra::msauth::BedrockKeySource;
 use fleet_server::ports::bedrock_auth::{
     BedrockAuthProvider, BedrockDevice, BedrockKeys, BedrockSession, BedrockSessionError,
     BedrockSessionFailure, DeviceKey, KeyError, LoginPair, LoginPublicKey, MultiplayerError,
-    SessionHeader, SignedToken,
+    PlayerFingerprint, SessionHeader, SignedToken,
 };
 use fleet_server::ports::msauth::{
     DeviceCode, DeviceFlow, Endpoint, Failure, MicrosoftTokens, MsAccessToken, PollOutcome,
@@ -295,13 +295,19 @@ impl BedrockKeys for CountedKeys {
 
 // --- Invented values ---------------------------------------------------------
 
+/// A player at `PlayFab`. Every scripted account has the first.
+pub(crate) fn player(n: u8) -> PlayerFingerprint {
+    PlayerFingerprint::from([n; PlayerFingerprint::LEN])
+}
+
 /// A session whose header carries `token`, for a player that was there
-/// already.
+/// already, `player(1)`.
 pub(crate) fn bedrock_session(token: &str, expires_at: DateTime<Utc>) -> BedrockSession {
     BedrockSession {
         header: SessionHeader::try_from(SecretString::from(format!("MCToken {token}"))).unwrap(),
         expires_at,
         new_player: Some(false),
+        player: Some(player(1)),
     }
 }
 
@@ -312,5 +318,6 @@ pub(crate) fn no_session(endpoint: Endpoint, error: BedrockSessionError) -> Bedr
         endpoint,
         error,
         new_player: None,
+        player: None,
     }
 }

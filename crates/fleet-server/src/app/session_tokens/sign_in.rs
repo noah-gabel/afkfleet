@@ -46,12 +46,13 @@ impl SignIn {
     }
 
     /// The same sign-in with `token`, which Microsoft gave for this one's: an
-    /// account keeps its device.
+    /// account keeps its device and its player.
     pub(super) fn renewed(&self, token: RefreshToken) -> Self {
         match self {
             Self::Java(_) => Self::Java(token),
             Self::Bedrock(sign_in) => Self::Bedrock(BedrockSignIn {
                 device: sign_in.device.clone(),
+                player: sign_in.player.clone(),
                 refresh: token,
             }),
         }
@@ -65,12 +66,12 @@ impl SignIn {
                 id.into(),
                 token.expose_secret().as_bytes(),
             ),
-            Self::Bedrock(sign_in) => {
-                inner
-                    .ports
-                    .bedrock_records
-                    .seal(id, &sign_in.device, &sign_in.refresh)
-            }
+            Self::Bedrock(sign_in) => inner.ports.bedrock_records.seal(
+                id,
+                &sign_in.device,
+                &sign_in.player,
+                &sign_in.refresh,
+            ),
         }
     }
 

@@ -32,7 +32,8 @@ use fleet_server::infra::crypto::vault::XChaChaVault;
 use fleet_server::infra::sqlite::{Database, DatabaseOptions};
 use fleet_server::ports::accounts::{AccountCredential, McAccount};
 use fleet_server::ports::audit::{AuditLimit, AuditPage, AuditRecord};
-use fleet_server::ports::bedrock_record::BedrockRecords as _;
+use fleet_server::ports::bedrock_auth::PlayerFingerprint;
+use fleet_server::ports::bedrock_record::{BedrockRecords as _, BedrockSignIn};
 use fleet_server::ports::bots::NewBot;
 use fleet_server::ports::msauth::{DeviceFlow, PollInterval};
 use fleet_server::ports::sessions::{NewSession, Rotation};
@@ -333,17 +334,26 @@ impl LinkSetup {
 
     /// The device and the refresh token the Bedrock account `id` stores.
     pub(crate) async fn stored_record(&self, id: AccountId) -> (Device, String) {
+        let record = self.sign_in(id).await;
+        (
+            (&record.device).into(),
+            record.refresh.expose_secret().to_owned(),
+        )
+    }
+
+    /// The player the Bedrock account `id` is stored with.
+    pub(crate) async fn stored_player(&self, id: AccountId) -> PlayerFingerprint {
+        self.sign_in(id).await.player
+    }
+
+    async fn sign_in(&self, id: AccountId) -> BedrockSignIn {
         let AccountCredential::Bedrock {
             sign_in_envelope, ..
         } = self.account(id).await.credential
         else {
             panic!("not a Bedrock account");
         };
-        let record = self.records.open(id, &sign_in_envelope).unwrap();
-        (
-            (&record.device).into(),
-            record.refresh.expose_secret().to_owned(),
-        )
+        self.records.open(id, &sign_in_envelope).unwrap()
     }
 
     /// The flow `id`'s status now.
