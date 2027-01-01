@@ -37,7 +37,7 @@ fn exported() -> (TempDir, BTreeMap<String, String>) {
 }
 
 /// Every file the export writes, sorted: one per type.
-const EXPORTED_FILES: [&str; 193] = [
+const EXPORTED_FILES: [&str; 195] = [
     "AccountKind.ts",
     "AccountLabel.ts",
     "AccountPage.ts",
@@ -61,11 +61,13 @@ const EXPORTED_FILES: [&str; 193] = [
     "BotCommandResponse.ts",
     "BotFacts.ts",
     "BotFactsSlot.ts",
+    "BotLifecycleAct.ts",
     "BotModeRequest.ts",
     "BotPage.ts",
     "BotPatchRequest.ts",
     "BotPlace.ts",
     "BotResponse.ts",
+    "BotRunAct.ts",
     "BotScreenEnchantment.ts",
     "BotScreenItem.ts",
     "BotScreenKind.ts",
@@ -242,11 +244,13 @@ fn the_export_writes_one_file_per_type() {
 
 /// The desktop app's IPC types (ADR-0017): never on the HTTP wire, so the
 /// `OpenAPI` document leaves them out.
-const APP_TYPES: [&str; 39] = [
+const APP_TYPES: [&str; 41] = [
     "ApiErrorDetails.ts",
     "AppVersion.ts",
     "BotCommandEffect.ts",
     "BotCommandResponse.ts",
+    "BotLifecycleAct.ts",
+    "BotRunAct.ts",
     "CommandError.ts",
     "CommandErrorCode.ts",
     "ConversionNote.ts",

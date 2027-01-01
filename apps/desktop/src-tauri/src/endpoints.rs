@@ -22,8 +22,8 @@ use fleet_api_types::accounts::{
 };
 use fleet_api_types::agents::{AgentPage, AgentResponse};
 use fleet_api_types::app::{
-    BotCommandEffect, BotCommandResponse, CommandError, CommandErrorCode, LoginStepKind,
-    LoginStepResponse, LogoutResponse, SetupStepResponse,
+    BotCommandEffect, BotCommandResponse, BotLifecycleAct, BotRunAct, CommandError,
+    CommandErrorCode, LoginStepKind, LoginStepResponse, LogoutResponse, SetupStepResponse,
 };
 use fleet_api_types::audit::{AuditPage, AuditPageQuery};
 use fleet_api_types::auth::{LoginRequest, RegisterRequest, RegisterResponse, StepUpRequest};
@@ -825,61 +825,47 @@ impl<F: StoreFactory> AppState<F> {
             .map_err(error::client)
     }
 
-    /// The `start_bot` command: the bot should run.
+    /// The `set_bot_running` command: the bot should run, or be stopped.
     ///
     /// # Errors
-    /// `no_server`, `no_session`, or `api` 403, 404 or 429.
-    pub async fn start_bot(&self, id: BotId) -> Result<BotResponse, CommandError> {
+    /// `no_server`, `no_session`, or `api` 403, 404 or, for a start, 429.
+    pub async fn set_bot_running(
+        &self,
+        id: BotId,
+        act: BotRunAct,
+    ) -> Result<BotResponse, CommandError> {
         let conn = self.conn.read().await;
-        conn.client()?.start_bot(id).await.map_err(error::client)
+        let client = conn.client()?;
+        match act {
+            BotRunAct::Start => client.start_bot(id).await,
+            BotRunAct::Stop => client.stop_bot(id).await,
+        }
+        .map_err(error::client)
     }
 
-    /// The `stop_bot` command: the bot should be stopped.
+    /// The `send_bot_lifecycle` command: the bot's run restarted by its agent,
+    /// a failed bot that tries again, or a paused one that joins again. The
+    /// last two are sent to its agent or its stored state is cleared, as the
+    /// answer's effect says.
     ///
     /// # Errors
-    /// `no_server`, `no_session`, or `api` 403 or 404.
-    pub async fn stop_bot(&self, id: BotId) -> Result<BotResponse, CommandError> {
+    /// `no_server`, `no_session`, or `api` 403, 404, 409 (`bot_not_running`
+    /// for a restart, `bot_not_failed` for a reset, `bot_not_paused` for a
+    /// resume, `bot_unreachable`) or 429.
+    pub async fn send_bot_lifecycle(
+        &self,
+        id: BotId,
+        act: BotLifecycleAct,
+    ) -> Result<BotCommandResponse, CommandError> {
         let conn = self.conn.read().await;
-        conn.client()?.stop_bot(id).await.map_err(error::client)
-    }
-
-    /// The `restart_bot` command: the bot's run restarted by its agent.
-    ///
-    /// # Errors
-    /// `no_server`, `no_session`, or `api` 403, 404, 409
-    /// (`bot_not_running`, `bot_unreachable`) or 429.
-    pub async fn restart_bot(&self, id: BotId) -> Result<BotCommandResponse, CommandError> {
-        let conn = self.conn.read().await;
-        let answer = conn
-            .client()?
-            .restart_bot(id)
-            .await
-            .map_err(error::client)?;
-        Ok(commanded(answer))
-    }
-
-    /// The `reset_bot` command: a failed bot tries again, sent to its agent
-    /// or its stored state cleared, as the answer's effect says.
-    ///
-    /// # Errors
-    /// `no_server`, `no_session`, or `api` 403, 404, 409
-    /// (`bot_not_failed`, `bot_unreachable`) or 429.
-    pub async fn reset_bot(&self, id: BotId) -> Result<BotCommandResponse, CommandError> {
-        let conn = self.conn.read().await;
-        let answer = conn.client()?.reset_bot(id).await.map_err(error::client)?;
-        Ok(commanded(answer))
-    }
-
-    /// The `resume_bot` command: a paused bot joins again, sent to its agent
-    /// or its stored state cleared, as the answer's effect says.
-    ///
-    /// # Errors
-    /// `no_server`, `no_session`, or `api` 403, 404, 409
-    /// (`bot_not_paused`, `bot_unreachable`) or 429.
-    pub async fn resume_bot(&self, id: BotId) -> Result<BotCommandResponse, CommandError> {
-        let conn = self.conn.read().await;
-        let answer = conn.client()?.resume_bot(id).await.map_err(error::client)?;
-        Ok(commanded(answer))
+        let client = conn.client()?;
+        match act {
+            BotLifecycleAct::Restart => client.restart_bot(id).await,
+            BotLifecycleAct::Reset => client.reset_bot(id).await,
+            BotLifecycleAct::Resume => client.resume_bot(id).await,
+        }
+        .map(commanded)
+        .map_err(error::client)
     }
 
     /// The `bot_chat` command: a page of the bot's chat, newest first, older

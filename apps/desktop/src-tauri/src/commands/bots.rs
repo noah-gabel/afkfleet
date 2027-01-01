@@ -2,7 +2,7 @@
 //! reads the bot screens show, the bot's writes (its server, its mode, its
 //! lifecycle calls), and its chat: the history, a line, and a command.
 
-use fleet_api_types::app::{BotCommandResponse, CommandError};
+use fleet_api_types::app::{BotCommandResponse, BotLifecycleAct, BotRunAct, CommandError};
 use fleet_api_types::bots::{BotModeRequest, BotPage, BotPatchRequest, BotResponse};
 use fleet_api_types::chat::{ChatCommandRequest, ChatPage, ChatSendRequest, ChatSendResponse};
 use fleet_api_types::modes::ModePage;
@@ -52,38 +52,27 @@ pub(crate) async fn set_bot_mode(
     state.set_bot_mode(id, request).await
 }
 
+/// `set_bot_running`: the bot should run, or be stopped. One command for both, as
+/// `send_bot_lifecycle` is for its three: each command more makes the frame in which
+/// Tauri builds its context larger, and clippy has a limit for it (ADR-0079).
 #[tauri::command]
-pub(crate) async fn start_bot(state: Managed<'_>, id: BotId) -> Result<BotResponse, CommandError> {
-    state.start_bot(id).await
-}
-
-#[tauri::command]
-pub(crate) async fn stop_bot(state: Managed<'_>, id: BotId) -> Result<BotResponse, CommandError> {
-    state.stop_bot(id).await
-}
-
-#[tauri::command]
-pub(crate) async fn restart_bot(
+pub(crate) async fn set_bot_running(
     state: Managed<'_>,
     id: BotId,
-) -> Result<BotCommandResponse, CommandError> {
-    state.restart_bot(id).await
+    act: BotRunAct,
+) -> Result<BotResponse, CommandError> {
+    state.set_bot_running(id, act).await
 }
 
+/// `send_bot_lifecycle`: a restart, a reset or a resume, which the answer says
+/// what became of (ADR-0020, S73).
 #[tauri::command]
-pub(crate) async fn reset_bot(
+pub(crate) async fn send_bot_lifecycle(
     state: Managed<'_>,
     id: BotId,
+    act: BotLifecycleAct,
 ) -> Result<BotCommandResponse, CommandError> {
-    state.reset_bot(id).await
-}
-
-#[tauri::command]
-pub(crate) async fn resume_bot(
-    state: Managed<'_>,
-    id: BotId,
-) -> Result<BotCommandResponse, CommandError> {
-    state.resume_bot(id).await
+    state.send_bot_lifecycle(id, act).await
 }
 
 #[tauri::command]

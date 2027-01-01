@@ -29,7 +29,7 @@ test("buttons, a card's Start, a select and a radio's label show the hand; a dis
 
   await main.getByRole("link", { name: "Open AfkBot1" }).click();
   expect(await cursor(main.getByRole("combobox", { name: "Mode" }))).toBe("pointer");
-  backend.hold("start_bot");
+  backend.hold("set_bot_running start");
   const start = main.getByRole("button", { name: "Start", exact: true });
   await start.click();
   await expect(start).toBeDisabled();
