@@ -27,8 +27,11 @@ export interface WatchEvents {
 
 /** `client`, with every call's outcome handled; see the module comment. */
 export function watched(client: ApiClient, stores: AppStores, events: WatchEvents): ApiClient {
-  /** `call`, watched. */
-  function watch<A extends unknown[], R>(call: (...args: A) => Promise<R>) {
+  /** `call`, watched. An answer that `heard` refuses came without the server, so it's no success. */
+  function watch<A extends unknown[], R>(
+    call: (...args: A) => Promise<R>,
+    heard: (value: R) => boolean = () => true,
+  ) {
     return async (...args: A): Promise<R> => {
       const generation = stores.session.getState().generation;
       const epoch = stores.connection.getState().epoch;
@@ -40,7 +43,7 @@ export function watched(client: ApiClient, stores: AppStores, events: WatchEvent
         failed(error, generation);
         throw error;
       }
-      if (stores.connection.getState().recover(epoch)) {
+      if (heard(value) && stores.connection.getState().recover(epoch)) {
         events.recovered();
       }
       return value;
@@ -126,7 +129,11 @@ export function watched(client: ApiClient, stores: AppStores, events: WatchEvent
     openVerificationLink: watch(() => client.openVerificationLink()),
     watchEvents: watchLive,
     watchFacts: watch((request) => client.watchFacts(request)),
-    openLiveView: watch((botId, takeOver) => client.openLiveView(botId, takeOver)),
+    openLiveView: watch(
+      (botId, takeOver) => client.openLiveView(botId, takeOver),
+      // Something in the app ended it while it opened, perhaps before the server answered.
+      (news) => news.news !== "ended",
+    ),
     // Not watched: they only ask the app for what it has, never the server, so their success says
     // nothing about it. A view that lost the server says so itself; the banner stays the live
     // events' to raise (ADR-0081).

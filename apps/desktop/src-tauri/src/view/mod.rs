@@ -1,11 +1,12 @@
 //! A bot's live view in the app (Plan.md P18.9; ADR-0081): the `live_view`
-//! command's four acts over fleet-client's [`LiveView`].
+//! command's four acts over fleet-client's
+//! [`LiveView`](fleet_client::LiveView).
 //!
 //! - **The page asks, nothing is sent to it.** A task of the view's own reads
 //!   the socket into at most [`WAITING_MAX`] updates, and `next` takes one.
 //!   With that many waiting it stops reading, and the server lets a view go
 //!   that reads too slowly. So nothing grows behind a page that's busy.
-//! - **One view at a time.** It's in [`Views`] from before its request goes
+//! - **One view at a time.** It has its place from before its request goes
 //!   out, so whatever ends a view ends one that's still opening too: what its
 //!   request then answers opens nothing.
 //! - **What ends it:** the page's `close`; another `open`; a sign-out, here at

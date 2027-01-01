@@ -1,7 +1,7 @@
 //! The handshake of the client's sockets, the live events' and a live view's
-//! (ADR-0020, U25, S54; ADR-0081): the HTTP/1.1
-//! upgrade fleet-client sends through its own reqwest client, so the socket's
-//! TLS is reqwest's, and the checks its 101 must pass before a frame is read.
+//! (ADR-0020, U25, S54; ADR-0081): the HTTP/1.1 upgrade fleet-client sends
+//! through its own reqwest client, so the socket's TLS is reqwest's, and the
+//! checks its 101 must pass before a frame is read.
 //!
 //! tungstenite's client handshake never runs (its `trace` line logs the whole
 //! request, the ticket and the bearer included): the request is reqwest's,

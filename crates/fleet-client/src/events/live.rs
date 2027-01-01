@@ -200,8 +200,8 @@ impl<S: SessionStore> LiveEvents<S> {
         self.live.stopper()
     }
 
-    /// Stops the socket and closes it, within [`CLOSE_TIMEOUT`]. Answers how
-    /// it ended: [`LiveEnd::Stopped`], unless an end was decided before, such
+    /// Stops the socket and closes it, within
+    /// [`CLOSE_TIMEOUT`](super::CLOSE_TIMEOUT). Answers how it ended: [`LiveEnd::Stopped`], unless an end was decided before, such
     /// as the session's, whose close a dropped `recv` left running.
     pub async fn close(self) -> LiveEnd {
         self.live.close().await

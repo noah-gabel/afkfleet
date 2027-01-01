@@ -264,6 +264,18 @@ describe("watched", () => {
     expect(events.recovered).toHaveBeenCalledOnce();
   });
 
+  it("takes no banner down for a live view that something ended while it opened", async () => {
+    const { client, stores, events } = setup({
+      openLiveView: async () => ({ news: "ended", why: "closed" }),
+    });
+    stores.connection.getState().fail("down");
+
+    await client.openLiveView("01900000-0000-7000-8000-00000000000b", false);
+
+    expect(stores.connection.getState().status).toBe("down");
+    expect(events.recovered).not.toHaveBeenCalled();
+  });
+
   it("raises no banner for a live view that lost the server: the live events do", async () => {
     const { client, stores } = setup({
       nextLiveView: async () => ({ news: "reconnecting", retry_in_secs: 3 }),
