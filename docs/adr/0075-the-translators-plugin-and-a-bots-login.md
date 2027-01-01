@@ -33,7 +33,7 @@ What G1 builds on. How each of it works is in the code, and nothing of it is har
 - **L18. A drop goes only from the slot and of the item that the bot had in its hand as it pressed the key.** Otherwise nothing is dropped, and the bot is told what it holds.
 
 ## Consequences
-- **Two answers can come too early.** A server that by itself sets exactly the view distance asked for, and one that corrects the same slot twice, each count for a click that it may not have read yet. What the menu shows then is still the server's.
+- **An `ok` can be a guess in two cases:** where a server by itself sets exactly the view distance that was just asked for while it's busy with the click, and where one that doesn't answer by distance corrects a click twice, the second time after the next click went out. If it then refuses that click, the agent hears so from the slot's change alone. So a script judges a step by what the menu shows next, as the script guide says.
 - **A request of Bedrock's doesn't name its menu.** Where the server swaps one menu for another in the middle of a batch, the stacks already on their way land in the new one.
 - **Words can name a reason that isn't one.** An operator's kick in exactly Mojang's or Bedrock's words for a ban reads as a ban. The reason behind a real ban isn't passed on, because it's a server's words.
 - **Plain TCP between the agent and the translator.** Whoever sits on their network is one of the two (ADR-0070, A4), and the bot's game crosses it in the clear anyway.
