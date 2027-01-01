@@ -169,6 +169,11 @@ enum Lost {
     Blocks,
     /// What changed of an entity's looks.
     Looks,
+    /// A chunk.
+    Chunk,
+    /// Where the bot was put, or that it's in another world.
+    Place,
+    World,
 }
 
 impl Lost {
@@ -184,6 +189,9 @@ impl Lost {
                 })
             }
             Self::Looks => data(20, FLAGS, EntityDataValue::Byte(0)),
+            Self::Chunk => chunk(0, 0, &[]),
+            Self::Place => teleport(FEET),
+            Self::World => respawn(),
         };
         let (id, mut bytes) = (packet.id(), Vec::new());
         if id > 0x7f {
@@ -824,6 +832,9 @@ fn whoever_comes_with_looks_nobody_can_read_isnt_told(
 #[case::which_one(Lost::Nameless, "unnamed")]
 #[case::a_block(Lost::Block, "block_update")]
 #[case::some(Lost::Blocks, "section_blocks_update")]
+#[case::a_chunk(Lost::Chunk, "level_chunk_with_light")]
+#[case::where_it_is(Lost::Place, "player_position")]
+#[case::another_world(Lost::World, "respawn")]
 fn what_the_view_lacks_from_then_on_is_warned_of_once_a_connection(
     #[case] lost: Lost,
     #[case] packet: &str,

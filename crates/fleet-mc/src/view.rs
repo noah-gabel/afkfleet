@@ -170,7 +170,7 @@ impl Watch {
     fn lose(&mut self, name: Option<&str>) {
         self.arrivals.hear();
         let tells_blocks = doubts::tells_blocks(name);
-        if tells_blocks || name == Some("level_chunk_with_light") {
+        if tells_blocks || name == Some(doubts::CHUNK) {
             self.arrivals.lose();
             self.openings.doubt();
         }

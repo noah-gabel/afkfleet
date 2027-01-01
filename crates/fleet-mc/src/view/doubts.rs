@@ -36,6 +36,7 @@ use fleet_core::live_view::ChunkPos;
 use tracing::{Span, warn};
 
 use super::Watch;
+use crate::live::may_have_moved;
 use crate::unread::{UNNAMED, Unread};
 
 /// The place of an entity's flags among what a server says of it, its invisibility's too.
@@ -150,13 +151,22 @@ pub(super) fn tells_blocks(name: Option<&str>) -> bool {
     matches!(name, None | Some("block_update" | "section_blocks_update"))
 }
 
+/// The name of a whole chunk's packet: the chunk stays as it was, or missing.
+pub(super) const CHUNK: &str = "level_chunk_with_light";
+
+/// Whether the view lacks something behind one: blocks, a chunk, or all of it while nobody knows
+/// where the bot is.
+fn is_missed(name: Option<&str>) -> bool {
+    tells_blocks(name) || name == Some(CHUNK) || may_have_moved(name)
+}
+
 /// Whether one may have told that an entity is invisible.
 fn tells_looks(name: Option<&str>) -> bool {
     matches!(name, None | Some("set_entity_data"))
 }
 
-/// Warns of the first packet that leaves blocks in doubt: one line for each App, which is one
-/// connection. It says the packet's name and nothing of what it held. A human can act on it,
+/// Warns of the first packet that the view lacks something behind, a part of it or all: one line
+/// for each App, which is one connection. It says the packet's name and nothing of what it held. A human can act on it,
 /// unlike on the counts of every packet nobody could read, which are `info` (ADR-0062).
 ///
 /// `span` is the session's: nothing that runs in the App is in it by itself.
@@ -166,14 +176,14 @@ pub(super) fn warn_once(bot_id: BotId, span: Span) -> impl FnMut(Res<Unread>, Lo
             return;
         }
         let mut names = unread.counts().map(|(name, _)| name);
-        if let Some(name) = names.find(|name| tells_blocks(*name)) {
+        if let Some(name) = names.find(|name| is_missed(*name)) {
             *is_said = true;
             warn!(
                 parent: &span,
                 %bot_id,
                 packet = name.unwrap_or(UNNAMED),
-                "azalea couldn't read a packet that may have told of blocks: the live view may \
-                 lack some until the bot reconnects"
+                "azalea couldn't read a packet that the live view needs: it may lack a part of \
+                 the world, or all of it, until the bot reconnects"
             );
         }
     }
