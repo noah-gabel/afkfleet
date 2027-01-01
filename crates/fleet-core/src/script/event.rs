@@ -389,11 +389,13 @@ pub enum Refusal {
     Unclear,
     /// The screen closed, or another opened, before the click's answer.
     Replaced,
+    /// The bot plays Bedrock, and a Bedrock bot can't do this (ADR-0082).
+    NotOnBedrock,
 }
 
 impl Refusal {
     /// Every reason, in a fixed order.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::TooSoon,
         Self::Dead,
         Self::NotInWorld,
@@ -418,6 +420,7 @@ impl Refusal {
         Self::Rejected,
         Self::Unclear,
         Self::Replaced,
+        Self::NotOnBedrock,
     ];
 
     /// A fate as a script reads it: `None` for `ok`, otherwise its reason.
@@ -446,6 +449,7 @@ impl Refusal {
             MenuRefusal::ScreenUnsure => Self::ScreenUnsure,
             MenuRefusal::ScreenOpen => Self::ScreenOpen,
             MenuRefusal::BadValue => Self::BadValue,
+            MenuRefusal::NotOnBedrock => Self::NotOnBedrock,
         }
     }
 
@@ -477,6 +481,7 @@ impl Refusal {
             Self::Rejected => "rejected",
             Self::Unclear => "unclear",
             Self::Replaced => "replaced",
+            Self::NotOnBedrock => "not_on_bedrock",
         }
     }
 }
@@ -638,18 +643,19 @@ mod tests {
     #[case::rejected(Refusal::Rejected, "rejected")]
     #[case::unclear(Refusal::Unclear, "unclear")]
     #[case::replaced(Refusal::Replaced, "replaced")]
+    #[case::not_on_bedrock(Refusal::NotOnBedrock, "not_on_bedrock")]
     fn each_reason_reads_as_the_reference_names_it(#[case] reason: Refusal, #[case] text: &str) {
         assert_eq!(reason.as_str(), text);
         assert_eq!(reason.to_string(), text);
     }
 
     #[test]
-    fn the_reasons_are_a_closed_list_of_twenty_four() {
+    fn the_reasons_are_a_closed_list_of_twenty_five() {
         let mut texts: Vec<&str> = Refusal::ALL.iter().map(|reason| reason.as_str()).collect();
         texts.sort_unstable();
         texts.dedup();
 
-        assert_eq!(texts.len(), 24);
+        assert_eq!(texts.len(), 25);
         assert!(
             texts
                 .iter()

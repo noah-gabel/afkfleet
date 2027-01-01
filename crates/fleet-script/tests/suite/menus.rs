@@ -776,6 +776,7 @@ fn on_click(result) {
 #[case::unanswered(Refusal::Unanswered, "unanswered")]
 #[case::refused_at_sending(Refusal::ScreenChanged, "screen_changed")]
 #[case::refused_as_unsure(Refusal::ScreenUnsure, "screen_unsure")]
+#[case::refused_on_bedrock(Refusal::NotOnBedrock, "not_on_bedrock")]
 fn on_click_hears_every_fate_and_every_refusal_at_sending(
     #[case] answer: Refusal,
     #[case] reason: &str,

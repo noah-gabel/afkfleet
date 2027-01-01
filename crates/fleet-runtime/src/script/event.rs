@@ -684,6 +684,10 @@ mod tests {
                 "a screen's button, trade or name wasn't sent: no screen is open (no_menu)",
             ),
             (
+                menu_line(Asked::Click, None, Refusal::NotOnBedrock, false),
+                "a screen's button, trade or name wasn't sent: the bot plays Bedrock, and a Bedrock bot can't do this. Asking again doesn't help (not_on_bedrock)",
+            ),
+            (
                 menu_line(Asked::Sign, None, Refusal::NoSign, false),
                 "the sign's answer wasn't sent: no sign editor waits for an answer (no_sign)",
             ),

@@ -812,6 +812,9 @@ pub const fn reason_meaning(reason: Refusal) -> &'static str {
         Refusal::Replaced => {
             "The screen closed, or another opened, before the answer: the server may have done it."
         }
+        Refusal::NotOnBedrock => {
+            "The bot plays Bedrock, and a Bedrock bot can't do this. Asking again doesn't help."
+        }
     }
 }
 
@@ -1016,7 +1019,8 @@ mod tests {
                 "sign_answered",
                 "rejected",
                 "unclear",
-                "replaced"
+                "replaced",
+                "not_on_bedrock"
             ]
         );
     }

@@ -152,6 +152,7 @@ if !mouse.left.tap().ok {
 | `rejected` | The server corrected the screen: it put things back or did otherwise. A plugin's button answers so though it acted; judge by the screen that follows. |
 | `unclear` | The server corrected the screen after a click on a result slot (a trade, an anvil's, a craft's), a shift-click on a screen the bot can't follow exactly (a furnace, a shulker box, an anvil, …), a button, a trade or a name, or sent something the bot couldn't read: it may have done it, once or more. Judge by the screen. |
 | `replaced` | The screen closed, or another opened, before the answer: the server may have done it. |
+| `not_on_bedrock` | The bot plays Bedrock, and a Bedrock bot can't do this. Asking again doesn't help. |
 <!-- end of generated table -->
 
 A release is never refused.

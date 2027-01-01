@@ -76,11 +76,15 @@ pub enum MenuRefusal {
     /// A slot the screen doesn't have, a button or a trade it doesn't
     /// offer, or a screen of the wrong kind for what was asked.
     BadValue,
+    /// The bot plays Bedrock, and there's no such action there, or the
+    /// translator has none for it (ADR-0067, ADR-0082). Only the adapter
+    /// knows that, so no gate here ever answers it.
+    NotOnBedrock,
 }
 
 impl MenuRefusal {
     /// Every reason, in a fixed order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::NoMenu,
         Self::ScreenChanged,
         Self::ContentChanged,
@@ -90,6 +94,7 @@ impl MenuRefusal {
         Self::ScreenUnsure,
         Self::ScreenOpen,
         Self::BadValue,
+        Self::NotOnBedrock,
     ];
 
     /// The reason as a script reads it in `result.reason`.
@@ -105,6 +110,7 @@ impl MenuRefusal {
             Self::ScreenUnsure => "screen_unsure",
             Self::ScreenOpen => "screen_open",
             Self::BadValue => "bad_value",
+            Self::NotOnBedrock => "not_on_bedrock",
         }
     }
 }
@@ -936,6 +942,7 @@ pub(crate) mod tests {
     #[case::screen_unsure(MenuRefusal::ScreenUnsure, "screen_unsure")]
     #[case::screen_open(MenuRefusal::ScreenOpen, "screen_open")]
     #[case::bad_value(MenuRefusal::BadValue, "bad_value")]
+    #[case::not_on_bedrock(MenuRefusal::NotOnBedrock, "not_on_bedrock")]
     fn each_reason_reads_as_the_reference_names_it(
         #[case] reason: MenuRefusal,
         #[case] text: &str,

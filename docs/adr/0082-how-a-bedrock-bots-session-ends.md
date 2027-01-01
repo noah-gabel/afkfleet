@@ -26,7 +26,8 @@ A Java bot takes an unknown kick for a passing fault and comes back. The maintai
 - **B5. Every new value stands beside one that an older peer reads:** `kicked` and `server_bans_translators` beside the crash loop, a transfer beside a kick without a text, and the translator's two reasons beside "another network error", so nothing says that a bot was kicked where it never was.
 - **B6. What a bot logs in with is either edition's** (`GrantedSession`) in the connector's port and the credentials' port. fleet-mc refuses a Bedrock login before it starts a thread, and the runtime a login of the other edition. `HandOver` and `Entrance` in fleet-mc are all that passes between the agent's way to the translator and the session that joins through it.
 - **B7. `bot.name` is the gamertag,** or empty when nobody could read one (ADR-0071, W12): never the name the bot joins the translator with.
-- **B8. A Bedrock bot has no live view** in the runtime as well, and its session is never asked for one.
+- **B8. What only Java can do reads `not_on_bedrock` in a script,** a refusal like any other: nothing was sent. fleet-mc's part of G1 decides which actions those are.
+- **B9. A Bedrock bot has no live view** in the runtime as well, and its session is never asked for one.
 
 ## Consequences
 - **Going back:** a server from before this takes the stored reasons `kicked` and `server_bans_translators` for a corrupt row. Going back needs the backup anyway ([ADR-0074](0074-an-accounts-edition-in-the-database.md)).

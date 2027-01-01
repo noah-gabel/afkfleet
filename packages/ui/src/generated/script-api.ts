@@ -1096,7 +1096,8 @@ export const SCRIPT_API: ScriptApi = {
     "sign_answered",
     "rejected",
     "unclear",
-    "replaced"
+    "replaced",
+    "not_on_bedrock"
   ],
   "examples": [
     {
