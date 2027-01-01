@@ -34,6 +34,10 @@ async function opened(
   await page.goto(`/?page=live-view${world === undefined ? "" : `&world=${world}`}${more}`);
   await expect(page.getByRole("region", { name: "Live view" })).toBeVisible();
   await expect(eyesOf(page).locator("canvas")).toBeVisible();
+  // The page's buttons over the view may take another line in the app's own letters.
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
   if (world !== undefined) {
     await stands(page, "current");
     await still(page);

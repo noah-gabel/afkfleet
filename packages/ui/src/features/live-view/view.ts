@@ -100,6 +100,7 @@ export class View {
   private drawnAt: number | undefined;
   private readonly pace: Pace | undefined;
   private readonly watching: Watching;
+  private window: boolean | undefined;
   private silence: ReturnType<typeof setTimeout> | undefined;
   private lost = false;
   private covered = false;
@@ -251,6 +252,19 @@ export class View {
     this.drawSoon();
   }
 
+  /**
+   * Whether the window is minimised or hidden, by its holder's word, or nothing for the page's own.
+   * The page may take a window that another one covers for hidden, and that one goes on.
+   */
+  minimised(minimised: boolean | undefined): void {
+    this.window = minimised;
+    this.lookForWindow();
+  }
+
+  private lookForWindow(): void {
+    this.watching.hidden(this.window ?? document.hidden);
+  }
+
   /** The person watches on, after the view asked or ended. */
   goOn(): void {
     this.watching.goOn();
@@ -385,9 +399,8 @@ export class View {
       on.addEventListener(kind, hear, { capture: true, passive: true });
       this.endings.push(() => on.removeEventListener(kind, hear, { capture: true }));
     };
-    const seen = () => this.watching.hidden(document.hidden);
-    heard(document, "visibilitychange", seen);
-    seen();
+    heard(document, "visibilitychange", () => this.lookForWindow());
+    this.lookForWindow();
     for (const kind of ["pointerdown", "pointermove", "keydown", "wheel"] as const) {
       heard(window, kind, (event) => {
         // A page that changes under a pointer that lies still tells of it as well.

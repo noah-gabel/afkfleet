@@ -447,6 +447,19 @@ describe("View", () => {
       expect(lastKinds(sent, 1)).toEqual(["message"]);
     });
 
+    it("goes by its holder's word on the window, where it has one: a covered one isn't gone", async () => {
+      const { view, state } = await watched();
+      view.minimised(false);
+      hide(true);
+      await vi.advanceTimersByTimeAsync(2 * OUT_OF_SIGHT);
+      expect(state()?.rest).toEqual({ kind: "none" });
+      view.minimised(true);
+      await vi.advanceTimersByTimeAsync(OUT_OF_SIGHT);
+      expect(state()?.rest).toEqual({ kind: "paused" });
+      view.minimised(false);
+      expect(state()?.rest).toEqual({ kind: "none" });
+    });
+
     it("goes on without the focus, such as on a second monitor", async () => {
       const { state } = await watched();
       dispatchEvent(new Event("blur"));

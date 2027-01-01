@@ -70,6 +70,11 @@ export interface LiveViewProps {
    * picture, and `isWatched` when to give the view's place on its machine back.
    */
   readonly onState?: ((state: LiveViewState) => void) | undefined;
+  /**
+   * Whether the app's window is minimised or hidden. Left out, the page's own visibility counts,
+   * which Windows' browser may also end for a window that another one covers whole.
+   */
+  readonly minimised?: boolean | undefined;
   /** What tells how long nobody touched the app; the PC's own clock where it's left out. */
   readonly clock?: Clock | undefined;
   /** For the development page: whether this PC is slow, instead of finding it out. */
@@ -113,6 +118,7 @@ export function LiveView({
   packFor,
   jar,
   spot,
+  minimised,
   onState,
   clock,
   slow,
@@ -184,6 +190,11 @@ export function LiveView({
   useEffect(() => {
     view.current?.mark(spot);
   }, [spot, messages, marks]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another view has to be told as well.
+  useEffect(() => {
+    view.current?.minimised(minimised);
+  }, [minimised, messages, marks]);
 
   const { big, rest } = state;
   const other: Big = big === "eyes" ? "map" : "eyes";

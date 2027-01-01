@@ -7,7 +7,7 @@ import type { Message } from "./form/message";
 import { LiveView, MapSigns } from "./index";
 import { BIG_KEY } from "./kept";
 import type { Clock } from "./rest";
-import { ANSWER_WITHIN, UNTOUCHED } from "./rest";
+import { ANSWER_WITHIN, OUT_OF_SIGHT, UNTOUCHED } from "./rest";
 import type { LiveViewState } from "./state";
 import { stubCanvas } from "./testing/canvas";
 import { farm } from "./testing/farm";
@@ -27,11 +27,12 @@ function held(packFor = vi.fn(async () => null), clock?: Clock) {
     take = next;
     return ended;
   });
-  const element = (jar = 1) => (
+  const element = (jar = 1, minimised?: boolean) => (
     <Suspense fallback="opening">
       <LiveView
         bot="AfkBot1"
         clock={clock}
+        minimised={minimised}
         messages={messages}
         packFor={packFor}
         jar={jar}
@@ -138,7 +139,7 @@ describe("LiveView", () => {
         }
       });
     const holder = held(undefined, clock);
-    render(holder.element());
+    const { rerender } = render(holder.element());
     await screen.findByRole("region");
     pass(UNTOUCHED);
     expect(screen.getByRole("alert").textContent).toContain("Are you still watching?");
@@ -148,6 +149,11 @@ describe("LiveView", () => {
     pass(ANSWER_WITHIN);
     expect(holder.states.at(-1)?.rest).toEqual({ kind: "ended" });
     fireEvent.click(screen.getByRole("button", { name: "Watch again" }));
+    expect(holder.states.at(-1)?.rest).toEqual({ kind: "none" });
+    rerender(holder.element(1, true));
+    pass(OUT_OF_SIGHT);
+    expect(holder.states.at(-1)?.rest).toEqual({ kind: "paused" });
+    rerender(holder.element(1, false));
     expect(holder.states.at(-1)?.rest).toEqual({ kind: "none" });
   });
 
