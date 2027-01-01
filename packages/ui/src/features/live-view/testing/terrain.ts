@@ -89,17 +89,6 @@ function state(x: number, y: number, z: number): string {
 }
 
 export function terrain(tellsAll = true): MadeUpWorld {
-  // Every block is asked for up to seven times, and a hill takes its time to work out.
-  const known = new Map<number, string>();
-  const at = (x: number, y: number, z: number) => {
-    const key = ((y - LOWEST) * 128 + (z + 64)) * 128 + (x + 64);
-    let here = known.get(key);
-    if (here === undefined) {
-      here = state(x, y, z);
-      known.set(key, here);
-    }
-    return here;
-  };
   return {
     dimension: "minecraft:overworld",
     lowest: LOWEST / 16,
@@ -107,7 +96,7 @@ export function terrain(tellsAll = true): MadeUpWorld {
     center: { x: 0, z: 0 },
     radius: 2,
     names: NAMES,
-    state: at,
+    state,
     tellsAll,
     bot: { id: 1, x: 8.5, y: ground(8, 8) + 1, z: 8.5, yaw: 30, pitch: 10 },
     entities: [],

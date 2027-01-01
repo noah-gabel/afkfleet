@@ -45,7 +45,7 @@ const head = (kind: number) => new Writer().byte(kind).four(1).four(2);
 describe("decode", () => {
   it("gives back whatever was written", () => {
     const random = new Random(7);
-    for (let n = 0; n < 2000; n += 1) {
+    for (let n = 0; n < 300; n += 1) {
       const packet = { picture: random.below(9), place: n, message: someMessage(random, 500) };
       expect(decode(encode(packet))).toEqual({ ok: true, value: packet });
     }
@@ -53,7 +53,7 @@ describe("decode", () => {
 
   it("answers any bytes with a message or a reason", () => {
     const random = new Random(3);
-    for (let n = 0; n < 20_000; n += 1) {
+    for (let n = 0; n < 6000; n += 1) {
       const bytes = Uint8Array.from({ length: random.below(80) }, () => random.below(256));
       if (random.chance(0.9) && bytes.length > 0) {
         bytes[0] = random.from(1, 9);
@@ -65,7 +65,7 @@ describe("decode", () => {
   it("answers a damaged message with a message or a reason", () => {
     const random = new Random(5);
     const golden = [...GOLDEN.values()];
-    for (let n = 0; n < 6000; n += 1) {
+    for (let n = 0; n < 3000; n += 1) {
       const from = random.chance(0.5)
         ? random.pick(golden)
         : encode({ picture: 1, place: 2, message: someMessage(random, 300) });

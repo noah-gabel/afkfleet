@@ -86,8 +86,22 @@ function chunkOf(world: MadeUpWorld, cx: number, cz: number, marks: number): [nu
   return sections;
 }
 
+/** A world that works out each of its blocks once, though each is asked for up to seven times. */
+function remembering(world: MadeUpWorld): MadeUpWorld {
+  const known = new Map<number, string | undefined>();
+  const state = (x: number, y: number, z: number) => {
+    const key = ((y + 512) * 1024 + (z & 1023)) * 1024 + (x & 1023);
+    if (!known.has(key)) {
+      known.set(key, world.state(x, y, z));
+    }
+    return known.get(key);
+  };
+  return { ...world, state };
+}
+
 /** The messages of a world's picture, in the order an agent tells them: the nearest chunk first. */
-export function tellWorld(world: MadeUpWorld, telling: Telling, marks: number): Uint8Array[] {
+export function tellWorld(told: MadeUpWorld, telling: Telling, marks: number): Uint8Array[] {
+  const world = remembering(told);
   const area = {
     center: world.center,
     radius: world.radius,

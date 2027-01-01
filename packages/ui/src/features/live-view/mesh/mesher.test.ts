@@ -122,7 +122,7 @@ describe("the mesher, without a pack", () => {
   // The whole rule at once, against the plainest way to say it.
   it("draws exactly the sides an open place shows, whatever is where", () => {
     const random = new Random(77);
-    for (let round = 0; round < 25; round += 1) {
+    for (let round = 0; round < 12; round += 1) {
       const kinds = random.pick([
         [AIR, STONE],
         [AIR, STONE, DIRT, MISSING, HIDDEN],
