@@ -2,7 +2,8 @@
 //! `GET /api/v1/me`, `POST /api/v1/me/password`, `GET /api/v1/me/sessions`
 //! and `DELETE /api/v1/me/sessions/{id}`.
 //!
-//! - **The profile** counts the wrong 2FA codes since the previous login.
+//! - **The profile** counts the wrong 2FA codes since the previous login, and
+//!   tells an Admin and the Owner whether the host allows Bedrock accounts.
 //! - **A new password** needs a fresh step-up (`step_up_route`); a weak one
 //!   is 422 with zxcvbn's hints, one field error each, and the current one
 //!   is 422 too. It ends every other session and this one's step-up.
@@ -20,7 +21,7 @@ use fleet_api_types::sessions::{SessionPage, SessionResponse};
 use fleet_api_types::users::UserRole;
 use fleet_api_types::{ErrorResponse, FieldError, PageQuery};
 use fleet_core::auth::NewPassword;
-use fleet_core::authz::{Permission, ResourceContext};
+use fleet_core::authz::{Actor, Permission, ResourceContext, authorize};
 use fleet_core::id::SessionId;
 
 use super::{page, refused_password, timestamp, username};
@@ -45,8 +46,21 @@ fn own(user: &AuthUser) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// The profile as the API shows it.
-fn me_response(me: &MeView) -> Result<MeResponse, ApiError> {
+/// The profile as the API shows it, on a host that `links_bedrock` or
+/// doesn't. Whether it does is for those to read who may link a Bedrock
+/// account; for everybody else the answer is the same either way (ADR-0074).
+fn me_response(me: &MeView, links_bedrock: bool) -> Result<MeResponse, ApiError> {
+    let actor = Actor {
+        id: me.id,
+        role: me.role,
+    };
+    let may_link_bedrock = links_bedrock
+        && authorize(
+            &actor,
+            Permission::LinkBedrockAccount,
+            &ResourceContext::Global,
+        )
+        .is_ok();
     Ok(MeResponse {
         id: me.id,
         username: username(&me.username),
@@ -59,6 +73,7 @@ fn me_response(me: &MeView) -> Result<MeResponse, ApiError> {
             count: u32::try_from(me.failed_code_attempts.count).unwrap_or(u32::MAX),
             last_at: me.failed_code_attempts.last_at.map(timestamp).transpose()?,
         },
+        may_link_bedrock,
     })
 }
 
@@ -97,7 +112,7 @@ pub(crate) async fn me(
         .me(user.actor().id)
         .await?
         .ok_or(ApiError::Unauthorized)?;
-    Ok(Json(me_response(&me)?))
+    Ok(Json(me_response(&me, state.link_flows.links_bedrock())?))
 }
 
 /// `POST /api/v1/me/password`: a new password, after stepping up.

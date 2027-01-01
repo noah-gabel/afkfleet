@@ -18,7 +18,9 @@ pub(super) enum Key {
 /// The names a picture was told, in order: a name's place says its [`Code`].
 #[derive(Default)]
 pub(super) struct Names {
-    states: HashMap<StateId, Code>,
+    /// Each state's code, by the state's own number: looked up for every block that's told.
+    /// [`Code::MISSING`] where it has none.
+    states: Vec<Code>,
     kinds: HashMap<Identifier, Code>,
     order: Vec<Key>,
 }
@@ -37,7 +39,7 @@ impl Names {
             };
             names.push(match &key {
                 Key::State(state) => {
-                    self.states.insert(*state, code);
+                    self.set(*state, code);
                     scene.name(*state).unwrap_or_else(Name::unknown)
                 }
                 Key::Kind(kind) => {
@@ -50,13 +52,34 @@ impl Names {
         names
     }
 
+    fn state(&self, StateId(number): StateId) -> Option<Code> {
+        let code = self.states.get(usize::from(number)).copied();
+        code.filter(|code| *code != Code::MISSING)
+    }
+
+    fn set(&mut self, StateId(number): StateId, code: Code) {
+        let index = usize::from(number);
+        if self.states.len() <= index {
+            self.states.resize(index + 1, Code::MISSING);
+        }
+        if let Some(known) = self.states.get_mut(index) {
+            *known = code;
+        }
+    }
+
     /// Forgets all but the first `count`: the message that told the others never went out.
     pub(super) fn truncate(&mut self, count: usize) {
         for key in self.order.drain(count.min(self.order.len())..) {
             match key {
-                Key::State(state) => self.states.remove(&state),
-                Key::Kind(kind) => self.kinds.remove(&kind),
-            };
+                Key::State(StateId(number)) => {
+                    if let Some(code) = self.states.get_mut(usize::from(number)) {
+                        *code = Code::MISSING;
+                    }
+                }
+                Key::Kind(kind) => {
+                    self.kinds.remove(&kind);
+                }
+            }
         }
     }
 }
@@ -66,7 +89,11 @@ impl Names {
 pub(super) struct Naming<'a> {
     names: &'a Names,
     wanted: Vec<Key>,
-    known: HashSet<Key>,
+    /// Which of them are wanted already: a bit for each state's number, and the kinds.
+    states: Vec<u64>,
+    kinds: HashSet<Identifier>,
+    /// How many different blocks in a row it was asked for: what the message costs to make.
+    asked: usize,
 }
 
 impl<'a> Naming<'a> {
@@ -74,36 +101,58 @@ impl<'a> Naming<'a> {
         Self {
             names,
             wanted: Vec::new(),
-            known: HashSet::new(),
+            states: Vec::new(),
+            kinds: HashSet::new(),
+            asked: 0,
         }
     }
 
     pub(super) fn block(&mut self, block: Block) -> Code {
+        self.asked += 1;
         match block {
             Block::Missing => Code::MISSING,
             Block::Air => Code::AIR,
-            Block::State(state) => match self.names.states.get(&state) {
-                Some(code) => *code,
-                None => self.want(Key::State(state)),
-            },
+            Block::State(state) => self.names.state(state).unwrap_or_else(|| {
+                if self.has_room() && self.is_new(state) {
+                    self.wanted.push(Key::State(state));
+                }
+                Code::MISSING
+            }),
         }
     }
 
     pub(super) fn kind(&mut self, kind: &Identifier) -> Code {
-        match self.names.kinds.get(kind) {
-            Some(code) => *code,
-            None => self.want(Key::Kind(kind.clone())),
+        if let Some(code) = self.names.kinds.get(kind) {
+            return *code;
         }
-    }
-
-    /// Asks for a name while the picture has room for one. The code it returns is right only
-    /// where there's none: otherwise this message isn't sent.
-    fn want(&mut self, key: Key) -> Code {
-        let room = self.names.len() + self.wanted.len() < MAX_NAMES;
-        if room && !self.is_full() && self.known.insert(key.clone()) {
-            self.wanted.push(key);
+        if self.has_room() && self.kinds.insert(kind.clone()) {
+            self.wanted.push(Key::Kind(kind.clone()));
         }
         Code::MISSING
+    }
+
+    /// Whether the picture and the message have room for another name. Where the picture has
+    /// none, the thing is missing; where the message has none, it isn't sent, but the names.
+    const fn has_room(&self) -> bool {
+        self.names.len() + self.wanted.len() < MAX_NAMES && !self.is_full()
+    }
+
+    /// Whether the state wasn't wanted until now.
+    fn is_new(&mut self, StateId(number): StateId) -> bool {
+        let (index, bit) = (usize::from(number / 64), 1 << (number % 64));
+        if self.states.len() <= index {
+            self.states.resize(index + 1, 0);
+        }
+        self.states.get_mut(index).is_some_and(|known| {
+            let new = *known & bit == 0;
+            *known |= bit;
+            new
+        })
+    }
+
+    /// How many different blocks in a row it was asked for.
+    pub(super) const fn asked(&self) -> usize {
+        self.asked
     }
 
     /// Whether as many names are wanted as one message holds: looking on brings no more.

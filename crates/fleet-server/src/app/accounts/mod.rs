@@ -58,7 +58,7 @@ pub use view::ListAccountsError;
 /// account, which only its name tells apart. An entry without an `edition`
 /// is about a Java account, as every one before Bedrock accounts came is
 /// (ADR-0074).
-fn naming(metadata: AuditMetadata, player: Player) -> Result<AuditMetadata, AuditError> {
+pub(super) fn naming(metadata: AuditMetadata, player: Player) -> Result<AuditMetadata, AuditError> {
     match player {
         Player::Java(uuid) => metadata.id("uuid", *uuid.as_uuid()),
         Player::Bedrock(xuid) => metadata

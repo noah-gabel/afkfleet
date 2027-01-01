@@ -406,7 +406,7 @@ pub const API: &[Object] = &[
             method(
                 "block",
                 "block(x, y, z)",
-                "The block's ID there, or () further than 4 blocks from the bot.",
+                "The block's ID there, or () further than 4 blocks from the bot. On a server with anti-xray, a block inside rock can be fake until a side of it is open.",
             ),
         ],
         level: ScriptApiLevel::V1,

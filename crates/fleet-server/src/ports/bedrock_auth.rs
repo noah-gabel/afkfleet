@@ -319,6 +319,14 @@ pub enum BedrockSessionError {
     /// game once with the account.
     #[error("the account has no Bedrock player")]
     NoPlayer,
+    /// `PlayFab` banned the account's player: its documentation says that
+    /// every request fails then, and to never try again.
+    #[error("the account's Bedrock player is banned")]
+    Banned,
+    /// The account's player at `PlayFab` was deleted. Its documentation says
+    /// the same of it.
+    #[error("the account's Bedrock player was deleted")]
+    Deleted,
     /// The device's key couldn't sign.
     #[error("the device's key can't be used: {0}")]
     Key(#[from] KeyError),
@@ -372,6 +380,7 @@ pub trait BedrockAuthProvider: Send + Sync + fmt::Debug {
     /// # Errors
     /// A [`BedrockSessionFailure`], which names the request it ended at:
     /// [`BedrockSessionError::Xbox`], [`BedrockSessionError::NoPlayer`],
+    /// [`BedrockSessionError::Banned`], [`BedrockSessionError::Deleted`],
     /// [`BedrockSessionError::Key`], or a [`Failure`].
     async fn bedrock_session(
         &self,
@@ -540,6 +549,11 @@ mod tests {
         "Xbox Live refused the account: banned from Xbox Live"
     )]
     #[case::no_player(BedrockSessionError::NoPlayer, "the account has no Bedrock player")]
+    #[case::banned(BedrockSessionError::Banned, "the account's Bedrock player is banned")]
+    #[case::deleted(
+        BedrockSessionError::Deleted,
+        "the account's Bedrock player was deleted"
+    )]
     #[case::key(
         BedrockSessionError::Key(KeyError::Refused),
         "the device's key can't be used: the crypto library refused a key"

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-texture-pack"
+description = "Enables the texture_pack command without any pre-configured scope."
+commands.allow = ["texture_pack"]
+
+[[permission]]
+identifier = "deny-texture-pack"
+description = "Denies the texture_pack command without any pre-configured scope."
+commands.deny = ["texture_pack"]

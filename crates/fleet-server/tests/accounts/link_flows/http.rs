@@ -570,7 +570,7 @@ async fn serve_stops_every_link_flow_at_the_signal(
     };
 
     stop.send(Signal::Terminate).await.unwrap();
-    let exit = bounded(serve(
+    let exit = bounded(Box::pin(serve(
         listener,
         None,
         None,
@@ -578,7 +578,7 @@ async fn serve_stops_every_link_flow_at_the_signal(
         &setup.db,
         ChannelSignals(receiver),
         timeouts,
-    ))
+    )))
     .await;
 
     assert_eq!(exit, Exit::Stopped);

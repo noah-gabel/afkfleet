@@ -11,7 +11,8 @@
 //!    server's clock, its agent enabled); then the bot's row must name that
 //!    agent; then fleet-core's `placeable`, as the reconciler judges it
 //!    (a server, desired running, an enabled owner, and an active Microsoft
-//!    account, or an offline one while `[accounts] allow_offline` is on).
+//!    account, or an offline one while `[accounts] allow_offline` is on; for a
+//!    Bedrock account's bot also what `[bedrock]` allows, ADR-0074).
 //!    The account comes from that row, never from the request (S3). Last,
 //!    in memory, the stream of that generation must still hold the bot
 //!    assigned, so a request whose bot was released or taken over by a
@@ -56,7 +57,7 @@ use fleet_core::agent::{CertificateFacts, ConnectRefusal, admit};
 use fleet_core::bot::BotAccount;
 use fleet_core::id::BotId;
 use fleet_core::mc::SessionCredentials;
-use fleet_core::placement::{PlaceFacts, Unplaced, placeable};
+use fleet_core::placement::{PlacePolicy, Unplaced};
 use fleet_core::system::Clock;
 use secrecy::SecretString;
 use tracing::{Level, debug, error, info, warn};
@@ -76,7 +77,7 @@ pub struct SessionGrantService {
     store: Arc<dyn Store>,
     live: Arc<dyn LiveAgents>,
     tokens: Arc<dyn MinecraftSessions>,
-    allow_offline: bool,
+    policy: PlacePolicy,
     metrics: ServerMetrics,
 }
 
@@ -128,22 +129,21 @@ enum Issued {
 
 impl SessionGrantService {
     /// The grants over `store`, checking with `clock`, answering through
-    /// `live` with sessions from `tokens`, an offline account's bot only
-    /// while `allow_offline`.
+    /// `live` with sessions from `tokens`, for the bots `policy` lets run.
     #[must_use]
     pub fn new(
         clock: Arc<dyn Clock>,
         store: Arc<dyn Store>,
         live: Arc<dyn LiveAgents>,
         tokens: Arc<dyn MinecraftSessions>,
-        allow_offline: bool,
+        policy: PlacePolicy,
     ) -> Self {
         Self {
             clock,
             store,
             live,
             tokens,
-            allow_offline,
+            policy,
             metrics: ServerMetrics::off(),
         }
     }
@@ -254,15 +254,9 @@ impl SessionGrantService {
         if record.bot.agent != Some(stream.agent) {
             return Err(Denial::Refused(Refusal::AssignedElsewhere));
         }
-        placeable(&PlaceFacts {
-            has_server: record.bot.server.is_some(),
-            desired: record.bot.desired,
-            owner_enabled: record.owner_enabled,
-            kind: record.kind,
-            status: record.status,
-            allow_offline: self.allow_offline,
-        })
-        .map_err(|why| Denial::Refused(Refusal::Unplaced(why)))?;
+        record
+            .placeable(&self.policy)
+            .map_err(|why| Denial::Refused(Refusal::Unplaced(why)))?;
         Ok(record)
     }
 

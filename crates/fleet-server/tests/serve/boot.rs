@@ -12,12 +12,14 @@ use fleet_server::infra::sqlite::{self, DatabaseOptions, MIGRATOR};
 use fleet_startup::signals::Signal;
 
 use chrono::DateTime;
+use fleet_core::account::AccountStatus;
 use fleet_core::audit::{AuditAction, AuditOutcome};
 use fleet_core::authz::Role;
 use fleet_core::backup::BackupPolicy;
 use fleet_core::id::{AccountId, ModeId, UserId};
-use fleet_core::value::{McUsername, Username};
-use fleet_server::config::{BackupConfig, ServerConfig};
+use fleet_core::placement::BedrockServers;
+use fleet_core::value::{Gamertag, McUsername, Username, Xuid};
+use fleet_server::config::{BackupConfig, BedrockConfig, ServerConfig};
 use fleet_server::ports::accounts::{AccountCredential, McAccount};
 use fleet_server::ports::audit::NewAuditEntry;
 use fleet_server::ports::store::Store as _;
@@ -292,6 +294,11 @@ const KEPT_OFFLINE: &str = "offline accounts are kept while [accounts] allow_off
 /// Adds `offline` offline accounts to the database `config` names,
 /// migrating it first, then closes it.
 async fn keep_offline_accounts(config: &ServerConfig, offline: u8) {
+    keep_accounts(config, offline, 0).await;
+}
+
+/// [`keep_offline_accounts`], with `bedrock` Bedrock accounts beside them.
+async fn keep_accounts(config: &ServerConfig, offline: u8, bedrock: u8) {
     let database = sqlite::open(&config.database, DatabaseOptions::default())
         .await
         .unwrap();
@@ -319,6 +326,24 @@ async fn keep_offline_accounts(config: &ServerConfig, offline: u8) {
                 name: format!("OffBot{n}").parse::<McUsername>().unwrap().into(),
                 created_at: at,
                 credential: AccountCredential::Offline,
+            })
+            .await
+            .unwrap();
+    }
+    for n in 1..=bedrock {
+        tx.accounts()
+            .insert(&McAccount {
+                id: AccountId::new_v7(at, [100 + n; 10]).unwrap(),
+                owner,
+                name: Gamertag::try_from(format!("Afk Bot#{n}").as_str())
+                    .unwrap()
+                    .into(),
+                created_at: at,
+                credential: AccountCredential::Bedrock {
+                    xuid: Xuid::try_from(2_535_285_000_000_000 + u64::from(n)).unwrap(),
+                    sign_in_envelope: vec![n; 64],
+                    status: AccountStatus::Active,
+                },
             })
             .await
             .unwrap();
@@ -379,6 +404,90 @@ async fn no_warning_while_offline_accounts_are_allowed_or_none_is_kept() {
 
     assert_eq!(kept_offline_lines(&allowed).await.len(), 0);
     assert_eq!(kept_offline_lines(&off).await.len(), 0);
+}
+
+// --- Bedrock accounts and their switch (P18.56) ---------------------------------
+
+/// What the start logs about Bedrock accounts kept with the switch off.
+const KEPT_BEDROCK: &str = "Bedrock accounts are kept while [bedrock] enabled is off; no bot may use them until it's on again";
+
+/// What the start logs while the switch is on and no server is listed.
+const BEDROCK_NOWHERE: &str = "[bedrock] is on, but servers is empty: a Bedrock bot has nowhere to play until the host's owner lists a server there";
+
+/// Starts `config`'s server, stops it at once, and returns every line of its
+/// log that names Bedrock.
+async fn bedrock_lines(config: &ServerConfig) -> Vec<serde_json::Value> {
+    let (listener, _) = listener().await;
+    let (logs, _guard) = capture();
+    let (sender, signals) = ChannelSignals::new();
+    sender.send(Signal::Terminate).await.unwrap();
+
+    let exit = tokio::time::timeout(
+        PATIENCE,
+        serve::run(config, listener, None, None, signals, vault_keys(config)),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(exit, Exit::Stopped, "{}", logs.text());
+    let mut lines = logs.json_lines().unwrap();
+    lines.retain(|line| line.to_string().to_lowercase().contains("bedrock"));
+    lines
+}
+
+/// `[bedrock]` turned on for `servers`.
+fn bedrock_on(servers: &[&str]) -> BedrockConfig {
+    BedrockConfig {
+        enabled: true,
+        servers: BedrockServers::try_new(servers).unwrap(),
+    }
+}
+
+#[tokio::test]
+async fn a_start_warns_once_about_bedrock_accounts_kept_while_they_are_off() {
+    let dir = test_dir("boot_bedrock_kept");
+    let (_, address) = listener().await;
+    let config = server_config(&dir, address, false);
+    keep_accounts(&config, 1, 2).await;
+
+    let lines = bedrock_lines(&config).await;
+
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["level"], "WARN");
+    assert_eq!(lines[0]["message"], KEPT_BEDROCK);
+    assert_eq!(lines[0]["bedrock_accounts"], 2);
+}
+
+#[tokio::test]
+async fn a_start_warns_when_bedrock_is_on_without_a_server() {
+    let dir = test_dir("boot_bedrock_nowhere");
+    let (_, address) = listener().await;
+    let mut config = server_config(&dir, address, false);
+    config.bedrock = bedrock_on(&[]);
+    keep_accounts(&config, 0, 1).await;
+
+    let lines = bedrock_lines(&config).await;
+
+    let nowhere: Vec<_> = lines
+        .iter()
+        .filter(|line| line["message"] == BEDROCK_NOWHERE)
+        .collect();
+    assert_eq!(nowhere.len(), 1, "{lines:?}");
+    assert_eq!(nowhere[0]["level"], "WARN");
+}
+
+/// Off without an account the start says nothing of it, as a release
+/// without it did.
+#[tokio::test]
+async fn a_start_says_nothing_of_bedrock_while_its_off_and_no_account_is_kept() {
+    let dir = test_dir("boot_bedrock_off");
+    let (_, address) = listener().await;
+    let config = server_config(&dir, address, false);
+    keep_accounts(&config, 1, 0).await;
+
+    let lines = bedrock_lines(&config).await;
+
+    assert_eq!(lines, Vec::<serde_json::Value>::new());
 }
 
 // --- Backups (P12.3) ------------------------------------------------------------

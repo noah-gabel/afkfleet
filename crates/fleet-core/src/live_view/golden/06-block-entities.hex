@@ -7,9 +7,9 @@
 00                                               # none gone
 02                                               # 2 seen
 08 80 01 00                                      # 4, 64, 0
-07                                               # kind: sign
+08                                               # kind: sign
 00                                               # nothing in its open place
 0a 80 01 00                                      # 5, 64, 0
-07                                               # kind: sign
+08                                               # kind: sign
 01                                               # 1 entry in its open place
 03 02 68 69                                      # tag 3: 68 69

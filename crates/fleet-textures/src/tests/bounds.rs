@@ -3,10 +3,10 @@
 
 use rstest::rstest;
 
-use super::made_up::{Zip, byte, png};
 use super::read::Seen;
 use crate::blockstate::Blockstate;
 use crate::limits::Limits;
+use crate::made_up::{Entry, Zip, byte, png};
 use crate::model::Model;
 use crate::pack::TooManyStates;
 use crate::zip::{Fault, ZipError};
@@ -36,7 +36,7 @@ fn small() -> Zip {
     let mut zip = Zip::default().file("other", b"");
     for (name, size) in [("a", 40), ("bb", 30)] {
         let name = format!("assets/minecraft/blockstates/{name}.json");
-        zip.add(&super::made_up::Entry::stored(&name, &noise(size)));
+        zip.add(&Entry::stored(&name, &noise(size)));
     }
     zip
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT b.rowid AS \"rowid!: i64\", b.id AS \"id!\", b.account_id AS \"account_id!\",\n                  b.server_address AS \"server_address?\", b.mode_id AS \"mode_id!\",\n                  b.desired_state AS \"desired_state!\", b.agent_id AS \"agent_id?\",\n                  b.last_state AS \"last_state?\", b.last_state_reason AS \"last_state_reason?\",\n                  b.last_state_at AS \"last_state_at?\",\n                  a.rowid AS \"account_rowid!: i64\", a.kind AS \"kind!\", a.edition AS \"edition!\",\n                  a.mc_uuid AS \"mc_uuid?\", a.mc_name AS \"mc_name!\", a.status AS \"status!\",\n                  a.status_reason AS \"status_reason?\",\n                  u.rowid AS \"owner_rowid!: i64\", u.disabled AS \"owner_disabled!: i64\",\n                  m.rowid AS \"mode_rowid!: i64\", m.definition_json AS \"definition_json!\"\n           FROM bots b\n           JOIN mc_accounts a ON a.id = b.account_id\n           JOIN users u ON u.id = a.owner_user_id\n           JOIN modes m ON m.id = b.mode_id\n           WHERE b.id = ?",
+  "query": "SELECT b.rowid AS \"rowid!: i64\", b.id AS \"id!\", b.account_id AS \"account_id!\",\n                  b.server_address AS \"server_address?\", b.mode_id AS \"mode_id!\",\n                  b.desired_state AS \"desired_state!\", b.agent_id AS \"agent_id?\",\n                  b.last_state AS \"last_state?\", b.last_state_reason AS \"last_state_reason?\",\n                  b.last_state_at AS \"last_state_at?\",\n                  a.rowid AS \"account_rowid!: i64\", a.kind AS \"kind!\", a.edition AS \"edition!\",\n                  a.mc_uuid AS \"mc_uuid?\", a.mc_name AS \"mc_name!\", a.status AS \"status!\",\n                  a.status_reason AS \"status_reason?\",\n                  u.rowid AS \"owner_rowid!: i64\", u.role AS \"owner_role!\",\n                  u.disabled AS \"owner_disabled!: i64\",\n                  m.rowid AS \"mode_rowid!: i64\", m.definition_json AS \"definition_json!\"\n           FROM bots b\n           JOIN mc_accounts a ON a.id = b.account_id\n           JOIN users u ON u.id = a.owner_user_id\n           JOIN modes m ON m.id = b.mode_id\n           WHERE ? IS NULL OR b.id < ?\n           ORDER BY b.id DESC\n           LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -202,8 +202,19 @@
         }
       },
       {
-        "name": "owner_disabled!: i64",
+        "name": "owner_role!",
         "ordinal": 18,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "owner_disabled!: i64",
+        "ordinal": 19,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -214,7 +225,7 @@
       },
       {
         "name": "mode_rowid!: i64",
-        "ordinal": 19,
+        "ordinal": 20,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -225,7 +236,7 @@
       },
       {
         "name": "definition_json!",
-        "ordinal": 20,
+        "ordinal": 21,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -236,7 +247,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 3
     },
     "nullable": [
       false,
@@ -259,8 +270,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "5ba3d72970f8f02c96a62104630f73bc40902204af82d0b6fc75e7284c9913ab"
+  "hash": "d2bec7c632ebb3fa273f300e5bee6eeebf6051d3adbd729262b4334177a665d4"
 }

@@ -124,6 +124,7 @@ fn account(
         // level (Plan.md §7.3).
         Permission::Grant { level, .. } => level.max(GrantLevel::Manage),
         Permission::LinkAccount
+        | Permission::LinkBedrockAccount
         | Permission::CreateMode { .. }
         | Permission::ListUsers
         | Permission::ListInvites
@@ -162,7 +163,13 @@ fn account(
 
 fn global(actor: &Actor, permission: Permission) -> Result<(), AuthzError> {
     let allowed = match permission {
-        Permission::LinkAccount
+        // Not "forbidden": a Member doesn't learn that there's such a thing
+        // (ADR-0067).
+        Permission::LinkBedrockAccount if actor.role < Role::Admin => {
+            return Err(AuthzError::NotFound);
+        }
+        Permission::LinkBedrockAccount
+        | Permission::LinkAccount
         | Permission::CreateMode {
             visibility: ModeVisibility::Private,
             kind: ModeKind::Steps,
@@ -230,6 +237,7 @@ fn invite(actor: &Actor, permission: Permission, role: Role) -> Result<(), Authz
         | Permission::ReviewLink
         | Permission::LeaveAccount
         | Permission::LinkAccount
+        | Permission::LinkBedrockAccount
         | Permission::CreateMode { .. }
         | Permission::ListUsers
         | Permission::ListInvites
@@ -284,6 +292,7 @@ fn mode(
         | Permission::ReviewLink
         | Permission::LeaveAccount
         | Permission::LinkAccount
+        | Permission::LinkBedrockAccount
         | Permission::CreateMode { .. }
         | Permission::ListUsers
         | Permission::ListInvites
@@ -357,6 +366,7 @@ fn user(actor: &Actor, permission: Permission, target: UserRef) -> Result<(), Au
         | Permission::ReviewLink
         | Permission::LeaveAccount
         | Permission::LinkAccount
+        | Permission::LinkBedrockAccount
         | Permission::CreateMode { .. }
         | Permission::ListUsers
         | Permission::ListInvites
@@ -409,6 +419,7 @@ fn personal(actor: &Actor, permission: Permission, owner: UserId) -> Result<(), 
         | Permission::ReviewLink
         | Permission::LeaveAccount
         | Permission::LinkAccount
+        | Permission::LinkBedrockAccount
         | Permission::CreateMode { .. }
         | Permission::ListUsers
         | Permission::ListInvites
@@ -551,7 +562,7 @@ mod tests {
     }
 
     /// How many variants [`Permission`] has.
-    const PERMISSION_VARIANTS: usize = 31;
+    const PERMISSION_VARIANTS: usize = 32;
 
     /// The variant's index, and the kind of context it applies to.
     ///
@@ -591,6 +602,7 @@ mod tests {
             Permission::ViewServerSettings => (28, Kind::Global),
             Permission::ConfigureServerSettings => (29, Kind::Global),
             Permission::ViewBotPlace => (30, Kind::Account),
+            Permission::LinkBedrockAccount => (31, Kind::Global),
         }
     }
 
@@ -640,6 +652,7 @@ mod tests {
             ("ReviewLink", Permission::ReviewLink),
             ("LeaveAccount", Permission::LeaveAccount),
             ("LinkAccount", Permission::LinkAccount),
+            ("LinkBedrockAccount", Permission::LinkBedrockAccount),
             ("CreateMode private", create(Private, Steps)),
             ("CreateMode shared", create(Shared, Steps)),
             ("CreateMode private, a script", create(Private, Script)),

@@ -1,4 +1,5 @@
-# In chunk 0, 0 three blocks changed, and the section above the last one is stone now.
+# In chunk 0, 0 three blocks changed and one is hidden now, and the second section above them is
+# stone.
 
 07                                               # kind 7: Changes
 78 56 34 12                                      # picture 0x12345678
@@ -6,12 +7,13 @@
 02                                               # 2 sections
 00 00                                            # chunk 0, 0
 08                                               # height 4
-03                                               # 3 blocks
+04                                               # 4 blocks
 00 00 01                                         # 0, 64, 0: air
 01 00 00                                         # 1, 64, 0: missing
-ff 0f 02                                         # 15, 79, 15: stone
+fe 0f 02                                         # 14, 79, 15: hidden
+ff 0f 03                                         # 15, 79, 15: stone
 00 00                                            # chunk 0, 0
 0c                                               # height 6
 00                                               # the whole section
 01                                               # one code for every block
-02                                               # stone
+03                                               # stone

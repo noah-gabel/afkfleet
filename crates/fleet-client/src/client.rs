@@ -456,6 +456,20 @@ impl<S: SessionStore> Client<S> {
         self.core.start_link().await
     }
 
+    /// `POST /accounts/link/bedrock`: the same for a Bedrock account. Offer it
+    /// only where [`MeResponse::may_link_bedrock`](fleet_api_types::me::MeResponse)
+    /// says so; the flow is read and ends as any other.
+    ///
+    /// # Errors
+    /// The server's 404 (the host doesn't allow Bedrock accounts, or the
+    /// caller may not link one: it doesn't say which), or the 429s and 503s
+    /// of [`Client::start_link`], as [`ClientError::Api`]; a server of an
+    /// older release answers 405. Any other error as for every authenticated
+    /// call.
+    pub async fn start_bedrock_link(&self) -> Result<LinkStartedResponse, ClientError> {
+        self.core.start_bedrock_link().await
+    }
+
     /// `GET /accounts/link/{flow_id}`: the state of the caller's link flow.
     /// It never holds the user code.
     ///
