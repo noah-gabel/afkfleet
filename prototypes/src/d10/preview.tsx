@@ -8,7 +8,6 @@ import { settingsLine } from "../d3/a/jobs";
 import { PLAIN_JOBS } from "../d3/a/plan";
 import type { JobSetup } from "../d3/own";
 import { Counters } from "../d3/shared/Doing";
-import { capital } from "../shared/format";
 import { Segmented, Switch } from "../shared/ui";
 import { postHere } from "../shared/world/post";
 import type { Bot, MadeJobId } from "../shared/world/types";
@@ -87,7 +86,7 @@ export function JobCardView({
   numbers?: ReactNode;
 }) {
   const setup = draftSetup(made, bot);
-  const line = capital(settingsLine(setup, draftId(made.id) as MadeJobId));
+  const line = settingsLine(setup, draftId(made.id) as MadeJobId);
   return (
     <div className="flex flex-col gap-3 surface-card pad-card">
       <span className="type-section">Job: {made.name === "" ? "No name yet" : made.name}</span>

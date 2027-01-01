@@ -97,6 +97,7 @@ function Before({
   const [chosen, setChosen] = useState<string | null>(null);
   const bot =
     mine.find(({ name }) => name === chosen) ??
+    mine.find((one) => isHere(one) && (one.turns?.own as JobSetup | undefined)?.job === made.id) ??
     mine.find((one) => isHere(one) && fits(one)) ??
     mine[0];
   const [setup, setSetup] = useState<JobSetup | null>(null);
@@ -124,14 +125,14 @@ function Before({
             ? "Pick what it needs first"
             : null;
   return (
-    <div className="grid items-start gap-cards @min-[44rem]/maker:grid-cols-[minmax(0,1fr)_minmax(17rem,22rem)]">
+    <div className="max-w-[36rem]">
       <Panel
         name="try-setup"
         title="Try it on one of your bots"
         aside={
           <Help about="Trying a job">
             The bot really does it, on its real server: what it sells is sold. Its own job waits and
-            goes on afterwards. Nobody else gets the job from a try.
+            goes on afterwards. You see every step it takes, and nobody else gets the job from it.
           </Help>
         }
       >
@@ -174,9 +175,6 @@ function Before({
           </Button>
         </div>
       </Panel>
-      <p className="px-1 text-muted-foreground">
-        You then see here what it does, line by line, and what its page says.
-      </p>
     </div>
   );
 }
@@ -312,6 +310,20 @@ function Running({
   );
 }
 
+/** The same done again and again is one line that counts. */
+function gathered(moments: readonly Moment[]): readonly (Moment & { id: number; times: number })[] {
+  const all: (Moment & { id: number; times: number })[] = [];
+  for (const [id, one] of moments.entries()) {
+    const last = all.at(-1);
+    if (last !== undefined && last.kind === one.kind && last.text === one.text) {
+      last.times += 1;
+    } else {
+      all.push({ ...one, id, times: 1 });
+    }
+  }
+  return all;
+}
+
 /** What it did, the newest at the foot, which it keeps to unless somebody scrolls up. */
 function Log({ moments }: { moments: readonly Moment[] }) {
   const box = useRef<HTMLOListElement>(null);
@@ -333,9 +345,10 @@ function Log({ moments }: { moments: readonly Moment[] }) {
       }
       className="flex h-72 flex-col gap-0.5 overflow-y-auto rounded-lg border bg-field p-2"
     >
-      {many === 0 ? <li className="text-muted-foreground">It begins…</li> : null}
-      {moments
-        .map((one, id) => ({ ...one, id }))
+      {many === 0 ? (
+        <li className="text-muted-foreground">It does nothing yet. That may be right.</li>
+      ) : null}
+      {gathered(moments)
         .slice(-200)
         .map((one) => {
           const { Icon, tone } = KINDS[one.kind];
@@ -355,6 +368,9 @@ function Log({ moments }: { moments: readonly Moment[] }) {
                 )}
               >
                 {one.text}
+                {one.times === 1 ? null : (
+                  <span className="text-muted-foreground"> × {one.times}</span>
+                )}
               </span>
             </li>
           );

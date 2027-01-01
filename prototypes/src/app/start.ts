@@ -1,13 +1,16 @@
 // The fake fleet the app opens with, for each of the three people who can look at it: alex, the fleet's Owner;
 // kim, a Member, whom alex lets use BerryBot and sam Miner_2; and robin, who has never been here. It's one
 // fleet with everything in it: jobs, presets, the chat, the live view, and Java and Bedrock bots side by side.
+import type { JobSetup } from "../d3/own";
 import { startPage } from "../d4/start";
 import { withChat } from "../d5/start";
 import { withView } from "../d7/start";
 import { withBedrock } from "../d8/start";
+import { COLLECT_STARS } from "../d10/ours";
 import type { NewRole } from "../frame/choices";
 import { TASKS, type TaskId } from "../frame/tasks";
 import { bedrockDone, OWN_BEDROCK } from "../shared/world/bedrock";
+import { postHere } from "../shared/world/post";
 import type { Bot, Persona, World } from "../shared/world/types";
 
 /** What alex lets kim use. */
@@ -16,6 +19,20 @@ const SHARED = "BerryBot";
 /** What alex's Member has of it: BerryBot is alex's. */
 const sharedWith = (bot: Bot): Bot => (bot.name === SHARED ? { ...bot, sharedBy: "alex" } : bot);
 
+/** alex's AfkBot1 does a job alex made in the Workshop (D10), set to something else than it begins with. */
+function withMadeJob(bot: Bot): Bot {
+  const { turns } = bot;
+  if (bot.name !== "AfkBot1" || turns === null) {
+    return bot;
+  }
+  const own: JobSetup = {
+    ...(turns.own as JobSetup),
+    job: COLLECT_STARS,
+    made: { [COLLECT_STARS]: { every: 20, spot: postHere(turns, true) } },
+  };
+  return { ...bot, turns: { ...turns, own } };
+}
+
 /** The world `persona` opens the app in. `role`: what a new friend is on the server. */
 export function startApp(persona: Persona, role: NewRole): World {
   const page = startPage(persona, role);
@@ -23,7 +40,7 @@ export function startApp(persona: Persona, role: NewRole): World {
   const isMember = persona === "user";
   const fleet: World = {
     ...page,
-    bots: isMember ? page.bots.map(sharedWith) : page.bots,
+    bots: isMember ? page.bots.map(sharedWith) : isNew ? page.bots : page.bots.map(withMadeJob),
     accounts: page.accounts.map((one) =>
       isMember && one.name === SHARED ? { ...one, sharedBy: "alex", sharedWith: [] } : one,
     ),

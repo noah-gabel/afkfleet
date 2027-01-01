@@ -3,20 +3,28 @@
 // insides is said here, or copied.
 import { CheckIcon, CopyIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
+import { madeOf } from "../../d10/shelf";
+import type { Made } from "../../d10/types";
 import { copyText } from "../../frame/copy";
 import { faultWords } from "../../shared/bot/Problem";
 import { timeOfDay } from "../../shared/format";
 import { useShell } from "../../shared/shell";
-import { Button, Panel } from "../../shared/ui";
+import { Button } from "../../shared/ui";
 import { dateOf } from "../../shared/world/events";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
+import { setupOf } from "../shared/useSetup";
 
 export const whenOf = (at: number) => `${dateOf(at, 0, true)}, ${timeOfDay(at)}`;
 
+/** Where a made job broke: the last thing it sent. */
+const lineOf = ({ script }: Made): number =>
+  Math.max(1, script.split("\n").findLastIndex((line) => /chat\.|menu\.|mouse\./.test(line)) + 1);
+
 export function JobFault({ bot }: { bot: Bot }) {
   const { world, act } = useWorld();
-  const { openPlace } = useShell();
+  const { openPlace, openScript } = useShell();
+  const made = madeOf(setupOf(bot).job);
   const [copied, setCopied] = useState<boolean | null>(null);
   const fault = bot.turns?.fault;
   if (fault == null) {
@@ -47,9 +55,13 @@ export function JobFault({ bot }: { bot: Bot }) {
               variant="link"
               size="sm"
               className="h-auto px-0!"
-              onClick={() => openPlace("workshop")}
+              onClick={() =>
+                made === null
+                  ? openPlace("workshop")
+                  : openScript(`${made.id}/line-${lineOf(made)}`)
+              }
             >
-              Look it up in the Workshop
+              {made === null ? "Look it up in the Workshop" : "Show it in the script"}
             </Button>
           ) : null}
         </div>
@@ -68,7 +80,7 @@ export function JobFault({ bot }: { bot: Bot }) {
   );
 }
 
-/** The admin's way from an error ID to the whole story, a stub in the Workshop. */
+/** The admin's way from an error ID to the whole story. */
 export function FaultLookup() {
   const { world } = useWorld();
   const id = useId();
@@ -81,48 +93,43 @@ export function FaultLookup() {
       .at(-1) ?? "";
   const found = world.faults.find((one) => one.id === wanted);
   return (
-    <Panel name="fault-lookup" title="Look up an error ID">
-      <div className="flex flex-col gap-2.5">
-        <label htmlFor={id} className="text-muted-foreground">
-          Somebody whose job stopped can copy its error ID for you. Paste it here:
-        </label>
-        <span className="relative">
-          <SearchIcon
-            aria-hidden
-            className="absolute top-2 left-2.5 size-4 text-muted-foreground"
-          />
-          <input
-            id={id}
-            type="text"
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="F-1A2-03C"
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            className="h-8 w-64 max-w-full rounded-lg border border-input bg-field pr-2 pl-8 font-mono text-sm placeholder:text-muted-foreground"
-          />
-        </span>
-        {found === undefined ? (
-          <p className="text-note text-muted-foreground">
-            {typed.trim() === ""
-              ? world.faults.length === 0
-                ? "No job has had a fault."
-                : `The last one: ${world.faults[0]?.id}, ${world.faults[0]?.bot}.`
-              : "Nothing under that ID."}
+    <div data-name="fault-lookup" className="flex flex-col gap-2.5">
+      <label htmlFor={id} className="text-muted-foreground">
+        Somebody whose job stopped can copy its error ID for you. Paste it here:
+      </label>
+      <span className="relative">
+        <SearchIcon aria-hidden className="absolute top-2 left-2.5 size-4 text-muted-foreground" />
+        <input
+          id={id}
+          type="text"
+          spellCheck={false}
+          autoComplete="off"
+          placeholder="F-1A2-03C"
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          className="h-8 w-64 max-w-full rounded-lg border border-input bg-field pr-2 pl-8 font-mono text-sm placeholder:text-muted-foreground"
+        />
+      </span>
+      {found === undefined ? (
+        <p className="text-note text-muted-foreground">
+          {typed.trim() === ""
+            ? world.faults.length === 0
+              ? "No job has had a fault."
+              : `The last one: ${world.faults[0]?.id}, ${world.faults[0]?.bot}.`
+            : "Nothing under that ID."}
+        </p>
+      ) : (
+        <div data-name="fault-log" className="flex flex-col gap-1.5">
+          <p>
+            <span className="font-semibold">{found.job}</span> on{" "}
+            <span className="font-mono">{found.bot}</span>, {whenOf(found.at)}
           </p>
-        ) : (
-          <div data-name="fault-log" className="flex flex-col gap-1.5">
-            <p>
-              <span className="font-semibold">{found.job}</span> on{" "}
-              <span className="font-mono">{found.bot}</span>, {whenOf(found.at)}
-            </p>
-            <pre className="rounded-md bg-console-bg p-3 font-mono text-xs leading-5 whitespace-pre-wrap text-console-fg">
-              {found.log?.join("\n") ??
-                `${timeOfDay(found.at)}  menu "Shop" opened, 54 slots\n${timeOfDay(found.at)}  line 48: no button "Sell all" in the menu\n${timeOfDay(found.at)}  stopped, error ${found.id}`}
-            </pre>
-          </div>
-        )}
-      </div>
-    </Panel>
+          <pre className="rounded-md bg-console-bg p-3 font-mono text-xs leading-5 whitespace-pre-wrap text-console-fg">
+            {found.log?.join("\n") ??
+              `${timeOfDay(found.at)}  menu "Shop" opened, 54 slots\n${timeOfDay(found.at)}  line 48: no button "Sell all" in the menu\n${timeOfDay(found.at)}  stopped, error ${found.id}`}
+          </pre>
+        </div>
+      )}
+    </div>
   );
 }

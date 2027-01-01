@@ -80,7 +80,12 @@ export function OnPage({ onNewTask, ...form }: FormOf & { onNewTask: () => void 
     </>
   );
   return (
-    <div className="grid items-start gap-cards @min-[52rem]/maker:grid-cols-[minmax(0,1fr)_24rem]">
+    <div
+      className={cx(
+        "grid items-start gap-cards",
+        !isCompact && "grid-cols-[minmax(0,1fr)_minmax(19rem,24rem)]",
+      )}
+    >
       <div data-name="built-page" className="flex min-w-0 flex-col gap-5 surface-quiet p-4">
         <Place title={task ? "Where it's switched on" : "In the list of jobs"}>
           {press({ is: "basics" }, "The basics", <InTheList made={made} />)}
@@ -207,7 +212,7 @@ export function OnPage({ onNewTask, ...form }: FormOf & { onNewTask: () => void 
 
 function Place({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-2">
+    <section className="flex flex-col gap-3.5">
       <h2 className="text-note font-semibold text-muted-foreground">{title}</h2>
       {children}
     </section>

@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { PictureSlot } from "../d3/a/JobSlot";
 import { useAppWindow } from "../frame/window";
 import { isHere } from "../shared/bot/state";
-import { listed } from "../shared/format";
+import { together } from "../shared/format";
 import { Menu } from "../shared/Menu";
 import { Sheet } from "../shared/Sheet";
 import { useShell } from "../shared/shell";
@@ -29,11 +29,10 @@ import { wantsOf } from "./parts";
 import { SaveSheet } from "./SaveSheet";
 import {
   begin,
-  clash,
+  draftId,
   dropDraft,
   goBack,
   remove,
-  save,
   setDraft,
   share,
   shelvedOf,
@@ -60,10 +59,13 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
   const { note } = useAppWindow();
   const { openScript, openPlace } = useShell();
   const option = useMaking();
-  const [room, setRoom] = useState<Room>(first === "try" || first === "does" ? first : "friends");
+  const line = Number(/^line-(\d+)$/.exec(first ?? "")?.[1] ?? 0);
+  const [room, setRoom] = useState<Room>(line > 0 ? "does" : first === "try" ? "try" : "friends");
   const [asks, setAsks] = useState<"save" | "remove" | "drop" | null>(null);
   const editor = useRef<EditorHandle>(null);
-  const [goTo, setGoTo] = useState<{ line: number; column: number } | null>(null);
+  const [goTo, setGoTo] = useState<{ line: number; column: number } | null>(
+    line > 0 ? { line, column: 1 } : null,
+  );
   const { now, draft } = one;
   const { id } = now;
   const made = draft ?? now;
@@ -87,7 +89,8 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
     made,
     change: (change: Parameters<typeof setDraft>[1]) => setDraft(id, change),
   };
-  const copy = () => openScript(begin(isTask(made) ? "task" : "job", { is: "copy", id }, world.me));
+  const copy = (of: string) =>
+    openScript(begin(isTask(made) ? "task" : "job", { is: "copy", id: of }, world.me));
   const onNewTask = () => openScript(begin("task", { is: "empty" }, world.me));
   const item = (key: string, Icon: LucideIcon, label: string, onChoose: () => void) => ({
     key,
@@ -118,12 +121,7 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
             </StatusLine>
             {users.length === 0 ? null : (
               <span>
-                ·{" "}
-                {listed(
-                  users.map(({ name }) => name),
-                  "bots",
-                )}{" "}
-                {users.length === 1 ? "has" : "have"} it
+                · {together(users.map(({ name }) => name))} {users.length === 1 ? "has" : "have"} it
               </span>
             )}
             {one.by === world.me ? null : <span>· made by {one.by}</span>}
@@ -149,7 +147,9 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
                       note("That's the last version again. It counts once you save.");
                     }),
                   ]),
-              ...(one.isNew ? [] : [item("copy", CopyIcon, "Make a copy", copy)]),
+              ...(one.isNew
+                ? []
+                : [item("copy", CopyIcon, "Make a copy", () => copy(draftId(id)))]),
               ...(one.isNew || (one.isShared && users.some(({ sharedBy }) => sharedBy !== null))
                 ? []
                 : [
@@ -184,14 +184,13 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
             <Button
               size="sm"
               onClick={() => {
-                copy();
-                clash(id, "");
+                copy(draftId(id));
                 dropDraft(id);
               }}
             >
               Save mine as a copy
             </Button>
-            <Button size="sm" variant="outline" onClick={() => save(id)}>
+            <Button size="sm" variant="outline" onClick={() => dropDraft(id)}>
               Go on from {one.clash.by}'s
             </Button>
           </div>
@@ -219,7 +218,13 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
           <OnPage {...form} onNewTask={onNewTask} />
         )
       ) : room === "does" ? (
-        <Does {...form} ref={editor} mistakes={mistakes} ranOn={one.ranOn.bedrock} />
+        <Does
+          {...form}
+          ref={editor}
+          mistakes={mistakes}
+          ranOn={one.ranOn.bedrock}
+          isNew={one.isNew}
+        />
       ) : (
         <TryIt
           made={made}
@@ -238,15 +243,19 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
             setAsks(null);
             setRoom("try");
           }}
+          onShow={(at) => {
+            setAsks(null);
+            setRoom("does");
+            setGoTo({ line: at, column: 1 });
+          }}
           onSaved={() => {
             setAsks(null);
             note(
-              users.length === 0
-                ? "Saved."
-                : `Saved. ${listed(
-                    users.map(({ name }) => name),
-                    "bots",
-                  )} ${users.length === 1 ? "goes" : "go"} on with it.`,
+              one.isNew
+                ? `Saved. It's under “${isTask(made) ? "Background tasks" : "Change job"}” on a bot's page now.`
+                : users.length === 0
+                  ? "Saved."
+                  : `Saved. ${together(users.map(({ name }) => name))} ${users.length === 1 ? "goes" : "go"} on with it.`,
             );
           }}
         />
@@ -279,10 +288,7 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
           <p>
             {users.length === 0
               ? "No bot has it. It can't be brought back."
-              : `${listed(
-                  users.map(({ name }) => name),
-                  "bots",
-                )} ${users.length === 1 ? "has" : "have"} it. Give ${users.length === 1 ? "it" : "them"} another job first.`}
+              : `${together(users.map(({ name }) => name))} ${users.length === 1 ? "has" : "have"} it. Give ${users.length === 1 ? "it" : "them"} another job first.`}
           </p>
         </Sheet>
       ) : asks === "drop" ? (

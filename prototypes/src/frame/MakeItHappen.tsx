@@ -4,6 +4,7 @@
 // way back here.
 import { ChevronDownIcon, ZapIcon } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { changing, refuseNext, savedByAnother, useShelf } from "../d10/shelf";
 import { cannotMakeBedrock, type MadeBedrock, NEXT_JAVA } from "../shared/world/bedrock";
 import { cannotMakeFact, type MadeFact } from "../shared/world/facts";
 import { cannotMake, type Made } from "../shared/world/make";
@@ -161,6 +162,12 @@ const TO_SERVERS: readonly { what: MadeToServer; label: string }[] = [
   { what: "private", label: "sam puts a private preset on Miner_2" },
 ];
 
+/** To the job somebody writes in the Workshop (D10). */
+const TO_JOBS = [
+  { what: "saved", label: "sam saves the job you're changing" },
+  { what: "refused", label: "The server doesn't take your next save" },
+] as const;
+
 /** The first run: at the door, at Microsoft's code, and while an admin's word is waited for. */
 const AT_FIRST: readonly { what: MadeSetup; label: string }[] = [
   { what: "fill", label: "Fill in this page" },
@@ -221,6 +228,7 @@ export function MakeItHappen({
   onChange: (change: Partial<Choices>) => void;
 }) {
   const { world, act } = useWorld();
+  const { refusesNext } = useShelf();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   const bot = world.open;
@@ -396,6 +404,30 @@ export function MakeItHappen({
                 }
                 onMake={(what) => {
                   act({ type: "make-fact", what, bot });
+                  setOpen(false);
+                }}
+              />
+            </>
+          ) : null}
+          {world.persona === "admin" ? (
+            <>
+              <span className="px-2 py-1 text-frame-muted">In the Workshop</span>
+              <Entries
+                all={TO_JOBS}
+                why={(what) =>
+                  what === "saved" && changing() === null
+                    ? "Change something of a saved job first"
+                    : what === "saved" && changing()?.clash != null
+                      ? "sam did already"
+                      : null
+                }
+                isNext={(what) => what === "refused" && refusesNext}
+                onMake={(what) => {
+                  if (what === "refused") {
+                    refuseNext(true);
+                  } else {
+                    savedByAnother(changing()?.now.id ?? "", "sam");
+                  }
                   setOpen(false);
                 }}
               />

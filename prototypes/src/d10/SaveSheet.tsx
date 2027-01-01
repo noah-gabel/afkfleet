@@ -3,13 +3,13 @@
 import { type ReactNode, useState } from "react";
 import type { Control } from "../d3/a/declared";
 import type { JobSetup } from "../d3/own";
-import { listed, plural } from "../shared/format";
+import { plural, together } from "../shared/format";
 import { BotTile } from "../shared/icons";
 import { Sheet } from "../shared/Sheet";
 import { Button, ChoiceCard } from "../shared/ui";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
-import { save, usersOf } from "./shelf";
+import { refuseNext, save, usersOf, useShelf } from "./shelf";
 import { isTask, type Made, type Shelved } from "./types";
 import { valueWords } from "./words";
 
@@ -89,18 +89,30 @@ const newMessages = (before: Made | null, after: Made): readonly string[] =>
     .map(({ text }) => text)
     .filter((text) => before?.messages.every((one) => one.text !== text) ?? true);
 
+/** The line of its first loop, or of its first part. */
+function loopOf({ script }: Made): number {
+  const lines = script.split("\n");
+  const at = lines.findIndex((line) => /^\s*(?:for|while|loop)\b/.test(line));
+  return (at >= 0 ? at : lines.findIndex((line) => line.startsWith("fn "))) + 1;
+}
+
 export function SaveSheet({
   one,
   onClose,
   onTry,
+  onShow,
   onSaved,
 }: {
   one: Shelved;
   onClose: () => void;
   onTry: () => void;
+  /** Goes to a line of the script. */
+  onShow: (line: number) => void;
   onSaved: () => void;
 }) {
   const { world } = useWorld();
+  const { refusesNext } = useShelf();
+  const [refused, setRefused] = useState<number | null>(null);
   const after = one.draft ?? one.now;
   const before = one.isNew ? null : one.now;
   const users = usersOf(world, one.now.id);
@@ -122,7 +134,13 @@ export function SaveSheet({
           <Button
             data-name="save-now"
             className="flex-1"
+            disabled={refused !== null}
             onClick={() => {
+              if (refusesNext && after.does === "script") {
+                refuseNext(false);
+                setRefused(loopOf(after));
+                return;
+              }
               save(one.now.id, shared);
               onSaved();
             }}
@@ -132,7 +150,23 @@ export function SaveSheet({
         </>
       }
     >
-      {isTried ? null : (
+      {refused === null ? null : (
+        <div data-name="save-refused" role="alert" className="flex flex-col gap-2 surface-alert">
+          <p>
+            Not saved. Line {refused}: a part of the script could take too long here, so the server
+            doesn't take it.
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="self-start"
+            onClick={() => onShow(refused)}
+          >
+            Show it in the script
+          </Button>
+        </div>
+      )}
+      {isTried || refused !== null ? null : (
         <div data-name="not-tried" className="flex flex-col gap-2 surface-alert">
           <p>
             {one.tried?.of === JSON.stringify(after)
@@ -203,7 +237,7 @@ export function SaveSheet({
             title="Only you"
             about={
               one.isShared && users.some(({ sharedBy }) => sharedBy !== null)
-                ? `Not possible: ${listed(users.filter(({ sharedBy }) => sharedBy !== null).map(({ name }) => name))} has it.`
+                ? `Not possible: ${together(users.filter(({ sharedBy }) => sharedBy !== null).map(({ name }) => name))} has it.`
                 : "For your own bots."
             }
             chosen={!shared}

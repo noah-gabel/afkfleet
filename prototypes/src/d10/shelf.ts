@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import type { JobDeclaration, TaskDeclaration } from "../d3/a/declared";
 import type { JobSetup } from "../d3/own";
 import type { Bot, MadeJobId, MadeTaskId, ShippedJobId, World } from "../shared/world/types";
+import { asScript } from "./asScript";
 import { emptyJob, emptyTask, FIRST, fromOurs } from "./ours";
 import { type Played, play } from "./rhai/play";
 import { isTask, type Made, type Shelved, type Values } from "./types";
@@ -26,11 +27,11 @@ interface Shelf {
   trial: Trial | null;
   /** Quick actions of made jobs that were pressed, by bot, on the world's clock. */
   presses: Readonly<Record<string, readonly { at: number; key: string }[]>>;
-  /** What comes of it at the next save: somebody else saved meanwhile. */
-  clashNext: boolean;
+  /** The server finds something in the next save that the app couldn't see. */
+  refusesNext: boolean;
 }
 
-const START: Shelf = { items: FIRST, trial: null, presses: {}, clashNext: false };
+const START: Shelf = { items: FIRST, trial: null, presses: {}, refusesNext: false };
 let shelf = START;
 const listeners = new Set<() => void>();
 const put = (next: Shelf) => {
@@ -125,7 +126,8 @@ export const setDraft = (id: string, change: (made: Made) => Made): void =>
       draft: !one.isNew && JSON.stringify(draft) === JSON.stringify(one.now) ? null : draft,
     };
   });
-export const dropDraft = (id: string): void => edit(id, (one) => ({ ...one, draft: null }));
+export const dropDraft = (id: string): void =>
+  edit(id, (one) => ({ ...one, draft: null, clash: null }));
 
 export type From = { is: "empty" } | { is: "ours"; job: ShippedJobId } | { is: "copy"; id: string };
 let born = 0;
@@ -209,9 +211,21 @@ const without = (made: Made, id: string): Made => ({
   tasks: made.tasks.filter((one) => one !== id),
   actions: made.actions.filter(({ runs }) => runs.do !== "task" || runs.id !== id),
 });
-/** Somebody else saves it while it's open here. */
-export const clash = (id: string, by: string): void =>
-  edit(id, (one) => ({ ...one, clash: { by } }));
+
+// What others do to it, for the bar's "Make it happen".
+
+/** The saved one somebody is changing. */
+export const changing = (): Shelved | null =>
+  shelf.items.find(({ draft, isNew }) => draft !== null && !isNew) ?? null;
+/** Another admin saves it meanwhile, with another sentence. */
+export const savedByAnother = (id: string, by: string): void =>
+  edit(id, (one) => ({
+    ...one,
+    before: one.now,
+    now: { ...one.now, line: `${one.now.line.replace(/\.$/, "")}, as ${by} wants it.` },
+    clash: { by },
+  }));
+export const refuseNext = (is: boolean): void => put({ ...shelf, refusesNext: is });
 
 // Trying it.
 
@@ -267,7 +281,7 @@ export function played(
   if (known !== undefined) {
     return known;
   }
-  const fresh = play(made, values, { seconds, presses });
+  const fresh = play(made.does === "steps" ? asScript(made) : made, values, { seconds, presses });
   if (plays.size >= KEEPS) {
     plays.delete(plays.keys().next().value ?? "");
   }

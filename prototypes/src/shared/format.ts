@@ -96,15 +96,12 @@ export function parseAmount(text: string): number | null {
 }
 
 /** `names` as one phrase: `sweet berries`, `stone and coal`, `3 items`. */
-export function listed(names: readonly string[], what = "items"): string {
-  const [first = "", second = ""] = names;
-  return names.length <= 2
-    ? [first, second]
-        .filter((name) => name !== "")
-        .join(" and ")
-        .toLowerCase()
-    : `${names.length} ${what}`;
-}
+export const listed = (names: readonly string[], what = "items"): string =>
+  names.length <= 2 ? together(names, what).toLowerCase() : together(names, what);
+
+/** The same for what has a name of its own: `AfkBot1 and BerryBot`, `3 bots`. */
+export const together = (names: readonly string[], what = "bots"): string =>
+  names.length <= 2 ? names.filter((name) => name !== "").join(" and ") : `${names.length} ${what}`;
 
 /** The units an interval is set in, each in minutes. */
 export const UNITS = { minutes: 1, hours: 60, days: 24 * 60 } as const;

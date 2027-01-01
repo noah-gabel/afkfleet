@@ -42,7 +42,9 @@ export interface Played {
 /** How many steps one part may take, as the app's own limit holds a loop that never ends. */
 const MOST_STEPS = 40_000;
 const MOST_MOMENTS = 700;
-const MOST_COUNTS = 6_000;
+const MOST_COUNTS = 8_000;
+/** What two of the examples trade with, so that they have something to do. */
+const POTION = "minecraft:turtle_master";
 
 class Stop extends Error {
   readonly at: Expr | null;
@@ -170,7 +172,13 @@ export function play(
   // What the bot carries, and what's in front of it.
   const crop = cropOf(made, given);
   const bag: (Dict | null)[] = Array.from({ length: 36 }, (_, at) =>
-    at < 3 ? stack(crop, 64) : at === 27 ? stack("minecraft:iron_axe", 1) : null,
+    at < 3
+      ? stack(crop, 64)
+      : at === 27
+        ? stack("minecraft:iron_axe", 1)
+        : at === 28 && made.script.includes(POTION)
+          ? { ...stack("minecraft:potion", 1), potion: POTION }
+          : null,
   );
   let grownAt = 0;
   let farmed = false;
@@ -209,6 +217,7 @@ export function play(
 
   let screen: { title: string; own: (Dict | null)[]; nr: number } | null = null;
   let screens = 0;
+  let rides = false;
   let sentLast: Message | null = null;
   let sentAt: number[] = [];
   const state: Dict = {};
@@ -339,7 +348,15 @@ export function play(
     },
     mouse: {
       left: input("left-click", "Left-clicks"),
-      right: input("right-click", "Right-clicks"),
+      right: {
+        ...input("right-click", "Right-clicks"),
+        tap: () => {
+          say("did", "Right-clicks");
+          if (has("on_sign_open")) {
+            due({ at: now + 0.3, hook: "on_sign_open", args: [] });
+          }
+        },
+      },
     },
     look: {
       at: (yaw: number, pitch: number) => say("did", `Looks at ${yaw}, ${pitch}`),
@@ -354,8 +371,14 @@ export function play(
       selected: 1,
     },
     vehicle: {
-      mount: (kind: string) => say("did", `Gets into the nearest ${kind}`),
-      dismount: () => say("did", "Gets out"),
+      mount: (kind: string) => {
+        say("did", `Gets into the nearest ${kind}`);
+        rides = true;
+      },
+      dismount: () => {
+        say("did", "Gets out");
+        rides = false;
+      },
     },
     chat: {
       send: (key: string, values: unknown) => {
@@ -364,7 +387,7 @@ export function play(
         if (sentAt.length >= 3) {
           sentLast = null;
           say("not-sent", `${text}: too many in a short time. One goes out every 3 s`);
-          return;
+          return { ok: false, reason: "rate_limited" };
         }
         sentAt.push(now);
         sentLast = made.messages.find((one) => one.key === key) ?? null;
@@ -379,6 +402,7 @@ export function play(
             }
           });
         }
+        return { ok: true, reason: null };
       },
       expect: (key: string, ms: number) => {
         const reply = made.replies.find((one) => one.key === key && !one.always);
@@ -429,7 +453,9 @@ export function play(
       y: 64,
       z: -297.5,
       dimension: "minecraft:overworld",
-      riding: false,
+      get riding() {
+        return rides;
+      },
       held: { id: "minecraft:iron_axe", count: 1, durability: 212 },
       looking_at: { kind: "block", id: "minecraft:stone", x: 132, y: 64, z: -298 },
     },
@@ -476,11 +502,13 @@ export function play(
       y: 0,
       z: 0,
       side: "front",
-      write: (key: string) => {
-        if (!made.signs.some((one) => one.key === key)) {
+      write: (key: string, values: unknown) => {
+        const one = made.signs.find((each) => each.key === key);
+        if (one === undefined) {
           throw new Stop(`There's no sign “${key}”`);
         }
-        say("sent", `Writes on the sign: ${key}`);
+        const all: Dict = isDict(values) ? values : {};
+        say("sent", `On the sign: ${filled(one.lines.filter(Boolean).join(" / "), all)}`);
       },
       cancel: () => say("did", "Writes nothing on the sign"),
     },
@@ -782,7 +810,8 @@ export function play(
           const does = member(of, one.of, args);
           if (typeof does === "function") {
             try {
-              return (does as (...all: readonly unknown[]) => unknown)(...args) ?? null;
+              const got = (does as (...all: readonly unknown[]) => unknown)(...args);
+              return got === undefined ? { ok: true, reason: null } : got;
             } catch (wrong) {
               throw wrong instanceof Stop && wrong.at === null
                 ? new Stop(wrong.message, one.of)

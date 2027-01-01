@@ -5,6 +5,7 @@ import { useIsCompact } from "../frame/window";
 import { Help } from "../shared/Help";
 import { Sheet } from "../shared/Sheet";
 import { Button, cx } from "../shared/ui";
+import { asScript } from "./asScript";
 import { type Declared, DeclaredSheet } from "./Declares";
 import { Editor, type EditorHandle } from "./editor/Editor";
 import { KEYBOARD_HINT } from "./editor/texts";
@@ -13,16 +14,19 @@ import type { FormOf } from "./PartForm";
 import { settingsIn } from "./parts";
 import { ExamplesSheet, ReferenceSheet } from "./Reference";
 import type { Mistake } from "./rhai/parse";
-import { asScript, StepsRoom } from "./Steps";
+import { StepsRoom } from "./Steps";
 import type { Made } from "./types";
 
 export function Does({
   mistakes,
   ranOn,
+  isNew,
   ref,
   ...form
 }: FormOf & {
   mistakes: readonly Mistake[];
+  /** It was never saved. */
+  isNew: boolean;
   /** A Bedrock bot of the fleet has done it. */
   ranOn: boolean;
   ref?: Ref<EditorHandle>;
@@ -65,7 +69,9 @@ export function Does({
         >
           <p>It does the same as before, written as a script you can change.</p>
           <p className="text-muted-foreground">
-            There's no way back to steps. Until you save, “Leave the changes” brings them back.
+            {isNew
+              ? "There's no way back to steps."
+              : "There's no way back to steps, except “Leave the changes” until you save."}
           </p>
           <pre className="rounded-md bg-console-bg p-3 font-mono text-xs leading-5 whitespace-pre-wrap text-console-fg">
             {asScript(made).script}
@@ -135,7 +141,7 @@ function ScriptRoom({
           </Button>
         </span>
       </div>
-      <div className={cx("flex", isCompact ? "h-76" : "h-[29rem]")}>
+      <div className={cx("flex", isCompact ? "h-76" : "h-[29rem] @min-[100rem]/app:h-[44rem]")}>
         <Editor
           key={made.id}
           ref={editor}
