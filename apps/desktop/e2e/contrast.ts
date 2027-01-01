@@ -486,10 +486,17 @@ export function probe(
     }
     case "tabStart": {
       const pending = new Map<Element | string, string>();
+      // What's under an open window can't be reached, as it should be; with none open it has to be.
+      const hasWindow = document.querySelector("[role=dialog][aria-modal=true]") !== null;
       for (const element of document.querySelectorAll(
         "a[href], button, input, select, textarea, summary, [tabindex]",
       )) {
-        if (!element.matches(":disabled, [tabindex='-1'], input[type=hidden]") && shown(element)) {
+        const isBehind = hasWindow && element.closest("[inert]") !== null;
+        if (
+          !element.matches(":disabled, [tabindex='-1'], input[type=hidden]") &&
+          !isBehind &&
+          shown(element)
+        ) {
           pending.set(keyOf(element), nameOf(element));
         }
       }

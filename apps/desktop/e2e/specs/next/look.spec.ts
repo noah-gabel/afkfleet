@@ -148,7 +148,8 @@ test("a row and a choice say all they hold, word by word, and Enter presses them
   const row = page.getByRole("button", { name: "AfkBot1 Java Plays on Survival Signed in" });
   await row.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByText("You opened AfkBot1.")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "AfkBot1" })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await page
     .getByRole("button", {

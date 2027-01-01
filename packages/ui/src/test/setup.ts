@@ -5,13 +5,18 @@
 // as well as one a library injected. Last of all, every toast is dismissed: sonner keeps
 // them in module state and replays the undismissed ones to the next test's Toaster. The theme
 // lives outside every App, in `localStorage` and on `<html>`, so each test leaves it as it found it.
+// Nothing of the new interface moves (next/motion/manner.ts): a test finds what opened at its end, and
+// what closed gone. The motion's own tests turn it on.
 import { cleanup } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, vi } from "vitest";
 
 import { assertNoInjectedStyles } from "./styleGuard";
 
+document.documentElement.dataset.motion = "off";
+
 afterEach(() => {
+  document.documentElement.dataset.motion = "off";
   toast.dismiss();
   vi.unstubAllGlobals();
   localStorage.clear();

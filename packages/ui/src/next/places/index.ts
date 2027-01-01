@@ -4,3 +4,4 @@
 // scripts/next-places.test.mjs holds all three.
 export { route as parts } from "./parts/route";
 export { route as start } from "./start/route";
+export { route as windows } from "./windows/route";

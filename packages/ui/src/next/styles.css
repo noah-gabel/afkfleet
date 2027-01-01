@@ -28,6 +28,9 @@
   /* How wide a screen grows: settings and short lists, and the overview with a bot's page (T-12). */
   --container-list: 54rem;
   --container-wide: 98rem;
+  /* A window of the app, and one with two columns in it. */
+  --container-sheet: max(24rem, calc(var(--spacing) * 96));
+  --container-sheet-wide: max(32rem, calc(var(--spacing) * 128));
 }
 
 @theme inline {
@@ -110,6 +113,13 @@
   --segment-on: #fefeff;
   /* One light from above: a card's shadow is short. */
   --card-lift: 0 1px 2px rgb(47 50 53 / 7%), 0 3px 10px -4px rgb(47 50 53 / 14%);
+  /* What floats over the page has a long one. */
+  --float-lift: 0 1px 3px rgb(47 50 53 / 10%), 0 10px 30px -8px rgb(47 50 53 / 28%);
+  --sheet: #f4f7f9;
+  --sheet-lift: 0 2px 6px rgb(47 50 53 / 8%), 0 20px 56px -12px rgb(47 50 53 / 34%);
+  /* The shade behind a sheet. Without the blur it's darker, so the sheet still stands on top (D2-2). */
+  --scrim: #31343733;
+  --scrim-plain: #31343766;
   /* The same in both themes: a QR code scans on its own light. */
   --qr-background: #fff;
 }
@@ -139,6 +149,11 @@
   --badge: #f3f5f814;
   --segment-on: #3f454c;
   --card-lift: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px -4px rgb(0 0 0 / 38%);
+  --float-lift: 0 1px 3px rgb(0 0 0 / 34%), 0 12px 32px -8px rgb(0 0 0 / 44%);
+  --sheet: #212427;
+  --sheet-lift: 0 2px 8px rgb(0 0 0 / 30%), 0 24px 60px -12px rgb(0 0 0 / 48%);
+  --scrim: #07090b80;
+  --scrim-plain: #07090bbf;
   --qr-background: #fff;
 }
 
@@ -205,6 +220,84 @@
   ):not(:disabled, [aria-disabled="true"], :has(> input:disabled)) {
     cursor: pointer;
   }
+  /* A control's colours change in a short fade, never at a jump. */
+  :is(a, button, input, select, textarea, [data-slot="track"]) {
+    transition: var(--fade);
+  }
+}
+
+/*
+ * The motion (D2-1). What opens, closes and goes somewhere is moved by motion/, on the user's spring; here
+ * is the little that the stylesheet moves by itself. `--ease-settle` is that same spring, worked out by
+ * motion/spring.ts for a motion of 120 ms; motion/motion.test.ts holds the two together.
+ */
+:root {
+  --fade:
+    color 140ms cubic-bezier(0.4, 0, 0.2, 1), background-color 140ms cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 140ms cubic-bezier(0.4, 0, 0.2, 1);
+  --time-settle: 393ms;
+  --ease-settle: linear(
+    0,
+    0.027,
+    0.097,
+    0.194,
+    0.305,
+    0.422,
+    0.537,
+    0.644,
+    0.74,
+    0.823,
+    0.893,
+    0.949,
+    0.992,
+    1.024,
+    1.046,
+    1.06,
+    1.066,
+    1.068,
+    1.066,
+    1.061,
+    1.054,
+    1.046,
+    1.038,
+    1.03,
+    1.023,
+    1.017,
+    1.011,
+    1.007,
+    1.003,
+    1,
+    0.998,
+    0.997,
+    0.996,
+    0.995,
+    0.995,
+    0.996,
+    0.996,
+    0.996,
+    0.997,
+    0.997,
+    1
+  );
+}
+/* A switch's knob, which goes from one side to the other. */
+@utility motion-knob {
+  transition:
+    var(--fade),
+    translate var(--time-settle) var(--ease-settle);
+}
+/* Who asks Windows for less motion gets the fades alone. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --time-settle: 0s;
+  }
+}
+/* For tests and pictures alone (motion/manner.ts). */
+[data-motion="off"] *,
+[data-motion="off"] *::before,
+[data-motion="off"] *::after {
+  transition: none;
+  animation: none;
 }
 
 /*
@@ -258,6 +351,36 @@
     box-shadow: inset 0 0 0 2px var(--primary);
   }
 }
+/* A menu's list, the words of a "?": small, and over the page. */
+@utility surface-float {
+  background-color: var(--popover);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--float-lift);
+}
+@utility surface-sheet {
+  background-color: var(--sheet);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--sheet-lift);
+}
+/* In the dark the higher a thing lies the lighter it is: in the cards' own colour, what stands on a sheet
+   would melt into it. Its lines need the same. */
+.dark .surface-sheet {
+  --card: color-mix(in oklab, var(--sheet) 92%, var(--foreground));
+  --accent: color-mix(in oklab, var(--sheet) 84%, var(--foreground));
+  --border: color-mix(in oklab, var(--sheet) 84%, var(--foreground));
+  & .border-input {
+    border-color: color-mix(in oklab, var(--input) 90%, var(--foreground));
+  }
+}
+@utility surface-behind {
+  background-color: var(--scrim);
+  backdrop-filter: blur(5px);
+  [data-blur="off"] & {
+    background-color: var(--scrim-plain);
+    backdrop-filter: none;
+  }
+}
+
 /* A hairline between the rows of a list, a little in from its edges. */
 @utility rule-y {
   & > :not(:first-child) {

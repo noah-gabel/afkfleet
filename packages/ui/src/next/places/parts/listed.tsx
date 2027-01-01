@@ -7,6 +7,7 @@ import { Button } from "../../parts/Button";
 import { Card } from "../../parts/Card";
 import { Dense } from "../../parts/Dense";
 import { Row, Rows, Setting, Tile } from "../../parts/lists";
+import { Sheet } from "../../parts/Sheet";
 import { State } from "../../parts/State";
 import { ThemeChoice } from "../../parts/ThemeChoice";
 import { Empty, Failed, Loading, Shape } from "../../parts/Waits";
@@ -50,11 +51,11 @@ export function Lists() {
           onOpen={() => setOpened("AfkBot2")}
         />
       </Rows>
-      <p role="status" className="text-note text-muted-foreground">
-        {opened === null
-          ? "A row opens a window with the rest. Windows come next."
-          : `You opened ${opened}. Windows come next.`}
-      </p>
+      {opened === null ? null : (
+        <Sheet title={opened} onClose={() => setOpened(null)}>
+          <p>A row opens a window with the rest.</p>
+        </Sheet>
+      )}
       <Card title="A list in a card">
         <Rows label="Servers" within>
           <Row

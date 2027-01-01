@@ -31,7 +31,7 @@ export function Switch({
         data-slot="track"
         className="inline-flex h-5 w-10 items-center rounded-pill border border-input bg-muted px-0.5 group-aria-checked:border-primary group-aria-checked:bg-primary"
       >
-        <span className="size-3.5 rounded-full bg-muted-foreground group-aria-checked:translate-x-5 group-aria-checked:bg-primary-foreground" />
+        <span className="size-3.5 rounded-full bg-muted-foreground motion-knob group-aria-checked:translate-x-5 group-aria-checked:bg-primary-foreground" />
       </span>
     </button>
   );

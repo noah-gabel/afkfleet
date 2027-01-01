@@ -15,9 +15,14 @@ export function Parts() {
   return (
     <main className="mx-auto flex w-full max-w-wide flex-col gap-cards p-4">
       <Title title="Parts">
-        <Button variant="outline" asChild>
-          <Link to="/">Back</Link>
-        </Button>
+        <span className="flex gap-2">
+          <Button variant="outline" asChild>
+            <Link to="/">Back</Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link to="/windows">Windows and motion</Link>
+          </Button>
+        </span>
       </Title>
       <div className="grid items-start gap-cards min-[44rem]:grid-cols-2">
         <Column>

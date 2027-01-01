@@ -17,6 +17,10 @@ if (root === null) {
   throw new Error("e2e/next/index.html has no #root element");
 }
 root.dataset.build = E2E_MARKER;
+// Nothing moves here, so a spec and a picture find everything at its end; `?motion` lets it.
+if (!new URLSearchParams(location.search).has("motion")) {
+  document.documentElement.dataset.motion = "off";
+}
 createRoot(root).render(
   <StrictMode>
     <App apiClient={new TauriApiClient(fetchInvoke(), pushableChannel())} />
