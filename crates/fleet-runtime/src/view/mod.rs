@@ -193,7 +193,8 @@ impl Slot {
         }
     }
 
-    /// Every message of the watch that ended is lost, and the next one begins anew.
+    /// Every message of the watch before is lost, whatever it still says of them, and the next
+    /// one begins anew.
     fn hand_over(&mut self) {
         let lost = self.out.drain(..).map(|(ticket, _)| (ticket, Fate::Lost));
         self.fates.extend(lost);
@@ -342,5 +343,29 @@ impl fmt::Debug for ViewSlot {
         f.debug_struct("ViewSlot")
             .field("watched", &self.shared.lock().watched.is_some())
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The last session's reader may still run when the next one's begins: what it ends with is
+    /// no word about the new one.
+    #[tokio::test]
+    async fn a_new_reader_takes_over_from_one_that_still_runs() {
+        let slot = ViewSlot::new(1);
+        let _watch = slot.watch(Radius::One);
+        let number = || slot.shared.lock().encoder;
+
+        let last = slot.reader();
+        let before = number();
+        let _next = slot.reader();
+        let after = number();
+        drop(last);
+
+        assert_ne!(before, after);
+        assert_eq!(number(), after);
+        assert!(slot.shared.lock().reader.is_some());
     }
 }

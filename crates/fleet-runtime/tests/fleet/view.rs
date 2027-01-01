@@ -120,6 +120,11 @@ fn numbers(controller: &SessionController) -> Vec<u64> {
     numbers
 }
 
+/// How often the session was asked for a picture from its beginning.
+fn pictures_asked_for(controller: &SessionController) -> usize {
+    controller.asks().iter().filter(|ask| ask.anew).count()
+}
+
 /// What the session was told became of its messages.
 fn fates(controller: &SessionController) -> Vec<(Ticket, Fate)> {
     (controller.asks().into_iter())
@@ -212,17 +217,22 @@ async fn what_is_lost_is_told_again_and_so_is_what_waited_behind_it() {
 #[tokio::test(start_paused = true)]
 async fn a_picture_asked_for_begins_on_the_same_watch() {
     let harness = Setup::new().start().await;
-    let _controller = online(&harness, world(2)).await;
+    let controller = online(&harness, world(2)).await;
     let mut follower = Follower::of(&harness).await;
     follower.follows(A_MOMENT).await;
     let before = follower.told.len();
 
     follower.watch.anew();
-    follower.follows(PICTURE_EVERY).await;
+    follower.follows(PICTURE_EVERY + PICTURE_EVERY).await;
 
     let after = follower.told.split_off(before);
     assert!(after.contains(&Some(0)), "{after:?}");
     assert!(follower.viewer.is_whole());
+    assert_eq!(
+        pictures_asked_for(&controller),
+        2,
+        "the watch's first, and this one"
+    );
 }
 
 // --- Nothing is asked for a bot nobody watches ---
@@ -250,7 +260,7 @@ async fn a_watch_that_was_dropped_is_no_longer_asked_for() {
     advance(secs(10)).await;
 
     assert!(asks > 0);
-    assert!(controller.asks().len() <= asks + 1);
+    assert_eq!(controller.asks().len(), asks);
 }
 
 #[tokio::test(start_paused = true)]
@@ -284,7 +294,12 @@ async fn a_watch_ends_the_one_before_it_and_begins_with_a_picture() {
     controller.show_world(world(4));
     follower.follows(PICTURE_EVERY + A_MOMENT).await;
 
+    // Whoever still holds the one before can ask for nothing.
+    before.watch.anew();
+    follower.follows(A_MOMENT).await;
+
     assert!(before.has_ended().await);
+    assert_eq!(pictures_asked_for(&controller), 2, "each watch's first");
     assert_eq!(follower.told.first(), Some(&Some(0)));
     assert!(!follower.told.contains(&None), "{:?}", follower.told);
     assert!(follower.viewer.is_whole());

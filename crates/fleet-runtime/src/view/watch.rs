@@ -32,7 +32,6 @@ impl Drop for ViewWatch {
         let ended = {
             let mut slot = self.shared.lock();
             if slot.watches == self.number {
-                slot.hand_over();
                 slot.watched.take()
             } else {
                 None
@@ -79,22 +78,13 @@ impl ViewWatch {
     /// The message `ticket` went out, `deflated` to so many bytes: what that saved is the bot's
     /// to send again.
     pub fn sent(&mut self, ticket: Ticket, deflated: usize) {
-        let mut slot = self.shared.lock();
-        if slot.of(self.number).is_some() {
-            slot.sent(ticket, deflated);
-        }
+        self.shared.lock().sent(ticket, deflated);
     }
 
     /// The message `ticket` didn't go out and never will, **and neither may any that was taken
     /// after it:** what they told is told again.
     pub fn lost(&mut self, ticket: Ticket) {
-        {
-            let mut slot = self.shared.lock();
-            if slot.of(self.number).is_none() {
-                return;
-            }
-            slot.lost(ticket);
-        }
+        self.shared.lock().lost(ticket);
         self.shared.changed.send_replace(());
     }
 
