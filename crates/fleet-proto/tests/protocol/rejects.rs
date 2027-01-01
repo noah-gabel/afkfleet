@@ -427,14 +427,12 @@ fn a_use_every_200_ms_crosses_and_one_below_is_refused() {
 fn state(state: wire::bot_state::State) -> wire::BotState {
     wire::BotState {
         state: Some(state),
-        kick_unread: false,
-        connection_hung: false,
-        kicked: false,
+        ..Default::default()
     }
 }
 
 #[rstest]
-#[case::no_state(wire::BotState { state: None, kick_unread: false, connection_hung: false, kicked: false }, error("BotState.state", Problem::Missing))]
+#[case::no_state(wire::BotState { state: None, ..Default::default() }, error("BotState.state", Problem::Missing))]
 #[case::attempt_0_awaiting(
     state(wire::bot_state::State::AwaitingSession(wire::bot_state::AwaitingSession { attempt: 0, fresh: false })),
     error("BotState.AwaitingSession.attempt", Problem::Missing)
@@ -472,23 +470,23 @@ fn state(state: wire::bot_state::State) -> wire::BotState {
     error("BotState.failed", Problem::Unknown)
 )]
 #[case::an_unread_kick_that_didnt_fail(
-    wire::BotState { state: Some(wire::bot_state::State::Stopped(wire::Unit {})), kick_unread: true, connection_hung: false, kicked: false },
+    wire::BotState { state: Some(wire::bot_state::State::Stopped(wire::Unit {})), kick_unread: true, ..Default::default() },
     error("BotState.kick_unread", Problem::Unknown)
 )]
 #[case::an_unread_kick_with_another_reason(
-    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::Banned.into())), kick_unread: true, connection_hung: false, kicked: false },
+    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::Banned.into())), kick_unread: true, ..Default::default() },
     error("BotState.kick_unread", Problem::Unknown)
 )]
 #[case::a_hung_connection_that_didnt_fail(
-    wire::BotState { state: Some(wire::bot_state::State::Stopped(wire::Unit {})), kick_unread: false, connection_hung: true, kicked: false },
+    wire::BotState { state: Some(wire::bot_state::State::Stopped(wire::Unit {})), connection_hung: true, ..Default::default() },
     error("BotState.connection_hung", Problem::Unknown)
 )]
 #[case::a_hung_connection_with_another_reason(
-    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::Banned.into())), kick_unread: false, connection_hung: true, kicked: false },
+    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::Banned.into())), connection_hung: true, ..Default::default() },
     error("BotState.connection_hung", Problem::Unknown)
 )]
 #[case::an_unread_kick_and_a_hung_connection(
-    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::CrashLoop.into())), kick_unread: true, connection_hung: true, kicked: false },
+    wire::BotState { state: Some(wire::bot_state::State::Failed(wire::FailReason::CrashLoop.into())), kick_unread: true, connection_hung: true, ..Default::default() },
     error("BotState.connection_hung", Problem::Unknown)
 )]
 #[case::a_kicked_bot_that_didnt_fail(
@@ -507,6 +505,31 @@ fn state(state: wire::bot_state::State) -> wire::BotState {
     },
     error("BotState.kicked", Problem::Unknown)
 )]
+#[case::a_ban_list_that_didnt_fail(
+    wire::BotState {
+        state: Some(wire::bot_state::State::Stopped(wire::Unit {})),
+        server_bans_translators: true,
+        ..Default::default()
+    },
+    error("BotState.server_bans_translators", Problem::Unknown)
+)]
+#[case::a_ban_list_with_another_reason(
+    wire::BotState {
+        state: Some(wire::bot_state::State::Failed(wire::FailReason::Banned.into())),
+        server_bans_translators: true,
+        ..Default::default()
+    },
+    error("BotState.server_bans_translators", Problem::Unknown)
+)]
+#[case::a_ban_list_and_a_kick(
+    wire::BotState {
+        state: Some(wire::bot_state::State::Failed(wire::FailReason::CrashLoop.into())),
+        kicked: true,
+        server_bans_translators: true,
+        ..Default::default()
+    },
+    error("BotState.server_bans_translators", Problem::Unknown)
+)]
 fn a_bot_state_is_refused(#[case] wire: wire::BotState, #[case] expected: ConvertError) {
     assert_eq!(BotState::try_from(wire), Err(expected));
 }
@@ -516,32 +539,32 @@ fn a_bot_state_is_refused(#[case] wire: wire::BotState, #[case] expected: Conver
 #[case::no_state(|s: &mut wire::BotSnapshot| s.state = None, error("BotSnapshot.state", Problem::Missing))]
 #[case::no_time(|s: &mut wire::BotSnapshot| s.since_unix_ms = None, error("BotSnapshot.since_unix_ms", Problem::Missing))]
 #[case::time_out_of_range(|s: &mut wire::BotSnapshot| s.since_unix_ms = Some(i64::MIN), error("BotSnapshot.since_unix_ms", Problem::OutOfRange))]
-#[case::empty_disconnect(|s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: None, kick_unread: false, transferred: None }), error("DisconnectReason.reason", Problem::Missing))]
+#[case::empty_disconnect(|s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: None, ..Default::default() }), error("DisconnectReason.reason", Problem::Missing))]
 #[case::connect_failure_unknown(
-    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: Some(wire::disconnect_reason::Reason::ConnectFailed(7)), kick_unread: false, transferred: None }),
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: Some(wire::disconnect_reason::Reason::ConnectFailed(7)), ..Default::default() }),
     error("DisconnectReason.connect_failed", Problem::Unknown)
 )]
 #[case::restriction_unspecified(
-    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: Some(wire::disconnect_reason::Reason::AccountRestricted(0)), kick_unread: false, transferred: None }),
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: Some(wire::disconnect_reason::Reason::AccountRestricted(0)), ..Default::default() }),
     error("DisconnectReason.account_restricted", Problem::Missing)
 )]
 #[case::session_server_failure_unknown(
-    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: Some(wire::disconnect_reason::Reason::SessionServerFailed(-1)), kick_unread: false, transferred: None }),
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason { reason: Some(wire::disconnect_reason::Reason::SessionServerFailed(-1)), ..Default::default() }),
     error("DisconnectReason.session_server_failed", Problem::Unknown)
 )]
 #[case::an_unread_kick_that_is_read(
     |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
         reason: Some(wire::disconnect_reason::Reason::Kicked(wire::Kick { key: None, message: "x".to_owned() })),
         kick_unread: true,
-        transferred: None,
+        ..Default::default()
     }),
     error("DisconnectReason.kick_unread", Problem::Unknown)
 )]
 #[case::a_transfer_beside_a_closed_connection(
     |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
         reason: Some(wire::disconnect_reason::Reason::ConnectionClosed(wire::Unit {})),
-        kick_unread: false,
         transferred: Some(wire::Transfer { address: None }),
+        ..Default::default()
     }),
     error("DisconnectReason.transferred", Problem::Unknown)
 )]
@@ -550,6 +573,7 @@ fn a_bot_state_is_refused(#[case] wire: wire::BotState, #[case] expected: Conver
         reason: Some(wire::disconnect_reason::Reason::ConnectionClosed(wire::Unit {})),
         kick_unread: true,
         transferred: Some(wire::Transfer { address: None }),
+        ..Default::default()
     }),
     error("DisconnectReason.transferred", Problem::Unknown)
 )]
@@ -558,24 +582,66 @@ fn a_bot_state_is_refused(#[case] wire: wire::BotState, #[case] expected: Conver
         reason: Some(wire::disconnect_reason::Reason::Kicked(wire::Kick::default())),
         kick_unread: true,
         transferred: Some(wire::Transfer { address: None }),
+        ..Default::default()
     }),
-    error("DisconnectReason.transferred", Problem::Unknown)
+    error("DisconnectReason.kick_unread", Problem::Unknown)
 )]
 #[case::a_transfer_beside_a_kick_with_a_text(
     |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
         reason: Some(wire::disconnect_reason::Reason::Kicked(wire::Kick { key: None, message: "x".to_owned() })),
-        kick_unread: false,
         transferred: Some(wire::Transfer { address: None }),
+        ..Default::default()
     }),
     error("DisconnectReason.transferred", Problem::Unknown)
 )]
 #[case::a_transfer_beside_a_kick_with_a_key(
     |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
         reason: Some(wire::disconnect_reason::Reason::Kicked(wire::Kick { key: Some("x".to_owned()), message: String::new() })),
-        kick_unread: false,
         transferred: Some(wire::Transfer { address: None }),
+        ..Default::default()
     }),
     error("DisconnectReason.transferred", Problem::Unknown)
+)]
+#[case::no_translator_beside_another_failure(
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
+        reason: Some(wire::disconnect_reason::Reason::ConnectFailed(wire::ConnectFailure::Refused.into())),
+        translator_unavailable: true,
+        ..Default::default()
+    }),
+    error("DisconnectReason.translator_unavailable", Problem::Unknown)
+)]
+#[case::no_translator_beside_a_kick(
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
+        reason: Some(wire::disconnect_reason::Reason::Kicked(wire::Kick::default())),
+        translator_unavailable: true,
+        ..Default::default()
+    }),
+    error("DisconnectReason.translator_unavailable", Problem::Unknown)
+)]
+#[case::a_ban_list_beside_another_failure(
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
+        reason: Some(wire::disconnect_reason::Reason::ConnectFailed(wire::ConnectFailure::HostUnavailable.into())),
+        server_bans_translators: true,
+        ..Default::default()
+    }),
+    error("DisconnectReason.server_bans_translators", Problem::Unknown)
+)]
+#[case::a_ban_list_beside_a_kick(
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
+        reason: Some(wire::disconnect_reason::Reason::Kicked(wire::Kick::default())),
+        server_bans_translators: true,
+        ..Default::default()
+    }),
+    error("DisconnectReason.server_bans_translators", Problem::Unknown)
+)]
+#[case::a_ban_list_without_a_translator(
+    |s: &mut wire::BotSnapshot| s.last_disconnect = Some(wire::DisconnectReason {
+        reason: Some(wire::disconnect_reason::Reason::ConnectFailed(wire::ConnectFailure::Other.into())),
+        translator_unavailable: true,
+        server_bans_translators: true,
+        ..Default::default()
+    }),
+    error("DisconnectReason.server_bans_translators", Problem::Unknown)
 )]
 fn a_snapshot_is_refused(
     #[case] mutate: fn(&mut wire::BotSnapshot),
@@ -587,21 +653,20 @@ fn a_snapshot_is_refused(
 }
 
 #[rstest]
-#[case::no_state(wire::StickyState { state: None, kick_unread: false, connection_hung: false, kicked: false }, error("StickyState.state", Problem::Missing))]
+#[case::no_state(wire::StickyState { state: None, ..Default::default() }, error("StickyState.state", Problem::Missing))]
 #[case::paused_unspecified(
-    wire::StickyState { state: Some(wire::sticky_state::State::Paused(0)), kick_unread: false, connection_hung: false, kicked: false },
+    wire::StickyState { state: Some(wire::sticky_state::State::Paused(0)), ..Default::default() },
     error("StickyState.paused", Problem::Missing)
 )]
 #[case::failed_unknown(
-    wire::StickyState { state: Some(wire::sticky_state::State::Failed(100)), kick_unread: false, connection_hung: false, kicked: false },
+    wire::StickyState { state: Some(wire::sticky_state::State::Failed(100)), ..Default::default() },
     error("StickyState.failed", Problem::Unknown)
 )]
 #[case::an_unread_kick_that_paused(
     wire::StickyState {
         state: Some(wire::sticky_state::State::Paused(wire::PauseReason::DuplicateLogin.into())),
         kick_unread: true,
-        connection_hung: false,
-        kicked: false,
+        ..Default::default()
     },
     error("StickyState.kick_unread", Problem::Unknown)
 )]
@@ -609,26 +674,23 @@ fn a_snapshot_is_refused(
     wire::StickyState {
         state: Some(wire::sticky_state::State::Failed(wire::FailReason::Auth.into())),
         kick_unread: true,
-        connection_hung: false,
-        kicked: false,
+        ..Default::default()
     },
     error("StickyState.kick_unread", Problem::Unknown)
 )]
 #[case::a_hung_connection_that_paused(
     wire::StickyState {
         state: Some(wire::sticky_state::State::Paused(wire::PauseReason::DuplicateLogin.into())),
-        kick_unread: false,
         connection_hung: true,
-        kicked: false,
+        ..Default::default()
     },
     error("StickyState.connection_hung", Problem::Unknown)
 )]
 #[case::a_hung_connection_with_another_reason(
     wire::StickyState {
         state: Some(wire::sticky_state::State::Failed(wire::FailReason::Auth.into())),
-        kick_unread: false,
         connection_hung: true,
-        kicked: false,
+        ..Default::default()
     },
     error("StickyState.connection_hung", Problem::Unknown)
 )]
@@ -648,35 +710,49 @@ fn a_snapshot_is_refused(
     },
     error("StickyState.kicked", Problem::Unknown)
 )]
+#[case::a_ban_list_that_paused(
+    wire::StickyState {
+        state: Some(wire::sticky_state::State::Paused(wire::PauseReason::DuplicateLogin.into())),
+        server_bans_translators: true,
+        ..Default::default()
+    },
+    error("StickyState.server_bans_translators", Problem::Unknown)
+)]
+#[case::a_ban_list_with_another_reason(
+    wire::StickyState {
+        state: Some(wire::sticky_state::State::Failed(wire::FailReason::Banned.into())),
+        server_bans_translators: true,
+        ..Default::default()
+    },
+    error("StickyState.server_bans_translators", Problem::Unknown)
+)]
 fn a_sticky_state_is_refused(#[case] wire: wire::StickyState, #[case] expected: ConvertError) {
     assert_eq!(fleet_core::bot::StickyState::try_from(wire), Err(expected));
 }
 
 #[rstest]
-#[case::no_notification(wire::BotNotification { notification: None, kick_unread: false, connection_hung: false, kicked: false }, error("BotNotification.notification", Problem::Missing))]
+#[case::no_notification(wire::BotNotification { notification: None, ..Default::default() }, error("BotNotification.notification", Problem::Missing))]
 #[case::paused_unknown(
-    wire::BotNotification { notification: Some(wire::bot_notification::Notification::Paused(5)), kick_unread: false, connection_hung: false, kicked: false },
+    wire::BotNotification { notification: Some(wire::bot_notification::Notification::Paused(5)), ..Default::default() },
     error("BotNotification.paused", Problem::Unknown)
 )]
 #[case::failed_unspecified(
-    wire::BotNotification { notification: Some(wire::bot_notification::Notification::Failed(0)), kick_unread: false, connection_hung: false, kicked: false },
+    wire::BotNotification { notification: Some(wire::bot_notification::Notification::Failed(0)), ..Default::default() },
     error("BotNotification.failed", Problem::Missing)
 )]
 #[case::an_unread_kick_that_paused(
     wire::BotNotification {
         notification: Some(wire::bot_notification::Notification::Paused(wire::PauseReason::DuplicateLogin.into())),
         kick_unread: true,
-        connection_hung: false,
-        kicked: false,
+        ..Default::default()
     },
     error("BotNotification.kick_unread", Problem::Unknown)
 )]
 #[case::a_hung_connection_that_paused(
     wire::BotNotification {
         notification: Some(wire::bot_notification::Notification::Paused(wire::PauseReason::DuplicateLogin.into())),
-        kick_unread: false,
         connection_hung: true,
-        kicked: false,
+        ..Default::default()
     },
     error("BotNotification.connection_hung", Problem::Unknown)
 )]
@@ -695,6 +771,22 @@ fn a_sticky_state_is_refused(#[case] wire: wire::StickyState, #[case] expected: 
         ..Default::default()
     },
     error("BotNotification.kicked", Problem::Unknown)
+)]
+#[case::a_ban_list_that_paused(
+    wire::BotNotification {
+        notification: Some(wire::bot_notification::Notification::Paused(wire::PauseReason::DuplicateLogin.into())),
+        server_bans_translators: true,
+        ..Default::default()
+    },
+    error("BotNotification.server_bans_translators", Problem::Unknown)
+)]
+#[case::a_ban_list_with_another_reason(
+    wire::BotNotification {
+        notification: Some(wire::bot_notification::Notification::Failed(wire::FailReason::Banned.into())),
+        server_bans_translators: true,
+        ..Default::default()
+    },
+    error("BotNotification.server_bans_translators", Problem::Unknown)
 )]
 fn an_alert_is_refused(#[case] wire: wire::BotNotification, #[case] expected: ConvertError) {
     assert_eq!(
@@ -830,7 +922,7 @@ fn received_chat_is_refused(#[case] wire: wire::IncomingChat, #[case] expected: 
     error("ModeChatSent.message", Problem::ChatMessage(ChatMessageError::ForbiddenChar { index: 1 }))
 )]
 #[case::alert_without_a_reason(
-    agent(wire::agent_message::Msg::Event(event(wire::bot_event::Kind::Alert(wire::BotNotification { notification: None, kick_unread: false, connection_hung: false, kicked: false })))),
+    agent(wire::agent_message::Msg::Event(event(wire::bot_event::Kind::Alert(wire::BotNotification { notification: None, ..Default::default() })))),
     error("BotNotification.notification", Problem::Missing)
 )]
 #[case::session_request_0(
@@ -895,7 +987,7 @@ fn other_spec() -> wire::BotSpec {
     error("AssignBot.spec", Problem::Missing)
 )]
 #[case::assign_with_a_bad_restore(
-    server(wire::server_message::Msg::Assign(wire::AssignBot { spec: Some(wire_spec()), restore: Some(wire::StickyState { state: None, kick_unread: false, connection_hung: false, kicked: false }) })),
+    server(wire::server_message::Msg::Assign(wire::AssignBot { spec: Some(wire_spec()), restore: Some(wire::StickyState { state: None, ..Default::default() }) })),
     error("StickyState.state", Problem::Missing)
 )]
 #[case::unassign_not_v7(

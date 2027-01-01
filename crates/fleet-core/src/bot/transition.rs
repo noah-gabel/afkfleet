@@ -262,9 +262,12 @@ fn session_ended(
             let effects = leave(state, now, policy);
             match class {
                 // The session was accepted when the bot joined, so a rejected
-                // one counts as transient. A fresh-token retry without a
-                // backoff would let a server drive reconnects.
-                DisconnectClass::Transient | DisconnectClass::AuthInvalid => {
+                // one counts as transient, and so does one that never got to
+                // the server. A fresh-token retry without a backoff would let
+                // a server drive reconnects.
+                DisconnectClass::Transient
+                | DisconnectClass::AuthInvalid
+                | DisconnectClass::ServerNotAsked => {
                     if policy.is_stable(since, now) {
                         back_off(
                             NonZeroU32::MIN,
@@ -335,7 +338,7 @@ fn connecting_ended(
     class: DisconnectClass,
     now: DateTime<Utc>,
 ) -> Transition {
-    let effects = vec![Effect::Disconnect];
+    let mut effects = vec![Effect::Disconnect];
     match class {
         // Whatever kept the bot out, a server that's still away most of all,
         // used up a try to get back to one that shut down.
@@ -343,6 +346,11 @@ fn connecting_ended(
             next_try(attempt, restarts, hangs, effects, &[Effect::RecordFailure])
         }
         DisconnectClass::Transient => failed_attempt(attempt, hangs, effects),
+        // The server had no say in this one, so the try is still the bot's.
+        DisconnectClass::ServerNotAsked => {
+            effects.push(Effect::RecordFailure);
+            back_off(attempt, false, UnreadKicks::NONE, restarts, hangs, effects)
+        }
         DisconnectClass::Restarting => {
             next_try(attempt, restarts, hangs, effects, &[Effect::RecordFailure])
         }
@@ -583,13 +591,14 @@ mod tests {
     /// `now` in the example tests.
     const NOW: i64 = 10_000;
 
-    const CONNECT_FAILURES: [ConnectFailure; 6] = [
+    const CONNECT_FAILURES: [ConnectFailure; 7] = [
         ConnectFailure::Refused,
         ConnectFailure::TimedOut,
         ConnectFailure::Unresolvable,
         ConnectFailure::HostUnavailable,
         ConnectFailure::Other,
         ConnectFailure::Blocked,
+        ConnectFailure::TranslatorUnavailable,
     ];
 
     const SESSION_SERVER_FAILURES: [SessionServerFailure; 4] = [
@@ -856,6 +865,7 @@ mod tests {
             DisconnectReason::RespawnFailed,
             DisconnectReason::KickUnread,
             DisconnectReason::Transferred(Transfer::new(None)),
+            DisconnectReason::ServerBansTranslators,
             banned(),
             not_whitelisted(),
             wrong_version(),
@@ -2036,7 +2046,10 @@ mod tests {
             .chain(reasons().into_iter().map(BotEvent::Disconnected))
             .filter(|event| {
                 !matches!(event, BotEvent::Disconnected(reason) if other.contains(reason)
-                    || matches!(reason, DisconnectReason::Transferred(_)))
+                || matches!(
+                    reason,
+                    DisconnectReason::Transferred(_) | DisconnectReason::ServerBansTranslators
+                ))
             });
         for event in events {
             assert_eq!(
@@ -2122,6 +2135,77 @@ mod tests {
             apply_bedrock(on(THIRD), end),
             to(failed(KICKED), &[Disconnect, fail(KICKED)])
         );
+    }
+
+    /// Every event that says an attempt ended before the server was asked.
+    fn not_asked() -> Vec<BotEvent> {
+        [
+            ConnectFailure::TranslatorUnavailable,
+            ConnectFailure::HostUnavailable,
+        ]
+        .into_iter()
+        .flat_map(|failure| {
+            [
+                BotEvent::ConnectFailed(failure),
+                BotEvent::Disconnected(DisconnectReason::ConnectFailed { failure }),
+            ]
+        })
+        .collect()
+    }
+
+    /// The server had no say in it, so the try is still there, the third too.
+    /// The bot waits for the next attempt as it did for this one.
+    #[rstest]
+    #[case::on_no_try(Restarts::NONE, retry(3))]
+    #[case::on_the_first(FIRST, try_wait())]
+    #[case::on_the_second(SECOND, try_wait())]
+    #[case::on_the_third(THIRD, try_wait())]
+    fn an_attempt_that_never_left_the_bots_machine_uses_up_no_try(
+        #[case] count: Restarts,
+        #[case] wait: Effect,
+    ) {
+        for event in not_asked() {
+            assert_eq!(
+                apply_bedrock(connecting(3, false).on_try(count), event.clone()),
+                to(backoff(3).on_try(count), &[Disconnect, RecordFailure, wait]),
+                "{event:?}"
+            );
+        }
+    }
+
+    /// The bot is never at such a server, whoever starts it: each Reset asks
+    /// the translator once more, which says the same, and nothing else brings
+    /// the bot back.
+    #[rstest]
+    fn a_server_that_bans_translators_stops_the_bot_at_every_start(
+        #[values(Restarts::NONE, THIRD)] count: Restarts,
+    ) {
+        let end = || BotEvent::Disconnected(DisconnectReason::ServerBansTranslators);
+        let reason = permanent(PermanentKind::ServerBansTranslators);
+        let stopped = || to(failed(reason), &[Disconnect, fail(reason)]);
+
+        assert_eq!(
+            apply_bedrock(connecting(1, false).on_try(count), end()),
+            stopped()
+        );
+        for event in all_events() {
+            if event != BotEvent::Reset && event != BotEvent::CrashLoop {
+                assert_eq!(
+                    apply_bedrock(failed(reason), event.clone()),
+                    to(failed(reason), &[]),
+                    "{event:?}"
+                );
+            }
+        }
+        assert_eq!(
+            apply_bedrock(failed(reason), BotEvent::Reset),
+            to(awaiting(1, false), &[ResetBreaker, request(false)])
+        );
+        assert_eq!(
+            apply_bedrock(awaiting(1, false), BotEvent::SessionReady),
+            to(connecting(1, false), &[Connect])
+        );
+        assert_eq!(apply_bedrock(connecting(1, false), end()), stopped());
     }
 
     /// A login that was turned down before any server was asked gets its one
@@ -2249,6 +2333,7 @@ mod tests {
             Just(permanent(PermanentKind::WrongVersion)),
             Just(permanent(PermanentKind::AccountBanned)),
             Just(permanent(PermanentKind::MultiplayerDisabled)),
+            Just(permanent(PermanentKind::ServerBansTranslators)),
             Just(FailReason::Auth),
             Just(FailReason::SessionDenied),
             Just(FailReason::CrashLoop),
@@ -2281,6 +2366,7 @@ mod tests {
             8 => Just(BotEvent::RetryDue),
             6 => Just(shutdown()),
             4 => Just(BotEvent::ConnectFailed(ConnectFailure::Refused)),
+            2 => Just(BotEvent::ConnectFailed(ConnectFailure::TranslatorUnavailable)),
             3 => Just(BotEvent::Joined),
             2 => prop_oneof![Just(BotEvent::Start), Just(BotEvent::Reset)],
             1 => event_strategy(),
@@ -2748,12 +2834,13 @@ mod tests {
             event in event_strategy(),
             now in time_strategy(),
         ) {
-            prop_assume!(state != failed(KICKED));
+            let its_own = [KICKED, permanent(PermanentKind::ServerBansTranslators)];
+            prop_assume!(!its_own.map(failed).contains(&state));
             let next = transition(&state, event, now, &rules());
 
-            prop_assert_ne!(next.state, failed(KICKED));
+            prop_assert!(!its_own.map(failed).contains(&next.state));
             prop_assert!(next.state.restarts().is_none_or(|count| count == Restarts::NONE));
-            prop_assert!(!next.effects.contains(&fail(KICKED)));
+            prop_assert!(!its_own.iter().any(|&reason| next.effects.contains(&fail(reason))));
             let long_waits = next
                 .effects
                 .iter()
@@ -2815,10 +2902,11 @@ mod tests {
                     let trying = matches!(state, BotState::Connecting { .. }) && tries > 0;
                     tries = if event == shutdown() && stable {
                         1
-                    } else if event == BotEvent::Disconnected(DisconnectReason::AuthRejected)
-                        && trying
+                    } else if trying
+                        && (event == BotEvent::Disconnected(DisconnectReason::AuthRejected)
+                            || not_asked().contains(&event))
                     {
-                        // The same try, with a fresh login.
+                        // The same try, with a fresh login or once more.
                         tries
                     } else if event == shutdown() || (trying && event != BotEvent::Stop) {
                         tries + 1

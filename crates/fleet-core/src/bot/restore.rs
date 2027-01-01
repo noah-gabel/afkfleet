@@ -345,6 +345,7 @@ mod tests {
                 permanent(PermanentKind::WrongVersion),
                 permanent(PermanentKind::AccountBanned),
                 permanent(PermanentKind::MultiplayerDisabled),
+                permanent(PermanentKind::ServerBansTranslators),
                 FailReason::Auth,
                 FailReason::SessionDenied,
                 FailReason::CrashLoop,

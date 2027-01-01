@@ -4,7 +4,9 @@
 use core::time::Duration;
 
 use crate::account::Edition;
-use crate::disconnect::{ConflictTexts, DisconnectClass, DisconnectReason};
+use crate::disconnect::{
+    ConflictTexts, ConnectFailure, DisconnectClass, DisconnectReason, PermanentKind,
+};
 use crate::resilience::RetryPolicy;
 
 /// The rules [`transition`](super::transition) applies to one bot (ADR-0013).
@@ -70,9 +72,12 @@ impl BotRules {
     ///   the server said no, and asking again isn't the bot's to decide;
     /// - a server that sent it to another address stops it as well, and nothing
     ///   follows the address;
+    /// - a server that's known to ban such accounts stops it before it joins;
     /// - only a server that shuts down gets it back ([`Restarts`]);
     /// - what nobody at the server decided is retried as ever: a lost
-    ///   connection, and a login that never got as far as the server.
+    ///   connection, and a login that never got as far as the server. An
+    ///   attempt that ended on the bot's own machine is no try at a server
+    ///   that's restarting.
     ///
     /// [`Restarts`]: super::Restarts
     #[must_use]
@@ -101,8 +106,21 @@ fn bedrock_class(reason: &DisconnectReason, class: DisconnectClass) -> Disconnec
             _ => DisconnectClass::Kicked,
         },
         DisconnectReason::KickUnread | DisconnectReason::Transferred(_) => DisconnectClass::Kicked,
+        DisconnectReason::ServerBansTranslators => DisconnectClass::Permanent {
+            kind: PermanentKind::ServerBansTranslators,
+        },
+        DisconnectReason::ConnectFailed {
+            failure: ConnectFailure::TranslatorUnavailable | ConnectFailure::HostUnavailable,
+        } => DisconnectClass::ServerNotAsked,
         DisconnectReason::ConnectionClosed
-        | DisconnectReason::ConnectFailed { .. }
+        | DisconnectReason::ConnectFailed {
+            failure:
+                ConnectFailure::Refused
+                | ConnectFailure::TimedOut
+                | ConnectFailure::Unresolvable
+                | ConnectFailure::Other
+                | ConnectFailure::Blocked,
+        }
         | DisconnectReason::AuthRejected
         | DisconnectReason::AccountRestricted { .. }
         | DisconnectReason::SessionServerFailed { .. }
@@ -121,10 +139,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::disconnect::{
-        AccountRestriction, ConflictKind, ConnectFailure, PermanentKind, SessionServerFailure,
-        Transfer,
-    };
+    use crate::disconnect::{AccountRestriction, ConflictKind, SessionServerFailure, Transfer};
 
     const fn secs(secs: u64) -> Duration {
         Duration::from_secs(secs)
@@ -280,6 +295,26 @@ mod tests {
         DisconnectReason::ConnectFailed { failure: ConnectFailure::Refused },
         DisconnectClass::Transient,
         DisconnectClass::Transient
+    )]
+    #[case::blocked(
+        DisconnectReason::ConnectFailed { failure: ConnectFailure::Blocked },
+        DisconnectClass::Transient,
+        DisconnectClass::Transient
+    )]
+    #[case::translator_unavailable(
+        DisconnectReason::ConnectFailed { failure: ConnectFailure::TranslatorUnavailable },
+        DisconnectClass::Transient,
+        DisconnectClass::ServerNotAsked
+    )]
+    #[case::host_unavailable(
+        DisconnectReason::ConnectFailed { failure: ConnectFailure::HostUnavailable },
+        DisconnectClass::Transient,
+        DisconnectClass::ServerNotAsked
+    )]
+    #[case::server_bans_translators(
+        DisconnectReason::ServerBansTranslators,
+        DisconnectClass::Transient,
+        permanent(PermanentKind::ServerBansTranslators)
     )]
     #[case::session_crashed(
         DisconnectReason::SessionCrashed,

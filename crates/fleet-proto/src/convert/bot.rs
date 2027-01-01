@@ -154,6 +154,8 @@ const fn fail_to_wire(reason: FailReason) -> wire::FailReason {
             PermanentKind::WrongVersion => wire::FailReason::WrongVersion,
             PermanentKind::AccountBanned => wire::FailReason::AccountBanned,
             PermanentKind::MultiplayerDisabled => wire::FailReason::MultiplayerDisabled,
+            // One of the newer reasons, as below.
+            PermanentKind::ServerBansTranslators => wire::FailReason::CrashLoop,
         },
         FailReason::Auth => wire::FailReason::Auth,
         FailReason::SessionDenied => wire::FailReason::SessionDenied,
@@ -172,7 +174,7 @@ const fn fail_to_wire(reason: FailReason) -> wire::FailReason {
 /// whether it's set and what it says. One is only ever set with the crash
 /// loop, and never two at once.
 fn newer_from_wire(
-    fields: [(&'static str, bool, FailReason); 3],
+    fields: [(&'static str, bool, FailReason); 4],
     mut reason: Option<&mut FailReason>,
 ) -> Result<(), ConvertError> {
     for (field, set, newer) in fields {
@@ -186,6 +188,11 @@ fn newer_from_wire(
     }
     Ok(())
 }
+
+/// Why a Bedrock bot fails when its translator refuses the server.
+const SERVER_BANS_TRANSLATORS: FailReason = FailReason::Permanent {
+    kind: PermanentKind::ServerBansTranslators,
+};
 
 fn fail_from_wire(field: &'static str, number: i32) -> Result<FailReason, ConvertError> {
     let permanent = |kind| Ok(FailReason::Permanent { kind });
@@ -211,6 +218,7 @@ impl TryFrom<BotState> for wire::BotState {
         let kick_unread = failed(FailReason::KickUnread);
         let connection_hung = failed(FailReason::ConnectionHung);
         let kicked = failed(FailReason::Kicked);
+        let server_bans_translators = failed(SERVER_BANS_TRANSLATORS);
         let state = match state {
             BotState::Stopped => State::Stopped(wire::Unit {}),
             BotState::AwaitingSession { attempt, fresh, .. } => {
@@ -244,6 +252,7 @@ impl TryFrom<BotState> for wire::BotState {
             kick_unread,
             connection_hung,
             kicked,
+            server_bans_translators,
         })
     }
 }
@@ -267,6 +276,11 @@ impl TryFrom<wire::BotState> for BotState {
                 FailReason::ConnectionHung,
             ),
             ("BotState.kicked", state.kicked, FailReason::Kicked),
+            (
+                "BotState.server_bans_translators",
+                state.server_bans_translators,
+                SERVER_BANS_TRANSLATORS,
+            ),
         ];
         let mut state = match required("BotState.state", state.state)? {
             State::Stopped(wire::Unit {}) => Self::Stopped,
@@ -324,6 +338,7 @@ impl From<StickyState> for wire::StickyState {
             kick_unread: sticky == StickyState::Failed(FailReason::KickUnread),
             connection_hung: sticky == StickyState::Failed(FailReason::ConnectionHung),
             kicked: sticky == StickyState::Failed(FailReason::Kicked),
+            server_bans_translators: sticky == StickyState::Failed(SERVER_BANS_TRANSLATORS),
             state: Some(match sticky {
                 StickyState::Paused(reason) => State::Paused(pause_to_wire(reason).into()),
                 StickyState::Failed(reason) => State::Failed(fail_to_wire(reason).into()),
@@ -349,6 +364,11 @@ impl TryFrom<wire::StickyState> for StickyState {
                 FailReason::ConnectionHung,
             ),
             ("StickyState.kicked", sticky.kicked, FailReason::Kicked),
+            (
+                "StickyState.server_bans_translators",
+                sticky.server_bans_translators,
+                SERVER_BANS_TRANSLATORS,
+            ),
         ];
         let mut sticky = match required("StickyState.state", sticky.state)? {
             State::Paused(reason) => Self::Paused(pause_from_wire("StickyState.paused", reason)?),
@@ -371,6 +391,7 @@ impl From<BotNotification> for wire::BotNotification {
             kick_unread: failed(FailReason::KickUnread),
             connection_hung: failed(FailReason::ConnectionHung),
             kicked: failed(FailReason::Kicked),
+            server_bans_translators: failed(SERVER_BANS_TRANSLATORS),
             notification: Some(match notification {
                 BotNotification::Paused { reason } => {
                     Notification::Paused(pause_to_wire(reason).into())
@@ -403,6 +424,11 @@ impl TryFrom<wire::BotNotification> for BotNotification {
                 "BotNotification.kicked",
                 notification.kicked,
                 FailReason::Kicked,
+            ),
+            (
+                "BotNotification.server_bans_translators",
+                notification.server_bans_translators,
+                SERVER_BANS_TRANSLATORS,
             ),
         ];
         let mut notification =

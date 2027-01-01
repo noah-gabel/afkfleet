@@ -34,7 +34,7 @@ pub enum ConnectError {
     HostUnavailable,
     /// The login is a Bedrock one, and this connector has no translator to
     /// bring it to (ADR-0067). The actor reports it as
-    /// [`ConnectFailure::Other`](crate::disconnect::ConnectFailure::Other).
+    /// [`ConnectFailure::TranslatorUnavailable`](crate::disconnect::ConnectFailure::TranslatorUnavailable).
     #[error("there is no translator for a Bedrock login")]
     NoTranslator,
 }

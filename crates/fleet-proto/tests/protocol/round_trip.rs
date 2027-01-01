@@ -93,6 +93,9 @@ mod every_value {
             FailReason::Permanent {
                 kind: PermanentKind::MultiplayerDisabled,
             },
+            FailReason::Permanent {
+                kind: PermanentKind::ServerBansTranslators,
+            },
             FailReason::Auth,
             FailReason::SessionDenied,
             FailReason::CrashLoop,
@@ -214,6 +217,54 @@ mod every_value {
         assert_eq!(alert.try_into(), Ok(BotNotification::Failed { reason }));
     }
 
+    /// Whoever doesn't know the field `server_bans_translators` must still read
+    /// the message, and never a kick: the bot wasn't there (ADR-0082).
+    #[test]
+    fn an_older_peer_reads_a_refused_server_as_what_stands_beside_it() {
+        use fleet_core::bot::{BotNotification, BotState, StickyState};
+        let reason = FailReason::Permanent {
+            kind: PermanentKind::ServerBansTranslators,
+        };
+        let mut disconnect = wire::DisconnectReason::from(DisconnectReason::ServerBansTranslators);
+        let mut state = wire::BotState::try_from(BotState::Failed { reason }).unwrap();
+        let mut sticky = wire::StickyState::from(StickyState::Failed(reason));
+        let mut alert = wire::BotNotification::from(BotNotification::Failed { reason });
+        let marks = [
+            &mut disconnect.server_bans_translators,
+            &mut state.server_bans_translators,
+            &mut sticky.server_bans_translators,
+            &mut alert.server_bans_translators,
+        ];
+
+        // An older peer's decoder skips the field.
+        let marked = marks.map(std::mem::take);
+
+        assert_eq!(marked, [true; 4]);
+        let failure = ConnectFailure::Other;
+        assert_eq!(
+            disconnect.try_into(),
+            Ok(DisconnectReason::ConnectFailed { failure })
+        );
+        let reason = FailReason::CrashLoop;
+        assert_eq!(state.try_into(), Ok(BotState::Failed { reason }));
+        assert_eq!(sticky.try_into(), Ok(StickyState::Failed(reason)));
+        assert_eq!(alert.try_into(), Ok(BotNotification::Failed { reason }));
+    }
+
+    /// The same for the field `translator_unavailable`.
+    #[test]
+    fn an_older_peer_reads_a_missing_translator_as_another_network_error() {
+        let ended = |failure| DisconnectReason::ConnectFailed { failure };
+        let mut disconnect =
+            wire::DisconnectReason::from(ended(ConnectFailure::TranslatorUnavailable));
+
+        // An older peer's decoder skips the field.
+        let marked = std::mem::take(&mut disconnect.translator_unavailable);
+
+        assert!(marked);
+        assert_eq!(disconnect.try_into(), Ok(ended(ConnectFailure::Other)));
+    }
+
     #[test]
     fn every_disconnect_reason_round_trips() {
         let reasons = [
@@ -224,6 +275,7 @@ mod every_value {
             DisconnectReason::LivenessTimeout,
             DisconnectReason::RespawnFailed,
             DisconnectReason::KickUnread,
+            DisconnectReason::ServerBansTranslators,
             DisconnectReason::Transferred(Transfer::new(None)),
             DisconnectReason::Transferred(Transfer::read("2001:db8::1", "19132")),
         ]
@@ -236,6 +288,7 @@ mod every_value {
                 ConnectFailure::HostUnavailable,
                 ConnectFailure::Other,
                 ConnectFailure::Blocked,
+                ConnectFailure::TranslatorUnavailable,
             ]
             .map(|failure| DisconnectReason::ConnectFailed { failure }),
         )

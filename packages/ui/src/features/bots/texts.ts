@@ -48,6 +48,13 @@ export const MODE_FAILED = "Couldn't load mode";
  */
 const KICK_UNREAD = "Kicked, the reason couldn't be read";
 
+/**
+ * A server that bans the accounts that play through a translator (ADR-0082): why the bot failed and how
+ * its last session ended. The bot was never there, so this says nothing of a kick.
+ */
+const SERVER_BANS_TRANSLATORS =
+  "This server is known to ban accounts that play the way a Bedrock bot does, so the bot didn't join.";
+
 /** The facts' labels, on the cards and on a bot's screen. */
 export const LABEL = {
   server: "Server",
@@ -166,6 +173,8 @@ export function stateReasonText(reason: BotStateReason): string {
       return "Stopped responding several times within an hour: Reset to try again";
     case "kicked":
       return "Kicked by the server: Reset to try again";
+    case "server_bans_translators":
+      return SERVER_BANS_TRANSLATORS;
     default:
       return String(reason);
   }
@@ -284,6 +293,8 @@ export function disconnectText(last: LastDisconnect): string {
       return last.transferred_to === undefined
         ? "Sent to another server"
         : `Sent to another server: ${last.transferred_to}`;
+    case "server_bans_translators":
+      return SERVER_BANS_TRANSLATORS;
     default:
       return String(last.kind);
   }
@@ -304,6 +315,8 @@ function connectFailedText(failure: ConnectFailure | undefined): string {
       return "Couldn't connect: address not found";
     case "host_unavailable":
       return "Couldn't connect: host unreachable";
+    case "translator_unavailable":
+      return "Couldn't connect: the translator on the bot's machine isn't ready.";
     case "other":
       return "Couldn't connect: network error";
     default:

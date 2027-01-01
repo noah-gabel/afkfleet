@@ -881,7 +881,8 @@ expression: document
           "crash_loop",
           "kick_unread",
           "connection_hung",
-          "kicked"
+          "kicked",
+          "server_bans_translators"
         ],
         "type": "string"
       },
@@ -1189,7 +1190,8 @@ expression: document
           "unresolvable",
           "host_unavailable",
           "other",
-          "blocked"
+          "blocked",
+          "translator_unavailable"
         ],
         "type": "string"
       },
@@ -1374,7 +1376,8 @@ expression: document
           "liveness_timeout",
           "respawn_failed",
           "kick_unread",
-          "transferred"
+          "transferred",
+          "server_bans_translators"
         ],
         "type": "string"
       },

@@ -85,8 +85,7 @@ fn wire_kick() -> impl Strategy<Value = wire::DisconnectReason> {
                 key,
                 message,
             })),
-            kick_unread: false,
-            transferred: None,
+            ..Default::default()
         }
     })
 }
@@ -311,8 +310,8 @@ proptest! {
         let valid = address.as_deref().and_then(|text| ServerAddress::try_from(text).ok());
         let reason = wire::DisconnectReason {
             reason: Some(wire::disconnect_reason::Reason::Kicked(wire::Kick::default())),
-            kick_unread: false,
             transferred: Some(wire::Transfer { address }),
+            ..Default::default()
         };
         let read = DisconnectReason::try_from(reason);
         prop_assert_eq!(read, Ok(DisconnectReason::Transferred(Transfer::new(valid))));

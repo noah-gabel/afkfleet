@@ -56,7 +56,7 @@ pub enum LastState {
 
 impl LastState {
     /// Every value, for the tests that check them all.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Stopped,
         Self::AwaitingSession,
         Self::Connecting,
@@ -79,6 +79,9 @@ impl LastState {
         }),
         Self::Failed(FailReason::Permanent {
             kind: PermanentKind::MultiplayerDisabled,
+        }),
+        Self::Failed(FailReason::Permanent {
+            kind: PermanentKind::ServerBansTranslators,
         }),
         Self::Failed(FailReason::Auth),
         Self::Failed(FailReason::SessionDenied),
@@ -207,7 +210,7 @@ const PAUSE_REASONS: [PauseReason; 1] = [PauseReason::Conflict {
 }];
 
 /// Every fail reason, for reading one back by its name.
-const FAIL_REASONS: [FailReason; 11] = [
+const FAIL_REASONS: [FailReason; 12] = [
     FailReason::Permanent {
         kind: PermanentKind::Banned,
     },
@@ -222,6 +225,9 @@ const FAIL_REASONS: [FailReason; 11] = [
     },
     FailReason::Permanent {
         kind: PermanentKind::MultiplayerDisabled,
+    },
+    FailReason::Permanent {
+        kind: PermanentKind::ServerBansTranslators,
     },
     FailReason::Auth,
     FailReason::SessionDenied,
@@ -250,6 +256,7 @@ const fn fail_name(reason: FailReason) -> &'static str {
             PermanentKind::WrongVersion => "wrong_version",
             PermanentKind::AccountBanned => "account_banned",
             PermanentKind::MultiplayerDisabled => "multiplayer_disabled",
+            PermanentKind::ServerBansTranslators => "server_bans_translators",
         },
         FailReason::Auth => "auth",
         FailReason::SessionDenied => "session_denied",
@@ -319,6 +326,11 @@ mod tests {
         LastState::Failed(permanent(PermanentKind::MultiplayerDisabled)),
         "failed",
         Some("multiplayer_disabled")
+    )]
+    #[case::server_bans_translators(
+        LastState::Failed(permanent(PermanentKind::ServerBansTranslators)),
+        "failed",
+        Some("server_bans_translators")
     )]
     #[case::auth(LastState::Failed(FailReason::Auth), "failed", Some("auth"))]
     #[case::session_denied(
@@ -457,6 +469,7 @@ mod tests {
             permanent(PermanentKind::WrongVersion),
             permanent(PermanentKind::AccountBanned),
             permanent(PermanentKind::MultiplayerDisabled),
+            permanent(PermanentKind::ServerBansTranslators),
             FailReason::Auth,
             FailReason::SessionDenied,
             FailReason::CrashLoop,

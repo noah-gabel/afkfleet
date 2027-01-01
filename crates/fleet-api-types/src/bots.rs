@@ -210,6 +210,9 @@ pub enum BotStateReason {
     /// Failed: the server put this Bedrock bot off, and it doesn't start again
     /// by itself.
     Kicked,
+    /// Failed: the server is known to ban the accounts that play as a Bedrock
+    /// bot does, so this one didn't join.
+    ServerBansTranslators,
 }
 
 impl OpenEnum for BotStateReason {
@@ -226,6 +229,7 @@ impl OpenEnum for BotStateReason {
         Self::KickUnread,
         Self::ConnectionHung,
         Self::Kicked,
+        Self::ServerBansTranslators,
     ];
 
     fn as_str(self) -> &'static str {
@@ -242,6 +246,7 @@ impl OpenEnum for BotStateReason {
             Self::KickUnread => "kick_unread",
             Self::ConnectionHung => "connection_hung",
             Self::Kicked => "kicked",
+            Self::ServerBansTranslators => "server_bans_translators",
         }
     }
 }
@@ -260,6 +265,7 @@ impl BotStateReason {
                 PermanentKind::WrongVersion => Self::WrongVersion,
                 PermanentKind::AccountBanned => Self::AccountBanned,
                 PermanentKind::MultiplayerDisabled => Self::MultiplayerDisabled,
+                PermanentKind::ServerBansTranslators => Self::ServerBansTranslators,
             },
             LastState::Failed(FailReason::Auth) => Self::Auth,
             LastState::Failed(FailReason::SessionDenied) => Self::SessionDenied,
@@ -405,6 +411,9 @@ pub enum DisconnectKind {
     /// `transferred_to` says which. Only the Owner and Admins read this;
     /// everyone else reads `kicked` with an empty `message`.
     Transferred,
+    /// It didn't join: the Minecraft server is known to ban the accounts that
+    /// play as a Bedrock bot does.
+    ServerBansTranslators,
 }
 
 impl OpenEnum for DisconnectKind {
@@ -421,6 +430,7 @@ impl OpenEnum for DisconnectKind {
         Self::RespawnFailed,
         Self::KickUnread,
         Self::Transferred,
+        Self::ServerBansTranslators,
     ];
 
     fn as_str(self) -> &'static str {
@@ -437,6 +447,7 @@ impl OpenEnum for DisconnectKind {
             Self::RespawnFailed => "respawn_failed",
             Self::KickUnread => "kick_unread",
             Self::Transferred => "transferred",
+            Self::ServerBansTranslators => "server_bans_translators",
         }
     }
 }
@@ -460,6 +471,9 @@ pub enum ConnectFailure {
     /// The agent refused the server's address before dialling it: one it never
     /// dials, or a private one its config doesn't list.
     Blocked,
+    /// The translator on the bot's machine isn't ready. Only a Bedrock bot
+    /// needs one.
+    TranslatorUnavailable,
 }
 
 impl OpenEnum for ConnectFailure {
@@ -470,6 +484,7 @@ impl OpenEnum for ConnectFailure {
         Self::HostUnavailable,
         Self::Other,
         Self::Blocked,
+        Self::TranslatorUnavailable,
     ];
 
     fn as_str(self) -> &'static str {
@@ -480,6 +495,7 @@ impl OpenEnum for ConnectFailure {
             Self::HostUnavailable => "host_unavailable",
             Self::Other => "other",
             Self::Blocked => "blocked",
+            Self::TranslatorUnavailable => "translator_unavailable",
         }
     }
 }
@@ -493,6 +509,7 @@ impl From<CoreConnectFailure> for ConnectFailure {
             CoreConnectFailure::HostUnavailable => Self::HostUnavailable,
             CoreConnectFailure::Other => Self::Other,
             CoreConnectFailure::Blocked => Self::Blocked,
+            CoreConnectFailure::TranslatorUnavailable => Self::TranslatorUnavailable,
         }
     }
 }
@@ -661,6 +678,7 @@ impl From<&DisconnectReason> for LastDisconnect {
             },
             DisconnectReason::ConnectionClosed => bare(DisconnectKind::ConnectionClosed),
             DisconnectReason::KickUnread => bare(DisconnectKind::KickUnread),
+            DisconnectReason::ServerBansTranslators => bare(DisconnectKind::ServerBansTranslators),
             DisconnectReason::ConnectFailed { failure } => Self {
                 connect_failure: Some(ConnectFailure::from(*failure).into()),
                 ..bare(DisconnectKind::ConnectFailed)
@@ -1004,6 +1022,7 @@ mod tests {
     #[case(CoreConnectFailure::HostUnavailable, "host_unavailable")]
     #[case(CoreConnectFailure::Other, "other")]
     #[case(CoreConnectFailure::Blocked, "blocked")]
+    #[case(CoreConnectFailure::TranslatorUnavailable, "translator_unavailable")]
     fn every_connect_failure_has_its_name(#[case] failure: CoreConnectFailure, #[case] name: &str) {
         let reason = DisconnectReason::ConnectFailed { failure };
 
@@ -1056,6 +1075,7 @@ mod tests {
     #[case(DisconnectReason::LivenessTimeout, "liveness_timeout")]
     #[case(DisconnectReason::RespawnFailed, "respawn_failed")]
     #[case(DisconnectReason::KickUnread, "kick_unread")]
+    #[case(DisconnectReason::ServerBansTranslators, "server_bans_translators")]
     fn a_bare_end_has_only_its_kind(#[case] reason: DisconnectReason, #[case] name: &str) {
         let shown = LastDisconnect::from(&reason);
 

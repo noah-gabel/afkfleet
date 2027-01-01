@@ -157,6 +157,10 @@ pub enum ConnectFailure {
     /// `[control_plane] public_targets` is false (ADR-0019, S46, S69;
     /// ADR-0020, U50).
     Blocked,
+    /// The translator on the bot's machine isn't ready: it gave no answer, or
+    /// it's of another version than the agent. The server was never asked.
+    /// Only a Bedrock bot joins through one (ADR-0067, ADR-0082).
+    TranslatorUnavailable,
 }
 
 /// Why the session server refused the account for good (ADR-0011). Retrying
@@ -193,6 +197,10 @@ pub enum DisconnectReason {
     /// The server sent the bot to another address, and the bot left instead
     /// (ADR-0082). Only a Bedrock bot's session ends this way.
     Transferred(Transfer),
+    /// The translator knows the server as one that bans the accounts that play
+    /// through it, so the bot didn't join (ADR-0082). The server was never
+    /// asked, so this is no kick. Only a Bedrock bot's session ends this way.
+    ServerBansTranslators,
     /// The connection closed without a reason.
     ConnectionClosed,
     /// Connecting failed.
@@ -264,6 +272,10 @@ pub enum DisconnectClass {
     /// a long wait ([`Restarts`](crate::bot::Restarts), ADR-0082). No end of a
     /// Java bot's session is one.
     Restarting,
+    /// A Bedrock bot's attempt ended on its own machine, before its server was
+    /// asked: worth retrying after a backoff, and no try at a server that's
+    /// restarting (ADR-0082). No end of a Java bot's session is one.
+    ServerNotAsked,
 }
 
 /// Why a disconnect is permanent.
@@ -281,6 +293,10 @@ pub enum PermanentKind {
     /// The account's settings don't allow multiplayer. The session server
     /// said so (ADR-0011).
     MultiplayerDisabled,
+    /// The server is known to ban the accounts that play as a Bedrock bot
+    /// does, through a translator. The translator said so, and the bot didn't
+    /// join (ADR-0082).
+    ServerBansTranslators,
 }
 
 /// Why a disconnect is a conflict.
@@ -314,8 +330,8 @@ impl DisconnectReason {
     /// that says nothing about the bot's own session.
     ///
     /// These are a Java bot's rules, and a Java session never ends in a
-    /// [`Transfer`]. What a reason means for a Bedrock bot is for its
-    /// [`BotRules`](crate::bot::BotRules) to say (ADR-0082).
+    /// [`Transfer`] or for a translator. What a reason means for a Bedrock bot
+    /// is for its [`BotRules`](crate::bot::BotRules) to say (ADR-0082).
     #[must_use]
     pub fn classify(&self) -> DisconnectClass {
         match self {
@@ -338,7 +354,8 @@ impl DisconnectReason {
             | Self::SessionCrashed
             | Self::LivenessTimeout
             | Self::RespawnFailed
-            | Self::Transferred(_) => DisconnectClass::Transient,
+            | Self::Transferred(_)
+            | Self::ServerBansTranslators => DisconnectClass::Transient,
         }
     }
 }
@@ -662,6 +679,10 @@ mod tests {
         DisconnectReason::ConnectFailed { failure: ConnectFailure::Blocked },
         DisconnectClass::Transient
     )]
+    #[case::translator_unavailable(
+        DisconnectReason::ConnectFailed { failure: ConnectFailure::TranslatorUnavailable },
+        DisconnectClass::Transient
+    )]
     #[case::auth_rejected(DisconnectReason::AuthRejected, DisconnectClass::AuthInvalid)]
     #[case::account_banned(
         DisconnectReason::AccountRestricted { restriction: AccountRestriction::Banned },
@@ -696,6 +717,10 @@ mod tests {
     #[case::kick_unread(DisconnectReason::KickUnread, DisconnectClass::KickUnread)]
     #[case::transferred(
         DisconnectReason::Transferred(Transfer::new(None)),
+        DisconnectClass::Transient
+    )]
+    #[case::server_bans_translators(
+        DisconnectReason::ServerBansTranslators,
         DisconnectClass::Transient
     )]
     fn classifies_other_reasons(

@@ -22,8 +22,8 @@ use core::time::Duration;
 /// - A try that doesn't get the bot online is used up, whatever ended it: a
 ///   server that's still away counts.
 /// - Any other end of a session that was online starts the count again.
-/// - No credentials for the next try changes nothing: the server had no say
-///   in between.
+/// - No credentials for the next try, or an attempt that ended on the bot's own
+///   machine, changes nothing: the server had no say in between.
 ///
 /// A Java bot's is always none: to it a server that shut down is a lost
 /// connection.

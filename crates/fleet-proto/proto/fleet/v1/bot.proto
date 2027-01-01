@@ -99,6 +99,11 @@ message BotState {
   // off, which only a Bedrock bot does. A peer from before this field reads
   // the crash loop, and keeps the bot stopped (ADR-0082).
   bool kicked = 11;
+  // Only with FAIL_REASON_CRASH_LOOP: the bot failed because its server is
+  // known to ban the accounts that play through a translator, so it didn't
+  // join. A peer from before this field reads the crash loop, and keeps the
+  // bot stopped (ADR-0082).
+  bool server_bans_translators = 12;
 
   // Waiting for session credentials.
   message AwaitingSession {
@@ -186,6 +191,8 @@ message StickyState {
   bool connection_hung = 4;
   // As BotState.kicked.
   bool kicked = 5;
+  // As BotState.server_bans_translators.
+  bool server_bans_translators = 6;
 }
 
 // An alert for a human: the bot paused or failed.
@@ -203,6 +210,8 @@ message BotNotification {
   bool connection_hung = 4;
   // As BotState.kicked.
   bool kicked = 5;
+  // As BotState.server_bans_translators.
+  bool server_bans_translators = 6;
 }
 
 // Why a Minecraft session ended.
@@ -237,6 +246,14 @@ message DisconnectReason {
   // Only with a kick without a key and a message: the server sent the bot to
   // another address. A peer from before this field reads that kick (ADR-0082).
   Transfer transferred = 12;
+  // Only with CONNECT_FAILURE_OTHER: the translator on the bot's machine isn't
+  // ready. A peer from before this field reads the other network error
+  // (ADR-0082).
+  bool translator_unavailable = 13;
+  // Only with CONNECT_FAILURE_OTHER: the server is known to ban the accounts
+  // that play through a translator, so the bot didn't join. A peer from before
+  // this field reads the other network error (ADR-0082).
+  bool server_bans_translators = 14;
 }
 
 // A server that sent the bot to another address.

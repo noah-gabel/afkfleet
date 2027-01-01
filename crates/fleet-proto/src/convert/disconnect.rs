@@ -14,8 +14,10 @@ impl From<DisconnectReason> for wire::DisconnectReason {
     fn from(reason: DisconnectReason) -> Self {
         use wire::disconnect_reason::Reason;
         let unit = wire::Unit {};
-        // Each beside what an older peer reads it as (ADR-0062, ADR-0082).
+        // Each beside what an older peer reads it as: its [`stand_in`].
         let kick_unread = reason == DisconnectReason::KickUnread;
+        let translator_unavailable = reason == TRANSLATOR_UNAVAILABLE;
+        let server_bans_translators = reason == DisconnectReason::ServerBansTranslators;
         let transferred = match &reason {
             DisconnectReason::Transferred(transfer) => Some(wire::Transfer {
                 address: transfer.address().map(ToString::to_string),
@@ -34,6 +36,9 @@ impl From<DisconnectReason> for wire::DisconnectReason {
             DisconnectReason::ConnectFailed { failure } => {
                 Reason::ConnectFailed(connect_failure_to_wire(failure).into())
             }
+            DisconnectReason::ServerBansTranslators => {
+                Reason::ConnectFailed(wire::ConnectFailure::Other.into())
+            }
             DisconnectReason::AuthRejected => Reason::AuthRejected(unit),
             DisconnectReason::AccountRestricted { restriction } => {
                 Reason::AccountRestricted(restriction_to_wire(restriction).into())
@@ -50,7 +55,32 @@ impl From<DisconnectReason> for wire::DisconnectReason {
             reason: Some(reason),
             kick_unread,
             transferred,
+            translator_unavailable,
+            server_bans_translators,
         }
+    }
+}
+
+/// The reason for a Bedrock bot whose agent's translator isn't ready.
+const TRANSLATOR_UNAVAILABLE: DisconnectReason = DisconnectReason::ConnectFailed {
+    failure: ConnectFailure::TranslatorUnavailable,
+};
+
+/// What an older peer reads in place of a `newer` reason, which has a field of
+/// its own beside it (ADR-0062, ADR-0082); `None` for one that every peer
+/// knows.
+fn stand_in(newer: &DisconnectReason) -> Option<DisconnectReason> {
+    match newer {
+        DisconnectReason::KickUnread => Some(DisconnectReason::ConnectionClosed),
+        DisconnectReason::Transferred(_) => Some(DisconnectReason::kicked(None, "")),
+        // No server was asked, so neither may read as a kick.
+        DisconnectReason::ServerBansTranslators
+        | DisconnectReason::ConnectFailed {
+            failure: ConnectFailure::TranslatorUnavailable,
+        } => Some(DisconnectReason::ConnectFailed {
+            failure: ConnectFailure::Other,
+        }),
+        _ => None,
     }
 }
 
@@ -59,9 +89,26 @@ impl TryFrom<wire::DisconnectReason> for DisconnectReason {
 
     fn try_from(reason: wire::DisconnectReason) -> Result<Self, ConvertError> {
         use wire::disconnect_reason::Reason;
-        let kick_unread = reason.kick_unread;
-        let transferred = reason.transferred;
-        let reason = match required("DisconnectReason.reason", reason.reason)? {
+        let newer = [
+            (
+                "DisconnectReason.kick_unread",
+                reason.kick_unread.then_some(Self::KickUnread),
+            ),
+            (
+                "DisconnectReason.transferred",
+                (reason.transferred)
+                    .map(|transfer| Self::Transferred(transfer_from_wire(&transfer))),
+            ),
+            (
+                "DisconnectReason.translator_unavailable",
+                (reason.translator_unavailable).then_some(TRANSLATOR_UNAVAILABLE),
+            ),
+            (
+                "DisconnectReason.server_bans_translators",
+                (reason.server_bans_translators).then_some(Self::ServerBansTranslators),
+            ),
+        ];
+        let mut reason = match required("DisconnectReason.reason", reason.reason)? {
             // Text from a Minecraft server: an invalid key counts as none, and
             // the message is cleaned and capped again, as when the agent read it.
             Reason::Kicked(kick) => Self::kicked(kick.key.as_deref(), &kick.message),
@@ -81,23 +128,15 @@ impl TryFrom<wire::DisconnectReason> for DisconnectReason {
             Reason::LivenessTimeout(wire::Unit {}) => Self::LivenessTimeout,
             Reason::RespawnFailed(wire::Unit {}) => Self::RespawnFailed,
         };
-        match (reason, kick_unread, transferred) {
-            (reason, false, None) => Ok(reason),
-            (Self::ConnectionClosed, true, None) => Ok(Self::KickUnread),
-            (Self::Kicked(kick), false, Some(transfer))
-                if kick.key().is_none() && kick.message().is_empty() =>
-            {
-                Ok(Self::Transferred(transfer_from_wire(&transfer)))
+        // Each only beside its stand-in, and so never two at once.
+        for (field, newer) in newer {
+            let Some(newer) = newer else { continue };
+            if stand_in(&newer).as_ref() != Some(&reason) {
+                return Err(ConvertError::new(field, Problem::Unknown));
             }
-            (_, _, Some(_)) => Err(ConvertError::new(
-                "DisconnectReason.transferred",
-                Problem::Unknown,
-            )),
-            (_, true, None) => Err(ConvertError::new(
-                "DisconnectReason.kick_unread",
-                Problem::Unknown,
-            )),
+            reason = newer;
         }
+        Ok(reason)
     }
 }
 
@@ -118,7 +157,10 @@ const fn connect_failure_to_wire(failure: ConnectFailure) -> wire::ConnectFailur
         ConnectFailure::TimedOut => wire::ConnectFailure::TimedOut,
         ConnectFailure::Unresolvable => wire::ConnectFailure::Unresolvable,
         ConnectFailure::HostUnavailable => wire::ConnectFailure::HostUnavailable,
-        ConnectFailure::Other => wire::ConnectFailure::Other,
+        // The newer one as what stands in for it.
+        ConnectFailure::Other | ConnectFailure::TranslatorUnavailable => {
+            wire::ConnectFailure::Other
+        }
         ConnectFailure::Blocked => wire::ConnectFailure::Blocked,
     }
 }

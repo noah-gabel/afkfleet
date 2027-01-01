@@ -702,11 +702,41 @@ async fn without_a_translator_a_bedrock_bot_tries_again_later() {
     assert_eq!(
         bot.last_disconnect(),
         Some(DisconnectReason::ConnectFailed {
-            failure: ConnectFailure::Other
+            failure: ConnectFailure::TranslatorUnavailable
         })
     );
     advance(secs(90)).await;
     assert_eq!(bot.state(), connecting(n(2)));
+}
+
+/// The bot stays off such a server by itself, whatever it was told to do, and
+/// each Reset by a person tries once.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_bans_translators_is_tried_once_for_every_reset() {
+    let reason = FailReason::Permanent {
+        kind: PermanentKind::ServerBansTranslators,
+    };
+    let bot = Setup::bedrock(3).start().await;
+
+    for connects in 1..=2 {
+        let controller = bot.session(connects - 1).await;
+        emit(
+            &controller,
+            SessionEvent::Disconnected(DisconnectReason::ServerBansTranslators),
+        );
+        settle().await;
+        bot.send(BotCommand::Restart).await;
+        advance(secs(3_600)).await;
+
+        assert_eq!(bot.state(), BotState::Failed { reason });
+        assert_eq!(
+            bot.last_disconnect(),
+            Some(DisconnectReason::ServerBansTranslators)
+        );
+        assert_eq!(bot.connects(), connects);
+        bot.send(BotCommand::Reset).await;
+        assert_eq!(bot.connects(), connects + 1);
+    }
 }
 
 // --- Kicks that couldn't be read (ADR-0062) ---

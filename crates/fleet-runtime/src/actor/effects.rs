@@ -290,7 +290,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             }
             Ok(Err(ConnectError::NoTranslator)) => {
                 warn!("the bot can't join: this agent has no translator");
-                self.connect_failed(ConnectFailure::Other);
+                self.connect_failed(ConnectFailure::TranslatorUnavailable);
             }
             Err(_) => self.connect_failed(ConnectFailure::TimedOut),
         }

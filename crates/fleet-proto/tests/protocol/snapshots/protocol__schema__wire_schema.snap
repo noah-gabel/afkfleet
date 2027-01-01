@@ -83,6 +83,7 @@ message fleet.v1.BotNotification
   3 kick_unread: bool
   4 connection_hung: bool
   5 kicked: bool
+  6 server_bans_translators: bool
 message fleet.v1.BotSnapshot
   1 bot_id: bytes
   2 state: fleet.v1.BotState
@@ -109,6 +110,7 @@ message fleet.v1.BotState
   9 kick_unread: bool
   10 connection_hung: bool
   11 kicked: bool
+  12 server_bans_translators: bool
 message fleet.v1.BotState.AwaitingSession
   1 attempt: uint32
   2 fresh: bool
@@ -169,6 +171,8 @@ message fleet.v1.DisconnectReason
   10 respawn_failed: fleet.v1.Unit (oneof reason)
   11 kick_unread: bool
   12 transferred: fleet.v1.Transfer
+  13 translator_unavailable: bool
+  14 server_bans_translators: bool
 message fleet.v1.EnrollRequest
   1 token: string
   2 name: string
@@ -354,6 +358,7 @@ message fleet.v1.StickyState
   3 kick_unread: bool
   4 connection_hung: bool
   5 kicked: bool
+  6 server_bans_translators: bool
 message fleet.v1.Transfer
   1 address: optional string
 message fleet.v1.UnassignBot

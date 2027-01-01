@@ -415,6 +415,7 @@ pub(crate) fn fail_reason() -> impl Strategy<Value = FailReason> {
             PermanentKind::WrongVersion,
             PermanentKind::AccountBanned,
             PermanentKind::MultiplayerDisabled,
+            PermanentKind::ServerBansTranslators,
         ])
         .prop_map(|kind| FailReason::Permanent { kind }),
         Just(FailReason::Auth),
@@ -506,6 +507,7 @@ pub(crate) fn disconnect_reason() -> impl Strategy<Value = DisconnectReason> {
             ConnectFailure::HostUnavailable,
             ConnectFailure::Other,
             ConnectFailure::Blocked,
+            ConnectFailure::TranslatorUnavailable,
         ])
         .prop_map(|failure| DisconnectReason::ConnectFailed { failure }),
         Just(DisconnectReason::AuthRejected),
@@ -526,6 +528,7 @@ pub(crate) fn disconnect_reason() -> impl Strategy<Value = DisconnectReason> {
         Just(DisconnectReason::LivenessTimeout),
         Just(DisconnectReason::RespawnFailed),
         Just(DisconnectReason::KickUnread),
+        Just(DisconnectReason::ServerBansTranslators),
         proptest::option::of(server_address())
             .prop_map(|address| DisconnectReason::Transferred(Transfer::new(address))),
     ]

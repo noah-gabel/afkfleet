@@ -96,7 +96,8 @@ pub enum BotState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FailReason {
     /// The session ended for a reason that won't heal: the server kicked the
-    /// bot, or the session server refused the account (ADR-0011).
+    /// bot, the session server refused the account (ADR-0011), or a Bedrock
+    /// bot's translator refused the server (ADR-0082).
     Permanent {
         /// Why.
         kind: PermanentKind,

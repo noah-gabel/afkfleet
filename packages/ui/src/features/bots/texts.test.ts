@@ -80,6 +80,10 @@ describe("a bot's reason", () => {
     ["kick_unread", "Kicked, the reason couldn't be read"],
     ["connection_hung", "Stopped responding several times within an hour: Reset to try again"],
     ["kicked", "Kicked by the server: Reset to try again"],
+    [
+      "server_bans_translators",
+      "This server is known to ban accounts that play the way a Bedrock bot does, so the bot didn't join.",
+    ],
     ["a_newer_reason", "a_newer_reason"],
   ] as [BotStatus["reason"] & string, string][])(
     "paused or failed for %s reads %s",
@@ -205,6 +209,14 @@ describe("a bot's last disconnect", () => {
       "Sent to another server: mc.example.com:19133",
     ],
     [{ kind: "transferred" }, "Sent to another server"],
+    [
+      { kind: "server_bans_translators" },
+      "This server is known to ban accounts that play the way a Bedrock bot does, so the bot didn't join.",
+    ],
+    [
+      { kind: "connect_failed", connect_failure: "translator_unavailable" },
+      "Couldn't connect: the translator on the bot's machine isn't ready.",
+    ],
     [{ kind: "a_newer_kind" }, "a_newer_kind"],
   ] as [LastDisconnect, string][])("%o reads %s", (last, text) => {
     expect(disconnectText(last)).toBe(text);
