@@ -35,8 +35,9 @@ final class Shifts implements Consumer<Runnable> {
     /**
      * How long a batch sends its stacks. In a menu that puts each one back, a stack costs a round trip, so far from
      * the server they don't all go out in the time that the bot waits. Once it has stopped waiting, all it may do is
-     * close the menu. So the batch ends a second sooner: two round trips, one for the last stack's answer and one for
-     * the bot's own click behind the batch. With up to half a second each, the bot still hears that the rest stayed.
+     * close the menu. So the batch ends a second sooner: two round trips, one for the last stack's answer and one
+     * more if that stack lies on the cursor and has to be put down. With up to half a second each, the bot still
+     * hears that the rest stayed.
      */
     private static final long SENDS_MS = Session.PATIENCE_MS - 1000;
     /** How often a stack is put back that turns up on the cursor again. */
