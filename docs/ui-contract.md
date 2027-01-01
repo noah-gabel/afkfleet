@@ -139,7 +139,7 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 - **No agent can run such a bot yet** ([ADR-0067](adr/0067-bedrock-accounts-through-a-translator.md), part G1), so none of these can be helped. Beside them the app says that no bot can play on a Bedrock account yet and that there's nothing to do; at linking and at approving one, too.
 
 ## A bot's live view
-*Built: contract, app (P18.9, [ADR-0081](adr/0081-the-live-views-way-to-the-app.md)). The types and the app's command are there and tested; no server answers, no agent sends and no screen asks yet.*
+*Built: contract, app (P18.9, [ADR-0081](adr/0081-the-live-views-way-to-the-app.md)). The types and the app's command are there and tested; no server answers, no agent sends and no screen asks yet: the new interface's Live view room will.*
 
 What a bot sees, and the map around it, as moving pictures. Watching needs Manage on the bot, as its coordinates do. The app holds one view at a time.
 
