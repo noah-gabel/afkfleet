@@ -28,6 +28,7 @@ async fn without_a_server_every_account_command_is_no_server_and_nothing_opens()
 
     let answers = [
         bridge.state.start_link().await.map(drop),
+        bridge.state.start_bedrock_link().await.map(drop),
         bridge.state.relink_account(id).await.map(drop),
         bridge.state.accounts(None, None).await.map(drop),
         bridge.state.account(id).await.map(drop),
@@ -77,6 +78,27 @@ async fn a_refused_start_holds_no_link_and_the_status_of_an_unknown_flow_is_404(
     assert!(is_api(&unknown, 404, ErrorCode::NotFound), "{unknown:?}");
     assert_eq!(open.code, CommandErrorCode::NoVerificationLink);
     assert_eq!(alice.opener.opened(), Vec::<String>::new());
+    server.stop().await;
+}
+
+/// Off is as if it weren't there (ADR-0074, E14): the Owner's own 404 is the
+/// one a host without Bedrock answers everybody.
+#[tokio::test]
+async fn a_bedrock_link_a_host_doesnt_allow_is_404_and_holds_no_link() {
+    let server = Server::start().await;
+    let (owner, _) = server.owner().await;
+    let (alice, _) = server.member(&owner, "alice").await;
+
+    for user in [&owner, &alice] {
+        let me = user.state.me().await.unwrap();
+        let off = user.state.start_bedrock_link().await.unwrap_err();
+        let open = user.state.open_verification_link().unwrap_err();
+
+        assert!(!me.may_link_bedrock);
+        assert!(is_api(&off, 404, ErrorCode::NotFound), "{off:?}");
+        assert_eq!(open.code, CommandErrorCode::NoVerificationLink);
+        assert_eq!(user.opener.opened(), Vec::<String>::new());
+    }
     server.stop().await;
 }
 

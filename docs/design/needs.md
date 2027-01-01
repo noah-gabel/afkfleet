@@ -534,11 +534,11 @@ Decided from 2026-12-30 to 2027-01-01 (D8-1 to D8-10): option C, "What works her
 ### Linking
 | What | Needs | Today |
 |---|---|---|
-| The edition is chosen on two cards | Choosing the edition when an account is linked | The contract's "An account's edition": built for reading; choosing comes with part E1 |
-| The early version, for admins alone (D8-8) | Whether this person may link a Bedrock account at all. A Member's "Add a bot" then has no Bedrock card | **New** as a fact the app reads |
-| Linking's ends for Bedrock | Each told apart: the account has no Xbox profile; the sign-in for Bedrock was refused; and today's ends | **New** |
-| The second edition of one Microsoft account (D8-1) | That two of a person's accounts are the same Microsoft account, told to their owner alone, so linking can say its one sentence | **New** |
-| The warning before the second bot starts | That the other bot of the same Microsoft account is online on the same server. The app works it out from the line above and the bots it has | App only |
+| The edition is chosen on two cards | Choosing the edition when an account is linked | **Contract** ("An account's edition") |
+| The early version, for admins alone (D8-8) | Whether this person may link a Bedrock account at all. A Member's "Add a bot" then has no Bedrock card | **Contract** (`may_link_bedrock`) |
+| Linking's ends for Bedrock | Each told apart: the account has no Xbox profile; it has no Bedrock player; it's banned; Xbox Live refused it; and today's ends | **Contract** (`reason`) |
+| The second edition of one Microsoft account (D8-1) | That two of a person's accounts are the same Microsoft account, told to their owner alone, so linking can say its one sentence | **New.** Today's app says the sentence to everybody who chooses Bedrock, since it can't tell |
+| The warning before the second bot starts | That the other bot of the same Microsoft account is online on the same server. The app works it out from the line above and the bots it has | App only, once the line above is there. Until then nothing warns: a start can put the other bot off |
 | The limit (D6-23) | One limit for both editions; each account counts | D6's part |
 
 ### A Bedrock bot, in the same screens as a Java bot
@@ -548,6 +548,7 @@ Decided from 2026-12-30 to 2027-01-01 (D8-1 to D8-10): option C, "What works her
 | The name | Up to 32 characters, with spaces and a `#` | **Contract** |
 | The head (D8-3) | None is fetched for a Bedrock account; the app draws one | App only |
 | Why it doesn't start, or stopped | Each told apart: no machine with a translator (the contract's `unplaced` with `no_translator`); the server is on the translator's list; a newer Bedrock version; an address that isn't allowed; a kick in words afkfleet doesn't know, with those words; "already logged in"; its machine's translator restarted | The first: **Contract.** The rest: ADR-0067's parts F and G |
+| What to do while no machine has a translator | An agent that runs Bedrock bots. Until then the advice would never help, and following it takes the agent's Java bots off their servers once. So today's app says at a Bedrock bot, at linking and at approving that no bot can play on a Bedrock account yet, and that it comes with a later version (`BEDROCK_NOT_YET`) | **Part G1** takes that sentence away in every place, with the promises for an approved account that Java's texts make ("Bots can use it from then on."), and brings this at `no_translator`, for an Admin or the Owner alone: "A Bedrock bot needs an agent online with the translator beside it. Turn the translator on, or check that it runs. The runbook says how, under “The translator to Bedrock Edition”." The runbook's two sections say "yet" too |
 | A kick's words | Cleaned and bounded as every text from a server. The app shows 140 characters and the rest on a press, always as the server's, never in the app's own look. After such a kick the bot never starts again by itself | ADR-0067, part F |
 | A job's end "it waited for a window a Bedrock bot can't open" | That end told apart from any other wait that ran out, if the engine can | **New** |
 

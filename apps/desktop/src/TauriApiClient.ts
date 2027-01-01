@@ -195,6 +195,10 @@ export class TauriApiClient implements ApiClient {
     return this.#call("start_link");
   }
 
+  startBedrockLink(): Promise<LinkStartedResponse> {
+    return this.#call("start_bedrock_link");
+  }
+
   linkStatus(id: string): Promise<LinkFlowResponse> {
     return this.#call("link_status", { id });
   }

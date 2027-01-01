@@ -24,6 +24,8 @@ const REASONS: RefusalReason[] = [
   "xbox_child_account",
   "xbox_other",
   "profile_mismatch",
+  "no_bedrock_player",
+  "bedrock_banned",
 ];
 
 describe("the account texts", () => {
@@ -39,6 +41,13 @@ describe("the account texts", () => {
 
     expect(texts.size).toBe(REASONS.length);
     expect(reasonText("profile_mismatch", "AfkBot1")).toContain("AfkBot1");
+  });
+
+  it("say a Bedrock account's refusals in the decided words (ADR-0072, L3)", () => {
+    expect(reasonText("no_bedrock_player", "Afk Bot#1234")).toBe(
+      "Open Minecraft Bedrock once with this account, then try again.",
+    );
+    expect(reasonText("bedrock_banned", "Afk Bot#1234")).toBe("Banned from Minecraft Bedrock.");
   });
 
   it("stop the badge at 99+", () => {

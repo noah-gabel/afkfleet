@@ -282,7 +282,7 @@ docker compose up --detach --wait
 
 ### The translator to Bedrock Edition
 
-A service beside the agent, for bots on servers of Minecraft's Bedrock Edition ([ADR-0070](adr/0070-the-translator-as-a-third-image.md)). It's off by default, and **no bot uses it yet**: a host needs it for nothing today. It shares a network with the agent alone, which leads nowhere else, and takes up to 1 GiB of memory.
+A service beside the agent, for bots on servers of Minecraft's Bedrock Edition ([ADR-0070](adr/0070-the-translator-as-a-third-image.md)). It's off by default, and **no bot uses it yet**: a host needs it for nothing today, so leave it off. It shares a network with the agent alone, which leads nowhere else, and takes up to 1 GiB of memory.
 
 **To turn it on,** add `:compose.bedrock.yaml` to `COMPOSE_FILE` in `.env`: behind the proxy path's files and `compose.grpc.yaml` (or behind `compose.agent.yaml`, on [an agent's own host](#agents-on-other-hosts)), and before a `compose.override.yaml` of yours. **On an agent's own host, also add the line `AFKFLEET_AGENT_NETWORK=default`** to that folder's `.env`: the translator's file names the network the agent is on, and there that's compose's default one. The check below asks for the line. Then check the line and apply it. The server and the agent start anew, as after every change of `.env`, so this agent's bots leave and come back. Success: `check`'s line about `.env` names "and the translator", and compose says `Healthy` for it.
 
@@ -317,7 +317,7 @@ Every line of ours starts with `INFO`, `WARN` or `ERROR`, behind compose's `tran
 
 ### Bedrock accounts
 
-Whether an account of Minecraft's Bedrock Edition may be linked here ([ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)). It's off by default, and then nobody sees that there is such a thing. **No bot can play on one yet,** so turning it on gives you accounts that wait.
+Whether an account of Minecraft's Bedrock Edition may be linked here ([ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)). It's off by default, and then nobody sees that there is such a thing. **No bot can play on one yet,** whatever you set here or at [the translator](#the-translator-to-bedrock-edition): that comes with a later version. So turning it on gives you accounts that wait, and there's nothing to do about a Bedrock bot that doesn't start.
 
 **To turn it on,** set both lines in `.env`, with the servers a Bedrock bot may join, then apply them ([Settings](#settings)). **List only servers whose owners allow bots.**
 
@@ -327,7 +327,7 @@ AFKFLEET_SERVER__BEDROCK__SERVERS=["play.example.com"]
 ```
 
 - **An entry** is a name or an address, with a port or without: no port means 19132. A server that's reached by its name and by its address needs both entries, and a name doesn't stand for the names under it. At most 64. A wrong entry stops the start and is named.
-- **Who:** the Owner and Admins link one, an Admin's waits for the Owner's approval as ever. Members don't see that the host allows it. Such an account can't be shared yet.
+- **Who:** the Owner and Admins link one, in the app where a Microsoft account is linked: choose "Bedrock" under "Edition". An Admin's waits for the Owner's approval as ever. Members don't see that the host allows it. Such an account can't be shared yet.
 - **Before you go back to 0.5.1 or older,** take both lines out of `.env` ([Updating](#updating), **Going back from the release after 0.5.1**).
 - **Turning it off, or taking a server off the list,** stops the bots it's about at the server's next start. The accounts stay, and can be deleted; they can't be linked again meanwhile.
 - **Two warnings at the start:** "[bedrock] is on, but servers is empty" means that no Bedrock bot has anywhere to play, and "Bedrock accounts are kept while [bedrock] enabled is off" says how many wait.

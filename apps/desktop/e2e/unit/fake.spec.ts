@@ -6,13 +6,23 @@ import type { AuditPage } from "@afkfleet/ui/generated/AuditPage";
 import type { BotFacts } from "@afkfleet/ui/generated/BotFacts";
 import type { BotPage } from "@afkfleet/ui/generated/BotPage";
 import type { ChatPage } from "@afkfleet/ui/generated/ChatPage";
+import type { LinkStartedResponse } from "@afkfleet/ui/generated/LinkStartedResponse";
 import type { ModePage } from "@afkfleet/ui/generated/ModePage";
 import type { ModeResponse } from "@afkfleet/ui/generated/ModeResponse";
 import type { ServerSettingsResponse } from "@afkfleet/ui/generated/ServerSettingsResponse";
 import type { WatchResponse } from "@afkfleet/ui/generated/WatchResponse";
 import { expect, test } from "@playwright/test";
 
-import { ADMIN, COMMANDS, FakeBackend, MEMBER, NEW_USER, OWNER, PASSWORD } from "../fake/backend";
+import {
+  ADMIN,
+  BEDROCK_NAME,
+  COMMANDS,
+  FakeBackend,
+  MEMBER,
+  NEW_USER,
+  OWNER,
+  PASSWORD,
+} from "../fake/backend";
 import { CONTAINER_OPENS, IN_A_WORLD } from "../fake/facts";
 
 /** The built-in `farm` mode, as the server seeds it. */
@@ -53,6 +63,74 @@ test("lists each account's bot, newest first, and the built-in modes", async () 
   expect(one).toEqual({ ok: true, value: second });
   expect(missing).toMatchObject({ ok: false, error: { api: { status: 404 } } });
   expect(modes.value.items.map((mode) => mode.name).sort()).toEqual(["afk", "farm", "warp"]);
+});
+
+test("links a Bedrock account only for who the host lets, and says nothing of it elsewhere", async () => {
+  const backend = new FakeBackend();
+  const logIn = (username: string) => {
+    backend.handle("login", { request: { username, password: PASSWORD } });
+    backend.handle("login_mfa", { code: backend.code(username) });
+  };
+  const notFound = { ok: false, error: { api: { status: 404, code: "not_found" } } };
+  const may = { ok: true, value: { may_link_bedrock: true } };
+
+  logIn(OWNER);
+  const off = await backend.handle("start_bedrock_link", {});
+  const meWhileOff = await backend.handle("me", {});
+  backend.allowBedrock("play.example.com");
+  const meWhileOn = await backend.handle("me", {});
+  const started = (await backend.handle("start_bedrock_link", {})) as {
+    ok: true;
+    value: LinkStartedResponse;
+  };
+  const flow = { id: started.value.flow_id };
+  await backend.handle("link_status", flow);
+  const linked = await backend.handle("link_status", flow);
+  backend.handle("logout", {});
+  logIn(MEMBER);
+  const forMember = await backend.handle("start_bedrock_link", {});
+  const meAsMember = await backend.handle("me", {});
+
+  expect(off).toMatchObject(notFound);
+  expect(forMember).toEqual(off);
+  expect(meWhileOn).toMatchObject(may);
+  for (const me of [meWhileOff, meAsMember]) {
+    expect(JSON.stringify(me)).not.toContain("bedrock");
+  }
+  expect(linked).toMatchObject({
+    ok: true,
+    value: { status: "linked", name: BEDROCK_NAME, edition: "bedrock" },
+  });
+});
+
+test("keeps a Bedrock account to its host's servers and to its owner", async () => {
+  const backend = new FakeBackend();
+  backend.allowBedrock("play.example.com");
+  const id = backend.addBedrockAccount(OWNER);
+  backend.addBedrockAccount(MEMBER, { name: "Afk Bot#5678" });
+  backend.handle("login", { request: { username: OWNER, password: PASSWORD } });
+  backend.handle("login_mfa", { code: backend.code(OWNER) });
+  const bot = backend.bot(BEDROCK_NAME).id;
+  const set = (server_address: string) =>
+    backend.handle("patch_bot", { id: bot, request: { server_address } });
+
+  const listed = await set("play.example.com");
+  const elsewhere = await set("mc.example.com");
+  const shared = await backend.handle("create_grant", {
+    id,
+    request: { username: MEMBER, level: "view" },
+  });
+  backend.forbidBedrock();
+  const againWhileOff = await backend.handle("relink_account", { id });
+
+  expect(listed).toMatchObject({ ok: true, value: { account: { edition: "bedrock" } } });
+  expect(elsewhere).toMatchObject({
+    ok: false,
+    error: { api: { status: 422, fields: [{ path: "server_address" }] } },
+  });
+  for (const refused of [shared, againWhileOff]) {
+    expect(refused).toMatchObject({ ok: false, error: { api: { status: 409 } } });
+  }
 });
 
 test("drives a bot: its server, its mode, and each lifecycle call", async () => {
