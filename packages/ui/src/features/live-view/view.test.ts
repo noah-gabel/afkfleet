@@ -203,6 +203,15 @@ describe("View", () => {
     await frame();
   });
 
+  it("offers no way back to eyes that turned out not to be there", async () => {
+    const { view, away, says } = opened({ loads: false });
+    says({ kind: "scene", scene: SCENE });
+    view.look(5, 0);
+    expect(away).toEqual([true]);
+    await frame();
+    expect(away).toEqual([true, false]);
+  });
+
   it("gives the graphics card's context back where the eyes never took it", async () => {
     // A browser has room for a few, and keeps each until its canvas is collected.
     const failed = opened({ loads: false });

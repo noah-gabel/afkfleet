@@ -135,7 +135,7 @@ export class View {
       this.slowDown();
     }
     if (graphics === undefined) {
-      this.become({ eyes: "unavailable", big: "map" });
+      this.goWithoutEyes();
     } else {
       this.waiting = [];
       this.load(graphics, means).catch(() => {
@@ -146,7 +146,7 @@ export class View {
         eyes?.close();
         closeGraphics(graphics);
         if (this.open) {
-          this.become({ eyes: "unavailable", big: "map" });
+          this.goWithoutEyes();
         }
       });
     }
@@ -172,6 +172,12 @@ export class View {
     this.waiting = undefined;
     this.become({ eyes: this.eyesNow() });
     this.drawSoon();
+  }
+
+  /** This PC has the map alone. The person's choice stays what it is for one that has both. */
+  private goWithoutEyes(): void {
+    this.become({ eyes: "unavailable", big: "map" });
+    this.home();
   }
 
   /** How the eyes are, once they're loaded. */
@@ -375,11 +381,7 @@ export class View {
 
   /** What changes a picture without a message: its size, the theme, and the person's wishes. */
   private watchThePage(): void {
-    const heard = <K extends keyof WindowEventMap>(
-      on: Window | Document,
-      kind: K | "visibilitychange",
-      hear: (event: Event) => void,
-    ) => {
+    const heard = (on: Window | Document, kind: string, hear: (event: Event) => void) => {
       on.addEventListener(kind, hear, { capture: true, passive: true });
       this.endings.push(() => on.removeEventListener(kind, hear, { capture: true }));
     };

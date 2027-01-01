@@ -428,6 +428,8 @@ test("ten times opened and closed, it leaves no thread and no graphics context",
     await page.getByRole("button", { name: "Open the view" }).click();
     await expect.poll(() => drawn(page)).toBeGreaterThan(0);
   }
+  // Its new thread may take longer to begin than a picture without anything in it stands still.
+  await stands(page, "current");
   await still(page);
   // The browser takes the oldest context away, with a warning, when a page holds too many.
   expect(warnings.filter((text) => /context/i.test(text))).toEqual([]);
