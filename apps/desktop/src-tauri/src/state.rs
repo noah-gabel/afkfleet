@@ -202,9 +202,7 @@ impl<F: StoreFactory> AppState<F> {
         let client = connect(&self.factory, &profile)?;
         client.health_live().await.map_err(error::client)?;
 
-        // To another profile, a live view goes at once. One that still opens
-        // holds its read guard until it's over, and the ticket it waits for
-        // opens nothing any more.
+        // To another profile, a live view goes at once, open or opening.
         if !self.conn.read().await.is_at(&profile) {
             self.view.end(LiveViewEnd::SignedOut);
         }
@@ -214,7 +212,8 @@ impl<F: StoreFactory> AppState<F> {
         // holds its read guard across the switch (S61, R82). `Exclusive` ends
         // the switch before the guard is released, so a watch whose read was
         // queued behind this writer registers after the switch and runs on the
-        // new connection.
+        // new connection. A live view that opens holds its read guard for its
+        // request, and is over from here on for the same reason.
         let switching = self.begin_switch();
         let mut conn = Exclusive::new(switching, self.conn.write().await);
         if conn.is_at(&profile) {
@@ -222,9 +221,8 @@ impl<F: StoreFactory> AppState<F> {
                 profile: profile.view(),
             });
         }
-        // A live view that began meanwhile too, and its task and its socket are
-        // gone before anything else, so nothing of the old client's is left
-        // running.
+        // A live view's task and its socket are gone before anything else, so
+        // nothing of the old client's is left running.
         self.view.end_and_wait(LiveViewEnd::SignedOut).await;
         // The old session ends first: for the same origin with another CA,
         // its logout still finds its token to revoke with.

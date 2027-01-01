@@ -4,7 +4,9 @@
 //! It comes back wherever only the connection or the server's moment was at
 //! fault, with the live events' waiting times ([`crate::events::policy`]),
 //! and never where a person has to decide, where it would be refused again,
-//! or where it would cost everyone who watches the bot another picture.
+//! or where it would cost everyone who watches the bot another picture. A
+//! refusal this version doesn't expect is one of those: a server that was
+//! updated says the same at every attempt.
 
 use fleet_api_types::live_view::LiveViewClose;
 
@@ -25,19 +27,28 @@ pub(crate) fn over(end: End) -> Option<ViewEnd> {
         End::Ticket(Refused::Status {
             status: 403 | 404, ..
         }) => Some(ViewEnd::NotAllowed),
-        // The live events' socket, which the same certificate ends, says so
-        // to the person (ADR-0020, R73).
-        End::Ticket(Refused::Certificate)
-        | End::Upgrade(Refused::Certificate)
-        | End::TooLarge
-        | End::EarlyEvent => Some(ViewEnd::Failed),
-        End::Closed(None)
+        // An upgrade's 404 is the uniform answer to a ticket that came too late.
+        End::Upgrade(Refused::Status { status: 404, .. })
+        | End::Closed(None)
         | End::Lost
         | End::Silent
         | End::NoReady
-        | End::Ticket(_)
-        | End::Upgrade(_)
         | End::Handshake => None,
+        End::Ticket(refused) | End::Upgrade(refused) => {
+            (!passes(refused)).then_some(ViewEnd::Failed)
+        }
+        End::TooLarge | End::EarlyEvent => Some(ViewEnd::Failed),
+    }
+}
+
+/// Whether `refused` is the moment's, so that another attempt may fare
+/// better. A refused certificate isn't: the live events' socket, which it
+/// ends too, says so to the person (ADR-0020, R73).
+const fn passes(refused: Refused) -> bool {
+    match refused {
+        Refused::Status { status, .. } => matches!(status, 401 | 429 | 500..=599),
+        Refused::Unreachable | Refused::TimedOut | Refused::Local => true,
+        Refused::Certificate | Refused::Malformed => false,
     }
 }
 
@@ -135,12 +146,26 @@ mod tests {
     #[case::busy(End::Ticket(status(503)), None)]
     #[case::unreachable(End::Ticket(Refused::Unreachable), None)]
     #[case::timed_out(End::Ticket(Refused::TimedOut), None)]
-    #[case::not_an_answer(End::Ticket(Refused::Malformed), None)]
+    #[case::timed_out_at_the_server(End::Ticket(status(504)), None)]
+    #[case::unauthenticated(End::Ticket(status(401)), None)]
+    #[case::not_an_answer(End::Ticket(Refused::Malformed), Some(ViewEnd::Failed))]
+    #[case::invalid(End::Ticket(status(422)), Some(ViewEnd::Failed))]
+    #[case::an_app_too_old(End::Ticket(status(426)), Some(ViewEnd::Failed))]
+    #[case::a_bad_request(End::Ticket(status(400)), Some(ViewEnd::Failed))]
+    #[case::a_proxys_redirect(End::Ticket(status(307)), Some(ViewEnd::Failed))]
+    #[case::before_the_server_errors(End::Ticket(status(499)), Some(ViewEnd::Failed))]
+    #[case::behind_the_server_errors(End::Ticket(status(600)), Some(ViewEnd::Failed))]
     #[case::the_store(End::Ticket(Refused::Local), None)]
     #[case::a_certificate(End::Ticket(Refused::Certificate), Some(ViewEnd::Failed))]
     #[case::a_certificate_at_the_upgrade(End::Upgrade(Refused::Certificate), Some(ViewEnd::Failed))]
     #[case::a_ticket_too_late(End::Upgrade(status(404)), None)]
-    #[case::an_upgrades_403(End::Upgrade(status(403)), None)]
+    #[case::an_upgrades_token_too_late(End::Upgrade(status(401)), None)]
+    #[case::too_many_upgrades(End::Upgrade(status(429)), None)]
+    #[case::a_busy_upgrade(End::Upgrade(status(503)), None)]
+    #[case::an_upgrade_that_gets_no_answer(End::Upgrade(Refused::TimedOut), None)]
+    #[case::an_upgrades_403(End::Upgrade(status(403)), Some(ViewEnd::Failed))]
+    #[case::an_upgrade_for_an_older_app(End::Upgrade(status(426)), Some(ViewEnd::Failed))]
+    #[case::a_proxy_that_upgrades_nothing(End::Upgrade(status(200)), Some(ViewEnd::Failed))]
     #[case::a_bad_101(End::Handshake, None)]
     #[case::lost(End::Lost, None)]
     #[case::silent(End::Silent, None)]

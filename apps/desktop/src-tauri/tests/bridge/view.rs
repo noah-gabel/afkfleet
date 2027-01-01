@@ -27,6 +27,8 @@ use tokio::time::{sleep, timeout};
 use crate::support::{Bridge, OWNER, Server, WAIT, assert_no_token, is_api};
 use crate::view_front::{Answer, Held, ViewFront, ViewSocket};
 
+/// Less than a request may take, and plenty for what waits for none.
+const SOON: Duration = Duration::from_secs(4);
 const BOT: &str = "01900000-0000-7000-8000-000000000001";
 
 /// The server's front as a profile.
@@ -394,6 +396,46 @@ async fn a_ticket_that_comes_after_the_sessions_end_opens_nothing(#[case] leavin
     );
     assert!(!front.has_socket());
     assert_eq!(front.asked().len(), 1);
+    server.stop().await;
+    other.stop().await;
+}
+
+/// A view that opens holds the connection its request goes over. Saving a
+/// server takes it alone, and every command waits behind that: never for the
+/// old server, which here doesn't answer at all.
+#[rstest]
+#[case::another_server(true)]
+#[case::the_same_profile_again(false)]
+#[tokio::test]
+async fn a_saved_server_never_waits_for_a_views_answer(#[case] another: bool) {
+    let (server, front, bridge) = start().await;
+    let other = Server::start().await;
+    let held = Arc::new(Held::default());
+    front.answer(Answer::Held(Arc::clone(&held)));
+    let mut opens = JoinSet::new();
+    let opener = Arc::clone(&bridge);
+    opens.spawn(async move { opener.state.live_view(opening(false)).await });
+    timeout(WAIT, held.arrived.notified()).await.unwrap();
+
+    let profile = if another {
+        other.profile()
+    } else {
+        profile(&front)
+    };
+    let saved = timeout(SOON, bridge.state.set_server_profile(profile)).await;
+    let current = timeout(SOON, bridge.state.server_profile()).await;
+
+    assert!(matches!(saved, Ok(Ok(_))), "{saved:?}");
+    assert!(current.is_ok());
+    let opened = timeout(SOON, opens.join_next()).await.unwrap().unwrap();
+    assert!(
+        matches!(
+            opened,
+            Ok(Ok(LiveViewAnswer::News(LiveViewNews::Ended { .. })))
+        ),
+        "{opened:?}"
+    );
+    assert!(!front.has_socket());
     server.stop().await;
     other.stop().await;
 }

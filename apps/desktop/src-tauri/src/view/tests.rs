@@ -308,6 +308,70 @@ async fn a_switch_waits_until_the_views_socket_and_task_are_gone() {
     assert_eq!(next(&views, &view).await, ended(LiveViewEnd::SignedOut));
 }
 
+/// A view that opens holds the connection, for which a switch waits.
+#[tokio::test(start_paused = true)]
+async fn nothing_opens_while_a_switch_runs_and_an_open_view_goes_on() {
+    let views = Views::default();
+    let open = open(&views).await;
+
+    views.begin_switch();
+    settle().await;
+    let still_open = open.held.opened();
+    views.end_switch();
+    let before = views.begin().await;
+    views.begin_switch();
+    views.begin_switch();
+    let during = views.begin().await;
+    views.end_switch();
+    let during_the_other = views.begin().await;
+    views.end_switch();
+    let after = views.begin().await;
+
+    assert_eq!(still_open, None);
+    assert_eq!(before.opened(), Some(ended(LiveViewEnd::Closed)));
+    assert_eq!(during.opened(), Some(ended(LiveViewEnd::Closed)));
+    assert_eq!(during_the_other.opened(), Some(ended(LiveViewEnd::Closed)));
+    assert_eq!(after.opened(), None);
+}
+
+/// From the switch's guard to the command: during it the page's `open` is
+/// over before it looks at the connection, where it would find no server.
+#[tokio::test(start_paused = true)]
+async fn an_open_during_a_switch_never_asks_for_the_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = AppState::load(
+        dir.path().join(crate::profile::PROFILE_FILE),
+        crate::keychain::KeychainFactory::new(
+            keyring_core::mock::Store::new().unwrap(),
+            "io.example.test",
+        ),
+        Arc::new(crate::ShellOpener),
+    );
+    let open = || {
+        LiveViewAct::Open(app::LiveViewOpening {
+            bot_id: "01900000-0000-7000-8000-000000000001".parse().unwrap(),
+            take_over: false,
+        })
+    };
+
+    let switching = state.begin_switch();
+    // As the switch does: its guard, which a view would hold up.
+    let exclusive = state.conn.write().await;
+    let during = timeout(Duration::from_secs(1), state.live_view(open())).await;
+    drop(exclusive);
+    drop(switching);
+    let after = state.live_view(open()).await;
+
+    assert_eq!(
+        during.unwrap().unwrap(),
+        LiveViewAnswer::News(ended(LiveViewEnd::Closed))
+    );
+    assert_eq!(
+        after.unwrap_err().code,
+        fleet_api_types::app::CommandErrorCode::NoServer
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn ending_without_a_view_does_nothing() {
     let views = Views::default();

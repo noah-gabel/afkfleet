@@ -18,8 +18,11 @@
 //!   `next`.
 //! - **A window out of sight ends nothing:** `next` says so once, and the page
 //!   decides, which may not ask that of the window itself.
-//! - **It holds no guard of the connection's** but for its opening request, so
-//!   it never holds a switch up.
+//! - **It never holds a switch up.** It holds the connection's guard for its
+//!   opening request alone, and while a switch or an update's install waits
+//!   for that guard (`AppState::begin_switch`) nothing opens: a view that
+//!   opens then ends, and one that begins before the switch is over starts
+//!   ended. So neither waits for the old server's answer.
 //! - **What crosses** is the form's messages and [`LiveViewNews`]: never a
 //!   ticket or a token, which fleet-client keeps to itself.
 
@@ -85,6 +88,8 @@ pub(crate) struct Views {
 struct Slot {
     /// The last number handed out.
     issued: u32,
+    /// How many switches run.
+    switching: u32,
     current: Option<Current>,
 }
 
@@ -92,6 +97,8 @@ struct Slot {
 #[derive(Debug)]
 struct Current {
     held: Arc<Held>,
+    /// Its request is still under way, over the connection.
+    opening: bool,
     task: JoinSet<()>,
 }
 
@@ -106,20 +113,28 @@ impl Default for Views {
 
 impl Views {
     /// A new view, which hasn't opened yet, in the place of the older one:
-    /// that one is over and its task has ended, once this answers.
+    /// that one is over and its task has ended, once this answers. While a
+    /// switch runs the new one is over as well, before it asked for anything.
     async fn begin(&self) -> Arc<Held> {
         let (held, older) = {
             let mut slot = self.slot();
             // 2^32 views before one is used again.
             slot.issued = slot.issued.wrapping_add(1);
             let held = Arc::new(Held::new(slot.issued));
+            if slot.switching > 0 {
+                held.end(ended(LiveViewEnd::Closed));
+            }
             let current = Current {
                 held: Arc::clone(&held),
+                opening: true,
                 task: JoinSet::new(),
             };
             (held, slot.current.replace(current))
         };
-        if let Some(Current { held: older, task }) = older {
+        if let Some(Current {
+            held: older, task, ..
+        }) = older
+        {
             older.end(ended(LiveViewEnd::Closed));
             finished(task).await;
         }
@@ -141,6 +156,7 @@ impl Views {
         else {
             return ended(LiveViewEnd::Closed);
         };
+        current.opening = false;
         current.task.spawn(forward(source, Arc::clone(held)));
         LiveViewNews::Opened {
             view: held.number(),
@@ -185,6 +201,23 @@ impl Views {
         if let Some(task) = task {
             finished(task).await;
         }
+    }
+
+    /// A switch starts: a view that opens is over, and so is every one that
+    /// begins until [`Views::end_switch`]. An open one goes on, which holds
+    /// nothing of the connection's: whoever switches ends it where it has to.
+    pub(crate) fn begin_switch(&self) {
+        let mut slot = self.slot();
+        slot.switching = slot.switching.saturating_add(1);
+        if let Some(current) = slot.current.as_ref().filter(|current| current.opening) {
+            current.held.end(ended(LiveViewEnd::Closed));
+        }
+    }
+
+    /// A switch ended.
+    pub(crate) fn end_switch(&self) {
+        let mut slot = self.slot();
+        slot.switching = slot.switching.saturating_sub(1);
     }
 
     /// The window can be seen from now on, or not.

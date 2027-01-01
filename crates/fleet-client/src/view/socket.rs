@@ -127,17 +127,23 @@ impl<S: SessionStore, T: Transport> View<S, T> {
     ) -> Result<Result<Self, OpenValue<LiveViewRefusal>>, ClientError> {
         // Before the request: a session that ends while it's under way takes
         // the view with it, whatever the answer says.
-        let (epochs, epoch) = (core.epochs(), core.epoch());
-        let ticket = core
-            .view_ticket(bot, take_over)
-            .await
-            .map_err(|failure| failure.error)?;
+        let (mut epochs, epoch) = (core.epochs(), core.epoch());
+        let ticket = {
+            let asking = pin!(core.view_ticket(bot, take_over));
+            let ended = pin!(epochs.wait_for(|now| *now != epoch));
+            // Both may be dropped: the wait only looks, and a dropped request
+            // stops no save (the session's docs).
+            match select(ended, asking).await {
+                Either::Left(_) => return Err(ClientError::NoSession),
+                Either::Right((ticket, _)) => ticket.map_err(|failure| failure.error)?,
+            }
+        };
         let (ticket, bearer) = match ticket {
             ViewTicket::Opens { ticket, bearer } => (ticket, bearer),
             ViewTicket::Refused(why) => return Ok(Err(why)),
         };
-        // The session ended meanwhile, and the person may have logged in
-        // again: this ticket opens nothing.
+        // The session ended just as it came, and the person may have logged
+        // in again: this ticket opens nothing.
         if *epochs.borrow() != epoch {
             return Err(ClientError::NoSession);
         }

@@ -219,6 +219,32 @@ async fn an_openings_refused_request_is_its_error() {
     assert!(matches!(opening, Err(ClientError::Api(failure)) if failure.status == 403));
 }
 
+/// The server never answers: the session's end doesn't wait for it.
+#[tokio::test(start_paused = true)]
+async fn the_sessions_end_ends_an_opening_at_once() {
+    bounded(async {
+        let core = core().await;
+        let gate = core.transport().held(VIEW, ticket(1));
+        let ending = async {
+            gate.arrived.notified().await;
+            core.discard().await.unwrap();
+            Instant::now()
+        };
+
+        let (opening, ended) = join!(
+            timeout(
+                Duration::from_secs(5),
+                View::open(Arc::clone(&core), bot(), false)
+            ),
+            ending
+        );
+
+        assert!(matches!(opening, Ok(Err(ClientError::NoSession))));
+        assert_eq!(ended.elapsed(), Duration::ZERO);
+    })
+    .await;
+}
+
 /// The session ends while the request is under way, and its ticket comes
 /// after that: also when the same person has logged in again meanwhile.
 #[rstest]
@@ -638,6 +664,14 @@ async fn a_recv_dropped_in_the_middle_of_a_frame_loses_none_of_it() {
     Some(ViewEnd::Refused(LiveViewRefusal::Elsewhere.into()))
 )]
 #[case::a_certificate(Err(TransportError::Certificate("refused".into())), Some(ViewEnd::Failed))]
+#[case::an_update_that_wants_more(
+    Ok(refusal(422, "validation_failed", None)),
+    Some(ViewEnd::Failed)
+)]
+#[case::an_app_too_old(Ok(refusal(426, "forbidden", None)), Some(ViewEnd::Failed))]
+#[case::a_redirect(Ok(answer(307, &json!({}))), Some(ViewEnd::Failed))]
+#[case::an_answer_that_is_none(Ok(answer(200, &json!({}))), Some(ViewEnd::Failed))]
+#[case::not_signed_in(Ok(refusal(401, "unauthenticated", None)), None)]
 #[case::too_many(Ok(refusal(429, "rate_limited", Some(7))), None)]
 #[case::a_broken_server(Ok(refusal(500, "internal", None)), None)]
 #[case::unreachable(Err(TransportError::Unreachable(None)), None)]
