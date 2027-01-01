@@ -211,6 +211,40 @@ async fn a_fresh_login_uses_no_session_from_before_it(
     );
 }
 
+/// A session that was being started when the fresh request came may be the
+/// one the server just refused, so it doesn't count either.
+#[sqlx::test(migrations = false)]
+async fn a_fresh_login_uses_no_session_that_was_being_started_when_it_came(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = Setup::new(options).await;
+    let id = link(&setup, 1).await;
+    script_refresh(&setup, 1);
+    let (script, mut gate) = gated();
+    setup.bedrock.script_session(script);
+    script_session(&setup, 2);
+    script_token(&setup, 1);
+    script_token(&setup, 1);
+
+    let (first, fresh) = bounded(async {
+        tokio::join!(setup.service.bedrock_login(id, false), async {
+            gate.entered().await;
+            let mut fresh = Box::pin(setup.service.bedrock_login(id, true));
+            assert!(poll_once(&mut fresh).await.is_none());
+            gate.release(Ok(bedrock_session("bedrock-session-1", at(T0 + DAY))));
+            fresh.await
+        })
+    })
+    .await;
+
+    assert!(first.is_ok() && fresh.is_ok(), "{first:?} {fresh:?}");
+    assert_eq!(
+        asked(&setup)[2..],
+        ["session-1", "refresh-1", "access-2", "session-2"]
+    );
+}
+
 /// Who links an account again wants the new sign-in used, and a refusal of
 /// the old one's session must not be held against it.
 #[sqlx::test(migrations = false)]

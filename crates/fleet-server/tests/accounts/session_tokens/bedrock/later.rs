@@ -283,6 +283,38 @@ async fn a_new_token_that_couldnt_be_stored_is_kept_for_the_next_request(
     assert_eq!(levels(&logs, KEPT), ["ERROR"], "{}", logs.text());
 }
 
+/// A kept token is stored while the accounts wait too, since only the
+/// database is asked for it. The wait holds behind it all the same.
+#[sqlx::test(migrations = false)]
+async fn a_kept_token_is_stored_during_a_pause_and_nobody_is_asked(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = Setup::new(options).await;
+    let id = link(&setup, 1).await;
+    let other = link(&setup, 2).await;
+    script_refresh(&setup, 1);
+    setup.store.fail_next_writes(1);
+    login(&setup, id).await.unwrap_err();
+    setup
+        .bedrock
+        .script_refresh(Script::Answer(Err(RefreshError::Failed(
+            Failure::RateLimited,
+        ))));
+    login(&setup, other).await.unwrap_err();
+    let before = asked(&setup).len();
+
+    let answer = login(&setup, id).await;
+
+    assert!(
+        matches!(answer, Err(SessionTokenError::BackingOff { .. })),
+        "{answer:?}"
+    );
+    assert_eq!(asked(&setup).len(), before);
+    let (_, stored) = setup.stored_sign_in(id).await;
+    assert_eq!(stored, "bedrock-refresh-1");
+}
+
 /// The refresh may have reached Microsoft, so what it brings is stored
 /// whether its caller is still there or not.
 #[sqlx::test(migrations = false)]
