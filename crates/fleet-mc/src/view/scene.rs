@@ -5,6 +5,7 @@
 //! at azalea's guesses ([`Guesses`](super::guesses::Guesses)) lie over it.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use azalea::block::BlockState;
 use azalea::core::entity_id::MinecraftEntityId;
@@ -16,15 +17,17 @@ use azalea::entity::metadata::{CustomName, Invisible};
 use azalea::entity::{EntityKindComponent, LookDirection, Position};
 use azalea::player::GameProfileComponent;
 use azalea::registry::builtin::{BlockKind, EntityKind};
-use azalea::world::Section;
 use azalea::world::palette::Palette;
+use azalea::world::{Chunk, Section};
 use fleet_core::live_view::caps::{MAX_BLOCK_ENTITIES, MAX_ENTITIES, MAX_ENTITY_NAME};
 use fleet_core::live_view::{
     Angle, Block, BlockEntity, Blocks, Bot, Cell, ChunkPos, Details, Entity, Listed, Name,
     OpenSpace, Scene, SectionPos, Spot, StateId,
 };
 use fleet_core::script::BlockPosition;
+use parking_lot::RwLock;
 
+use super::doubts::{LostBlocks, LostLooks};
 use super::openings::{Before, Newcomers, Openings};
 use super::states;
 use crate::events::render_within;
@@ -52,6 +55,8 @@ pub(super) struct Surroundings<'a> {
     pub(super) said: HashMap<BlockPos, BlockState>,
     pub(super) openings: &'a Openings,
     pub(super) newcomers: &'a Newcomers,
+    /// The chunks that may hold something made up.
+    pub(super) lost: &'a LostBlocks,
     #[cfg(feature = "fault-injection")]
     pub(super) nothing_hides: bool,
 }
@@ -108,6 +113,14 @@ impl Surroundings<'_> {
     /// The state at a place as the server last said it; `None` where the bot knows no chunk.
     pub(super) fn said(&self, at: BlockPos) -> Option<BlockState> {
         (self.said.get(&at).copied()).or_else(|| self.blocks.get_block_state(at))
+    }
+
+    /// A chunk the bot knows. One that may hold something made up it doesn't.
+    fn chunk(&self, at: ChunkPos) -> Option<Arc<RwLock<Chunk>>> {
+        let chunk = AzaleasChunkPos::new(at.x(), at.z());
+        (!self.lost.holds(at))
+            .then(|| self.blocks.chunks.get(&chunk))
+            .flatten()
     }
 
     /// The chunks around the bot.
@@ -168,6 +181,7 @@ impl Surroundings<'_> {
     fn is_shown(&self, entity: EcsEntity, id: MinecraftEntityId, kind: EntityKind) -> bool {
         entity == self.bot
             || !self.newcomers.is_new(*id)
+                && self.world.get::<LostLooks>(entity).is_none()
                 && !matches!(kind, EntityKind::Interaction | EntityKind::Marker)
                 && (self.world.get::<Invisible>(entity)).is_some_and(|invisible| !**invisible)
     }
@@ -241,16 +255,14 @@ impl Scene for Surroundings<'_> {
     }
 
     fn has_chunk(&self, at: ChunkPos) -> bool {
-        let at = AzaleasChunkPos::new(at.x(), at.z());
-        self.blocks.chunks.get(&at).is_some()
+        self.chunk(at).is_some()
     }
 
     fn section(&self, at: SectionPos, blocks: &mut Blocks) {
         let held = self.openings.of(at);
-        let chunk = AzaleasChunkPos::new(at.chunk.x(), at.chunk.z());
         let lowest = self.blocks.chunks.min_y() >> 4;
         let (Some(chunk), Ok(index)) = (
-            self.blocks.chunks.get(&chunk),
+            self.chunk(at.chunk),
             usize::try_from(i64::from(at.y) - i64::from(lowest)),
         ) else {
             return;
@@ -275,6 +287,9 @@ impl Scene for Surroundings<'_> {
     }
 
     fn block(&self, at: BlockPosition) -> Block {
+        if self.lost.holds(ChunkPos::holding(at)) {
+            return Block::Missing;
+        }
         match self.openings.of(SectionPos::holding(at)) {
             Some(Before::Unknown) => return Block::Missing,
             Some(Before::Cells(cells)) => {

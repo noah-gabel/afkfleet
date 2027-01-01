@@ -11,11 +11,14 @@
 //!   server says so.
 //! - **Who is invisible is left out** before anything is counted or named, and so is whoever came
 //!   a moment ago: that they're invisible may still be on its way ([`scene`]).
+//! - **What a packet nobody could read may have said** stays in doubt, for as long as what it's
+//!   about is there ([`doubts`]).
 //!
 //! **A bot nobody watches costs nothing:** everything is in one component, [`Watch`], which the
-//! first look gives the bot and [`LEASE`] without a look takes away again, and no system here
-//! runs without one.
+//! first look gives the bot and [`LEASE`] without a look takes away again. Without one the
+//! systems here skip the frame's packets, and only one that nobody could read leaves a mark.
 
+mod doubts;
 mod guesses;
 mod openings;
 mod scene;
@@ -52,6 +55,7 @@ use rand::SeedableRng as _;
 use rand::rngs::StdRng;
 use tracing::trace;
 
+use self::doubts::LostBlocks;
 use self::guesses::Guesses;
 use self::openings::{Arrivals, Moment, Newcomers, Openings};
 use self::scene::Surroundings;
@@ -62,8 +66,6 @@ use crate::unread::Unread;
 /// How many game ticks a bot stays watched after a look: fifteen seconds. Whoever watches looks
 /// several times a second, but rests for some seconds while a bot has sent more than it may.
 const LEASE: u32 = 300;
-/// The place of an entity's flags among what a server says of it, its invisibility's too.
-const FLAGS: u8 = 0;
 
 /// In a session's App: every block counts as open there, so that the view tells whatever the
 /// bot's world holds. It's the slow tests' control, which shows what F10 keeps from being told
@@ -88,11 +90,14 @@ pub(crate) struct Watch {
     openings: Openings,
     newcomers: Newcomers,
     guesses: Guesses,
+    /// The chunks in doubt for good.
+    lost: LostBlocks,
     clock: Box<dyn Stopwatch>,
 }
 
 impl Watch {
-    fn new(ask: &ViewAsk, dimension: Option<Dimension>) -> Self {
+    /// The watch that `ask` begins. `lost` is what was in doubt already.
+    fn new(ask: &ViewAsk, dimension: Option<Dimension>, lost: LostBlocks) -> Self {
         let arrivals = Arrivals::default();
         let mut watch = Self {
             number: ask.watch,
@@ -104,9 +109,11 @@ impl Watch {
             openings: Openings::default(),
             newcomers: Newcomers::default(),
             guesses: Guesses::default(),
+            lost: LostBlocks::default(),
             clock: Box::new(Monotonic::new()),
         };
         watch.enter(dimension);
+        watch.lost = lost;
         watch
     }
 
@@ -118,6 +125,7 @@ impl Watch {
         }
         self.openings.clear();
         self.newcomers.clear();
+        self.lost = LostBlocks::default();
     }
 
     fn now(&self) -> DateTime<Utc> {
@@ -135,21 +143,17 @@ impl Watch {
             ClientboundGamePacket::LevelChunkWithLight(chunk) => {
                 if let Some(at) = ChunkPos::new(chunk.x, chunk.z) {
                     self.encoder.mark_chunk(at);
+                    self.lost.come(at);
                 }
             }
             ClientboundGamePacket::ForgetLevelChunk(chunk) => {
                 if let Some(at) = ChunkPos::new(chunk.pos.x, chunk.pos.z) {
-                    self.openings.forget(at);
+                    self.forget(at);
                 }
             }
             ClientboundGamePacket::PlayerPosition(_) => self.encoder.mark_jump(),
             ClientboundGamePacket::AddEntity(entity) => {
                 self.newcomers.come(*entity.id, self.arrivals.now());
-            }
-            ClientboundGamePacket::SetEntityData(data)
-                if data.packed_items.iter().any(|item| item.index == FLAGS) =>
-            {
-                self.newcomers.know(*data.id, self.arrivals.now());
             }
             ClientboundGamePacket::RemoveEntities(gone) => {
                 for id in &gone.entity_ids {
@@ -161,19 +165,42 @@ impl Watch {
     }
 
     /// A packet came that azalea couldn't read, called `name` if it could tell: whatever it may
-    /// have said counts as not known. `known` are the entities the bot knows.
-    fn lose(&mut self, name: Option<&str>, known: impl Iterator<Item = i32>) {
+    /// have said of a block counts as not known.
+    fn lose(&mut self, name: Option<&str>) {
         self.arrivals.hear();
-        if matches!(
-            name,
-            None | Some("block_update" | "section_blocks_update" | "level_chunk_with_light")
-        ) {
+        let tells_blocks = doubts::tells_blocks(name);
+        if tells_blocks || name == Some("level_chunk_with_light") {
             self.arrivals.lose();
             self.openings.doubt();
         }
-        if matches!(name, None | Some("set_entity_data")) {
-            self.newcomers.doubt(known);
+        // What it's about may have opened before anybody looked, and nobody knows where.
+        if tells_blocks && !self.arrivals.is_whole(self.since) {
+            self.lost.lose_all();
         }
+    }
+
+    /// The bot has forgotten the chunk `at`. What opened in it will be as it is when the chunk
+    /// comes again; what's in doubt behind that, in a chunk beside, won't.
+    fn forget(&mut self, at: ChunkPos) {
+        let doubted = self.openings.doubted(Some(at));
+        for beside in doubted.into_iter().filter(|chunk| *chunk != at) {
+            self.lost.lose(beside);
+        }
+        self.openings.forget(at);
+        self.lost.forget(at);
+    }
+
+    /// The watch ends: what stays in doubt without it.
+    fn end(&mut self) -> Option<LostBlocks> {
+        let mut lost = core::mem::take(&mut self.lost);
+        if self.arrivals.is_losing() {
+            // What opens next may belong to it, and nobody will have seen where.
+            lost.lose_all();
+        }
+        for chunk in self.openings.doubted(None) {
+            lost.lose(chunk);
+        }
+        (!lost.is_empty()).then_some(lost)
     }
 
     /// The server changes the block `at` from `old` to `new`.
@@ -184,7 +211,7 @@ impl Watch {
         new: azalea::block::BlockState,
     ) {
         if states::opens(old, new) {
-            if self.openings.open(at, old, self.arrivals.now()) {
+            if self.openings.open(at, old, self.arrivals.now_of_a_block()) {
                 self.encoder.mark_chunk(ChunkPos::holding(at));
             }
             return;
@@ -243,9 +270,14 @@ impl Plugin for ViewPlugin {
             .add_systems(
                 Update,
                 // The chunks are there, and the blocks are as they were before the frame.
-                hear.after(handle_receive_chunk_event)
-                    .before(handle_block_update_event)
-                    .run_if(any_with_component::<Watch>),
+                (
+                    hear,
+                    // Every frame, or they'd take an older frame's packets for this one's.
+                    doubts::hear_blocks,
+                    doubts::hear_looks,
+                )
+                    .after(handle_receive_chunk_event)
+                    .before(handle_block_update_event),
             )
             .add_systems(GameTick, tick.run_if(any_with_component::<Watch>));
     }
@@ -266,6 +298,11 @@ fn hear(
     unread: Res<Unread>,
     mut bots: Query<Bots>,
 ) {
+    if bots.is_empty() {
+        // Or the next watch would begin with a frame from before it.
+        packets.clear();
+        return;
+    }
     let unread = unread.into_inner();
     for received in packets.read() {
         if let Ok((mut watch, name, holder, ..)) = bots.get_mut(received.entity) {
@@ -276,7 +313,7 @@ fn hear(
         let begun = watch.clock.elapsed();
         let blocks = holder.shared.read();
         for (name, _) in unread.counts() {
-            watch.lose(name, blocks.entity_by_id.keys().map(|id| **id));
+            watch.lose(name);
         }
         if queued.list.is_empty() {
             continue;
@@ -300,6 +337,9 @@ fn tick(mut bots: Query<(Entity, &mut Watch)>, mut commands: Commands) {
         watch.tick();
         watch.took("tick", begun);
         if watch.idle > LEASE {
+            if let Some(lost) = watch.end() {
+                commands.entity(bot).insert(lost);
+            }
             commands.entity(bot).remove::<Watch>();
         }
     }
@@ -328,7 +368,10 @@ fn look_at(world: &mut World, bot: Entity, ask: &ViewAsk) -> Option<Draft> {
             }
             watch
         }
-        None => Watch::new(ask, here),
+        None => {
+            let lost = world.get_entity_mut(bot).ok()?.take::<LostBlocks>();
+            Watch::new(ask, here, lost.unwrap_or_default())
+        }
     };
     watch.idle = 0;
     watch.encoder.hear(ask);
@@ -353,6 +396,7 @@ fn next(watch: &mut Watch, world: &World, bot: Entity) -> Option<Draft> {
             .of(world.get::<BlockStatePredictionHandler>(bot)?),
         openings: &watch.openings,
         newcomers: &watch.newcomers,
+        lost: &watch.lost,
         #[cfg(feature = "fault-injection")]
         nothing_hides: world.contains_resource::<NothingHides>(),
     };

@@ -12,7 +12,7 @@
 //! **A silent server proves nothing,** and what it said last waits with it: a second as a rule,
 //! since a server tells the time that often, and a keep-alive's pause at most.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use azalea::block::BlockState;
 use fleet_core::live_view::{Cell, ChunkPos, SectionPos};
@@ -76,10 +76,22 @@ impl Arrivals {
     }
 
     /// The moment of what is said now.
-    pub(super) fn now(&self) -> Moment {
-        match self.lost {
-            Some(lost) if self.tick <= lost + BURST => Moment::NEVER,
-            _ => Moment(self.tick),
+    pub(super) const fn now(&self) -> Moment {
+        Moment(self.tick)
+    }
+
+    /// Whether something nobody could read came so short a while ago that it may belong to what
+    /// is said now.
+    pub(super) fn is_losing(&self) -> bool {
+        self.lost.is_some_and(|lost| self.tick <= lost + BURST)
+    }
+
+    /// The moment of a block that goes now: what's behind it may have been lost.
+    pub(super) fn now_of_a_block(&self) -> Moment {
+        if self.is_losing() {
+            Moment::NEVER
+        } else {
+            self.now()
         }
     }
 
@@ -225,6 +237,31 @@ impl Openings {
         }
     }
 
+    /// The chunks in which something may be made up for good, as what was said of it was lost:
+    /// those of the blocks that opened then, in `chunk` or in all, and where such a block stands
+    /// at a border, the one beside.
+    pub(super) fn doubted(&self, chunk: Option<ChunkPos>) -> BTreeSet<ChunkPos> {
+        let is_lost = |last: &Moment| *last == Moment::NEVER;
+        let mut doubted = BTreeSet::new();
+        let sections = self.sections.iter();
+        for (section, held) in
+            sections.filter(|(section, _)| chunk.is_none_or(|chunk| section.chunk == chunk))
+        {
+            match held {
+                Held::Whole(last) if is_lost(last) => {
+                    let corner = Cell::all().next().map(|cell| section.block(cell));
+                    doubted.extend(corner.into_iter().flat_map(|at| around(at, 16)));
+                }
+                Held::Whole(_) => {}
+                Held::Cells(cells) => {
+                    let lost = cells.iter().filter(|(_, (_, last))| is_lost(last));
+                    doubted.extend(lost.flat_map(|(cell, _)| around(section.block(*cell), 1)));
+                }
+            }
+        }
+        doubted
+    }
+
     /// The bot has forgotten `chunk`, and nothing of it is told.
     pub(super) fn forget(&mut self, chunk: ChunkPos) {
         let cells = &mut self.cells;
@@ -243,6 +280,17 @@ impl Openings {
     }
 }
 
+/// The chunks that hold `at` and what's so many blocks to its sides.
+fn around(at: BlockPosition, blocks: i32) -> [ChunkPos; 5] {
+    [(0, 0), (-blocks, 0), (blocks, 0), (0, -blocks), (0, blocks)].map(|(x, z)| {
+        ChunkPos::holding(BlockPosition {
+            x: at.x.saturating_add(x),
+            z: at.z.saturating_add(z),
+            ..at
+        })
+    })
+}
+
 /// The entities the server told of a moment ago, by its numbers: whether one is invisible may
 /// still be on its way.
 #[derive(Debug, Default)]
@@ -255,30 +303,17 @@ pub(super) struct Newcomers {
 impl Newcomers {
     pub(super) fn come(&mut self, id: i32, now: Moment) {
         if self.since.len() >= MOST_NEWCOMERS {
-            // Whoever was in doubt still is, in the crowd.
-            let last = self.since.drain().fold(now, |last, (_, one)| last.max(one));
-            self.crowd = Some(last).max(self.crowd);
+            // Nobody waits for longer than who came last. Who is in doubt for good isn't here
+            // (`LostLooks`).
+            self.since.clear();
+            self.crowd = Some(now);
         }
         self.since.insert(id, now);
-    }
-
-    /// The server told all there is to know of an entity's looks.
-    pub(super) fn know(&mut self, id: i32, now: Moment) {
-        if let Some(since) = self.since.get_mut(&id) {
-            *since = now;
-        }
     }
 
     /// An entity is gone.
     pub(super) fn go(&mut self, id: i32) {
         self.since.remove(&id);
-    }
-
-    /// A packet nobody could read came, and it may have said that any of `known` is invisible.
-    pub(super) fn doubt(&mut self, known: impl Iterator<Item = i32>) {
-        for id in known {
-            self.come(id, Moment::NEVER);
-        }
     }
 
     /// Forgets whoever the server has said all of by now.
@@ -367,9 +402,9 @@ mod tests {
         let mut arrivals = Arrivals::default();
         arrivals.lose();
         pass(&mut arrivals, &[true; 3]);
-        let near = arrivals.now();
+        let near = arrivals.now_of_a_block();
         pass(&mut arrivals, &[true]);
-        let later = arrivals.now();
+        let later = arrivals.now_of_a_block();
 
         pass(&mut arrivals, &[true; 100]);
 
@@ -436,13 +471,13 @@ mod tests {
     fn what_opened_around_something_unreadable_waits_until_its_chunk_goes() {
         let (mut arrivals, mut openings) = (Arrivals::default(), Openings::default());
         let (before, after) = (at(0, 0, 0), at(1, 0, 0));
-        openings.open(before, stone(), arrivals.now());
+        openings.open(before, stone(), arrivals.now_of_a_block());
         arrivals.lose();
         openings.doubt();
-        openings.open(after, dirt(), arrivals.now());
+        openings.open(after, dirt(), arrivals.now_of_a_block());
         pass(&mut arrivals, &[true; 100]);
-        openings.open(before, dirt(), arrivals.now());
-        openings.open(at(20, 0, 0), stone(), arrivals.now());
+        openings.open(before, dirt(), arrivals.now_of_a_block());
+        openings.open(at(20, 0, 0), stone(), arrivals.now_of_a_block());
         pass(&mut arrivals, &[true; 100]);
 
         assert_eq!(openings.tell(&arrivals).blocks, [at(20, 0, 0)]);
@@ -451,6 +486,34 @@ mod tests {
         assert_eq!(openings.cells, 2);
         openings.forget(ChunkPos::holding(before));
         assert_eq!((openings.cells, openings.sections.len()), (0, 0));
+    }
+
+    /// What's behind a block may be made up in the chunk beside, too.
+    #[test]
+    fn what_is_in_doubt_lies_around_the_blocks_that_opened() {
+        let (mut arrivals, mut openings) = (Arrivals::default(), Openings::default());
+        let chunks = |openings: &Openings, of: Option<(i32, i32)>| -> Vec<(i32, i32)> {
+            let of = of.map(|(x, z)| ChunkPos::new(x, z).unwrap());
+            let doubted = openings.doubted(of);
+            doubted.iter().map(|at| (at.x(), at.z())).collect()
+        };
+        openings.open(at(40, 0, 40), stone(), arrivals.now_of_a_block());
+        arrivals.lose();
+        for block in [at(0, 5, 8), at(8, -70, 15), at(90, 0, 90)] {
+            openings.open(block, stone(), arrivals.now_of_a_block());
+        }
+
+        assert_eq!(chunks(&openings, None), [(-1, 0), (0, 0), (0, 1), (5, 5)]);
+        assert_eq!(chunks(&openings, Some((5, 5))), [(5, 5)]);
+        assert_eq!(chunks(&openings, Some((2, 2))), []);
+
+        let whole = |last| Openings {
+            sections: BTreeMap::from([(SectionPos::holding(at(40, 0, 40)), Held::Whole(last))]),
+            cells: 0,
+        };
+        assert_eq!(chunks(&whole(Moment(3)), None), []);
+        let around = [(1, 2), (2, 1), (2, 2), (2, 3), (3, 2)];
+        assert_eq!(chunks(&whole(Moment::NEVER), None), around);
     }
 
     /// A server that opens everything costs so much and no more, and what there's no room for
@@ -543,40 +606,6 @@ mod tests {
             [6, 7, 8].map(|id| newcomers.is_new(id)),
             [false, false, true]
         );
-    }
-
-    /// Whoever may be invisible by now stays untold until the server says again how they look.
-    #[test]
-    fn an_unreadable_packet_puts_everybody_in_doubt() {
-        let (mut arrivals, mut newcomers) = (Arrivals::default(), Newcomers::default());
-        newcomers.doubt([7, 8].into_iter());
-        newcomers.know(8, arrivals.now());
-        newcomers.know(9, arrivals.now());
-
-        pass(&mut arrivals, &[true; 100]);
-        newcomers.settle(&arrivals);
-
-        assert_eq!(
-            [7, 8, 9].map(|id| newcomers.is_new(id)),
-            [true, false, false]
-        );
-    }
-
-    /// Whose looks nobody could read is in doubt in a crowd too.
-    #[test]
-    fn a_crowd_with_somebody_in_doubt_waits_until_another_world() {
-        let (mut arrivals, mut newcomers) = (Arrivals::default(), Newcomers::default());
-        newcomers.doubt([7].into_iter());
-        for id in 100..5_200 {
-            newcomers.come(id, arrivals.now());
-        }
-
-        pass(&mut arrivals, &[true; 100]);
-        newcomers.settle(&arrivals);
-
-        assert!(newcomers.is_new(7));
-        newcomers.clear();
-        assert!(!newcomers.is_new(7));
     }
 
     #[test]
