@@ -1,6 +1,7 @@
 //! [`Encoder`]: tells a bot's world as pictures, late where it must be and never wrong.
 
 mod names;
+mod open;
 mod sight;
 mod told;
 
@@ -12,6 +13,7 @@ use chrono::{DateTime, Utc};
 use rand::{Rng, RngExt};
 
 use self::names::{Key, Names, Naming};
+pub use self::open::{Listed, OpenSpace};
 use self::sight::{Shown, Sight};
 use self::told::{Told, Undo, nearest};
 use super::area::{Area, Cell, ChunkPos, Dimension, Radius, SectionPos};
@@ -27,8 +29,8 @@ use super::message::{BlockEntities, Change, Changed, Message, Moves, Packet};
 use super::name::{Code, Name};
 use super::section::{Block, Blocks, Section, StateId};
 use super::space::{Bits, Found, Mask, Space};
-use super::thing::{Angle, BlockEntity, Bot, Entity, Moved, Spot};
-use crate::script::{BlockPosition, Position};
+use super::thing::{BlockEntity, Bot, Entity, Moved};
+use crate::script::BlockPosition;
 use crate::time;
 
 /// The bot's world as it is now, read only while a message is made. fleet-mc reads azalea's own
@@ -82,46 +84,15 @@ pub trait Scene {
     fn lets_sky_through(&self, state: StateId) -> bool;
 
     /// The entities in the chunks around the bot that `space` holds, and the bot itself in any
-    /// case. A reader may stop at the nearest [`MAX_ENTITIES`] of them and count the rest.
-    /// **It never counts one the space doesn't hold:** a number alone says that a cave is full.
+    /// case: looked for from the bot outwards ([`OpenSpace::chunks`]) for as long as
+    /// [`OpenSpace::may_look_at_one`]. A reader may stop at the nearest [`MAX_ENTITIES`] of them
+    /// and count the rest. **It never counts one the space doesn't hold:** a number alone says
+    /// that a cave is full.
     fn entities(&self, space: &OpenSpace<'_>) -> Listed<Entity>;
 
-    /// The block entities in the chunks around the bot that `space` shows, bounded and counted
-    /// as [`entities`](Self::entities), at [`MAX_BLOCK_ENTITIES`].
+    /// The block entities in the chunks around the bot that `space` shows, as
+    /// [`OpenSpace::block_entities`] finds them.
     fn block_entities(&self, space: &OpenSpace<'_>) -> Listed<BlockEntity>;
-}
-
-/// What of the world is open, and so to be told, for a [`Scene`] to ask.
-pub struct OpenSpace<'a>(&'a Space);
-
-impl fmt::Debug for OpenSpace<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("OpenSpace").finish_non_exhaustive()
-    }
-}
-
-impl OpenSpace<'_> {
-    /// Whether an entity with its feet at `position`, `height` blocks high, stands in it.
-    #[must_use]
-    pub fn holds(&self, position: Position, height: f32) -> bool {
-        let spot = Spot::new(position, Angle(0), Angle(0));
-        self.0.holds(&spot, Entity::parts(height))
-    }
-
-    /// Whether the block `at` is in it or beside it.
-    #[must_use]
-    pub fn shows(&self, at: BlockPosition) -> bool {
-        self.0.sees(at)
-    }
-}
-
-/// What a [`Scene`] found, and how many more it only counted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Listed<T> {
-    /// What it found, in any order.
-    pub list: Vec<T>,
-    /// How many more there are.
-    pub left_out: u32,
 }
 
 /// Which [`Draft`] it was, to say what became of it. No other draft ever has the same one,
@@ -748,15 +719,16 @@ impl Encoder {
         bot: Bot,
         found: Found,
     ) -> Option<(Message, Carried)> {
-        if !is_due(self.looked_at, now, MOVES_EVERY) {
+        if !is_due(self.looked_at, now, MOVES_EVERY) || !self.effort.may_tell(now) {
             return None;
         }
         let space = &self.space;
+        let open = OpenSpace::new(space, bot.position());
         // By the bot's number an app knows which of them the bot is, so that one is always told.
         let is_bot = |entity: &Entity| entity.id() == bot.id();
         let seen = |entity: &Entity| is_bot(entity) || space.holds_entity(entity);
         let (near, left_out) = nearest(
-            scene.entities(&OpenSpace(space)),
+            scene.entities(&open),
             MAX_ENTITIES,
             Entity::id,
             seen,
@@ -766,6 +738,7 @@ impl Encoder {
                 square => square,
             },
         );
+        self.effort.spend(open.looks());
         let gone = self.entities.gone(&near, MAX_ENTITIES, now, seen);
         let changed = self.entities.changed(&near);
         let mut chunks = self.chunks.iter();
@@ -974,18 +947,21 @@ impl Encoder {
         scene: &impl Scene,
         bot: Bot,
     ) -> Option<(Message, Carried)> {
-        if !is_due(self.block_entities_at, now, BLOCK_ENTITIES_EVERY) {
+        if !is_due(self.block_entities_at, now, BLOCK_ENTITIES_EVERY) || !self.effort.may_look(now)
+        {
             return None;
         }
         let space = &self.space;
+        let open = OpenSpace::new(space, bot.position());
         let seen = |one: &BlockEntity| space.sees(one.at);
         let (near, left_out) = nearest(
-            scene.block_entities(&OpenSpace(space)),
+            scene.block_entities(&open),
             MAX_BLOCK_ENTITIES,
             |one| place_of(one.at),
             seen,
             |one| one.square_to(bot.position()),
         );
+        self.effort.spend(open.looks());
         let gone = self
             .block_entities
             .gone(&near, MAX_BLOCK_ENTITIES, now, seen);

@@ -94,6 +94,30 @@ fn chunk(x: i32, z: i32, blocks: &[(At, BlockKind)]) -> ClientboundGamePacket {
     })
 }
 
+/// A chunk of one kind of block and nothing else.
+fn chunk_of(kind: BlockKind) -> ClientboundLevelChunkWithLight {
+    let mut section = Section::default();
+    section.states.palette = Palette::SingleValue(kind.into());
+    section.block_count = 4096;
+    let mut buffer = Vec::new();
+    let ctx = Ctx::new(&*VANILLA_REGISTRIES);
+    section.azalea_write(ctx, &mut buffer).unwrap();
+    let ClientboundGamePacket::LevelChunkWithLight(mut chunk) = chunk(0, 0, &[]) else {
+        unreachable!("a chunk");
+    };
+    chunk.chunk_data.buffer = Arc::new(buffer.repeat(24).into_boxed_slice());
+    chunk
+}
+
+/// The same chunk elsewhere.
+fn at_chunk(chunk: &ClientboundLevelChunkWithLight, x: i32, z: i32) -> ClientboundGamePacket {
+    ClientboundGamePacket::LevelChunkWithLight(ClientboundLevelChunkWithLight {
+        x,
+        z,
+        ..chunk.clone()
+    })
+}
+
 fn update(at: At, kind: BlockKind) -> ClientboundGamePacket {
     ClientboundGamePacket::BlockUpdate(ClientboundBlockUpdate {
         pos: pos(at),
@@ -1023,6 +1047,40 @@ fn whatever_is_inside_the_rock_is_neither_told_nor_counted() {
     assert_eq!(stage.entities(), [(620, None)]);
     assert_eq!(stage.viewer.block_entities().count(), 1);
     assert_eq!(stage.viewer.left_out(), (0, 0));
+}
+
+/// A server can fill a world with chests, and looking at each took a quarter of a second, every
+/// second, on the thread the bot plays on.
+#[test]
+fn a_world_of_chests_is_looked_at_only_near_the_bot() {
+    let mut stage = Stage::watched(&[]);
+    let full = chunk_of(BlockKind::Chest);
+    for (x, z) in (-3..=3).flat_map(|x| (-3..=3).map(move |z| (x, z))) {
+        stage.frame([at_chunk(&full, x, z)]);
+    }
+    stage.passes(A_PICTURE);
+
+    assert_eq!(stage.viewer.block_entities().count(), MAX_BLOCK_ENTITIES);
+    // Nine chunks of 24 sections have 880,000 more; those near the 2,048th are found.
+    let (_, left_out) = stage.viewer.left_out();
+    assert!((1..27 * 4096).contains(&left_out), "{left_out}");
+}
+
+/// The bot mines a chest, and the server hasn't said that it's gone: it's still one.
+#[test]
+fn a_chest_the_bot_only_guesses_to_be_gone_is_still_one() {
+    let chest = (8, 64, 9);
+    let mut stage = Stage::watched(&[(chest, BlockKind::Chest)]);
+    let chests = |stage: &Stage| -> usize { stage.viewer.block_entities().count() };
+    assert_eq!(chests(&stage), 1);
+
+    stage.mines(chest);
+    stage.passes(25);
+    assert_eq!((stage.sees(chest).as_str(), chests(&stage)), ("chest", 1));
+
+    stage.frame([update(chest, BlockKind::Air), ack(1)]);
+    stage.passes(25);
+    assert_eq!((stage.sees(chest).as_str(), chests(&stage)), ("air", 0));
 }
 
 /// The bot always sees itself, whatever it's made to look like.

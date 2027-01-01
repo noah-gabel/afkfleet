@@ -4,7 +4,7 @@
 //! it's asked for. Where azalea is ahead of what may be told, [`Openings`] and the server's word
 //! at azalea's guesses ([`Guesses`](super::guesses::Guesses)) lie over it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use azalea::block::BlockState;
@@ -19,7 +19,7 @@ use azalea::player::GameProfileComponent;
 use azalea::registry::builtin::{BlockKind, EntityKind};
 use azalea::world::palette::Palette;
 use azalea::world::{Chunk, Section};
-use fleet_core::live_view::caps::{MAX_BLOCK_ENTITIES, MAX_ENTITIES, MAX_ENTITY_NAME};
+use fleet_core::live_view::caps::{MAX_ENTITIES, MAX_ENTITY_NAME};
 use fleet_core::live_view::{
     Angle, Block, BlockEntity, Blocks, Bot, Cell, ChunkPos, Details, Entity, Listed, Name,
     OpenSpace, Scene, SectionPos, Spot, StateId,
@@ -33,10 +33,6 @@ use super::states;
 use crate::events::render_within;
 use crate::riding::Passengers;
 use crate::script::{block, feet, identifier};
-
-/// How many chunks from the bot's own one something can be that's told: what a picture shows to
-/// every side, and one more, since a picture's middle stays behind a bot at a border.
-const AROUND: i32 = 3;
 
 /// How far up a vehicle somebody sits in it, by its height.
 const SEAT: f64 = 0.75;
@@ -123,19 +119,54 @@ impl Surroundings<'_> {
             .flatten()
     }
 
-    /// The chunks around the bot.
-    fn around(&self) -> impl Iterator<Item = AzaleasChunkPos> {
-        let middle = self
-            .world
-            .get::<Position>(self.bot)
-            .map(|position| AzaleasChunkPos::from(BlockPos::from(**position)));
-        middle.into_iter().flat_map(|middle| {
-            (-AROUND..=AROUND).flat_map(move |x| {
-                (-AROUND..=AROUND).map(move |z| {
-                    AzaleasChunkPos::new(middle.x.saturating_add(x), middle.z.saturating_add(z))
-                })
-            })
-        })
+    /// What `read` finds in a section of azalea's world; `None` where all of it is missing.
+    fn in_section<T>(&self, at: SectionPos, read: impl FnOnce(&Section) -> T) -> Option<T> {
+        if self.openings.of(at) == Some(Before::Unknown) {
+            return None;
+        }
+        let lowest = self.blocks.chunks.min_y() >> 4;
+        let index = usize::try_from(i64::from(at.y) - i64::from(lowest)).ok()?;
+        let chunk = self.chunk(at.chunk)?;
+        let chunk = chunk.read();
+        chunk.sections.get(index).map(read)
+    }
+
+    /// The blocks of a section that azalea is ahead of, as they're told: what the server said
+    /// where the bot only guesses, and what stood there where its word isn't whole. What comes
+    /// later counts.
+    fn not_yet(&self, at: SectionPos) -> impl Iterator<Item = (Cell, BlockState)> {
+        let said = self.said.iter().map(|(pos, state)| (block(*pos), *state));
+        let said = said.filter(move |(pos, _)| SectionPos::holding(*pos) == at);
+        let before = match self.openings.of(at) {
+            Some(Before::Cells(cells)) => Some(cells),
+            Some(Before::Unknown) | None => None,
+        };
+        let before = before.into_iter().flatten();
+        said.map(|(pos, state)| (Cell::holding(pos), state))
+            .chain(before.map(|(cell, (state, _))| (*cell, *state)))
+    }
+
+    /// The cells of a section whose blocks are told with a block entity; `None` where it's seen
+    /// at once that there are none.
+    fn with_block_entities(&self, at: SectionPos) -> Option<Vec<Cell>> {
+        let now = self.in_section(at, with_block_entities)?;
+        let has = |state| states::block_entity(state).is_some();
+        let before: HashMap<Cell, bool> = self
+            .not_yet(at)
+            .map(|(cell, state)| (cell, has(state)))
+            .collect();
+        if before.is_empty() {
+            return now;
+        }
+        let now = now.into_iter().flatten();
+        let mut cells: Vec<_> = now.filter(|cell| !before.contains_key(cell)).collect();
+        cells.extend(
+            before
+                .iter()
+                .filter(|(_, has)| **has)
+                .map(|(cell, _)| *cell),
+        );
+        Some(cells)
     }
 
     fn bots_feet(&self) -> Option<fleet_core::script::Position> {
@@ -219,7 +250,7 @@ impl Surroundings<'_> {
     }
 
     /// An entity's name: a player's own, or what the server calls another.
-    fn named(&self, told: Entity, of: &Found) -> Entity {
+    fn named(&self, told: Entity, of: &Found, space: &OpenSpace<'_>) -> Entity {
         if of.kind == EntityKind::Player {
             return match self.world.get::<GameProfileComponent>(of.entity) {
                 Some(profile) => told.named(&profile.name),
@@ -227,7 +258,10 @@ impl Surroundings<'_> {
             };
         }
         match self.world.get::<CustomName>(of.entity).map(|name| &**name) {
-            Some(Some(name)) => told.named(&render_within(name, MAX_ENTITY_NAME).text),
+            Some(Some(name)) => {
+                space.reads_a_text();
+                told.named(&render_within(name, MAX_ENTITY_NAME).text)
+            }
             _ => told,
         }
     }
@@ -259,29 +293,12 @@ impl Scene for Surroundings<'_> {
     }
 
     fn section(&self, at: SectionPos, blocks: &mut Blocks) {
-        let held = self.openings.of(at);
-        let lowest = self.blocks.chunks.min_y() >> 4;
-        let (Some(chunk), Ok(index)) = (
-            self.chunk(at.chunk),
-            usize::try_from(i64::from(at.y) - i64::from(lowest)),
-        ) else {
-            return;
-        };
-        if held == Some(Before::Unknown) {
-            return;
-        }
-        if let Some(section) = chunk.read().sections.get(index) {
-            read_section(section, blocks);
-        }
-        for (pos, state) in &self.said {
-            let pos = block(*pos);
-            if SectionPos::holding(pos) == at {
-                blocks.set(Cell::holding(pos), block_of(*state));
-            }
-        }
-        if let Some(Before::Cells(cells)) = held {
-            for (cell, (state, _)) in cells {
-                blocks.set(*cell, block_of(*state));
+        if self
+            .in_section(at, |section| read_section(section, blocks))
+            .is_some()
+        {
+            for (cell, state) in self.not_yet(at) {
+                blocks.set(cell, block_of(state));
             }
         }
     }
@@ -331,17 +348,20 @@ impl Scene for Surroundings<'_> {
             };
         };
         let seats = self.seats();
-        let mut entities: HashSet<EcsEntity> = self
-            .around()
-            .filter_map(|chunk| self.blocks.entities_by_chunk.get(&chunk))
+        // azalea has whoever rides where they got in, which may be far from here.
+        let riders = seats.keys().filter(|rider| **rider != self.bot);
+        let around = space
+            .chunks()
+            .map(|at| AzaleasChunkPos::new(at.x(), at.z()))
+            .filter_map(|at| self.blocks.entities_by_chunk.get(&at))
             .flatten()
-            .copied()
-            .collect();
-        // azalea has them where they got in, which may be far from here.
-        entities.extend(seats.keys());
-        let found = entities
-            .into_iter()
+            .filter(|entity| **entity != self.bot && !seats.contains_key(entity));
+        let found = core::iter::once(&self.bot)
+            .chain(riders)
+            .chain(around)
+            .take_while(|_| space.may_look_at_one())
             .filter_map(|entity| {
+                let entity = *entity;
                 let (spot, found) = self.entity(entity, &seats, space)?;
                 let parts = f64::from(Spot::PARTS);
                 let at = spot.at.map(|part| f64::from(part) / parts);
@@ -353,83 +373,51 @@ impl Scene for Surroundings<'_> {
             .into_iter()
             .map(|(spot, found)| {
                 let kind = identifier(&found.kind.to_string());
-                self.named(Entity::new(*found.id, kind, found.size, spot), &found)
+                self.named(
+                    Entity::new(*found.id, kind, found.size, spot),
+                    &found,
+                    space,
+                )
             })
             .collect();
         Listed { list, left_out }
     }
 
     fn block_entities(&self, space: &OpenSpace<'_>) -> Listed<BlockEntity> {
-        let mut found = Vec::new();
-        let feet = self.bots_feet();
-        let chunks = self.around().filter_map(|at| {
-            let chunk = self.blocks.chunks.get(&at)?;
-            Some((ChunkPos::new(at.x, at.z)?, chunk))
-        });
-        let lowest = self.blocks.chunks.min_y() >> 4;
-        for (at, chunk) in chunks {
-            let chunk = chunk.read();
-            for (section, y) in chunk.sections.iter().zip(lowest..) {
-                let section_at = SectionPos { chunk: at, y };
-                for_each_block_entity(section, |cell| {
-                    let at = section_at.block(cell);
-                    // As it may be told: what azalea is ahead of has no block entity yet.
-                    let kind = match self.block(at) {
-                        Block::State(state) => state_of(state).and_then(states::block_entity),
-                        Block::Missing | Block::Air => None,
-                    };
-                    if let (Some(kind), Some(feet), true) = (kind, feet, space.shows(at)) {
-                        let middle = [at.x, at.y, at.z].map(f64::from);
-                        found.push((apart(feet, middle), (at, kind)));
-                    }
-                });
-            }
-        }
-        let (list, left_out) = nearest(found, MAX_BLOCK_ENTITIES);
-        let list = list
-            .into_iter()
-            .map(|(at, kind)| BlockEntity {
-                at,
-                kind: identifier(&kind.to_string()),
-                details: Details::default(),
-            })
-            .collect();
-        Listed { list, left_out }
+        space.block_entities(
+            |at| self.with_block_entities(at),
+            |at| {
+                let Block::State(state) = self.block(at) else {
+                    return None;
+                };
+                Some(BlockEntity {
+                    at,
+                    kind: identifier(&states::block_entity(state_of(state)?)?.to_string()),
+                    details: Details::default(),
+                })
+            },
+        )
     }
 }
 
-/// Calls `found` with the cells of `section` whose blocks have a block entity. A section whose
-/// palette names none costs a look at its palette.
-fn for_each_block_entity(section: &Section, mut found: impl FnMut(Cell)) {
+/// The cells of `section` whose blocks have a block entity; `None` where its palette names none.
+fn with_block_entities(section: &Section) -> Option<Vec<Cell>> {
     let has = |state: &BlockState| states::block_entity(*state).is_some();
     let states = &section.states;
     let cells = Cell::all().zip(states.storage.iter());
     match &states.palette {
-        Palette::SingleValue(state) => {
-            if has(state) {
-                Cell::all().for_each(found);
-            }
-        }
+        Palette::SingleValue(state) => has(state).then(|| Cell::all().collect()),
         Palette::Linear(named) | Palette::Hashmap(named) => {
             let named: Vec<bool> = named.iter().map(has).collect();
-            if named.contains(&true) {
-                for (cell, index) in cells {
-                    let index = usize::try_from(index).unwrap_or(usize::MAX);
-                    if named.get(index) == Some(&true) {
-                        found(cell);
-                    }
-                }
-            }
+            let has =
+                |index| usize::try_from(index).is_ok_and(|index| named.get(index) == Some(&true));
+            let cells = cells.filter(|(_, index)| has(*index)).map(|(cell, _)| cell);
+            named.contains(&true).then(|| cells.collect())
         }
         Palette::Global => {
-            for (cell, id) in cells {
-                let state = u32::try_from(id)
-                    .ok()
-                    .and_then(|id| BlockState::try_from(id).ok());
-                if state.as_ref().is_some_and(has) {
-                    found(cell);
-                }
-            }
+            let state = |id| BlockState::try_from(u32::try_from(id).ok()?).ok();
+            let cells = cells.filter(|(_, id)| state(*id).as_ref().is_some_and(has));
+            Some(cells.map(|(cell, _)| cell).collect())
         }
     }
 }

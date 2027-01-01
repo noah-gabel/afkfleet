@@ -27,6 +27,8 @@ fleet-mc reads azalea's world for the form. F10 holds only while every open cell
   | A second standing still / walking | | 0.7 / 0.9 ms |
   | A second beside a farm with 150 changes a tick | 6 KB | 1.6 ms |
 
+  **What a server can make of it,** in a release build: a world of nothing but chests 1.1 ms a second, at the greatest height too (looking at each took 220 ms, and 2 s there); a chest in each of 600 sections 1.9 ms; 40,000 entities 4.4 ms, beside 100 ms for azalea's own ticks. So the reader looks for both from the bot outwards, as far as the work of one look goes, and pays from the same second's work as for blocks. What's farther off than about 190 sections with chests, or behind 4,000 entities, is neither told nor counted. Following the changes themselves can't wait: 16,384 a tick cost 1.4 ms, half of what azalea needs for the same packets.
+
   The sizes don't depend on the mode. A generated surface has many more states than ADR-0076's made-up hills, so its picture is larger.
 - **Not covered:** a server tick whose packets reach the bot more than 3 of its ticks apart. A server with `update-radius: 0` never says what's true behind a mined block, so its own players see the fakes there, and so does the view.
 - **A closed door or trapdoor doesn't hide the room behind it,** since it doesn't fill its block. Paper doesn't fake anything there either.

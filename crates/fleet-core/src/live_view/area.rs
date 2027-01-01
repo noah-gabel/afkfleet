@@ -132,6 +132,20 @@ impl SectionPos {
             z: self.chunk.z.wrapping_mul(16).wrapping_add(z),
         }
     }
+
+    /// The square of the distance from `position` to the nearest of its blocks' corners.
+    pub(super) fn square_to(self, position: Position) -> f64 {
+        let apart = |section: i32, from: f64| {
+            let low = 16.0 * f64::from(section);
+            from - from.clamp(low, low + 15.0)
+        };
+        let (x, z) = (
+            apart(self.chunk.x, position.x()),
+            apart(self.chunk.z, position.z()),
+        );
+        let y = apart(self.y, position.y());
+        x * x + y * y + z * z
+    }
 }
 
 /// A block's place in its section: its height's four bits, then z's, then x's, so that cells in
