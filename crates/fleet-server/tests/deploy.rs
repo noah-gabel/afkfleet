@@ -354,6 +354,8 @@ fn the_production_config_holds_what_compose_relies_on() {
     assert_eq!(prod("http", "bind"), "0.0.0.0:8080");
     assert_eq!(prod("grpc", "bind"), "0.0.0.0:7443");
     assert_eq!(prod("accounts", "allow_offline"), "false");
+    // Off until the host's owner decides otherwise (ADR-0067).
+    assert_eq!(toml_value(PROD, "bedrock", "enabled"), None);
     assert_eq!(prod("log", "format"), "json");
     assert_eq!(prod("vault", "active_key_id"), "1");
     // Each proxy path's compose file sets these (S16, U19): never the file.
@@ -394,6 +396,7 @@ fn the_production_config_loads() {
     );
     assert_eq!(config.metrics, None);
     assert!(!config.accounts.allow_offline);
+    assert!(!config.bedrock.enabled);
     assert!(config.grpc.is_some());
 }
 

@@ -1,5 +1,5 @@
-name: s7-bedrock
+name: afkfleet
 author: afkfleet
 version: 0.0.0
-main: s7.Plugin
+main: afkfleet.translator.Plugin
 min-version: 3.5.1

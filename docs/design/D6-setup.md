@@ -3,7 +3,7 @@
 - **Status:** decided on 2026-12-26: option E with the new first screens, and 24 open points (D6-1 to D6-25 in [decisions.md](decisions.md)); on 2026-12-27, after a review of the decided way, six more (D6-26 to D6-31), which the prototype shows since the fifth round. The options and the recommendations below are left as they were written, as the record; where a decision went another way, the decision counts.
 - **Date:** 2026-12-25
 - **Builds on:** [D1](D1-structure.md) (the column, "Add a bot", Connection reachable before signing in), [D2](D2-look-and-motion.md) (sheets for choosing, inline for confirming), [D3](D3-modes.md) (a job in a few steps), [D9](D9-presets.md) (D9-3: "Where do your bots play?" only says where the first bot will play), and the build track's spikes [S4](../spikes/S4.md) (the launchers) and [S1](../spikes/S1.md) (the takeover).
-- **Prototype:** the chosen way, clickable, inside the decided structure and look, on the design track's local branch. Until 2026-12-26 it held all five options below; a build of that state is kept beside it, outside git.
+- **Prototype:** the chosen way, clickable, inside the decided structure and look, on the design track's local branch. Until 2026-12-26 it held all five options below; a build of that state is kept beside it, outside git. Since 2027-01-01 all topics are one app there, with what was chosen alone.
 
 ## The problem
 Two things are asked of a person once, and neither has a design.

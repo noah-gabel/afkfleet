@@ -166,12 +166,21 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 
 ## fleet-textures (ADR-0077)
 - **It opens nothing:** no file, no connection, no tokio, no log line. Its callers hand it a reader, store what it returns, and call it off the async runtime.
-- **Nothing of Mojang's in the repository:** no jar, picture, model or golden file made from one. Tests make their jars up in `src/tests/made_up.rs`; a real jar is only for `examples/measure.rs`, by hand, from `target/`.
-- **Only `MINECRAFT` is a jar the app reads.** `JarIdentity::made_up` is for tests and the feature `fuzzing`, which no production crate enables.
+- **Nothing of Mojang's in the repository:** no jar, picture, model or golden file made from one. Tests make their jars up with `src/made_up.rs`; a real jar is only for `examples/measure.rs`, by hand, from `target/`.
+- **Only `MINECRAFT` is a jar the app reads.** `JarIdentity::made_up` is for tests and the feature `fuzzing`, which fleet-fuzz and the desktop app's tests enable and no production build has.
+- **What must hold for any bytes is fleet-fuzz's `textures_jar`.** It reads a pack from the layout's text, as `src/tests/read.rs` does.
 - **A new loop or buffer over what a file says takes a bound in `limits.rs`** and a case in `src/tests/bounds.rs` that breaks it by one. What grows with a file is bounded over the whole pack, never for each file alone, and the sum at the top of `limits.rs` is worked out again.
 - **What's parsed and kept is counted in memory** (`kept.rs`): a new list or text in `Model` or `Blockstate` joins its `size`, and the test `everything_…_is_counted` beside it.
 - **No untagged serde enum that can hold itself:** serde copies all that's inside at every level.
 - **The pack's layout is the text at the top of `src/pack.rs`.** A change to it raises `VERSION`, changes the page and both golden files; `src/tests/read.rs` reads a pack from that text alone, never with the writer's constants.
+
+## The textures on the person's PC (ADR-0079)
+- **Only `textures` in the desktop crate opens a jar, a launcher's folder or a connection to Mojang,** and nothing of it happens before the person's yes. A new place for a jar is a whole file name in `textures/places.rs`, never a folder that's listed, and needs the user's word.
+- **Every jar goes through `places::read` or `places::unpacked`,** which check it before anything is read from it.
+- **No path, no file's name and no address** in an argument, an answer, an error, a `Debug` or a log line of it. A failure is a word in `TexturesFailure`.
+- **What's under way is a `Phase`.** A new piece of work begins with `begin`, from the states it may begin in, and ends in a settled one on every way out. Work on a jar or a pack goes through `off_the_runtime`.
+- **The answer is stored and read through `Files::say` and `Files::answered` alone.** Every state a stopped step can leave on the disk reads as "not asked" or a no; a new step joins the table in `files.rs`'s tests.
+- **No test reaches Mojang:** `download.rs`'s tests have a server on loopback, and a test that only needs a failing download gives an address nobody listens at.
 
 ## Crate-local `clippy.toml` files
 **Crate-local `clippy.toml` files** (`fleet-core`, `fleet-mc`, …) must repeat every setting of the root `clippy.toml`: the test allowances and the `disallowed-methods` bans. Clippy reads only the nearest file and doesn't merge them. `just scripts-test` fails when one is missing (`scripts/clippy-config.mjs`, ADR-0011).

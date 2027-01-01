@@ -22,6 +22,9 @@
 //! - **Where a bot is** needs Manage ([`Permission::ViewBotPlace`]): View
 //!   and Control show its state, its chat and what it carries, never its
 //!   position.
+//! - **Bedrock accounts** are linked by an Admin or the Owner alone
+//!   ([`Permission::LinkBedrockAccount`]), and a Member is answered as if
+//!   there were none (ADR-0074).
 //! - **Commands.** A `/command` that isn't on the [`CommandAllowlist`] needs
 //!   Manage, whether it's sent as chat or in a mode the bot switches to.
 //! - **Modes.** Built-in modes are read-only, even for the Owner. Shared

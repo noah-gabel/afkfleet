@@ -37,10 +37,14 @@ pub enum LinkStartError {
     /// Linking again: the account is gone.
     #[error("the account doesn't exist")]
     AccountGone,
-    /// Linking again: `authorize()` refused it on the fresh facts.
-    #[error("linking the account again isn't allowed")]
+    /// `authorize()` refused it on the fresh facts.
+    #[error("linking the account isn't allowed")]
     Denied(#[source] AuthzError),
-    /// Linking again: the account is pending, an offline one, or a Bedrock one.
+    /// A Bedrock account, on a host whose `[bedrock]` is off.
+    #[error("the host doesn't allow Bedrock accounts")]
+    BedrockOff,
+    /// Linking again: the account is pending or an offline one, or a Bedrock
+    /// one on a host whose `[bedrock]` is off.
     #[error("the account can't be linked again")]
     NotRelinkable,
     /// The acting user's session ended, or they were disabled, meanwhile.

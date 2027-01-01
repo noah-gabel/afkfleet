@@ -1,4 +1,4 @@
-//! The health check: a knock at the translator's port.
+//! The health check: a knock at the translator's ports.
 //!
 //! The kernel completes a connection for a program that listens, whether or not the program still runs
 //! its loop. So a connection alone proves nothing. The knock says that it has nothing to send, and the
@@ -8,21 +8,31 @@ use std::io::{self, Read};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
-/// How long a knock may take in all. The image's health check allows 5 s.
+/// How long all knocks may take together. The image's health check allows 5 s.
 const PATIENCE: Duration = Duration::from_secs(4);
 
-/// Knocks at `address` and waits for the other side's close.
+/// Knocks at each of `addresses` and waits for the other side's close.
 ///
 /// # Errors
 ///
-/// Nothing listens there, or no answer came in time.
-pub(crate) fn knock(address: SocketAddr) -> io::Result<()> {
-    knock_within(address, PATIENCE)
+/// Nothing listens at one of them, or not every answer came in time.
+pub(crate) fn knock(addresses: &[SocketAddr]) -> io::Result<()> {
+    knock_within(addresses, PATIENCE)
 }
 
-fn knock_within(address: SocketAddr, patience: Duration) -> io::Result<()> {
+fn knock_within(addresses: &[SocketAddr], patience: Duration) -> io::Result<()> {
     let end = Instant::now() + patience;
-    let mut knock = TcpStream::connect_timeout(&address, patience)?;
+    addresses
+        .iter()
+        .try_for_each(|address| knock_by(address, end))
+}
+
+fn knock_by(address: &SocketAddr, end: Instant) -> io::Result<()> {
+    let left = end.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    let mut knock = TcpStream::connect_timeout(address, left)?;
     knock.shutdown(Shutdown::Write)?;
     let mut answer = [0_u8; 512];
     closes_by(end, |left| {
@@ -81,7 +91,7 @@ mod tests {
             heard
         });
 
-        knock_within(address, LONG).unwrap();
+        knock_within(&[address], LONG).unwrap();
 
         assert_eq!(
             taken.join().unwrap(),
@@ -96,7 +106,7 @@ mod tests {
         // The connection itself comes about, which is what a bare look at the port would see.
         TcpStream::connect(address).unwrap();
 
-        let error = knock_within(address, SHORT).unwrap_err();
+        let error = knock_within(&[address], SHORT).unwrap_err();
 
         assert!(
             matches!(
@@ -118,7 +128,7 @@ mod tests {
             }
         });
 
-        let error = knock_within(address, SHORT).unwrap_err();
+        let error = knock_within(&[address], SHORT).unwrap_err();
 
         assert!(
             matches!(
@@ -163,6 +173,26 @@ mod tests {
         let (listener, address) = listener();
         drop(listener);
 
-        knock_within(address, LONG).unwrap_err();
+        knock_within(&[address], LONG).unwrap_err();
+    }
+
+    /// Whichever of the two is silent: a bot needs both.
+    #[test]
+    fn one_port_that_isnt_well_is_enough() {
+        let answers = || {
+            let (listener, address) = listener();
+            thread::spawn(move || {
+                while let Ok((taken, _)) = listener.accept() {
+                    drop(taken);
+                }
+            });
+            address
+        };
+        let (silent, nobody) = listener();
+        drop(silent);
+
+        knock_within(&[answers(), answers()], LONG).unwrap();
+        knock_within(&[answers(), nobody], LONG).unwrap_err();
+        knock_within(&[nobody, answers()], LONG).unwrap_err();
     }
 }

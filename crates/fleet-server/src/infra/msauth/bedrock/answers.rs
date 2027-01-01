@@ -8,7 +8,8 @@
 //! - Xbox Live's known codes at the sign-in and at XSTS, where it's the
 //!   account that is judged. The same codes at the device's step say nothing
 //!   about it, and a code nobody knows may be about the request.
-//! - `PlayFab`'s "no such player".
+//! - `PlayFab`'s word about the account's player there: none, a banned one, or
+//!   a deleted one.
 //!
 //! Everything else is a [`Failure`], which may pass.
 
@@ -33,10 +34,14 @@ use crate::ports::msauth::{Endpoint, Failure, Rule, ServiceCode, XboxRefusal, ch
 
 /// The least time a session must have left to be worth anything.
 const LEAST_LEFT: Duration = Duration::from_secs(60);
-/// `PlayFab`'s error for an Xbox account without a player.
-const NO_PLAYER: &str = "AccountNotFound";
-/// Its number.
-const NO_PLAYER_CODE: u32 = 1001;
+/// `PlayFab`'s errors about the account's own player, each with its number and
+/// what it says: an Xbox account without a player, a banned player and a
+/// deleted one. Its documentation lists all three under "never retry".
+const ABOUT_THE_PLAYER: [(&str, u32, BedrockSessionError); 3] = [
+    ("AccountNotFound", 1001, BedrockSessionError::NoPlayer),
+    ("AccountBanned", 1002, BedrockSessionError::Banned),
+    ("AccountDeleted", 1322, BedrockSessionError::Deleted),
+];
 
 /// The tokens the sign-in gives, for XSTS.
 pub(in super::super) struct SignIn {
@@ -99,7 +104,7 @@ pub(in super::super) struct PlayFabLogin {
     pub(super) new_player: Option<bool>,
 }
 
-/// `PlayFab`'s login, or that the account has no player.
+/// `PlayFab`'s login, or what it says of the account's player.
 pub(in super::super) fn playfab(answer: &Answer) -> Result<PlayFabLogin, BedrockSessionError> {
     let endpoint = Endpoint::PlayFabLogin;
     if answer.status != 200 {
@@ -108,10 +113,12 @@ pub(in super::super) fn playfab(answer: &Answer) -> Result<PlayFabLogin, Bedrock
         let Some(error) = error else {
             return Err(status_failure(endpoint, answer.status).into());
         };
-        if error.error_code == Some(NO_PLAYER_CODE) || error.error.as_deref() == Some(NO_PLAYER) {
-            return Err(BedrockSessionError::NoPlayer);
-        }
         let code = error.error.as_deref();
+        for (name, number, says) in ABOUT_THE_PLAYER {
+            if code == Some(name) || error.error_code == Some(number) {
+                return Err(says);
+            }
+        }
         return Err(service_failure(endpoint, answer.status, code, error.error_code).into());
     }
     let wire: PlayFabAnswer = parse(endpoint, &answer.body)?;

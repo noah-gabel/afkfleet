@@ -90,6 +90,7 @@ import type { ServerSettingsPage } from "@afkfleet/ui/generated/ServerSettingsPa
 import type { ServerSettingsResponse } from "@afkfleet/ui/generated/ServerSettingsResponse";
 import type { SessionPage } from "@afkfleet/ui/generated/SessionPage";
 import type { SetupStepResponse } from "@afkfleet/ui/generated/SetupStepResponse";
+import type { TexturesStatus } from "@afkfleet/ui/generated/TexturesStatus";
 import type { UpdateCheck } from "@afkfleet/ui/generated/UpdateCheck";
 import type { UserPage } from "@afkfleet/ui/generated/UserPage";
 import type { UserResponse } from "@afkfleet/ui/generated/UserResponse";
@@ -198,10 +199,18 @@ export const COMMANDS = [
   "app_version",
   "check_script",
   "convert_to_script",
+  "textures",
+  "change_textures",
+  "texture_pack",
 ] as const;
 
 /** One command. */
 export type Command = (typeof COMMANDS)[number];
+
+/** Whether `command` is about the textures on this PC (ADR-0079). */
+function isAboutTextures(command: string): boolean {
+  return command.includes("texture");
+}
 
 /**
  * What makes a text need level 2 or 3, as the fake guesses it from names alone (Plan.md P16.15,
@@ -991,7 +1000,8 @@ export class FakeBackend {
     }
     // Not the theme's, which reaches no server, nor the profile, which only the app holds,
     // nor the updater's, which ask GitHub (ADR-0022, S27), nor the app's version (U37), nor a
-    // script's check and a conversion to one, which the app answers itself (ADR-0045, ADR-0046).
+    // script's check and a conversion to one, which the app answers itself (ADR-0045, ADR-0046),
+    // nor the textures on this PC (ADR-0079).
     if (
       this.#refusing !== null &&
       command !== "set_window_theme" &&
@@ -1000,7 +1010,8 @@ export class FakeBackend {
       command !== "install_update" &&
       command !== "app_version" &&
       command !== "check_script" &&
-      command !== "convert_to_script"
+      command !== "convert_to_script" &&
+      !isAboutTextures(command)
     ) {
       // The real logout ends the session in the app whatever the server does, and answers
       // that the server wasn't told (ADR-0022, S1).
@@ -2571,6 +2582,17 @@ export class FakeBackend {
         return value(checkedScript(String(request.source ?? "")));
       case "convert_to_script":
         return value(convertedSteps(request.steps));
+      // A PC whose person doesn't want them, until a screen's own specs need more.
+      case "textures":
+      case "change_textures":
+        return value({
+          minecraft: "26.4.1",
+          download_bytes: 42629497,
+          now: { state: "declined" },
+        } satisfies TexturesStatus);
+      // Its answer is bytes, which this fake's JSON can't carry.
+      case "texture_pack":
+        return refused("interrupted");
       case "open_verification_link":
         if (this.#flow === null) {
           return refused("no_verification_link");

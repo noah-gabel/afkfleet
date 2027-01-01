@@ -183,11 +183,17 @@ pub enum RefusalReason {
     /// The refresh token now leads to another Minecraft profile than the
     /// one linked.
     ProfileMismatch,
+    /// The account has no player in Minecraft Bedrock, as one that never
+    /// started the game, or one whose player was deleted (ADR-0072).
+    NoBedrockPlayer,
+    /// The account's player is banned from Minecraft Bedrock: the game's own
+    /// ban, not Xbox Live's (ADR-0072).
+    BedrockBanned,
 }
 
 impl RefusalReason {
     /// Every reason, for the tests that check them all.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::NotOwned,
         Self::NoProfile,
         Self::XboxBanned,
@@ -197,6 +203,8 @@ impl RefusalReason {
         Self::XboxChildAccount,
         Self::XboxOther,
         Self::ProfileMismatch,
+        Self::NoBedrockPlayer,
+        Self::BedrockBanned,
     ];
 
     /// Returns the stable name stored in the `status_reason` column.
@@ -212,6 +220,8 @@ impl RefusalReason {
             Self::XboxChildAccount => "xbox_child_account",
             Self::XboxOther => "xbox_other",
             Self::ProfileMismatch => "profile_mismatch",
+            Self::NoBedrockPlayer => "no_bedrock_player",
+            Self::BedrockBanned => "bedrock_banned",
         }
     }
 }
@@ -490,6 +500,8 @@ mod tests {
     #[case::xbox_child_account(RefusalReason::XboxChildAccount, "xbox_child_account")]
     #[case::xbox_other(RefusalReason::XboxOther, "xbox_other")]
     #[case::profile_mismatch(RefusalReason::ProfileMismatch, "profile_mismatch")]
+    #[case::no_bedrock_player(RefusalReason::NoBedrockPlayer, "no_bedrock_player")]
+    #[case::bedrock_banned(RefusalReason::BedrockBanned, "bedrock_banned")]
     fn reason_names_are_stable_and_round_trip(#[case] reason: RefusalReason, #[case] name: &str) {
         assert_eq!(reason.as_str(), name);
         assert_eq!(reason.to_string(), name);

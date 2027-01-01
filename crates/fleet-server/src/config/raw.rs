@@ -67,6 +67,9 @@ pub(crate) struct RawConfig {
     pub(crate) accounts: RawAccounts,
     #[serde(default)]
     #[garde(skip)]
+    pub(crate) bedrock: RawBedrock,
+    #[serde(default)]
+    #[garde(skip)]
     pub(crate) chat: RawChat,
     #[serde(default)]
     #[garde(skip)]
@@ -331,6 +334,19 @@ impl Default for RawAccounts {
             allow_offline: false,
         }
     }
+}
+
+/// `[bedrock]`. Missing means off, with no server; validation checks the
+/// servers.
+#[derive(Debug, Default, Deserialize)]
+#[serde(
+    default,
+    deny_unknown_fields,
+    expecting = "a table of Bedrock settings"
+)]
+pub(crate) struct RawBedrock {
+    pub(crate) enabled: bool,
+    pub(crate) servers: Vec<String>,
 }
 
 /// `[chat]`. A missing `command_allowlist` is empty: every command needs
@@ -719,6 +735,9 @@ mod secret_names {
             "accounts",
             "accounts.max_per_member",
             "accounts.allow_offline",
+            "bedrock",
+            "bedrock.enabled",
+            "bedrock.servers",
             "chat",
             "chat.command_allowlist",
             "chat.retention_days",

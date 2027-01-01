@@ -3,7 +3,7 @@
 //! of the keeper's own and counts ([`say`], [`lines`]). It's also the image's health check ([`health`]).
 //!
 //! - `afkfleet-translator run <program> [args…]`: runs the translator until it ends, with its exit code.
-//! - `afkfleet-translator healthcheck <address:port>`: exits 0 when it takes connections, else 1.
+//! - `afkfleet-translator healthcheck <address:port>…`: exits 0 when it takes connections at each, else 1.
 //!
 //! It catches no signal, for which it would need `unsafe` or a library: the image's stop signal is one
 //! that needs no catching, and the translator keeps nothing that a stop could lose.
@@ -16,10 +16,10 @@ mod say;
 mod tally;
 
 use std::ffi::OsString;
-use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::{Command, ExitCode};
+use std::{io, iter};
 
 use crate::lines::Level;
 use crate::say::Said;
@@ -31,9 +31,9 @@ fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     let code = match (args.next(), args.next()) {
         (Some(verb), Some(program)) if verb == "run" => translate(&program, args),
-        (Some(verb), Some(address)) if verb == "healthcheck" => check(&address),
+        (Some(verb), Some(first)) if verb == "healthcheck" => check(iter::once(first).chain(args)),
         _ => fail(
-            "usage: run <program> [args], or healthcheck <address:port>",
+            "usage: run <program> [args], or healthcheck <address:port>…",
             USAGE,
         ),
     };
@@ -52,15 +52,15 @@ fn translate(program: &OsString, args: impl Iterator<Item = OsString>) -> u8 {
         .unwrap_or_else(|_| fail("the translator can't be started or read", 1))
 }
 
-/// Answers 0 when the translator at `address` takes connections.
-fn check(address: &OsString) -> u8 {
-    let Some(address) = address
-        .to_str()
-        .and_then(|address| address.parse::<SocketAddr>().ok())
-    else {
-        return fail("healthcheck takes an address and a port", USAGE);
+/// Answers 0 when the translator takes connections at each of `addresses`.
+fn check(addresses: impl Iterator<Item = OsString>) -> u8 {
+    let addresses: Option<Vec<SocketAddr>> = addresses
+        .map(|address| address.to_str()?.parse().ok())
+        .collect();
+    let Some(addresses) = addresses else {
+        return fail("healthcheck takes addresses with a port", USAGE);
     };
-    match health::knock(address) {
+    match health::knock(&addresses) {
         Ok(()) => 0,
         Err(_) => fail("the translator takes no connection", 1),
     }
