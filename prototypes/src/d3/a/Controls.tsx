@@ -84,7 +84,7 @@ function Locked({ setup, group, control }: { setup: JobSetup; group: Group; cont
 }
 
 /** One control with its value. The value is what its kind says; `as` is where that's known. */
-function ControlField({
+export function ControlField({
   bot,
   control,
   value,

@@ -28,7 +28,6 @@ import {
   ONLY_FOR,
   otherOnline,
   SAME_PLAYER,
-  SIGN_JOB,
   WINDOW,
 } from "../shared/world/bedrock";
 import { KNOWN, knownAt, LANTERN, presetIdOf } from "../shared/world/madeUp";
@@ -532,7 +531,5 @@ export const BEDROCK: BedrockParts = {
   Server,
   Works,
   unfit,
-  alsoHas: (bot) =>
-    bot.edition === "bedrock" && knownAt(bot.address) !== undefined ? [SIGN_JOB] : [],
   Edition: EditionOf,
 };

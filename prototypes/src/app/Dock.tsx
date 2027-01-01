@@ -141,7 +141,8 @@ export function Dock() {
   );
   const bot = view.at === "bot" ? world.bots.find((one) => one.name === view.name) : undefined;
   // As wide as its lines can be read and no wider: a list ends sooner than a page of cards.
-  const reach = view.at === "place" ? "max-w-[calc(52rem+2rem)]" : "max-w-[98rem]";
+  const isWide = view.at !== "place" || (view.place === "workshop" && view.sub !== null);
+  const reach = isWide ? "max-w-[98rem]" : "max-w-[calc(52rem+2rem)]";
   return (
     <HeadsContext value={true}>
       <ShellContext value={shell}>

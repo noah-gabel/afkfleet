@@ -1,5 +1,6 @@
 // How time passes in the fake world: a step of its clock, a whole day skipped at once, and the change
 // from a slow clock to a fast one. Everything that's due on the way happens.
+import { isMade } from "../../d10/shelf";
 import { count, money, span, timeOfDay } from "../format";
 import { bedrockTick } from "./bedrock";
 import {
@@ -403,7 +404,7 @@ function work(world: World, bot: Bot, seconds: number): World {
     return world;
   }
   const { clock } = world;
-  const made = bot.part + PACE[bot.job] * seconds;
+  const made = bot.part + (isMade(bot.job) ? 0 : PACE[bot.job]) * seconds;
   const many = Math.floor(made);
   let next: Bot = { ...bot, part: made - many };
   switch (bot.job) {

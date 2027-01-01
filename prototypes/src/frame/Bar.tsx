@@ -21,6 +21,7 @@ import {
   DATA,
   DRAWS,
   known,
+  MAKINGS,
   PACES,
   type Pace,
   PCS,
@@ -75,6 +76,14 @@ export function Bar({
           value={choices.theme}
           onChange={(theme) => onChange({ theme })}
         />
+        {choices.who === "admin" ? (
+          <Choice
+            name="Making a job"
+            values={MAKINGS}
+            value={choices.make}
+            onChange={(make) => onChange({ make })}
+          />
+        ) : null}
         <span className="ml-auto flex gap-1.5">
           {choices.task === null ? (
             <BarButton title="Five short things to try" onClick={() => onChange({ task: "1" })}>

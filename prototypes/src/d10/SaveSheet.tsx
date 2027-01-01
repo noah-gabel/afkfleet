@@ -1,0 +1,235 @@
+// Before a change of a job is saved (D10): which bots have it, what becomes of what was set for them, and what's new
+// in what it may send. Nothing of it is asked where nothing of it is so.
+import { type ReactNode, useState } from "react";
+import type { Control } from "../d3/a/declared";
+import type { JobSetup } from "../d3/own";
+import { listed, plural } from "../shared/format";
+import { BotTile } from "../shared/icons";
+import { Sheet } from "../shared/Sheet";
+import { Button, ChoiceCard } from "../shared/ui";
+import type { Bot } from "../shared/world/types";
+import { useWorld } from "../shared/world/world";
+import { save, usersOf } from "./shelf";
+import { isTask, type Made, type Shelved } from "./types";
+import { valueWords } from "./words";
+
+/** What was set for `bot`, where somebody set anything. */
+const setFor = (bot: Bot, id: string, key: string): unknown =>
+  (bot.turns?.own as JobSetup | undefined)?.made[id]?.[key];
+
+interface Change {
+  title: string;
+  words: string;
+}
+
+/** What `control` leaves of `value`; the value itself where it still fits. */
+function within(control: Control, value: unknown): unknown {
+  if (control.kind === "number") {
+    return Math.min(control.max, Math.max(control.min, Number(value)));
+  }
+  return control.kind === "choice" && !control.options.some((one) => one.value === value)
+    ? (control.options[0]?.value ?? null)
+    : value;
+}
+
+/** What the change does to the settings of the bots that have it. */
+function changesOf(before: Made, after: Made, users: readonly Bot[]): readonly Change[] {
+  const found: Change[] = [];
+  for (const control of before.settings) {
+    if (after.settings.some(({ key }) => key === control.key)) {
+      continue;
+    }
+    const had = users
+      .map((bot) => ({ bot: bot.name, value: setFor(bot, before.id, control.key) }))
+      .filter(({ value }) => value !== undefined);
+    found.push({
+      title: `“${control.label}” is gone`,
+      words:
+        had.length === 0
+          ? "Nobody had set it to anything else."
+          : `${had.map(({ bot, value }) => `${bot} had ${valueWords(control, value)}`).join(", ")}. It counts no more, and is back if you go back to the last version.`,
+    });
+  }
+  for (const control of after.settings) {
+    const was = before.settings.find(({ key }) => key === control.key);
+    const start = after.starts[control.key] ?? null;
+    if (was === undefined || was.kind !== control.kind) {
+      const isEmpty =
+        (control.kind === "item" &&
+          control.needed &&
+          (Array.isArray(start) ? start.length === 0 : start === null)) ||
+        (control.kind === "price" && Object.keys((start ?? {}) as object).length === 0);
+      found.push({
+        title: `“${control.label}” is new`,
+        words: isEmpty
+          ? `${users.length === 1 ? "The bot waits" : "The bots wait"} until somebody fills it in.`
+          : control.kind === "spot"
+            ? "Each bot begins where it is now."
+            : `Each bot begins with ${valueWords(control, start)}.`,
+      });
+      continue;
+    }
+    for (const bot of users) {
+      const value = setFor(bot, before.id, control.key);
+      const fits = value === undefined ? value : within(control, value);
+      if (fits !== value) {
+        found.push({
+          title: `“${control.label}” doesn't fit for ${bot.name}`,
+          words: `It has ${valueWords(was, value)}, and gets ${valueWords(control, fits)}.`,
+        });
+      }
+    }
+  }
+  return found;
+}
+
+/** What it may send from now on that it couldn't before. */
+const newMessages = (before: Made | null, after: Made): readonly string[] =>
+  after.messages
+    .map(({ text }) => text)
+    .filter((text) => before?.messages.every((one) => one.text !== text) ?? true);
+
+export function SaveSheet({
+  one,
+  onClose,
+  onTry,
+  onSaved,
+}: {
+  one: Shelved;
+  onClose: () => void;
+  onTry: () => void;
+  onSaved: () => void;
+}) {
+  const { world } = useWorld();
+  const after = one.draft ?? one.now;
+  const before = one.isNew ? null : one.now;
+  const users = usersOf(world, one.now.id);
+  const changes = before === null ? [] : changesOf(before, after, users);
+  const sends = newMessages(before, after);
+  const isTried = one.tried?.of === JSON.stringify(after) && one.tried.isGood;
+  const [shared, setShared] = useState(one.isShared);
+  const what = isTask(after) ? "background task" : "job";
+  return (
+    <Sheet
+      name="save-sheet"
+      title={`Save “${after.name}”`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Not yet
+          </Button>
+          <Button
+            data-name="save-now"
+            className="flex-1"
+            onClick={() => {
+              save(one.now.id, shared);
+              onSaved();
+            }}
+          >
+            {shared && !one.isShared ? "Save, and share it" : "Save"}
+          </Button>
+        </>
+      }
+    >
+      {isTried ? null : (
+        <div data-name="not-tried" className="flex flex-col gap-2 surface-alert">
+          <p>
+            {one.tried?.of === JSON.stringify(after)
+              ? "It stopped with a mistake when you tried it."
+              : "You haven't tried it like this yet."}
+          </p>
+          <Button size="sm" variant="outline" className="self-start" onClick={onTry}>
+            Try it first
+          </Button>
+        </div>
+      )}
+      {before === null ? null : (
+        <Part
+          title={
+            users.length === 0
+              ? "No bot has it"
+              : `${plural(users.length, "bot has", "bots have")} it`
+          }
+        >
+          {users.length === 0 ? null : (
+            <>
+              <ul className="rule-y surface-nest">
+                {users.map((bot) => (
+                  <li key={bot.name} className="flex items-center gap-2.5 px-3 py-2">
+                    <BotTile name={bot.name} colour={bot.tile} />
+                    <span className="min-w-0 flex-1 truncate font-mono font-semibold">
+                      {bot.name}
+                    </span>
+                    <span className="text-note text-muted-foreground">
+                      {bot.sharedBy === null ? "Yours" : `${bot.sharedBy}'s`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-note text-muted-foreground">
+                {users.length === 1 ? "It goes" : "They go"} on with the change as soon as you save.
+              </p>
+            </>
+          )}
+        </Part>
+      )}
+      {changes.length === 0 || users.length === 0 ? null : (
+        <Part title="What was set for them">
+          <ul className="flex flex-col gap-2">
+            {changes.map(({ title, words }) => (
+              <li key={title} data-name="save-change" className="flex flex-col">
+                <span className="font-semibold">{title}</span>
+                <span className="text-muted-foreground">{words}</span>
+              </li>
+            ))}
+          </ul>
+        </Part>
+      )}
+      {sends.length === 0 ? null : (
+        <Part title={before === null ? "It may type" : "It may now also type"}>
+          <ul className="flex flex-col gap-1">
+            {sends.map((text) => (
+              <li key={text} className="font-mono text-xs">
+                {text === "" ? "nothing yet" : text}
+              </li>
+            ))}
+          </ul>
+        </Part>
+      )}
+      <Part title={`Who can pick this ${what}?`}>
+        <div className="flex flex-col gap-2">
+          <ChoiceCard
+            title="Only you"
+            about={
+              one.isShared && users.some(({ sharedBy }) => sharedBy !== null)
+                ? `Not possible: ${listed(users.filter(({ sharedBy }) => sharedBy !== null).map(({ name }) => name))} has it.`
+                : "For your own bots."
+            }
+            chosen={!shared}
+            onChoose={() => {
+              if (users.every(({ sharedBy }) => sharedBy === null)) {
+                setShared(false);
+              }
+            }}
+          />
+          <ChoiceCard
+            title="Everybody in this fleet"
+            about="They find it beside ours, and it looks the same."
+            chosen={shared}
+            onChoose={() => setShared(true)}
+          />
+        </div>
+      </Part>
+    </Sheet>
+  );
+}
+
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="type-section">{title}</h3>
+      {children}
+    </section>
+  );
+}

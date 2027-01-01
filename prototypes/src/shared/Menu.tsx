@@ -19,6 +19,7 @@ export function Menu({
   trigger,
   items,
   side,
+  align = "left",
   className,
   triggerClassName,
 }: {
@@ -29,6 +30,8 @@ export function Menu({
   trigger: ReactNode;
   items: readonly MenuItem[];
   side: "above" | "below";
+  /** Which edge of its control the list keeps to. */
+  align?: "left" | "right";
   className?: string;
   triggerClassName: string;
 }) {
@@ -81,7 +84,8 @@ export function Menu({
           id={listId}
           data-name="menu"
           className={cx(
-            "absolute left-0 z-30 flex min-w-44 flex-col gap-0.5 surface-float p-1 text-sm font-normal",
+            "absolute z-30 flex min-w-44 flex-col gap-0.5 surface-float p-1 text-sm font-normal",
+            align === "left" ? "left-0" : "right-0",
             side === "above" ? "bottom-full mb-1" : "top-full mt-1",
           )}
         >

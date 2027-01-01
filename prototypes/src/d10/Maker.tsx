@@ -1,0 +1,316 @@
+// A job, or a background task, in the Workshop (D10): what friends see of it, what it does, and a try on one of the
+// person's own bots. Nothing of a change reaches a bot before it's saved.
+import {
+  CopyIcon,
+  EllipsisIcon,
+  type LucideIcon,
+  RotateCcwIcon,
+  Trash2Icon,
+  UndoIcon,
+  UsersIcon,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { PictureSlot } from "../d3/a/JobSlot";
+import { useAppWindow } from "../frame/window";
+import { isHere } from "../shared/bot/state";
+import { listed } from "../shared/format";
+import { Menu } from "../shared/Menu";
+import { Sheet } from "../shared/Sheet";
+import { useShell } from "../shared/shell";
+import { Button, ScreenTitle, Segmented, StatusLine } from "../shared/ui";
+import { useWorld } from "../shared/world/world";
+import { Does } from "./Does";
+import { problemsOf } from "./editor/check";
+import type { EditorHandle } from "./editor/Editor";
+import { Friends } from "./Friends";
+import { useMaking } from "./making";
+import { OnPage } from "./OnPage";
+import { wantsOf } from "./parts";
+import { SaveSheet } from "./SaveSheet";
+import {
+  begin,
+  clash,
+  dropDraft,
+  goBack,
+  remove,
+  save,
+  setDraft,
+  share,
+  shelvedOf,
+  usersOf,
+  useShelf,
+} from "./shelf";
+import { TryIt } from "./TryIt";
+import { isTask, type Shelved } from "./types";
+
+type Room = "friends" | "does" | "try";
+
+export function Maker({ id, room: first }: { id: string; room: string | null }) {
+  useShelf();
+  const one = shelvedOf(id);
+  return one === null ? (
+    <p>It's gone from the Workshop.</p>
+  ) : (
+    <Open key={id} one={one} first={first} />
+  );
+}
+
+function Open({ one, first }: { one: Shelved; first: string | null }) {
+  const { world } = useWorld();
+  const { note } = useAppWindow();
+  const { openScript, openPlace } = useShell();
+  const option = useMaking();
+  const [room, setRoom] = useState<Room>(first === "try" || first === "does" ? first : "friends");
+  const [asks, setAsks] = useState<"save" | "remove" | "drop" | null>(null);
+  const editor = useRef<EditorHandle>(null);
+  const [goTo, setGoTo] = useState<{ line: number; column: number } | null>(null);
+  const { now, draft } = one;
+  const { id } = now;
+  const made = draft ?? now;
+  const mistakes = useMemo(() => (made.does === "script" ? problemsOf(made) : []), [made]);
+  const wants = wantsOf(made, mistakes.length);
+  const users = usersOf(world, id);
+  const bot = world.bots.find((each) => each.sharedBy === null && isHere(each)) ?? world.bots[0];
+  const what = isTask(made) ? "background task" : "job";
+  // The editor is there only once its room is.
+  useEffect(() => {
+    if (goTo !== null && room === "does") {
+      editor.current?.goTo(goTo.line, goTo.column);
+      setGoTo(null);
+    }
+  }, [goTo, room]);
+  if (bot === undefined) {
+    return <p>Add a bot first: a job is made with one at hand.</p>;
+  }
+  const form = {
+    bot,
+    made,
+    change: (change: Parameters<typeof setDraft>[1]) => setDraft(id, change),
+  };
+  const copy = () => openScript(begin(isTask(made) ? "task" : "job", { is: "copy", id }, world.me));
+  const onNewTask = () => openScript(begin("task", { is: "empty" }, world.me));
+  const item = (key: string, Icon: LucideIcon, label: string, onChoose: () => void) => ({
+    key,
+    current: false,
+    label: (
+      <>
+        <Icon aria-hidden className="size-4 text-muted-foreground" />
+        {label}
+      </>
+    ),
+    onChoose,
+  });
+  return (
+    <div data-name="maker" className="@container/maker flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <PictureSlot item={made.picture} />
+        <div className="flex min-w-0 flex-1 basis-48 flex-col">
+          <ScreenTitle>{made.name === "" ? `New ${what}` : made.name}</ScreenTitle>
+          <span className="flex flex-wrap items-center gap-x-2 text-note text-muted-foreground">
+            <StatusLine tone={draft !== null ? "info" : one.isShared ? "success" : "neutral"} bare>
+              {one.isNew
+                ? "Not saved yet"
+                : draft !== null
+                  ? "Changed, not saved"
+                  : one.isShared
+                    ? "Everybody can pick it"
+                    : "Only you can pick it"}
+            </StatusLine>
+            {users.length === 0 ? null : (
+              <span>
+                ·{" "}
+                {listed(
+                  users.map(({ name }) => name),
+                  "bots",
+                )}{" "}
+                {users.length === 1 ? "has" : "have"} it
+              </span>
+            )}
+            {one.by === world.me ? null : <span>· made by {one.by}</span>}
+          </span>
+        </div>
+        <span className="flex items-center gap-2">
+          <Menu
+            name="maker-menu"
+            label="More"
+            side="below"
+            align="right"
+            triggerClassName="inline-flex size-8 items-center justify-center rounded-lg border control-plain"
+            trigger={<EllipsisIcon aria-hidden className="size-4" />}
+            items={[
+              ...(draft === null || one.isNew
+                ? []
+                : [item("drop", UndoIcon, "Leave the changes", () => setAsks("drop"))]),
+              ...(one.before === null
+                ? []
+                : [
+                    item("back", RotateCcwIcon, "Go back to the last version", () => {
+                      goBack(id);
+                      note("That's the last version again. It counts once you save.");
+                    }),
+                  ]),
+              ...(one.isNew ? [] : [item("copy", CopyIcon, "Make a copy", copy)]),
+              ...(one.isNew || (one.isShared && users.some(({ sharedBy }) => sharedBy !== null))
+                ? []
+                : [
+                    item(
+                      "share",
+                      UsersIcon,
+                      one.isShared ? "Only I can pick it" : "Share it with everybody",
+                      () => share(id, !one.isShared),
+                    ),
+                  ]),
+              item("remove", Trash2Icon, one.isNew ? "Throw it away" : "Delete it", () =>
+                setAsks("remove"),
+              ),
+            ]}
+          />
+          <Button
+            data-name="save"
+            disabled={draft === null || wants !== null}
+            onClick={() => setAsks("save")}
+          >
+            {draft === null ? "Saved" : (wants ?? "Save…")}
+          </Button>
+        </span>
+      </div>
+      {one.clash === null ? null : (
+        <div data-name="maker-clash" role="status" className="flex flex-col gap-2 surface-alert">
+          <p>
+            {one.clash.by} saved this {what} while you were writing. Save yours as a copy, or go on
+            from {one.clash.by}'s.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              onClick={() => {
+                copy();
+                clash(id, "");
+                dropDraft(id);
+              }}
+            >
+              Save mine as a copy
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => save(id)}>
+              Go on from {one.clash.by}'s
+            </Button>
+          </div>
+        </div>
+      )}
+      <span className="self-start">
+        <Segmented
+          label="What you're at"
+          values={[
+            { value: "friends", label: "What friends see" },
+            {
+              value: "does",
+              label: mistakes.length === 0 ? "What it does" : `What it does (${mistakes.length})`,
+            },
+            { value: "try", label: "Try it" },
+          ]}
+          value={room}
+          onChange={setRoom}
+        />
+      </span>
+      {room === "friends" ? (
+        option === "list" ? (
+          <Friends {...form} onNewTask={onNewTask} />
+        ) : (
+          <OnPage {...form} onNewTask={onNewTask} />
+        )
+      ) : room === "does" ? (
+        <Does {...form} ref={editor} mistakes={mistakes} ranOn={one.ranOn.bedrock} />
+      ) : (
+        <TryIt
+          made={made}
+          mistakes={mistakes}
+          onShow={(line, column) => {
+            setRoom("does");
+            setGoTo({ line, column });
+          }}
+        />
+      )}
+      {asks === "save" ? (
+        <SaveSheet
+          one={one}
+          onClose={() => setAsks(null)}
+          onTry={() => {
+            setAsks(null);
+            setRoom("try");
+          }}
+          onSaved={() => {
+            setAsks(null);
+            note(
+              users.length === 0
+                ? "Saved."
+                : `Saved. ${listed(
+                    users.map(({ name }) => name),
+                    "bots",
+                  )} ${users.length === 1 ? "goes" : "go"} on with it.`,
+            );
+          }}
+        />
+      ) : asks === "remove" ? (
+        <Sheet
+          name="remove-made"
+          title={one.isNew ? "Throw it away?" : `Delete “${now.name}”?`}
+          onClose={() => setAsks(null)}
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setAsks(null)}>
+                {users.length === 0 ? "Keep it" : "Close"}
+              </Button>
+              {users.length === 0 ? (
+                <Button
+                  variant="destructive"
+                  className="flex-1"
+                  onClick={() => {
+                    setAsks(null);
+                    openPlace("workshop");
+                    remove(id);
+                  }}
+                >
+                  {one.isNew ? "Throw it away" : "Delete it"}
+                </Button>
+              ) : null}
+            </>
+          }
+        >
+          <p>
+            {users.length === 0
+              ? "No bot has it. It can't be brought back."
+              : `${listed(
+                  users.map(({ name }) => name),
+                  "bots",
+                )} ${users.length === 1 ? "has" : "have"} it. Give ${users.length === 1 ? "it" : "them"} another job first.`}
+          </p>
+        </Sheet>
+      ) : asks === "drop" ? (
+        <Sheet
+          name="drop-draft"
+          title="Leave the changes?"
+          onClose={() => setAsks(null)}
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setAsks(null)}>
+                Go on writing
+              </Button>
+              <Button
+                variant="destructive"
+                className="flex-1"
+                onClick={() => {
+                  setAsks(null);
+                  dropDraft(id);
+                }}
+              >
+                Leave them
+              </Button>
+            </>
+          }
+        >
+          <p>Everything since you last saved goes. The bots have never had it.</p>
+        </Sheet>
+      ) : null}
+    </div>
+  );
+}

@@ -1,0 +1,10 @@
+/* The editor's own frame: it fills its box, scrolls inside it, and shows the focus around it. */
+.editor-box {
+  background-color: var(--field);
+  border: 1px solid var(--input);
+  border-radius: var(--corner-control);
+}
+.editor-box:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 1px var(--ring);
+}

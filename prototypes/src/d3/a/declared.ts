@@ -2,14 +2,19 @@
 // ten kinds of controls, the background tasks that can run beside it and its quick actions. The app draws
 // exactly this and nothing else, so a job without a payout has no payout on its page, not even greyed
 // out. In the app a job's script says all of it; here it's written down.
+
+import { isMade, madeJob, madeTask, madeValues } from "../../d10/shelf";
+import type { Made } from "../../d10/types";
 import { SPAWNER_STARS } from "../../shared/world/items";
-import type { JobId } from "../../shared/world/types";
+import type { JobId, MadeTaskId } from "../../shared/world/types";
 import type { JobSetup } from "../own";
 
 export type TaskId = "payout" | "eat" | "stars";
+/** One of ours, or one an admin made (D10). */
+export type AnyTaskId = TaskId | MadeTaskId;
 export type ActionId = "sell" | "auction" | "payout" | "balance";
 /** Whose settings a control sets: a job's or a background task's. */
-export type Group = JobId | TaskId;
+export type Group = JobId | AnyTaskId;
 
 interface Base {
   /** What the setting is kept under, in its group. */
@@ -65,10 +70,12 @@ export interface JobDeclaration {
   /** The item its picture shows. */
   picture: (setup: JobSetup, held: string | null) => { item: string; kinds: number };
   settings: readonly Control[];
-  tasks: readonly TaskId[];
+  tasks: readonly AnyTaskId[];
   actions: readonly ActionId[];
   /** Whether it needs the server's own commands and menus. */
   needsPreset: boolean;
+  /** All of it, for one an admin made. */
+  made?: Made;
 }
 
 const spot = (block = false): Control => ({
@@ -277,10 +284,11 @@ export const JOBS: readonly JobDeclaration[] = [
 ];
 
 export interface TaskDeclaration {
-  id: TaskId;
+  id: AnyTaskId;
   name: string;
   settings: readonly Control[];
   needsPreset: boolean;
+  made?: Made;
 }
 
 export const TASKS_BESIDE: Record<TaskId, TaskDeclaration> = {
@@ -354,6 +362,9 @@ export const TASKS_BESIDE: Record<TaskId, TaskDeclaration> = {
 
 /** What the job `id` declares. */
 export function jobInfo(id: JobId): JobDeclaration {
+  if (isMade(id)) {
+    return madeJob(id);
+  }
   const found = JOBS.find((job) => job.id === id);
   if (found === undefined) {
     throw new Error(`no job ${id}`);
@@ -363,21 +374,36 @@ export function jobInfo(id: JobId): JobDeclaration {
 
 /** The settings `group` declares. */
 export function settingsOf(group: Group): readonly Control[] {
-  return group === "payout" || group === "eat" || group === "stars"
-    ? TASKS_BESIDE[group].settings
-    : jobInfo(group).settings;
+  return isTaskId(group) ? taskInfo(group).settings : jobInfo(group).settings;
 }
+
+const isTaskId = (group: Group): group is AnyTaskId =>
+  group === "payout" || group === "eat" || group === "stars" || group.startsWith("task:");
+
+/** What the background task `id` declares. */
+export const taskInfo = (id: AnyTaskId): TaskDeclaration =>
+  isMade(id) ? madeTask(id) : TASKS_BESIDE[id];
+
+/** Whether the background task `id` is switched on. */
+export const isTaskOn = (setup: JobSetup, id: AnyTaskId): boolean =>
+  isMade(id) ? setup.made[id]?.on === true : setup[id].on;
+export const withTaskOn = (setup: JobSetup, id: AnyTaskId, on: boolean): JobSetup =>
+  isMade(id)
+    ? { ...setup, made: { ...setup.made, [id]: { ...setup.made[id], on } } }
+    : { ...setup, [id]: { ...setup[id], on } };
 
 type Values = Readonly<Record<string, unknown>>;
 
 /** The value of the setting `key` of `group`, as it's kept: what it may be is its control's kind. */
 export function settingOf(setup: JobSetup, group: Group, key: string): unknown {
-  return (setup[group] as Values)[key];
+  return isMade(group) ? (madeValues(setup, group)[key] ?? null) : (setup[group] as Values)[key];
 }
 
 /** `setup` with the setting `key` of `group` changed. */
 export function withSetting(setup: JobSetup, group: Group, key: string, value: unknown): JobSetup {
-  return { ...setup, [group]: { ...(setup[group] as Values), [key]: value } };
+  return isMade(group)
+    ? { ...setup, made: { ...setup.made, [group]: { ...setup.made[group], [key]: value } } }
+    : { ...setup, [group]: { ...(setup[group] as Values), [key]: value } };
 }
 
 /** The controls of `group` that say something now: "Every …" only once that's chosen. */
@@ -401,6 +427,10 @@ export function missing(setup: JobSetup, group: Group, control: Control): string
       return null;
   }
 }
+
+/** The same for a background task. */
+export const isWholeTask = (setup: JobSetup, id: AnyTaskId): boolean =>
+  settingsOf(id).every((control) => missing(setup, id, control) === null);
 
 /** Whether everything the job `id` can't do without is there. */
 export const isWhole = (setup: JobSetup, id: JobId): boolean =>

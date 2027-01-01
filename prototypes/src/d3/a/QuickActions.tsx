@@ -1,7 +1,9 @@
 // What a person can have the bot do at once: the job's own actions, as buttons. A payout by hand gives
 // everything away, so it's not here for somebody who only has Control (D3-8). Without a receiver that's
 // asked under the buttons, where the press was: a sheet is for setting up, not for confirming (D2-7).
+import { CoinsIcon, GavelIcon, type LucideIcon, SendIcon, WalletIcon } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { MadeButtons } from "../../d10/MadeButtons";
 import { useManages } from "../../frame/rights";
 import { useActivity } from "../../shared/activity";
 import { isHere, ONLY_ONLINE } from "../../shared/bot/state";
@@ -16,10 +18,16 @@ import { useWorld } from "../../shared/world/world";
 import { TaskProblem } from "../shared/Doing";
 import { PlayerField } from "../shared/fields";
 import { NowButton } from "../shared/NowButton";
-import { useSetup } from "../shared/useSetup";
+import { setupOf, useSetup } from "../shared/useSetup";
 import { lower, TASKS } from "../shared/words";
 import { type ActionId, jobInfo } from "./declared";
 
+const ICONS: Record<ActionId, LucideIcon> = {
+  sell: CoinsIcon,
+  auction: GavelIcon,
+  payout: SendIcon,
+  balance: WalletIcon,
+};
 const LABELS: Record<ActionId, string> = {
   sell: "Sell now",
   auction: "List now",
@@ -37,6 +45,17 @@ export function QuickActions({ bot }: { bot: Bot }) {
 
 /** The same without a card around it, for D4's strip over the stage. */
 export function QuickButtons({ bot }: { bot: Bot }) {
+  const { made } = jobInfo(setupOf(bot).job);
+  return made === undefined ? (
+    <OurButtons bot={bot} />
+  ) : isHere(bot) ? (
+    <MadeButtons bot={bot} made={made} />
+  ) : (
+    <p className="text-muted-foreground">{ONLY_ONLINE}</p>
+  );
+}
+
+function OurButtons({ bot }: { bot: Bot }) {
   const { act } = useWorld();
   const [setup, change] = useSetup(bot);
   const preset = usePreset()(bot);
@@ -81,6 +100,7 @@ export function QuickButtons({ bot }: { bot: Bot }) {
                 aria-expanded={asking}
                 onClick={() => setAsking(!asking)}
               >
+                <SendIcon aria-hidden />
                 {LABELS[id]}
               </Button>
             ) : (
@@ -89,6 +109,7 @@ export function QuickButtons({ bot }: { bot: Bot }) {
                 bot={bot}
                 task={id}
                 label={LABELS[id]}
+                icon={ICONS[id]}
                 name={`${LABELS[id]}, ${bot.name}`}
               />
             ),

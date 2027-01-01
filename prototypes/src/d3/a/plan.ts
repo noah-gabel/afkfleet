@@ -2,9 +2,9 @@
 // lists), the background tasks it can run beside are tasks, and its quick actions are the same tasks,
 // asked. A task that's switched on but nothing for this job rests: its schedule goes on without it.
 import { dayIn, momentAt, PC_ZONE, type Schedule } from "../../shared/world/schedule";
-import type { Main, Plan, Task, TaskKind, When } from "../../shared/world/turnTypes";
+import type { Main, Plan, Post, Task, TaskKind, When } from "../../shared/world/turnTypes";
 import type { JobSetup } from "../own";
-import { isWhole, jobInfo, type TaskId } from "./declared";
+import { isWhole, jobInfo, settingOf, type TaskId } from "./declared";
 
 const ASKED: When = { at: "asked" };
 
@@ -41,6 +41,9 @@ function mainOf(setup: JobSetup): Main {
       const { block, everyS } = setup.place;
       return { kind: "place", key: "place", block: block ?? "Stone", everyS };
     }
+    default:
+      // What a job somebody made does is played beside the engine (d10/shelf.ts).
+      return { kind: "stand", key: "stand", moves: false };
   }
 }
 
@@ -106,8 +109,8 @@ export function planOfJobs(setup: JobSetup): Plan {
       tasks.push(task("payout", ASKED, { to: setup.payout.to }));
     }
   }
-  const post = setup.job === "afk" ? null : setup[setup.job].spot;
-  return { main: mainOf(setup), tasks, resting, sums: true, ...(post === null ? {} : { post }) };
+  const post = settingOf(setup, setup.job, "spot") as Post | null | undefined;
+  return { main: mainOf(setup), tasks, resting, sums: true, ...(post == null ? {} : { post }) };
 }
 
 /** The day the prototype opens on. */
@@ -134,4 +137,5 @@ export const PLAIN_JOBS: JobSetup = {
   payout: { on: false, to: "", by: null, above: 10_000_000, schedule: EVERY_DAY },
   eat: { on: false, below: 14 },
   stars: { on: false, from: 64 },
+  made: {},
 };

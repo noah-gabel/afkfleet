@@ -1,7 +1,9 @@
 // "Use current position", wherever that's offered: where the bot stands now becomes the spot of its job.
 import { postHere } from "../../shared/world/post";
+import type { Post } from "../../shared/world/turnTypes";
 import type { Bot } from "../../shared/world/types";
 import { useSetup } from "../shared/useSetup";
+import { withSetting } from "./declared";
 
 /** Null for a job that has no spot. */
 export function useSpotHere(bot: Bot): (() => void) | null {
@@ -13,18 +15,12 @@ export function useSpotHere(bot: Bot): (() => void) | null {
     ? null
     : () =>
         change(
-          {
-            ...setup,
-            [job]: {
-              ...setup[job],
-              spot: {
-                ...post,
-                ...postHere(turns, post.block),
-                room: post.room,
-                waitS: post.waitS,
-              },
-            },
-          },
+          withSetting(setup, job, "spot", {
+            ...post,
+            ...postHere(turns, post.block),
+            room: post.room,
+            waitS: post.waitS,
+          } satisfies Post),
           { phrase: `set a new spot for ${bot.name}` },
         );
 }

@@ -1,5 +1,7 @@
 // Option A's words: what a job is set to, how it says that it runs, and its counters of today. What there
 // is to say about a setting comes from its control, so a job somebody else writes reads the same.
+
+import { madeCounters, madeStatus } from "../../d10/running";
 import {
   amount,
   capital,
@@ -27,14 +29,15 @@ import {
   tallyOf,
 } from "../shared/words";
 import {
+  type AnyTaskId,
   type Control,
   type Group,
+  isTaskOn,
   jobInfo,
   settingOf,
   settingsOf,
   shownOf,
-  TASKS_BESIDE,
-  type TaskId,
+  taskInfo,
 } from "./declared";
 
 const withZone = (words: string, { zone }: TimeOfDay) => `${words} (${cityOf(zone)})`;
@@ -207,7 +210,7 @@ export function jobStatus(bot: Bot, clock: number, speed: number): string {
     case "click":
       return mainWords(turns.plan.main, turns);
     default:
-      return doingLine(bot);
+      return madeStatus(bot, setup, clock) ?? doingLine(bot);
   }
 }
 
@@ -270,18 +273,20 @@ export function jobCounters(bot: Bot, world: World): { label: string; value: str
           value: count(countOf(bot.slots, setup.place.block ?? "Stone")),
         },
       ];
+    default:
+      return madeCounters(bot, setup, world.clock);
   }
 }
 
 /** The background tasks that are on and that the job can have. */
-export const besideOf = (setup: JobSetup): readonly TaskId[] =>
-  jobInfo(setup.job).tasks.filter((id) => setup[id].on);
+export const besideOf = (setup: JobSetup): readonly AnyTaskId[] =>
+  jobInfo(setup.job).tasks.filter((id) => isTaskOn(setup, id));
 
 /** Those that are on, in words: `pays out to AfkMain, every 2 days at 18:00 (Berlin)`. */
 export function besideWords(setup: JobSetup, manages = true): string {
   return besideOf(setup)
     .map((id) => {
-      const { name } = TASKS_BESIDE[id];
+      const { name } = taskInfo(id);
       const hides = !manages && settingsOf(id).some((control) => control.kind === "player");
       return hides ? name : `${name} ${settingsLine(setup, id)}`;
     })
@@ -297,7 +302,5 @@ export function wholeSetup(setup: JobSetup): string {
 
 /** Whether anything `setup` does needs a preset. */
 export function needsPreset(setup: JobSetup): boolean {
-  return (
-    jobInfo(setup.job).needsPreset || besideOf(setup).some((id) => TASKS_BESIDE[id].needsPreset)
-  );
+  return jobInfo(setup.job).needsPreset || besideOf(setup).some((id) => taskInfo(id).needsPreset);
 }

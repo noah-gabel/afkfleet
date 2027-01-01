@@ -40,11 +40,6 @@ export interface BedrockParts {
   Works: ComponentType<{ bot: Bot }>;
   /** Why `bot` can't do `job`, or that nobody can tell; null where it can. */
   unfit: (bot: Bot, job: JobId) => { is: "not" | "unknown"; words: string } | null;
-  /**
-   * The jobs of `bot`'s preset that the app's own catalogue doesn't have and a Bedrock bot can't do: they stand
-   * in the catalogue dimmed, each with what it needs.
-   */
-  alsoHas: (bot: Bot) => readonly { name: string; line: string; item: string; needs: string }[];
   /** Beside a bot's name: its edition, which opens what works for it. */
   Edition: ComponentType<{ bot: Bot }>;
 }
@@ -97,17 +92,6 @@ export interface Activity {
   CardActions: ComponentType<{ bot: Bot }>;
   /** A quiet way to more about what it did, beside the timeline of its page. */
   More: ComponentType<{ bot: Bot }>;
-  /**
-   * What the Workshop makes, as its first line says it, and how that reaches a friend. `Faults`: where
-   * the number of a broken job is looked up.
-   */
-  workshop: {
-    intro: string;
-    row: string;
-    about: string;
-    Example: ComponentType;
-    Faults: ComponentType;
-  };
   /** A bot's page. */
   BotPage: ComponentType<{ bot: Bot }>;
   /** The chat and the live view, each in its room of that page. */

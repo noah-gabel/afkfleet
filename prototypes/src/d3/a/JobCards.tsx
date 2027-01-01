@@ -4,6 +4,7 @@
 // or quick actions has no such card (D3-4).
 import { MapPinIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
+import { TrialNote } from "../../d10/TrialNote";
 import { usePlaceShown } from "../../frame/page";
 import { useControls, useManages } from "../../frame/rights";
 import { type Activity, useActivity } from "../../shared/activity";
@@ -24,10 +25,9 @@ import { SetUpLike, SetUpLikeNote } from "../shared/SetUpLike";
 import { setupOf, useSetup } from "../shared/useSetup";
 import { turnWords } from "../shared/words";
 import { BackgroundTasks } from "./BackgroundTasks";
-import { JOBS, jobInfo } from "./declared";
+import { JOBS, jobInfo, settingOf, withSetting } from "./declared";
 import { ExchangesLink } from "./Exchanges";
-import { FaultLookup, JobFault } from "./Fault";
-import { JobExample } from "./JobExample";
+import { JobFault } from "./Fault";
 import { JobSlot } from "./JobSlot";
 import { jobCounters, jobStatus, needsPreset, restLine, settingsLine, wholeSetup } from "./jobs";
 import { QuickActions } from "./QuickActions";
@@ -38,12 +38,13 @@ import { useSpotHere } from "./useSpotHere";
 
 function Cards({ bot }: { bot: Bot }) {
   const controls = useControls()(bot);
-  const { tasks, actions } = jobInfo(setupOf(bot).job);
+  const { tasks, actions, made } = jobInfo(setupOf(bot).job);
   return (
     <>
+      <TrialNote bot={bot} />
       <JobCard bot={bot} />
       {tasks.length === 0 ? null : <BackgroundTasks bot={bot} />}
-      {actions.length === 0 || !controls ? null : <QuickActions bot={bot} />}
+      {(made?.actions ?? actions).length === 0 || !controls ? null : <QuickActions bot={bot} />}
     </>
   );
 }
@@ -160,8 +161,8 @@ function withOwnSpots(other: JobSetup, own: JobSetup, bot: Bot): JobSetup {
     const control = settings.find((one) => one.kind === "spot");
     if (control?.kind === "spot" && id !== "afk") {
       const here = bot.turns === null ? null : postHere(bot.turns, control.block);
-      const spot = own[id].spot ?? (id === other.job ? here : null);
-      next = { ...next, [id]: { ...next[id], spot } };
+      const spot = settingOf(own, id, "spot") ?? (id === other.job ? here : null);
+      next = withSetting(next, id, "spot", spot);
     }
   }
   return next;
@@ -299,22 +300,10 @@ const line = (bot: Bot, clock: number, speed: number) =>
 
 const nameOf = (job: JobId) => jobInfo(job).name;
 
-export const JOBS_ACTIVITY: Pick<
-  Activity,
-  "name" | "line" | "Cards" | "CardActions" | "More" | "workshop"
-> = {
+export const JOBS_ACTIVITY: Pick<Activity, "name" | "line" | "Cards" | "CardActions" | "More"> = {
   name: (bot) => nameOf(setupOf(bot).job),
   line,
   Cards,
   CardActions,
   More: ExchangesLink,
-  workshop: {
-    intro:
-      "Scripts and custom jobs. A custom job stands beside the six when somebody changes a job.",
-    row: "How a script becomes a job",
-    about:
-      "A script says its name, one line about itself, its picture, its settings, and which background tasks and quick actions go with it. The app draws exactly that.",
-    Example: JobExample,
-    Faults: FaultLookup,
-  },
 };

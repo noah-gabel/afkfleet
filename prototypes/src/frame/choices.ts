@@ -1,6 +1,7 @@
 // The prototype bar's choices, kept in the URL's hash (`#who=user&w=800&t=dark`), so a link or a reload keeps
 // them, also from `file://`. A value the hash doesn't know falls back to the default.
 import { useCallback, useEffect, useState } from "react";
+import type { Making } from "../d10/making";
 import { HAS_TEXTURES } from "../shared/pictures/Pixels";
 import type { PcId } from "../shared/world/setup";
 import type { Persona, Right } from "../shared/world/types";
@@ -42,6 +43,8 @@ export interface Choices {
   room: RoomId | null;
   /** The task that's being tried. */
   task: TaskId | null;
+  /** D10: which option a job is made in. */
+  make: Making;
   /** How the app moves and looks, as the tuning panel sets it. */
   tuning: Tuning;
   /** Whether the bar's second row is open, which it is in the user's own file at first, and the tuning panel. */
@@ -107,6 +110,11 @@ export const DRAWS: Values<Draws> = [
   { value: "not", label: "Not at all" },
 ];
 
+export const MAKINGS: Values<Making> = [
+  { value: "list", label: "A: a list" },
+  { value: "page", label: "B: on the page" },
+];
+
 /** `raw` as one of `values`, or null. */
 export function known<T extends string>(values: Values<T>, raw: unknown): T | null {
   return values.find((one) => one.value === raw)?.value ?? null;
@@ -136,6 +144,7 @@ export function parseChoices(hash: string): Choices {
     draws: known(DRAWS, given.get("draws")) ?? "well",
     room: asRoom(given.get("room")),
     task,
+    make: known(MAKINGS, given.get("make")) ?? "list",
     tuning: parseTuning(given.get("tune")),
     tools: HAS_TEXTURES ? given.get("tools") !== "closed" : given.get("tools") === "open",
     panel: given.get("panel") === "open",
@@ -155,6 +164,7 @@ const PARAMETERS: Readonly<Record<string, (value: string) => boolean>> = {
   draws: (value) => known(DRAWS, value) !== null,
   room: (value) => asRoom(value) !== null,
   task: isTask,
+  make: (value) => known(MAKINGS, value) !== null,
   tune: (value) => unreadTuning(value).length === 0,
   tools: (value) => value === "open" || value === "closed",
   panel: (value) => value === "open",
@@ -187,6 +197,7 @@ export function formatChoices(choices: Choices): string {
     ["draws", draws, draws !== "well"],
     ["room", room ?? "", room !== null],
     ["task", task ?? "", task !== null],
+    ["make", choices.make, choices.make !== "list"],
     ["tune", tune, tune !== ""],
     ["tools", choices.tools ? "open" : "closed", choices.tools !== HAS_TEXTURES],
     ["panel", "open", choices.panel],

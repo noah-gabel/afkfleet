@@ -2,7 +2,7 @@
 // click waits; the next is refused at once and says so. While its turn runs the button fills up, and
 // after one that was asked for here it says for a moment what came of it. A turn that comes by itself
 // changes no button's width: there's room for "Selling…" from the start.
-import { CheckIcon } from "lucide-react";
+import { CheckIcon, type LucideIcon } from "lucide-react";
 import { useRef } from "react";
 import { useAppWindow } from "../../frame/window";
 import { useRefusal, useShows } from "../../shared/bot/QuickAction";
@@ -68,6 +68,7 @@ export function NowButton({
   task,
   label,
   name,
+  icon: Icon,
   size = "sm",
   still = false,
 }: {
@@ -77,6 +78,8 @@ export function NowButton({
   label: string;
   /** What it does and for whom, for a screen reader; it begins with `label`. */
   name: string;
+  /** What stands before its label while it says just that. */
+  icon?: LucideIcon;
   size?: "default" | "sm";
   /** Keeps its label while the task runs: what stands beside it says so already. */
   still?: boolean;
@@ -127,6 +130,8 @@ export function NowButton({
         <Become as={text}>
           {done && now.outcome?.good === true ? (
             <CheckIcon aria-hidden className="text-success" />
+          ) : Icon !== undefined && text === label ? (
+            <Icon aria-hidden />
           ) : null}
           {text}
         </Become>

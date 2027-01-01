@@ -41,4 +41,6 @@ export interface JobSetup {
   };
   eat: { on: boolean; below: number };
   stars: { on: boolean; from: number };
+  /** D10: what was set for the jobs and background tasks that an admin made, by their ID. */
+  made: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 }

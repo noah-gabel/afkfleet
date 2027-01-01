@@ -2,9 +2,11 @@
 // account can be linked once for each (D8-1), and a Bedrock bot stands still for reasons a Java bot doesn't
 // have. Every name, every server and every sentence of a server here is made up. What a Bedrock bot
 // can't do in its first version is the build track's (ADR-0067, T-8, T-9).
+import { fitOfMade } from "../../d10/fit";
+import { isMade, shelvedOf } from "../../d10/shelf";
 import { happened, withBot } from "./change";
 import { type KnownServer, LANTERN } from "./madeUp";
-import type { Bot, Edition, JobId, World } from "./types";
+import type { Bot, Edition, JobId, ShippedJobId, World } from "./types";
 
 /** Who signs in at Microsoft with the next code for a Bedrock account. */
 export type Signer = "friend" | "own" | "no-xbox";
@@ -89,7 +91,7 @@ export type JobFit =
   | { is: "works"; how: string }
   | { is: "not"; needs: string }
   | { is: "unknown"; why: string };
-const FITS: Readonly<Record<JobId, JobFit>> = {
+const FITS: Readonly<Record<ShippedJobId, JobFit>> = {
   afk: { is: "works", how: "It opens nothing." },
   sell: {
     is: "works",
@@ -106,18 +108,15 @@ const FITS: Readonly<Record<JobId, JobFit>> = {
   mine: { is: "works", how: "It opens nothing." },
   place: { is: "works", how: "It opens nothing." },
 };
-export const fitOf = (job: JobId): JobFit => FITS[job];
-
-/**
- * A job of the made-up server's preset that the app's catalogue doesn't have: the example of one a Bedrock
- * bot can't do, since its script writes on a sign.
- */
-export const SIGN_JOB = {
-  name: "Shop sign",
-  line: "Writes your price on the sign of your shop, again whenever it's sold out.",
-  item: "Oak planks",
-  needs: "Its script writes on a sign, and a Bedrock bot can't write on signs in this version.",
-} as const;
+export function fitOf(job: JobId): JobFit {
+  if (!isMade(job)) {
+    return FITS[job];
+  }
+  const made = shelvedOf(job);
+  return made === null
+    ? { is: "unknown", why: "It's gone from the Workshop." }
+    : fitOfMade(made.now, made.ranOn.bedrock);
+}
 
 /** The job `bot` has: where D3's setup is there, that one's. */
 export const jobOfBot = (bot: Bot): JobId =>

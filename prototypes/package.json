@@ -15,8 +15,16 @@
     "mine": "node scripts/mojang.mjs && vite build --mode mine && node scripts/single-file.mjs --mine"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.1",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/search": "6.7.2",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.15",
     "@fontsource-variable/geist": "5.3.0",
     "@fontsource/ibm-plex-mono": "5.3.0",
+    "@lezer/highlight": "1.2.5",
     "lucide-react": "1.53.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",

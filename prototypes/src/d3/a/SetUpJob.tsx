@@ -2,6 +2,7 @@
 // whole window of items is a step of its own, everything else is one more. A job that was set up before
 // comes back as it was left, with its background tasks, in one click. "Settings" shows all of it at once.
 import { useState } from "react";
+import { pickable, useShelf } from "../../d10/shelf";
 import { useManages } from "../../frame/rights";
 import { useAppWindow } from "../../frame/window";
 import { useActivity } from "../../shared/activity";
@@ -15,6 +16,7 @@ import { Button } from "../../shared/ui";
 import { serverNameOf } from "../../shared/world/jobs";
 import { postHere } from "../../shared/world/post";
 import type { Bot, JobId } from "../../shared/world/types";
+import { useWorld } from "../../shared/world/world";
 import type { JobSetup } from "../own";
 import { PriceList } from "../shared/Prices";
 import { useSetup } from "../shared/useSetup";
@@ -30,7 +32,7 @@ import {
   shownOf,
   withSetting,
 } from "./declared";
-import { JobSlot, PictureSlot } from "./JobSlot";
+import { JobSlot } from "./JobSlot";
 import { besideOf, besideWords, settingsLine } from "./jobs";
 
 /** Where the sheet is: the catalogue, a job's saved settings, one of its steps, or all at once. */
@@ -84,12 +86,13 @@ export function SetUpJob({
 }) {
   const [setup, change] = useSetup(bot);
   const { note } = useAppWindow();
+  const { world } = useWorld();
+  useShelf();
   const preset = usePreset()(bot);
   const brings = useBrings()(bot);
   const { presets, bedrock } = useActivity();
   // D8: what a Bedrock bot can't do is said where the job is chosen.
   const { unfit } = bedrock;
-  const alsoHas = bedrock.alsoHas(bot);
   const manages = useManages()(bot);
   // A new bot has never had a job, whatever its setup begins with.
   const [draft, setDraft] = useState<JobSetup>(() =>
@@ -129,7 +132,9 @@ export function SetUpJob({
 
   if (at.view === "catalogue") {
     const canDo = (job: JobId) => (job !== "sell" && job !== "auction") || brings(job);
-    const offered = JOBS.filter((job) => canDo(job.id));
+    // The fleet's own stand after ours, and look like every other one (D3-4).
+    const own = pickable(world.me, "job").map(({ now }) => jobInfo(now.id as JobId));
+    const offered = [...JOBS.filter((job) => canDo(job.id)), ...own];
     const missed = preset === "on" ? JOBS.filter((job) => !canDo(job.id)) : [];
     const server = serverNameOf(bot);
     const choose = (job: JobId) => {
@@ -218,27 +223,6 @@ export function SetUpJob({
               </li>
             );
           })}
-          {alsoHas.map((job) => (
-            <li key={job.name}>
-              <button
-                type="button"
-                data-name="job-choice"
-                data-fit="not"
-                disabled
-                className="flex w-full items-center gap-3 surface-choice p-2.5 text-left disabled:opacity-60"
-              >
-                <PictureSlot item={job.item} />
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="font-semibold">{job.name}</span>
-                  <span className="text-muted-foreground">{job.line}</span>
-                  <span data-name="job-fit" className="text-note">
-                    <span className="font-semibold">Not for a Bedrock bot here. </span>
-                    {job.needs}
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
         </ul>
         {preset === "none" ? <NoPreset bot={bot} what="Sell and Auction" /> : null}
         {missed.length === 0 ? null : (

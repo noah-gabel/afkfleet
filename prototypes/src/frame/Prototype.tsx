@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { App } from "../app/App";
 import { startApp, startTask } from "../app/start";
+import { MakingContext } from "../d10/making";
+import { resetShelf } from "../d10/shelf";
 import { OrderProvider } from "../shared/order";
 import { usePixels } from "../shared/pictures/Pixels";
 import type { Persona } from "../shared/world/types";
@@ -44,8 +46,10 @@ export function Prototype() {
     return { new: first("new"), user: first("user"), admin: first("admin") };
   });
   /** Starts the app anew for `one`, for a task or without. */
-  const begin = (one: Persona, next: TaskId | null) =>
+  const begin = (one: Persona, next: TaskId | null) => {
+    resetShelf();
     setBegun((now) => ({ ...now, [one]: { run: now[one].run + 1, task: next } }));
+  };
   const openTask = (next: TaskId | null) => {
     if (next === null) {
       setChoices({ task: null });
@@ -138,7 +142,9 @@ export function Prototype() {
                     <RoomContext value={{ room, setRoom: (next) => setChoices({ room: next }) }}>
                       <DataContext value={shownData}>
                         <OrderProvider>
-                          <App />
+                          <MakingContext value={choices.make}>
+                            <App />
+                          </MakingContext>
                         </OrderProvider>
                       </DataContext>
                     </RoomContext>
