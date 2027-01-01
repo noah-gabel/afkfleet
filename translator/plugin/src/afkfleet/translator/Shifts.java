@@ -32,6 +32,13 @@ import afkfleet.translator.Screens.Place;
  * look at the cursor, behind the server's answer.
  */
 final class Shifts implements Consumer<Runnable> {
+    /**
+     * How long a batch sends its stacks. In a menu that puts each one back, a stack costs a round trip, so far from
+     * the server they don't all go out in the time that the bot waits. Once it has stopped waiting, all it may do is
+     * close the menu. So the batch ends a second sooner: two round trips, one for the last stack's answer and one for
+     * the bot's own click behind the batch. With up to half a second each, the bot still hears that the rest stayed.
+     */
+    private static final long SENDS_MS = Session.PATIENCE_MS - 1000;
     /** How often a stack is put back that turns up on the cursor again. */
     private static final int TRIES = 3;
 
@@ -80,6 +87,11 @@ final class Shifts implements Consumer<Runnable> {
         this.done = done;
         this.session.batch = this;
         this.session.later(2, this::go); // the rest of the tick's clicks is on its way
+        this.session.later(SENDS_MS, () -> {
+            if (!this.over && !this.left.isEmpty()) {
+                this.stop();
+            }
+        });
         this.session.later(Session.PATIENCE_MS, this::leaves); // the bot has stopped waiting: nothing goes out behind its back
     }
 

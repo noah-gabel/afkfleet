@@ -223,6 +223,14 @@ describe("the translator's plugin", () => {
     }
   });
 
+  it("knows how long the bot waits for a click's answer", () => {
+    const ours = new Map(sources).get("Session.java").match(/PATIENCE_MS = (\d+);/)[1];
+    const bots = read("crates/fleet-core/src/script/menu/gate.rs").match(
+      /UNANSWERED_AFTER: Duration = Duration::from_secs\((\d+)\);/,
+    )[1];
+    assert.equal(Number(ours), Number(bots) * 1000);
+  });
+
   it("reads no token with a library, and passes on no other fault's words", () => {
     for (const [file, source] of sources) {
       assert.doesNotMatch(source, /jsonwebtoken|jose4j|\bJwts?\b/, file);

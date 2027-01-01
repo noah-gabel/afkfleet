@@ -19,7 +19,10 @@ import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
  * loop, one packet after the other.
  */
 final class Session implements StorableObject {
-    /** How long a batch may hold the acts behind it: as long as the bot itself waits for an answer. */
+    /**
+     * How long the bot waits for a click's answer (`ClickGate::UNANSWERED_AFTER` in fleet-core). No act holds those
+     * behind it for longer.
+     */
     static final long PATIENCE_MS = 5000;
     private static final long TICK_MS = 50;
     private static final int NONE = -1;

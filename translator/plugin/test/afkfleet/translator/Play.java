@@ -72,7 +72,7 @@ final class Play {
     private final List<String> sent = new ArrayList<>();
     private final List<String> told = new ArrayList<>();
     private int stacks = 100;
-    private int asked;
+    int asked;
     /** The requests that Geyser hasn't answered yet. It does so before it says anything else, if it isn't `late`. */
     private final List<Integer> unanswered = new ArrayList<>();
     boolean late;

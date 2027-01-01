@@ -1,5 +1,7 @@
 package afkfleet.translator;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -170,6 +172,23 @@ final class ShiftsTests {
             same(List.of(), requests(play));
             same(List.of("all 28:64 29:64 cursor:64", "answer"), play.told());
         });
+        test("where each stack costs a round trip, the bot hears in time that the rest stayed, with a server up to half a second away", () -> {
+            for (final int roundTrip : List.of(50, 130, 330, 480)) {
+                final Far far = far(roundTrip);
+                same(roundTrip + " ms: in time", roundTrip + (far.heard() < Session.PATIENCE_MS ? " ms: in time" : " ms: after " + far.heard()));
+                same(roundTrip + ": " + List.of("all", "answer"), roundTrip + ": " + far.told().stream().map(line -> line.split(" ")[0]).toList());
+                same(roundTrip + " ms: most of the time is used", roundTrip + (far.sold() >= Math.min(27, 3800 / (roundTrip + 50)) ? " ms: most of the time is used" : " ms: only " + far.sold()));
+                same(27 - far.sold(), (int) far.own().chars().filter(letter -> letter == ':').count()); // and every other stack is still the bot's
+            }
+        });
+        test("a batch whose stacks are all out waits for the answer as long as the bot does", () -> {
+            final Play play = batch(Play.answering(), 3);
+            play.follows();
+            play.passes(4900);
+            same(3 + 1, requests(play).size());
+            play.follows();
+            same(List.of("answer"), play.told());
+        });
         test("a stack that lay on the bot's cursor before stays there", () -> {
             final Play play = batch(Play.answering(), 0);
             final Stack stack = play.diamonds(5);
@@ -219,6 +238,47 @@ final class ShiftsTests {
             }
             same(63, ((Shifts) play.session.last).left());
         });
+    }
+
+    /** How a batch of 27 went: when the bot heard of it and what, how many were sold, and what the bot holds then. */
+    private record Far(int heard, List<String> told, int sold, String own) {
+    }
+
+    /** What's on its way from the server: what it did with a stack, or the distance it was asked for. */
+    private record Coming(int when, int slot, int distance) {
+    }
+
+    /** A batch in a menu that takes each stack by itself, with the server so many milliseconds away. */
+    private static Far far(final int roundTrip) throws Exception {
+        final Play play = batch(Play.answering(), 27);
+        final Deque<Coming> coming = new ArrayDeque<>();
+        int sold = 0;
+        int asked = 0;
+        for (int now = 10; now < 10_000; now += 10) {
+            for (final String request : requests(play)) {
+                same(true, request.contains(" > cursor 0"));
+                coming.add(new Coming(now + roundTrip, 9 + sold++, 0));
+            }
+            if (play.asked != asked) {
+                asked = play.asked;
+                coming.add(new Coming(now + roundTrip, -1, asked));
+            }
+            while (!coming.isEmpty() && coming.peek().when() <= now) {
+                final Coming one = coming.poll();
+                if (one.slot() < 0) {
+                    play.sees(one.distance());
+                } else {
+                    play.ownSlot(one.slot(), null);
+                    play.cursor(null);
+                }
+            }
+            play.passes(10);
+            final List<String> told = play.told();
+            if (told.contains("answer")) {
+                return new Far(now, told, sold, play.held());
+            }
+        }
+        throw new AssertionError("no answer");
     }
 
     /** How many stacks go out in each tick after the first one, if the agent said so many clicks. */
