@@ -21,7 +21,7 @@ import { RightContext } from "./rights";
 import { TaskStrip } from "./TaskStrip";
 import { TuningPanel } from "./TuningPanel";
 import { TASKS, type TaskId } from "./tasks";
-import { ThemeContext } from "./theme";
+import { ThemeContext, useIsDark } from "./theme";
 
 /** How a person's app began: how often it did, and for which task. */
 interface Begun {
@@ -67,11 +67,12 @@ export function Prototype() {
   const [slow, setSlow] = useState(1);
 
   // `.light` as well: without either class the stylesheet follows the system.
+  const isDark = useIsDark(theme);
   useEffect(() => {
     const classes = document.documentElement.classList;
-    classes.toggle("dark", theme === "dark");
-    classes.toggle("light", theme === "light");
-  }, [theme]);
+    classes.toggle("dark", isDark);
+    classes.toggle("light", !isDark);
+  }, [isDark]);
 
   // "Try again" after something didn't come: it's on its way for a moment, and then it's there.
   const [isAsked, setAsked] = useState(false);

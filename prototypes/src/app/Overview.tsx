@@ -4,6 +4,7 @@
 // says so with a mark on its head, and a line at the top offers the new order.
 import { PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { useGreets } from "../d6/Welcome";
 import { useControls } from "../frame/rights";
 import { useActivity, useDoing } from "../shared/activity";
 import { PowerButton } from "../shared/bot/PowerButton";
@@ -31,10 +32,11 @@ export function Overview() {
   const still = useStillness("overview");
   const isOffered = useOffered("overview");
   const { setup } = useActivity();
+  const greets = useGreets();
   if (world.bots.length === 0) {
     return (
       <div className="flex flex-col gap-3">
-        <ScreenHead title="Bots" />
+        {greets ? null : <ScreenHead title="Bots" />}
         {/* The card has the way to the first one. */}
         <setup.Home />
       </div>
@@ -46,12 +48,14 @@ export function Overview() {
   const total = withMoney.reduce((sum, bot) => sum + bot.balance, 0);
   return (
     <div data-name="overview" {...still} className="@container/home flex flex-col gap-cards">
-      <ScreenHead title="Bots">
-        <Button data-name="add-bot" variant="outline" onClick={openLink}>
-          <PlusIcon aria-hidden />
-          Add a bot
-        </Button>
-      </ScreenHead>
+      {greets ? null : (
+        <ScreenHead title="Bots">
+          <Button data-name="add-bot" variant="outline" onClick={openLink}>
+            <PlusIcon aria-hidden />
+            Add a bot
+          </Button>
+        </ScreenHead>
+      )}
       <setup.Home />
       {/* About one bot its card says all of it. */}
       <dl

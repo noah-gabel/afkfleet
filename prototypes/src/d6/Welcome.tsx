@@ -3,9 +3,12 @@
 // the title, the start card and the rest come in the order one reads them. The app is there from the beginning,
 // laid out as it stays, so nothing changes its place once it can be pressed. Any press or key ends it at once.
 // With less motion the finished screen fades in.
+import { PlusIcon } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { displace, drive, type Goal, release } from "../shared/motion/engine";
 import { mannerOf } from "../shared/motion/styles";
+import { useShell } from "../shared/shell";
+import { Button } from "../shared/ui";
 import { useWorld } from "../shared/world/world";
 import { NextCard } from "./NextCard";
 import { PassageContext } from "./Stages";
@@ -36,7 +39,7 @@ function partsOf(root: HTMLElement): HTMLElement[] {
   const greeting = part(root, "greeting");
   return [...(root.querySelector("main")?.firstElementChild?.children ?? [])].flatMap((one) =>
     one === greeting
-      ? [...one.querySelectorAll<HTMLElement>("p")]
+      ? [...one.querySelectorAll<HTMLElement>("p, button")]
       : one instanceof HTMLElement
         ? [one]
         : [],
@@ -205,14 +208,19 @@ function useStop(plays: boolean, onStop: () => void) {
   }, [plays]);
 }
 
-/** What the overview opens with: the greeting, for the one visit the guide led to, and the start card. */
-export function StartHome() {
-  const { world } = useWorld();
-  const welcome = world.setup?.welcome;
+/** Whether the overview greets its person: for the one visit the guide led to. It's the screen's title then. */
+export function useGreets(): boolean {
+  const welcome = useWorld().world.setup?.welcome;
   const [isShown] = useState(welcome === "plays");
+  return isShown && welcome !== "over";
+}
+
+/** What the overview opens with: the greeting, and the start card. */
+export function StartHome() {
+  const greets = useGreets();
   return (
     <>
-      {isShown && welcome !== "over" ? <Greeting /> : null}
+      {greets ? <Greeting /> : null}
       <NextCard />
     </>
   );
@@ -220,15 +228,27 @@ export function StartHome() {
 
 function Greeting() {
   const { world } = useWorld();
+  const { openLink } = useShell();
   const { me, setup } = world;
   // As it was when the guide ended: a first bot that comes while it stands changes nothing about it.
   const [wasBack] = useState(world.bots.length > 0);
   const [isLeft] = useState((setup?.guide.later.length ?? 0) > 0);
   return (
-    <div data-name="greeting" className="flex flex-col items-start gap-0.5">
-      <h2 tabIndex={-1} data-motion="welcome-greeting" className="relative z-10 type-hero">
+    <div data-name="greeting" className="relative flex flex-col items-start gap-0.5">
+      <h1 tabIndex={-1} data-motion="welcome-greeting" className="relative z-10 type-hero">
         {wasBack ? "Welcome back" : "Welcome"}, {me}
-      </h2>
+      </h1>
+      {world.bots.length === 0 ? null : (
+        <Button
+          data-name="add-bot"
+          variant="outline"
+          onClick={openLink}
+          className="absolute top-1 right-0"
+        >
+          <PlusIcon aria-hidden />
+          Add a bot
+        </Button>
+      )}
       <p className="text-muted-foreground">
         {wasBack ? "Your bots are where you left them." : "This is where your bots live."}
         {isLeft

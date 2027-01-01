@@ -2,14 +2,15 @@
 import { useEffect, useState } from "react";
 import { ChangePassword, Sessions, TwoFactorAgain } from "../../d6/SignInChanges";
 import { Confirm } from "../../d9/Confirm";
-import type { Theme } from "../../frame/choices";
+import type { ThemeChoice } from "../../frame/choices";
 import { useTheme } from "../../frame/theme";
 import { useActivity } from "../activity";
 import { Button, Rows, ScreenHead, Segmented, StatusLine, Switch } from "../ui";
 import { useWorld } from "../world/world";
 import { Setting } from "./Setting";
 
-const THEMES: readonly { value: Theme; label: string }[] = [
+const THEMES: readonly { value: ThemeChoice; label: string }[] = [
+  { value: "system", label: "Like Windows" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ];

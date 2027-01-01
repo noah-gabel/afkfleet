@@ -6,7 +6,6 @@ import { HowHandled } from "./Linking";
 import { NewCodes } from "./NewCodes";
 import { Next, NotYet } from "./NotYet";
 import { nextThing } from "./progress";
-import { AtMicrosoft, RemoveAccount } from "./TakingAway";
 import { ThisPc } from "./ThisPc";
 
 export const SETUP: Omit<Activity["setup"], "Home" | "PlayAs" | "Game" | "CardPlay" | "EndsGame"> =
@@ -17,8 +16,6 @@ export const SETUP: Omit<Activity["setup"], "Home" | "PlayAs" | "Game" | "CardPl
     opensHome: (world) => world.setup?.welcome === "plays" || nextThing(world) !== null,
     NotYet,
     Next,
-    RemoveAccount,
-    AtMicrosoft,
     HowHandled,
     NewCodes,
     ThisPc,

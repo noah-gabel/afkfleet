@@ -108,7 +108,7 @@ function Glance({ bot, told }: { bot: Bot; told: BotTold }) {
         className="flex shrink-0 flex-col gap-2 surface-card pad-card"
       >
         <NotOnline bot={bot} told={told} />
-        <JobLine bot={bot} onOpen={room === "job" ? null : () => setRoom("job")} />
+        {room === "job" ? null : <JobLine bot={bot} onOpen={() => setRoom("job")} />}
       </section>
     );
   }
@@ -141,27 +141,28 @@ function Glance({ bot, told }: { bot: Bot; told: BotTold }) {
           </button>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rule-t pt-2">
-        <JobLine
-          bot={bot}
-          onOpen={
-            isInDoubt(bot)
-              ? () => {
-                  setRoom("job");
+      {/* The job's own room says it all, and larger. */}
+      {room === "job" && told.quiet !== "offline" ? null : (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rule-t pt-2">
+          {room === "job" ? null : (
+            <JobLine
+              bot={bot}
+              onOpen={() => {
+                setRoom("job");
+                if (isInDoubt(bot)) {
                   toTheQuestion();
                 }
-              : room === "job"
-                ? null
-                : () => setRoom("job")
-          }
-          className="flex-1 basis-72"
-        />
-        {told.quiet === "offline" ? (
-          <span className="text-note text-muted-foreground">
-            Last known, from when it was online
-          </span>
-        ) : null}
-      </div>
+              }}
+              className="flex-1 basis-72"
+            />
+          )}
+          {told.quiet === "offline" ? (
+            <span className="text-note text-muted-foreground">
+              Last known, from when it was online
+            </span>
+          ) : null}
+        </div>
+      )}
     </section>
   );
 }

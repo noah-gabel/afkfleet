@@ -70,11 +70,7 @@ export interface SetupParts {
   Game: ComponentType<{ bot: Bot }>;
   /** On its card: the same button, or who's playing and the way to end that. */
   CardPlay: ComponentType<{ bot: Bot }>;
-  /** On an account of the person's own: what taking it away does, before it's done. */
-  RemoveAccount: ComponentType<{ account: string; onNo: () => void }>;
-  /** Under the accounts: how it's taken away at Microsoft too. */
-  AtMicrosoft: ComponentType;
-  /** Under that, also while there's no account: how one is handled, to read whenever somebody wants to. */
+  /** Beside the accounts' title, also while there's no account: how one is handled. */
   HowHandled: ComponentType;
   /** In Profile, while no recovery codes are saved: the sheet that makes new ones. */
   NewCodes: ComponentType<{ onClose: () => void }>;

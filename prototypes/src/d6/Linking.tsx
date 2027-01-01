@@ -1,7 +1,7 @@
 // Linking an account (D6): how it's handled, Microsoft's code, and the ends that can come to. How it's handled
 // is a page of the guide, and stands under Accounts from then on; what's about the one bot is said at its own
 // step. Who else can use the bot, and who approves it, isn't the same for a Member, an Admin and the Owner.
-import { CopyIcon, ExternalLinkIcon, ShieldAlertIcon } from "lucide-react";
+import { CircleHelpIcon, CopyIcon, ExternalLinkIcon, ShieldAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { copyText } from "../frame/copy";
 import { useAppWindow } from "../frame/window";
@@ -10,10 +10,15 @@ import { Sheet } from "../shared/Sheet";
 import { StepHead } from "../shared/StepHead";
 import { Button } from "../shared/ui";
 import { approversOf, FEW_TRIES, type LinkEnd, type Role, triesLeft } from "../shared/world/setup";
-import type { World } from "../shared/world/types";
+import type { Edition, World } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 
 const CODE = "DEMO-2468";
+/** What Microsoft's page calls the app that signs in, by the edition: afkfleet has no name of its own there. */
+export const APP_AT_MICROSOFT: Readonly<Record<Edition, string>> = {
+  java: "Minecraft for Nintendo",
+  bedrock: "Minecraft for Android",
+};
 /** How long Microsoft's code counts, in the clock's seconds. */
 const COUNTS_FOR = 15 * 60;
 
@@ -56,7 +61,7 @@ function sentencesFor(world: World): readonly (readonly [string, string])[] {
     ],
     ["Who can use the bot", OTHERS[role]],
     ["Chat", "Private messages to that account can be read by everyone who may see the bot."],
-    ["Taking it away", "Here and at Microsoft. Accounts says how."],
+    ["Taking it away", "Under Accounts, and at Microsoft: you're told how once it's gone here."],
     ...(role === "Owner"
       ? []
       : [["Approval", `${approversLine(world)} approves it before the bot can start.`] as const]),
@@ -81,18 +86,20 @@ export function Handled() {
   );
 }
 
-/** Under the accounts, whether there are any or not: the same again, whenever somebody wants to know. */
+/** The "?" beside the accounts' title: the same again, whenever somebody wants to know. */
 export function HowHandled() {
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button
         data-name="how-handled"
-        variant="outline"
-        className="self-start"
+        variant="ghost"
+        size="icon"
+        aria-label={HANDLED}
         onClick={() => setOpen(true)}
+        className="text-muted-foreground"
       >
-        {HANDLED}
+        <CircleHelpIcon aria-hidden />
       </Button>
       {open ? (
         <Sheet name="handled-sheet" title={HANDLED} wide onClose={() => setOpen(false)}>
@@ -137,6 +144,8 @@ export function MicrosoftCode({
   const wrong = world.setup?.notThese.at(-1);
   const since = world.setup?.codeSince ?? world.clock;
   const tries = triesWords(triesLeft(world));
+  const edition =
+    world.accounts.find(({ name }) => name === again)?.edition ?? world.bedrock?.linking ?? "java";
   return (
     <>
       <StepHead
@@ -180,7 +189,8 @@ export function MicrosoftCode({
             : `Last time it was ${wrong}, and your browser is still signed in with that one: ${OUT_FIRST}`}
         </p>
         <p data-name="another-app">
-          Microsoft's page names another app, not afkfleet. That's right.
+          Microsoft's page says <span className="font-semibold">“{APP_AT_MICROSOFT[edition]}”</span>{" "}
+          and not afkfleet. That's expected.
         </p>
       </div>
       <Button

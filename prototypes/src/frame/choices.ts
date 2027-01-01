@@ -13,8 +13,10 @@ import { formatTuning, parseTuning, type Tuning, unreadTuning } from "./tuning";
 export type NewRole = "member" | "admin" | "owner";
 /** The app window's size. */
 export type WindowSize = "800" | "1100" | "fill";
-/** The app's theme. */
+/** The app's theme, as it's drawn. */
 export type Theme = "light" | "dark";
+/** What the person chose for it. `system`: as Windows has it, which every new PC begins with. */
+export type ThemeChoice = Theme | "system";
 /** How fast the fake world's clock runs. */
 export type Pace = "fast" | "real";
 /** Whether what a screen shows has come from the fleet's server. */
@@ -30,7 +32,7 @@ export interface Choices {
   /** What the person may do with what others share with them. */
   right: Right;
   size: WindowSize;
-  theme: Theme;
+  theme: ThemeChoice;
   time: Pace;
   data: Loading;
   /** Which launchers the person's PC has, and what it can draw. */
@@ -83,7 +85,8 @@ export const SIZES: Values<WindowSize> = [
   { value: "1100", label: "1100×720" },
   { value: "fill", label: "Fill" },
 ];
-export const THEMES: Values<Theme> = [
+export const THEMES: Values<ThemeChoice> = [
+  { value: "system", label: "Like Windows" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ];
@@ -110,7 +113,7 @@ export function known<T extends string>(values: Values<T>, raw: unknown): T | nu
 }
 
 /** The theme a link without a hash opens in, and Reset goes back to. */
-export const DECIDED = { theme: "dark" } as const;
+export const DECIDED = { theme: "system" } as const;
 
 const asRoom = (raw: string | null): RoomId | null => ROOM_IDS.find((one) => one === raw) ?? null;
 

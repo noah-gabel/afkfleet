@@ -28,8 +28,12 @@ export type BotState =
   | "unset"
   /** D6: a person plays as it. */
   | "taken";
-/** What a bot does ("Job" is a working name until D3). */
-export type JobId = "afk" | "sell" | "auction" | "click" | "mine" | "place";
+/** The jobs that come with afkfleet. */
+export type ShippedJobId = "afk" | "sell" | "auction" | "click" | "mine" | "place";
+/** A job and a background task that an admin made in the Workshop (D10). */
+export type MadeJobId = `job:${string}`;
+export type MadeTaskId = `task:${string}`;
+export type JobId = ShippedJobId | MadeJobId;
 export type ActionId = "sell" | "payout" | "balance";
 /** `other`: D6, a server that only its typed address tells. */
 export type ServerId = "hugo" | "example" | "creative" | "other";
@@ -142,6 +146,10 @@ export interface Account {
   state: AccountState;
   sharedBy: string | null;
   sharedWith: readonly { who: string; may: Right }[];
+  /** The day it was last signed in. */
+  linkedOn?: string;
+  /** With `sign-in`: who takes it no more, where that isn't just an old sign-in. */
+  refusedBy?: "xbox" | "game" | "age";
 }
 
 /** A link that waits for an admin. */

@@ -4,13 +4,12 @@ import { useState } from "react";
 import { Field, INPUT } from "../../d3/shared/fields";
 import { useAppWindow } from "../../frame/window";
 import { Sheet } from "../Sheet";
-import { Button, ChoiceCard, cx, Rows, Select } from "../ui";
+import { Button, ChoiceCard } from "../ui";
 import { MAY } from "../world/people";
 import type { Account, Right } from "../world/types";
 import { useWorld } from "../world/world";
-import { Block } from "./Block";
 
-const RIGHTS: readonly { value: Right; title: string; about: string }[] = [
+export const RIGHTS: readonly { value: Right; title: string; about: string }[] = [
   { value: "view", title: "See it", about: "How it's doing, what it carries, and its chat." },
   {
     value: "control",
@@ -42,7 +41,7 @@ export function ShareSheet({ account, onClose }: { account: Account; onClose: ()
     if (who !== null) {
       act({ type: "people", step: { do: "share", account: name, who, may } });
       note(`${who} may ${MAY[may]} now.`);
-      setTyped("");
+      onClose();
     }
   };
   return (
@@ -66,7 +65,7 @@ export function ShareSheet({ account, onClose }: { account: Account; onClose: ()
         }
         problem={
           has !== undefined
-            ? `${has.who} may ${MAY[has.may]} already. Change it below.`
+            ? `${has.who} may ${MAY[has.may]} already. You change that in the list behind this.`
             : start !== "" && like.length === 0
               ? "Nobody in this fleet has such a name."
               : null
@@ -117,53 +116,6 @@ export function ShareSheet({ account, onClose }: { account: Account; onClose: ()
       <p data-name="reads-the-chat" className="text-muted-foreground">
         Whoever sees {name} reads its whole chat, with payments and private messages.
       </p>
-      {sharedWith.length === 0 ? null : (
-        <Block name="shared-with" title="Who may use it now">
-          <Rows>
-            {sharedWith.map((one) => (
-              <li
-                key={one.who}
-                data-key={one.who}
-                data-name="grant-row"
-                className={cx("flex flex-wrap items-center gap-x-3 gap-y-2 p-3")}
-              >
-                <span className="min-w-0 flex-1 font-semibold">{one.who}</span>
-                <Select
-                  label={`What ${one.who} may do`}
-                  hideLabel
-                  value={one.may}
-                  onChange={({ currentTarget }) => {
-                    const next = RIGHTS.find(({ value }) => value === currentTarget.value);
-                    if (next !== undefined) {
-                      act({
-                        type: "people",
-                        step: { do: "share", account: name, who: one.who, may: next.value },
-                      });
-                    }
-                  }}
-                >
-                  {RIGHTS.map(({ value }) => (
-                    <option key={value} value={value}>
-                      May {MAY[value]}
-                    </option>
-                  ))}
-                </Select>
-                <Button
-                  data-name="unshare"
-                  variant="outline"
-                  size="sm"
-                  aria-label={`Stop sharing with ${one.who}`}
-                  onClick={() =>
-                    act({ type: "people", step: { do: "unshare", account: name, who: one.who } })
-                  }
-                >
-                  Stop sharing
-                </Button>
-              </li>
-            ))}
-          </Rows>
-        </Block>
-      )}
     </Sheet>
   );
 }
