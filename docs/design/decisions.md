@@ -36,6 +36,36 @@ Said while D4's question about the edition's mark was asked.
 - **What it binds:** T-1 is lifted. A screen shows a bot's or an account's edition, Java or Bedrock (D4-7).
 - **The design track's readings, not asked:** topic D8 (the screens for Bedrock accounts) is back, after D7. Reviews check "Java and Bedrock alike" again from D5 on. What D1, D3, D9 and D6 decided while Bedrock rested stays as it is until D8 looks at it: D1-5's clause about a Bedrock account's skin, and the texts of the first run that name "Minecraft: Java Edition" (D6-29). What a Bedrock bot can't do in its first version is the build track's to say, and D8 takes it from the contract.
 
+### T-8. Bedrock is in the big release, D8 comes after D7, and its first version has three gaps (2026-12-29)
+Said after the build track's real login.
+- **Chosen, in the user's words:** "Bedrock works on the real server and is back for the big release. D8 comes after D7. The first version has no anvils, no signs and no windows with buttons."
+- **What it binds:** D8 no longer waits for the build track. Its screens say what a Bedrock bot can't do in its first version: nothing that needs an anvil, a sign or a window with buttons. T-7's reading that D8 follows D7 is now the user's own.
+- **What "windows with buttons" means, in the user's words (2026-12-30):** "windows whose buttons aren't items: Bedrock's popup forms, the stonecutter, the loom, the enchanting table. Chest menus with items you click, like the green \"Verkaufen\" in /sell, do work." This replaces the design track's own reading of 2026-12-29, which named the forms alone.
+
+### T-9. What the build track's plan for Bedrock binds here (2026-12-30)
+The user pointed the design track at [ADR-0067](../adr/0067-bedrock-accounts-through-a-translator.md) on `main` before D8: "It has the early version just for me, what comes later for friends, and what Bedrock bots can't do." These are the user's decisions as that ADR records them; none was asked here.
+- **"No takeover and no live view for Bedrock bots in the first version."** (2026-12-30) So "Play as this bot" and the "Live view" room say on a Bedrock bot that they aren't there yet. What D7 built for a Bedrock bot is for a later version.
+- **"The app says at a Bedrock account that it's only for servers that allow bots."** (2026-12-29) This is the sentence about the risk. Nothing in the app says that the bot is hidden or that it isn't.
+- **An early version, for the host's owner alone:** off by default, an admin alone links a Bedrock account, and only for servers the host's owner entered. "No friend gets Bedrock before C and F are done." D8 designs what friends get; the early version's screens are the edition's label, the choice at linking and that one sentence.
+- **The edition is chosen at linking,** and an account carries it.
+- **What a Bedrock bot does and doesn't** is the ADR's table ("What the first version is"): chest menus on a server built on Paper; no anvils, signs, forms or any window that isn't a chest; no true shift-click, right-click on one item or dragging; no servers on the translator's own list of servers that ban; no worlds through Xbox friends or Realms. Whether dropping items and minecarts work isn't known yet.
+- **The design track's readings, not asked:** T-7's "both editions must be shown" stays true of every screen a Bedrock bot has; for the view and for playing it now means showing that they're missing. An unknown kick stops a Bedrock bot and asks, and "already logged in" pauses it (the ADR's part F): D8 takes both as fixed.
+
+### T-10. Lighter from now on (2026-12-31)
+Said while D7's mending round ran, with D5's third round and D8 still to build. The words are the user's: "Lighter from now on. This replaces the old rules on coders and reviewers."
+- **"Build the prototypes yourself, without reviewers. I'm the review."** No coder and no reviewer is started for a prototype any more. The coder that was building D7's mending round finishes what it had begun, with short last checks.
+- **"Before I play, only check that every screen opens and the main buttons work, 15 minutes at most."** This replaces the long runs before a hand-over: the controls of every screen, the contrast of every screen, every earlier topic's checks and a whole set of pictures.
+- **"At most two options per topic."** D8 has two. D7 was built with three pictures for the view; the user is given B and C to try, and A stays a press away inside them ("Its eyes"), as both reviews had it.
+- **"Ask me all open questions at once, each with your recommendation."** This replaces "one question at a time". T-3 stays: the user plays first.
+- **The order:** "Finish D7, mend D5 in one go, then D8. After that, bring docs/design/decisions.md up to date, so that somebody who never saw our chats can build the interface from it."
+- **The design track's readings, not asked:** T-2 (the tuning panel, copying a name, fake data that moves) and T-5 (two files, nothing of Mojang's in the friends') stay, since the user didn't name them. The acceptance criteria and a friend's task are still written for each topic. Where the earlier rounds' check scripts exist they're kept in the repository but no longer run before every hand-over.
+
+### T-11. A new topic is shown inside the real redesign (2027-01-01)
+Said with D8's decision. D8's two options had been built as a small world of their own, with screens that weren't the app's.
+- **Chosen, in the user's words:** "I couldn't judge its look, because it isn't the redesign." and "From now on, always show a new topic inside the real redesign."
+- **What it binds:** a topic's prototype is built into the screens that are decided: D1's rail and list, D2's look and motion, D4's page with its band and rooms, D6's "Add a bot". A topic's own screens are only what the topic adds. D8's option C is rebuilt that way first (D8-7).
+- **Said again the same day:** "Lighter from now on: no reviewers, a short check before I play, at most two options per topic." (T-10).
+
 ## D1: structure and navigation
 
 ### D1-1. The app is built and polished for a few bots per person (2026-12-23)
@@ -746,3 +776,93 @@ The design track's own decisions on what the draft, the reviews and the two roun
 - **Proposed, not built yet:** after an unclear end the line says where the item is once the slots are known again; the notice about a lost connection stands over every page, the overview too; a job's sheet that is open when the connection drops stays open with its buttons off; the server's long text behind a "?" opens at the value; taking the tool out of a paused job's slot asks first, as a worn slot does.
 - **Left for D3's next look:** whether a bot whose job is AFK has the three quick actions at all.
 - **Left for D7:** what the "Live view" room holds (D4-2), and what it says when a view is refused.
+
+## D5: chat, its classes and their styles
+
+### D5-1 to D5-9. What the chat does in whichever option is chosen (2026-12-30)
+Said after both rounds' reviews and before the options were tried: "What I want in whichever option I choose", with "Drop every question these already answer. If one of them doesn't work well, show me why instead of leaving it out." The option itself is asked once the user has tried the four. The words are the user's.
+
+- **D5-1. A colour and a chip for every kind of line.** "Every kind of line has its own color and chip, so I can tell them apart at a glance: payments, player info, TPA requests, private messages, auctions, clan, server messages, adverts and so on. The server's preset brings good defaults."
+- **D5-2. All of it can be changed, by pressing a line.** "I can customize all of it: color, icon, the chip's name, whether a kind stands out, looks normal, is quiet or is put away, and kinds of my own. The easiest way is to press a line and say \"show lines like this as ...\", with a preview on real lines. Colors come from a palette that stays readable in light and dark."
+- **D5-3. The look is personal.** "An admin sets the fleet's default, and each person can change it for themselves."
+- **D5-4. The chips filter.** "I can filter by kind with the chips, \"Payments\" included."
+- **D5-5. A filled chip and an outlined one.** "A filled chip means the server wrote the line for certain. An outlined chip in the same color means a player could have written it. A line known to be a player's, a /say included, never gets the payment chip. Explain this in one short sentence in the app."
+  - **What doesn't hold as said, and is shown to the user and not left out:** the app is never certain that the server wrote a line. A plugin can print a player's own text as a line by itself (a paid broadcast, a message of the day), and that line is then letter for letter the server's. What the app can know is narrower: the whole line fits a form the preset declares for the server, and no player's line on that server can look so. The mended build fills the chip for exactly that, shows the one case it can't tell, and the sentence in the app says what "filled" means. The user decides on the words when they've seen it.
+- **D5-6. A line that only mentions the bot.** "A line that only mentions the bot gets a small extra mark, never a louder look than a real payment."
+- **D5-7. Looks are only looks.** "Colors and chips are only looks. Changing them never changes what scripts may react to. What counts as a player's line is changed only by an admin in the server's settings, who first sees which lines would change."
+- **D5-8. What putting away never hides.** "Drop the rule that refuses a start \"a player's line has begun with\". Putting away never hides a restart or shutdown warning, a private message or a line that names the bot. It folds lines away with a count, and one press shows them again."
+- **D5-9. The balance, the Job room, more lines, and a way on.** "The balance stays visible at the top, a payment line links to the Job room, the chat gets more lines, and a refused rule says what to do instead."
+
+- **What they bind together:** kinds are free, with four ways to look (stands out, normal, quiet, put away), a preset's as the default, the fleet's over that, a person's own over the fleet's. A kind never acts: no job, script or payout asks for it. So D9-7's condition "a line the server's chat formats class as the server's own" can't stand; what replaces it is the build track's own guard for a reply (a whole declared line inside the payout's own window), which is the design track's reading and not asked.
+- **What they answer of the document's questions:** the kinds (2), what folds (3), who may make a rule (4 and 19: a Member changes their own look and suggests nothing), the palette (6), where rules are made (8), the payments filter (15), a line that mentions the bot (16), where "did it arrive" is answered (17), what a refused rule offers (18) and the room's height (20).
+- **What they touch in an earlier topic:** D4's band stays in sight with the balance in it, and the Chat room gets more lines; how the two fit at 800×600 is shown in the mended build before it counts.
+
+### D5-10. Option B, the channels (2026-12-30)
+Asked after the user had tried the four options; both second-round reviewers would have chosen D.
+- **Chosen, in the user's words:** "I like D5s option B the most it fits well with my vision of having clear structures and still a complete chat view with colors and so on."
+- **Not chosen:** A (marked lines, rules in a form), C (a folded stream with a closed set of classes), D (folded, by pointing).
+- **Reason (the user's):** clear structures, and still a whole chat with its colours.
+- **What it binds:** one stream under a row of chips, one chip for each kind, each a filter (D5-4). D5-1 to D5-9 are built into B once: what's put away folds with a count where B only made it grey (D5-8); a person changes their own look and suggests nothing to the admins (D5-3); B's one-press "This isn't how a player's line looks" goes, since a player's form is changed in the server's settings alone (D5-7).
+- **What B costs that the others don't, said to the user with the choice:** the chips take a row, so B shows the fewest lines at 800×600 before D5-9's "more lines" is built; and a chip that looks through earlier pages needs a bounded look-back from the server.
+
+### D5-11. Everyone who sees a bot reads its payment lines whole (2026-12-30)
+Asked because D3-12 shows a payout's receiver and amount to Manage alone, which the design track had read as "in every view" (needs.md), while the server's own line in the chat tells both to everyone with View, and the "Payments" chip leads straight to it.
+- **Chosen:** everyone who sees the bot.
+- **Not chosen:** Manage only, with the name and the amount held back on lines that fit the preset's payment form (the design track's recommendation); Control and up.
+- **What it binds:** the chat stays whole for everyone with View. **It narrows the design track's reading of D3-12:** the receiver and the amount are Manage's in the job's settings, in "What it sent and read" and in the app's own words about a payout, not in the server's lines in the chat. The share sheet says that whoever sees the bot reads its chat, payments included.
+
+### D5-12. Everyone who sees a bot reads what's whispered to it (2026-12-30)
+- **Chosen:** everyone who sees the bot, as today.
+- **Not chosen:** Control and up; Manage only.
+- **Reason (the design track's, accepted):** one rule for the whole chat is easier to understand than a chat with holes.
+- **What it binds:** a private message and its count show to everyone with View. The share sheet's sentence names private messages too.
+
+### D5-13. A person's own look is kept with their account (2026-12-30)
+- **Chosen:** with the account.
+- **Not chosen:** on this PC; on this PC with export and import.
+- **Reason (the design track's, accepted):** it follows the person to another PC and survives a reinstall; customising is real work.
+- **What it binds:** the server stores, per person and server, what that person changed over the fleet's default (D5-3).
+
+### D5-14. The chosen chip and the open folds are kept while the app is open (2026-12-30)
+- **Chosen:** kept while the app is open; after a restart every chat starts on "All" with its folds closed.
+- **Not chosen:** always "All" when the room is opened; kept on the PC for good.
+- **Reason (the design track's, accepted):** a chat that opens on "Payments" a day later looks empty or broken.
+
+### D5-15. A private preset's kinds show their names and colours to everyone who sees the bot (2026-12-30)
+- **Chosen:** names and colours, for everyone who sees the bot.
+- **Not chosen:** only the shipped kinds below Manage.
+- **Reason (the design track's, accepted):** as D4-12 has it for a private preset's values. The preset's rules stay hidden.
+
+### D5-16. An admin raises a person's limit in a sheet for the person (2026-12-30)
+Left over from D6-23, which D6 handed to this topic.
+- **Chosen:** a sheet for the person, with their role, their accounts and the limit.
+- **Not chosen:** one line in the person's row, as the D6 prototype had it (the design track's recommendation).
+- **What it binds:** the people screen's row opens a sheet; the limit is changed there. The D6 prototype's row is changed when the topics are joined.
+
+- **Not asked, the design track's reading:** today's chat formats become the rules for "a player's line" by themselves, so no admin types them again.
+
+### D5-17. What a filled chip means (2026-12-31)
+Said with T-10, among the user's decisions for D5. It replaces D5-5's first sentence, which couldn't be kept as said.
+- **Chosen, in the user's words:** "a filled chip means the line looks exactly like the server's own message, an outlined one means a player could have written it".
+- **What it binds:** the app's one sentence says exactly this, and nowhere says that the server wrote a line. The one case it can't tell (a plugin prints a player's own text as a line by itself) stays filled, and the sentence is true of it. The rest of D5-5 stands: a line known to be a player's, a `/say` included, never gets the payment chip.
+- **Said again the same day, as already recorded:** a colour and a chip for every kind, both changeable (D5-1, D5-2); a default look for the fleet and everyone's own (D5-3); the chips filter, "Payments" included (D5-4); "mentions get a quiet mark" (D5-6); "looks never change what scripts react to" (D5-7); "what's put away folds up and shows a count" (D5-8); "the balance is always visible", and "a payment line links to the Job room" (D5-9).
+
+### D5: settled by the design track's own recommendation (2026-12-31)
+"For D5's other questions, take your own recommendation and list them for me, so I can object." The list was given to the user with the mended build. They tried it and objected to none of it (D5-18), so these stand as decided.
+- **A row of many chips at 800×600:** one row. The chips that don't fit are under "More", which says how many kinds it holds and shows a dot when one of them has new lines. The order is the preset's and never changes by itself (D2-8). Not chosen: a row that scrolls sideways, which a mouse wheel doesn't do on Windows; two rows, which cost the chat a line.
+- **The band in the chat's room** is one row with the balance and the stars; "Health, hotbar and job" shows it whole. This is how D5-9's "more lines" and "the balance stays visible" fit at 800×600: ten lines, where three were.
+- **"Exactly like the server's own message"** means that the whole line fits a form the server's preset declares. A line that's only told by how it begins is outlined, a server's message too.
+- **How the preset's kinds look at first:** payments, private messages and warnings stand out; sales, the server's answers, TPA requests, players' and clan chat are normal; lines about players and the server's messages are quiet; auctions and adverts are put away.
+- **What a person sorts themself:** lines no player wrote and the preset has no exact form for, by how they begin. A player's line stays a player's, a payment that fits exactly stays one, a warning stays one; the look of their kind can still be changed.
+- **A warning can't be made quiet or put away, and a private message can't be put away** (from D5-8).
+- **A person's own look of a kind covers the fleet's whole:** an admin's later change doesn't show for them until "Back to the fleet's look".
+- **The sentence about filled chips** stands above the chat until it's closed once; after that it's each chip's tip, and it stands in "Kinds of line".
+- **"To the bot"** is a chip of its own, for private messages and mentions together, and the only chip whose count stands out.
+- **A line that fits no kind** has no chip and is only under "All".
+- **Twelve colours and sixteen icons** to choose from; a chip's name has at most 16 characters.
+- **Decided, and not built in the prototype:** Servers → "How a player's line looks" for admins (D5-7); the share sheet's sentence (D5-11, D5-12); a private preset's kinds for somebody with View (D5-15).
+
+### D5-18. The chat is done as built (2027-01-01)
+Said after the user had tried the mended build, with the list above in hand.
+- **Chosen, in the user's words:** "D5: perfect the way it is. Done."
+- **What it binds:** the mended build is D5's design, and the list above is decided as written. What's decided and not built in the prototype (its last line) is built with the app.
