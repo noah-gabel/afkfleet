@@ -1979,6 +1979,7 @@ mod tests {
             DisconnectReason::kicked(None, ""),
             kick("multiplayer.disconnect.server_full"),
             kick("multiplayer.disconnect.idling"),
+            kick("multiplayer.disconnect.kicked"),
             kick("multiplayer.disconnect.something_new"),
             unverified(),
             DisconnectReason::KickUnread,

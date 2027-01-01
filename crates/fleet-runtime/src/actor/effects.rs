@@ -124,10 +124,11 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         if ended_on_its_own
             && let Some(DisconnectReason::Transferred(transfer)) = &self.last_disconnect
         {
-            // The server's word, like a kick's text, and for few to read.
+            // Never which: only the Owner and Admins may read it, and an
+            // agent may run on anybody's PC (ADR-0082).
             debug!(
-                address = transfer.address().map(tracing::field::display),
-                "the server sent the bot to another address"
+                names_an_address = transfer.address().is_some(),
+                "the server sent the bot elsewhere"
             );
         }
         if ended_on_its_own
