@@ -282,7 +282,7 @@ docker compose up --detach --wait
 
 ### The translator to Bedrock Edition
 
-A service beside the agent, for bots on servers of Minecraft's Bedrock Edition ([ADR-0070](adr/0070-the-translator-as-a-third-image.md)). It's off by default, and **no bot uses it yet**: a host needs it for nothing today. It shares a network with the agent alone, which leads nowhere else, and takes up to 1 GiB of memory.
+A service beside the agent, for bots on servers of Minecraft's Bedrock Edition ([ADR-0070](adr/0070-the-translator-as-a-third-image.md)). It's off by default, and **no bot uses it yet**: a host needs it for nothing today, so leave it off. It shares a network with the agent alone, which leads nowhere else, and takes up to 1 GiB of memory.
 
 **To turn it on,** add `:compose.bedrock.yaml` to `COMPOSE_FILE` in `.env`: behind the proxy path's files and `compose.grpc.yaml` (or behind `compose.agent.yaml`, on [an agent's own host](#agents-on-other-hosts)), and before a `compose.override.yaml` of yours. **On an agent's own host, also add the line `AFKFLEET_AGENT_NETWORK=default`** to that folder's `.env`: the translator's file names the network the agent is on, and there that's compose's default one. The check below asks for the line. Then check the line and apply it. The server and the agent start anew, as after every change of `.env`, so this agent's bots leave and come back. Success: `check`'s line about `.env` names "and the translator", and compose says `Healthy` for it.
 
@@ -317,7 +317,7 @@ Every line of ours starts with `INFO`, `WARN` or `ERROR`, behind compose's `tran
 
 ### Bedrock accounts
 
-Whether an account of Minecraft's Bedrock Edition may be linked here ([ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)). It's off by default, and then nobody sees that there is such a thing. **No bot can play on one yet,** so turning it on gives you accounts that wait.
+Whether an account of Minecraft's Bedrock Edition may be linked here ([ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)). It's off by default, and then nobody sees that there is such a thing. **No bot can play on one yet,** whatever you set here or at [the translator](#the-translator-to-bedrock-edition): that comes with a later version. So turning it on gives you accounts that wait, and there's nothing to do about a Bedrock bot that doesn't start.
 
 **To turn it on,** set both lines in `.env`, with the servers a Bedrock bot may join, then apply them ([Settings](#settings)). **List only servers whose owners allow bots.**
 
@@ -327,7 +327,7 @@ AFKFLEET_SERVER__BEDROCK__SERVERS=["play.example.com"]
 ```
 
 - **An entry** is a name or an address, with a port or without: no port means 19132. A server that's reached by its name and by its address needs both entries, and a name doesn't stand for the names under it. At most 64. A wrong entry stops the start and is named.
-- **Who:** the Owner and Admins link one, an Admin's waits for the Owner's approval as ever. Members don't see that the host allows it. Such an account can't be shared yet.
+- **Who:** the Owner and Admins link one, in the app where a Microsoft account is linked: choose "Bedrock" under "Edition". An Admin's waits for the Owner's approval as ever. Members don't see that the host allows it. Such an account can't be shared yet.
 - **Before you go back to 0.5.1 or older,** take both lines out of `.env` ([Updating](#updating), **Going back from the release after 0.5.1**).
 - **Turning it off, or taking a server off the list,** stops the bots it's about at the server's next start. The accounts stay, and can be deleted; they can't be linked again meanwhile.
 - **Two warnings at the start:** "[bedrock] is on, but servers is empty" means that no Bedrock bot has anywhere to play, and "Bedrock accounts are kept while [bedrock] enabled is off" says how many wait.
@@ -743,8 +743,8 @@ The key metrics (all counters end in `_total`; times are Unix seconds, 0 until t
 | `afkfleet_agent_certificates` | `state`: `expiring`, `expired` | Enabled agents whose latest certificate ends within 14 days, or has ended; read every minute |
 | `afkfleet_server_certificate_not_after_timestamp_seconds` | | When the server's own certificate ends |
 | `afkfleet_agent_reports_dropped_total` | | Agent reports about bots the agent doesn't hold |
-| `afkfleet_session_grants_total` | `kind`: `online`, `offline`; `fresh`: `true`, `false` | Minecraft sessions granted to agents |
-| `afkfleet_session_denials_total` | `reason`: why, one of 22 fixed values | Session requests denied (the fresh-session limit counts as `limit="fresh_sessions"` above) |
+| `afkfleet_session_grants_total` | `kind`: `online`, `offline`, `bedrock`; `fresh`: `true`, `false` | Minecraft sessions granted to agents; a `bedrock` one is a login for one connection |
+| `afkfleet_session_denials_total` | `reason`: why, one of 26 fixed values | Session requests denied (the fresh-session limit counts as `limit="fresh_sessions"` above) |
 | `afkfleet_ingest_chat_dropped_total` | `reason`: `stream_full`, `queue_full`, `closed` | Chat from agents the ingest didn't take |
 | `afkfleet_ingest_rows_total` | `outcome`: `stored`, `skipped`, `lost` | The ingest's chat rows |
 | `afkfleet_script_reports_dropped_total` | `kind`: `status`, `log` | Reports about a bot's script past what the server takes from one bot (a status 10 at once and one more every 10 s, a log line 30 at once and one more a second), dropped: an agent that sends more is broken or hostile |
@@ -984,7 +984,12 @@ docker compose exec server /usr/local/bin/afkfleet-server agent disable --config
 docker compose exec server /usr/local/bin/afkfleet-server agent release --config /etc/afkfleet/server.toml --id <its id>
 ```
 
-After an agent was compromised, every account whose bot it held counts as exposed until about 24 hours after its last `bot.unassign`, `bot.detach` or `agent.disable`: the server's "a session was granted" lines narrow it where they're kept. Link those accounts again (their Microsoft tokens rotate).
+After an agent was compromised, every account whose bot it held counts as exposed for as long as the last thing it was given works. That's counted from the bot's last `bot.unassign`, `bot.detach` or `agent.disable`; the server's "a session was granted" lines narrow it where they're kept.
+
+- **A Java account's session** works for about 24 hours.
+- **A Bedrock account's login** works until its token ends, **30 days at most**: its line (`kind` is `bedrock`) has the service's word for it in `expires_at`. Count 30 days where the lines are gone, or to be sure.
+
+Link those accounts again (their Microsoft tokens rotate). Nothing ends what the agent already has, a new link neither: it works until its time is up.
 
 **All public dialling off** at once (U10): set it to `false` in `.env`, then recreate the agent. Its bots then dial no public Minecraft server until you set it back. Success: compose says the agent is `Recreated`, then `Started`; a bot pointed at a public server then ends with `connect_failed` and `blocked`.
 

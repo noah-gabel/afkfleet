@@ -6,14 +6,16 @@
 //!
 //! | bytes | what |
 //! |---|---|
-//! | 1 | the form, `FORM_1` |
+//! | 1 | the form, `FORM_2` |
 //! | 32 | the device's private number, the highest byte first |
 //! | 16 | the device's ID, as a UUID's bytes |
+//! | 32 | the fingerprint of the player it was linked with |
 //! | the rest, 1 to 16,384 | the refresh token, visible ASCII |
 //!
 //! The first byte is there so that a later form can be told from this one. A
 //! stored account can't be signed in again without its record, so the form
-//! never changes under the same byte: a test writes one out by hand.
+//! never changes under the same byte: a test writes one out by hand. Form 1
+//! had no player, and no release ever wrote it, so it isn't read.
 
 use std::sync::Arc;
 
@@ -23,17 +25,17 @@ use secrecy::{ExposeSecret as _, SecretString};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::ports::bedrock_auth::{BedrockDevice, DeviceKey};
+use crate::ports::bedrock_auth::{BedrockDevice, DeviceKey, PlayerFingerprint};
 use crate::ports::bedrock_record::{BedrockRecordError, BedrockRecords, BedrockSignIn, RecordRule};
 use crate::ports::msauth::{RefreshToken, TokenError};
 use crate::ports::vault::{Vault, VaultError, VaultPurpose};
 
 /// The first byte of the one form there is.
-const FORM_1: u8 = 1;
+const FORM_2: u8 = 2;
 /// The length of a device's ID.
 const ID_LEN: usize = 16;
 /// The length of what stands before the refresh token.
-const HEAD_LEN: usize = 1 + DeviceKey::LEN + ID_LEN;
+const HEAD_LEN: usize = 1 + DeviceKey::LEN + ID_LEN + PlayerFingerprint::LEN;
 
 /// The Bedrock accounts' records, sealed by a [`Vault`].
 #[derive(Debug, Clone)]
@@ -54,15 +56,17 @@ impl BedrockRecords for VaultBedrockRecords {
         &self,
         account: AccountId,
         device: &BedrockDevice,
+        player: &PlayerFingerprint,
         refresh: &RefreshToken,
     ) -> Result<Vec<u8>, VaultError> {
         let token = refresh.expose_secret().as_bytes();
         // Made in one piece, so no smaller copy of it is left behind, and
         // wiped when it's sealed.
         let mut record = Zeroizing::new(Vec::with_capacity(HEAD_LEN.saturating_add(token.len())));
-        record.push(FORM_1);
+        record.push(FORM_2);
         record.extend_from_slice(device.key.secret().expose_secret());
         record.extend_from_slice(device.id.get().as_bytes());
+        record.extend_from_slice(player.as_bytes());
         record.extend_from_slice(token);
         self.vault
             .seal(VaultPurpose::MsBedrockSignIn, account.into(), &record)
@@ -84,14 +88,17 @@ impl BedrockRecords for VaultBedrockRecords {
 fn read(record: &[u8]) -> Result<BedrockSignIn, RecordRule> {
     let (form, rest) = record.split_first().ok_or(RecordRule::Short)?;
     // First: what follows is read by the form, its length too.
-    if *form != FORM_1 {
+    if *form != FORM_2 {
         return Err(RecordRule::Form);
     }
     let (number, rest) = rest
         .split_at_checked(DeviceKey::LEN)
         .ok_or(RecordRule::Short)?;
-    let (id, token) = rest
+    let (id, rest) = rest
         .split_first_chunk::<ID_LEN>()
+        .ok_or(RecordRule::Short)?;
+    let (player, token) = rest
+        .split_first_chunk::<{ PlayerFingerprint::LEN }>()
         .ok_or(RecordRule::Short)?;
     let key = DeviceKey::try_from(number).map_err(|_| RecordRule::DeviceKey)?;
     let id = DeviceId::try_from(Uuid::from_bytes(*id)).map_err(|_| RecordRule::DeviceId)?;
@@ -101,6 +108,7 @@ fn read(record: &[u8]) -> Result<BedrockSignIn, RecordRule> {
     let refresh = RefreshToken::try_from(SecretString::from(token)).map_err(RecordRule::Token)?;
     Ok(BedrockSignIn {
         device: BedrockDevice { key, id },
+        player: PlayerFingerprint::from(*player),
         refresh,
     })
 }
@@ -122,6 +130,7 @@ mod tests {
     /// it can only have it from here.
     const NUMBER: [u8; DeviceKey::LEN] = [0x5a; DeviceKey::LEN];
     const ID: [u8; ID_LEN] = [0xc3; ID_LEN];
+    const PLAYER: [u8; PlayerFingerprint::LEN] = [0xe7; PlayerFingerprint::LEN];
     const TOKEN: &str = "M.C5_afkfleet-record-marker";
 
     fn vault() -> Arc<dyn Vault> {
@@ -147,13 +156,17 @@ mod tests {
         }
     }
 
+    fn player() -> PlayerFingerprint {
+        PlayerFingerprint::from(PLAYER)
+    }
+
     fn token(text: &str) -> RefreshToken {
         RefreshToken::try_from(SecretString::from(text)).unwrap()
     }
 
     /// A record written by hand, as the module's table has it.
-    fn written(form: u8, number: &[u8], id: &[u8], token: &[u8]) -> Vec<u8> {
-        [&[form], number, id, token].concat()
+    fn written(form: u8, number: &[u8], id: &[u8], player: &[u8], token: &[u8]) -> Vec<u8> {
+        [&[form], number, id, player, token].concat()
     }
 
     /// What opening `plaintext`, sealed for the account as its sign-in, says.
@@ -170,27 +183,30 @@ mod tests {
     /// The form is fixed once an account is stored in it: this is the one
     /// place that writes it without the code under test.
     #[test]
-    fn a_sealed_record_is_the_form_the_number_the_id_and_the_token() {
+    fn a_sealed_record_is_the_form_the_number_the_id_the_player_and_the_token() {
         let vault = vault();
         let records = VaultBedrockRecords::new(Arc::clone(&vault));
 
-        let envelope = records.seal(account(1), &device(), &token(TOKEN)).unwrap();
+        let envelope = records
+            .seal(account(1), &device(), &player(), &token(TOKEN))
+            .unwrap();
 
         let plaintext = vault
             .open(VaultPurpose::MsBedrockSignIn, account(1).into(), &envelope)
             .unwrap();
         assert_eq!(
             plaintext.expose_secret().as_slice(),
-            written(1, &NUMBER, &ID, TOKEN.as_bytes())
+            written(2, &NUMBER, &ID, &PLAYER, TOKEN.as_bytes())
         );
     }
 
     #[test]
     fn a_record_written_by_hand_opens() {
-        let sign_in = opened(&written(1, &NUMBER, &ID, TOKEN.as_bytes())).unwrap();
+        let sign_in = opened(&written(2, &NUMBER, &ID, &PLAYER, TOKEN.as_bytes())).unwrap();
 
         assert_eq!(sign_in.device.key.secret().expose_secret(), &NUMBER);
         assert_eq!(sign_in.device.id, device().id);
+        assert_eq!(sign_in.player, player());
         assert_eq!(sign_in.refresh.expose_secret(), TOKEN);
     }
 
@@ -201,7 +217,9 @@ mod tests {
         let records = VaultBedrockRecords::new(vault());
         let text = "t".repeat(len);
 
-        let envelope = records.seal(account(1), &device(), &token(&text)).unwrap();
+        let envelope = records
+            .seal(account(1), &device(), &player(), &token(&text))
+            .unwrap();
         let sign_in = records.open(account(1), &envelope).unwrap();
 
         assert_eq!(sign_in.refresh.expose_secret(), text);
@@ -211,38 +229,43 @@ mod tests {
 
     #[rstest]
     #[case::nothing(Vec::new(), RecordRule::Short)]
-    #[case::the_form_alone(vec![1], RecordRule::Short)]
-    #[case::one_byte_of_the_id_missing(written(1, &NUMBER, &ID[1..], b""), RecordRule::Short)]
-    #[case::no_token(written(1, &NUMBER, &ID, b""), RecordRule::Token(TokenError::Length))]
+    #[case::the_form_alone(vec![2], RecordRule::Short)]
+    #[case::one_byte_of_the_id_missing(written(2, &NUMBER, &ID[1..], b"", b""), RecordRule::Short)]
+    #[case::one_byte_of_the_player_missing(
+        written(2, &NUMBER, &ID, &PLAYER[1..], b""),
+        RecordRule::Short
+    )]
+    #[case::no_token(written(2, &NUMBER, &ID, &PLAYER, b""), RecordRule::Token(TokenError::Length))]
     #[case::too_long_a_token(
-        written(1, &NUMBER, &ID, &vec![b't'; MAX_TOKEN_BYTES + 1]),
+        written(2, &NUMBER, &ID, &PLAYER, &vec![b't'; MAX_TOKEN_BYTES + 1]),
         RecordRule::Token(TokenError::Length)
     )]
     #[case::a_space_in_the_token(
-        written(1, &NUMBER, &ID, b"a token"),
+        written(2, &NUMBER, &ID, &PLAYER, b"a token"),
         RecordRule::Token(TokenError::Character)
     )]
     #[case::a_line_after_the_token(
-        written(1, &NUMBER, &ID, b"token\n"),
+        written(2, &NUMBER, &ID, &PLAYER, b"token\n"),
         RecordRule::Token(TokenError::Character)
     )]
     #[case::bytes_that_are_no_text(
-        written(1, &NUMBER, &ID, &[0xff, 0xfe]),
+        written(2, &NUMBER, &ID, &PLAYER, &[0xff, 0xfe]),
         RecordRule::Token(TokenError::Character)
     )]
-    #[case::form_0(written(0, &NUMBER, &ID, TOKEN.as_bytes()), RecordRule::Form)]
-    #[case::a_later_form(written(2, &NUMBER, &ID, TOKEN.as_bytes()), RecordRule::Form)]
-    #[case::a_later_form_thats_short(vec![2], RecordRule::Form)]
+    #[case::form_0(written(0, &NUMBER, &ID, &PLAYER, TOKEN.as_bytes()), RecordRule::Form)]
+    #[case::form_1(written(1, &NUMBER, &ID, b"", TOKEN.as_bytes()), RecordRule::Form)]
+    #[case::a_later_form(written(3, &NUMBER, &ID, &PLAYER, TOKEN.as_bytes()), RecordRule::Form)]
+    #[case::a_later_form_thats_short(vec![3], RecordRule::Form)]
     #[case::number_0(
-        written(1, &[0; DeviceKey::LEN], &ID, TOKEN.as_bytes()),
+        written(2, &[0; DeviceKey::LEN], &ID, &PLAYER, TOKEN.as_bytes()),
         RecordRule::DeviceKey
     )]
     #[case::a_number_past_the_order(
-        written(1, &[0xff; DeviceKey::LEN], &ID, TOKEN.as_bytes()),
+        written(2, &[0xff; DeviceKey::LEN], &ID, &PLAYER, TOKEN.as_bytes()),
         RecordRule::DeviceKey
     )]
     #[case::the_nil_id(
-        written(1, &NUMBER, &[0; ID_LEN], TOKEN.as_bytes()),
+        written(2, &NUMBER, &[0; ID_LEN], &PLAYER, TOKEN.as_bytes()),
         RecordRule::DeviceId
     )]
     // What `vault` and the tests before this form sealed there: a token alone.
@@ -265,7 +288,9 @@ mod tests {
     #[test]
     fn a_record_opens_only_for_its_own_account() {
         let records = VaultBedrockRecords::new(vault());
-        let envelope = records.seal(account(1), &device(), &token(TOKEN)).unwrap();
+        let envelope = records
+            .seal(account(1), &device(), &player(), &token(TOKEN))
+            .unwrap();
 
         let other = records.open(account(2), &envelope);
 
@@ -288,7 +313,7 @@ mod tests {
             .seal(
                 VaultPurpose::MsRefreshToken,
                 account(1).into(),
-                &written(1, &NUMBER, &ID, TOKEN.as_bytes()),
+                &written(2, &NUMBER, &ID, &PLAYER, TOKEN.as_bytes()),
             )
             .unwrap();
 
@@ -310,8 +335,12 @@ mod tests {
         let keys = BTreeMap::from([(7, SecretBox::new(Box::new([0x42; 32])))]);
         let vault = XChaChaVault::new(VaultKeys::from_keys(keys, 7).unwrap(), Arc::new(random));
 
-        let sealed =
-            VaultBedrockRecords::new(Arc::new(vault)).seal(account(1), &device(), &token(TOKEN));
+        let sealed = VaultBedrockRecords::new(Arc::new(vault)).seal(
+            account(1),
+            &device(),
+            &player(),
+            &token(TOKEN),
+        );
 
         assert!(matches!(sealed, Err(VaultError::Random(_))), "{sealed:?}");
     }
@@ -321,11 +350,18 @@ mod tests {
     /// Neither what was opened nor why it couldn't be says a part of it.
     #[test]
     fn no_debug_and_no_error_has_a_part_of_the_record() {
-        let sign_in = opened(&written(1, &NUMBER, &ID, TOKEN.as_bytes())).unwrap();
+        let sign_in = opened(&written(2, &NUMBER, &ID, &PLAYER, TOKEN.as_bytes())).unwrap();
         let broken = [
-            opened(&written(1, &NUMBER, &ID, b"afkfleet-record-marker \n")).unwrap_err(),
-            opened(&written(0x5a, &NUMBER, &ID, TOKEN.as_bytes())).unwrap_err(),
-            opened(&written(1, &[0xff; 32], &ID, TOKEN.as_bytes())).unwrap_err(),
+            opened(&written(
+                2,
+                &NUMBER,
+                &ID,
+                &PLAYER,
+                b"afkfleet-record-marker \n",
+            ))
+            .unwrap_err(),
+            opened(&written(0x5a, &NUMBER, &ID, &PLAYER, TOKEN.as_bytes())).unwrap_err(),
+            opened(&written(2, &[0xff; 32], &ID, &PLAYER, TOKEN.as_bytes())).unwrap_err(),
         ];
 
         let mut texts = vec![format!("{sign_in:?}")];
@@ -342,6 +378,9 @@ mod tests {
                 "5a5a",
                 "5A5A",
                 "195",
+                "231",
+                "e7e7",
+                "E7E7",
                 &id.hyphenated().to_string(),
                 &id.simple().to_string(),
             ] {

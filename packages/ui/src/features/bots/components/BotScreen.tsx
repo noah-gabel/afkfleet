@@ -22,7 +22,14 @@ import { Card } from "../../../components/ui/card";
 import { useNow } from "../../../hooks/useNow";
 import { botFacts, modesOf, uptimeNextChange } from "../facts";
 import { botActions } from "../permissions";
-import { AGENTS_LINK, agentLastSeen, agentTooOld, BOT_NOT_FOUND, LOADING_BOT } from "../texts";
+import {
+  AGENTS_LINK,
+  agentLastSeen,
+  agentTooOld,
+  BEDROCK_BOT_NOT_YET,
+  BOT_NOT_FOUND,
+  LOADING_BOT,
+} from "../texts";
 import { BotChat } from "./BotChat";
 import { BotControls } from "./BotControls";
 import { BotLive } from "./BotLive";
@@ -83,7 +90,7 @@ export function BotScreen({ id }: { id: string }) {
           <section aria-labelledby={nameId}>
             <Card className="gap-3 p-3">
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <h1 id={nameId} className="font-mono text-lg font-semibold break-all">
+                <h1 id={nameId} className="font-mono text-lg font-semibold wrap-anywhere">
                   {data.account.name}
                 </h1>
                 <BotState bot={data} />
@@ -92,6 +99,9 @@ export function BotScreen({ id }: { id: string }) {
               <Facts facts={facts} place="screen" />
               {data.status.kind === "unplaced" && data.status.why === "agent_too_old" ? (
                 <p className="text-sm">{agentTooOld(mode?.script?.api ?? 1)}</p>
+              ) : null}
+              {data.status.kind === "unplaced" && data.account.edition === "bedrock" ? (
+                <p className="text-sm">{BEDROCK_BOT_NOT_YET}</p>
               ) : null}
               {lastSeen === undefined ? null : (
                 <p className="text-sm text-muted-foreground">{agentLastSeen(lastSeen, now)}</p>

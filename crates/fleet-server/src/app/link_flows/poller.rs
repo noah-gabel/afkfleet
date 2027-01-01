@@ -207,11 +207,12 @@ async fn finish(
         }
         SignIn::Bedrock(links) => bedrock::sign_in(inner, running, links, &access, &mut retries)
             .await
-            .map(|(profile, device)| {
+            .map(|(profile, device, player)| {
                 let records = Arc::clone(&links.records);
                 let again = Again::Bedrock {
                     refresh,
                     device,
+                    player,
                     records,
                 };
                 (profile, again)

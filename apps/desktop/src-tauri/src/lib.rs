@@ -112,6 +112,7 @@ pub fn configure<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::invites::create_invite,
             commands::invites::revoke_invite,
             commands::links::start_link,
+            commands::links::start_bedrock_link,
             commands::links::link_status,
             commands::accounts::create_offline_account,
             commands::accounts::accounts,

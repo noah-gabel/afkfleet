@@ -13,6 +13,13 @@ pub(crate) async fn start_link(state: Managed<'_>) -> Result<LinkStartedResponse
 }
 
 #[tauri::command]
+pub(crate) async fn start_bedrock_link(
+    state: Managed<'_>,
+) -> Result<LinkStartedResponse, CommandError> {
+    state.start_bedrock_link().await
+}
+
+#[tauri::command]
 pub(crate) async fn link_status(
     state: Managed<'_>,
     id: LinkFlowId,

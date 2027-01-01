@@ -69,6 +69,7 @@ export const COMMANDS = [
   "create_invite",
   "revoke_invite",
   "start_link",
+  "start_bedrock_link",
   "link_status",
   "create_offline_account",
   "accounts",

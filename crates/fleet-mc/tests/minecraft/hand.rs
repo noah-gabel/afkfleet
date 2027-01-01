@@ -175,8 +175,17 @@ async fn dies(bench: &Bench, keeps: bool) {
     until(bench, "a dead bot", |known| health(known) == Some(0.0)).await;
 }
 
+/// The bot is back, and the server heard that its client has loaded: how long
+/// that takes is up to the world's chunks.
 async fn respawns(bench: &Bench) {
+    let from = ticks(bench);
     is_back_from_the_dead(bench).await;
+    within("the word that the bot's client has loaded", async {
+        while !(talk_since(bench, from).iter()).any(|line| line.ends_with("bot: loaded")) {
+            ticks_pass(&bench.session, 1).await;
+        }
+    })
+    .await;
     ticks_pass(&bench.session, 20).await;
     on_the_ground(bench).await;
 }
@@ -698,12 +707,20 @@ async fn a_server_that_never_hears_of_the_load(bench: &Bench) {
 
     has_in_hand(bench, "minecraft:cobblestone", 20).await;
     assert_eq!(the_counts(bench).await, stack(20));
+    // The one that was dropped lies here still. The bot comes back somewhere
+    // around the world's spawn, and would pick it up if that's beside it.
+    on_the_ground(bench).await;
     // From the next respawn on the server hears it again.
     dies(bench, true).await;
+    let from = ticks(bench);
     respawns(bench).await;
     taps(bench, Key::Drop).await;
     ticks_pass(&bench.session, 5).await;
-    assert_eq!(the_counts(bench).await, stack(19));
+    let dropped = the_counts(bench).await;
+    ticks_pass(&bench.session, 20).await;
+    let later = the_counts(bench).await;
+    let talk = talk_since(bench, from);
+    assert_eq!(dropped, stack(19), "a second later {later:?}; {talk:?}");
     bench.rcon("gamerule minecraft:keep_inventory false").await;
 }
 
