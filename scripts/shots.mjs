@@ -179,53 +179,55 @@ export function diffs(root, folder) {
   return found.sort();
 }
 
-/** The one folder a baselines' or a design folder holds, and its shots' names (`slug` in e2e/shots.ts). */
-const SHOTS_FOLDER = "theme-sweep.spec.ts";
-const SHOT = /^[a-z0-9]+(?:-[a-z0-9]+)*-(?:dark|light)\.png$/;
+/** A shot's name: a row's (`slug` in e2e/shots.ts) and its theme. */
+const SHOT = "[a-z0-9]+(?:-[a-z0-9]+)*-(?:dark|light)\\.png";
 
-/** What Playwright leaves in the results: a folder per test, of PNGs and an error context. */
-const RESULT = /^(?:[^/\\]+\.png|error-context\.md)$/;
+/** A place's rows in the new interface (ADR-0083): next/<place>.rows.spec.ts. */
+const ROWS = "next/[a-z]+(?:-[a-z]+)*\\.rows\\.spec\\.ts";
 
-/** Whether `kind`'s folder may hold a folder `name` at `depth`, or a file. */
+/**
+ * What `kind`'s folder may hold, folders and files by their whole path in it. "shots", the baselines'
+ * or a design's: today's sweep's one folder and the new interface's, one for each place, each of
+ * shots alone. "results": what Playwright leaves, a folder per test, of PNGs and an error context.
+ */
 const ALLOWED = {
   shots: {
-    folder: (name, depth) => depth === 0 && name === SHOTS_FOLDER,
-    file: (name, depth) => depth === 1 && SHOT.test(name),
+    folder: new RegExp(`^(?:theme-sweep\\.spec\\.ts|next|${ROWS})$`),
+    file: new RegExp(`^(?:theme-sweep\\.spec\\.ts|${ROWS})/${SHOT}$`),
   },
   results: {
-    folder: (_name, depth) => depth === 0,
-    file: (name, depth) => (depth === 0 ? name === ".last-run.json" : RESULT.test(name)),
+    folder: /^[^/]+$/,
+    file: /^(?:\.last-run\.json|[^/]+\/(?:[^/\\]+\.png|error-context\.md))$/,
   },
 };
 
 /**
  * Everything under `folder` the container wasn't meant to leave there, relative with `/` (a
  * folder's with a trailing `/`), in order: a link or junction, a hard-linked or other file that
- * isn't a plain one, and any folder or name `kind` doesn't hold ("shots": the baselines' or a
- * design's one folder of shots; "results": Playwright's). Reads no file and follows no link, and
- * doesn't look inside a folder it lists. Empty when `folder` doesn't exist.
+ * isn't a plain one, and any folder or name `kind` doesn't hold (ALLOWED). Reads no file and follows
+ * no link, and doesn't look inside a folder it lists. Empty when `folder` doesn't exist.
  */
 export function strays(folder, kind) {
   if (lstatSync(folder, { throwIfNoEntry: false }) === undefined) {
     return [];
   }
   const found = [];
-  const visit = (relative, depth) => {
+  const visit = (relative) => {
     for (const name of readdirSync(path.join(folder, relative)).sort()) {
       const inner = relative === "" ? name : `${relative}/${name}`;
       const stat = lstatSync(path.join(folder, inner));
       if (stat.isDirectory()) {
-        if (ALLOWED[kind].folder(name, depth)) {
-          visit(inner, depth + 1);
+        if (ALLOWED[kind].folder.test(inner)) {
+          visit(inner);
         } else {
           found.push(`${inner}/`);
         }
-      } else if (!stat.isFile() || stat.nlink !== 1 || !ALLOWED[kind].file(name, depth)) {
+      } else if (!stat.isFile() || stat.nlink !== 1 || !ALLOWED[kind].file.test(inner)) {
         found.push(inner);
       }
     }
   };
-  visit("", 0);
+  visit("");
   return found.sort();
 }
 

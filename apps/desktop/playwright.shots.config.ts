@@ -1,5 +1,6 @@
 // The screenshot baselines (Plan.md P11.11; ADR-0020, U97, U125, S130, S131, R226): the theme
-// sweep's rows, the shots' own proofs and the fonts' spec, in Linux Chromium inside Playwright's
+// sweep's rows, the new interface's (e2e/specs/next, a file for each place; ADR-0083), the shots' own
+// proofs and the fonts' spec, in Linux Chromium inside Playwright's
 // pinned image, which `just shots` builds and runs (scripts/shots.mjs). Each sweep row measures in
 // Edge (playwright.config.ts) and shoots here. It refuses to load anywhere else, so no other
 // machine's pixels become a baseline. With AFKFLEET_SHOTS_DESIGN set, every shot is written to
@@ -21,11 +22,11 @@ const design = process.env[DESIGN_MARKER] === "1";
 
 export default defineConfig({
   testDir: "e2e/specs",
-  testMatch: ["theme-sweep.spec.ts", "shots.spec.ts", "fonts.spec.ts"],
+  testMatch: ["theme-sweep.spec.ts", "next/*.rows.spec.ts", "shots.spec.ts", "fonts.spec.ts"],
   outputDir: "../../target/shots/results",
   snapshotPathTemplate: design
-    ? "../../target/design/{testFileName}/{arg}{ext}"
-    : "{testDir}/../baselines/{testFileName}/{arg}{ext}",
+    ? "../../target/design/{testFilePath}/{arg}{ext}"
+    : "{testDir}/../baselines/{testFilePath}/{arg}{ext}",
   updateSnapshots: "none",
   fullyParallel: true,
   forbidOnly: ci,
@@ -60,5 +61,5 @@ export default defineConfig({
       },
     },
   ],
-  // No server: the pages are answered from the image's dist-e2e/ (e2e/fixtures.ts).
+  // No server: the pages are answered from the image's two e2e builds (e2e/fixtures.ts).
 });

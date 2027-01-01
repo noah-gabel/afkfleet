@@ -152,11 +152,14 @@ describe("the build context", () => {
       "!tsconfig.base.json",
       "!packages/ui/package.json",
       "!packages/ui/tsconfig.json",
+      "!packages/ui/tsconfig.next.json",
       "!packages/ui/src/",
       "!apps/desktop/package.json",
       "!apps/desktop/tsconfig.json",
       "!apps/desktop/tsconfig.e2e.json",
+      "!apps/desktop/tsconfig.next.json",
       "!apps/desktop/vite.e2e.config.ts",
+      "!apps/desktop/vite.e2e.next.config.ts",
       "!apps/desktop/playwright.shots.config.ts",
       "!apps/desktop/src/",
       "!apps/desktop/e2e/",
@@ -167,6 +170,7 @@ describe("the build context", () => {
       "**/node_modules",
       "**/dist",
       "**/dist-e2e",
+      "**/dist-e2e-next",
       "**/test-results",
       "**/.env*",
       "**/*.pem",
@@ -190,6 +194,7 @@ describe("the build context", () => {
     "apps/desktop/e2e/baselines/theme-sweep.spec.ts/login-light.png",
     "packages/ui/node_modules/react/index.js",
     "apps/desktop/dist-e2e/index.html",
+    "apps/desktop/dist-e2e-next/index.html",
     "apps/desktop/src-tauri/src/lib.rs",
     "apps/desktop/src-tauri/tauri.check.conf.json",
     "crates/fleet-server/src/lib.rs",
@@ -486,7 +491,7 @@ describe("what the container leaves", () => {
     }
   };
 
-  it("in shots' folders: only theme-sweep.spec.ts/<slug>-(dark|light).png, regular, one link each", () => {
+  it("in shots' folders: only <a sweep's spec>/<slug>-(dark|light).png, regular, one link each", () => {
     const folder = temp();
     const elsewhere = temp();
     try {
@@ -500,6 +505,14 @@ describe("what the container leaves", () => {
         "theme-sweep.spec.ts/nested/login-dark.png",
         "pwned.spec.ts",
         "other.spec.ts/login-dark.png",
+        "next/start.rows.spec.ts/the-start-dark.png",
+        "next/bot-page.rows.spec.ts/a-bot-light.png",
+        "next/start.rows.spec.ts/start.rows.spec.ts",
+        "next/start.rows.spec.ts/deeper/the-start-dark.png",
+        "next/start.spec.ts/the-start-dark.png",
+        "next/the-start-dark.png",
+        "next/next/start.rows.spec.ts/the-start-dark.png",
+        "start.rows.spec.ts/the-start-dark.png",
       );
       plant(elsewhere, "secret.png");
       symlinkSync(
@@ -513,8 +526,14 @@ describe("what the container leaves", () => {
       );
 
       assert.deepEqual(strays(folder, "shots"), [
+        "next/next/",
+        "next/start.rows.spec.ts/deeper/",
+        "next/start.rows.spec.ts/start.rows.spec.ts",
+        "next/start.spec.ts/",
+        "next/the-start-dark.png",
         "other.spec.ts/",
         "pwned.spec.ts",
+        "start.rows.spec.ts/",
         "theme-sweep.spec.ts/Upper-dark.png",
         "theme-sweep.spec.ts/linked-dark.png",
         "theme-sweep.spec.ts/login-dark.png",
@@ -749,11 +768,12 @@ describe("the shots", () => {
         "--disable-lcd-text",
       ],
     );
-    // One set of baselines for every machine: no platform's or project's own.
+    // One set of baselines for every machine: no platform's or project's own. A spec's path from
+    // `e2e/specs`, so the theme sweep's stay where they are and a place's have a folder (ADR-0083).
     const templates = [...config.matchAll(/"([^"]*\{arg\}[^"]*)"/g)].map((found) => found[1]);
     assert.deepEqual(templates, [
-      "../../target/design/{testFileName}/{arg}{ext}",
-      "{testDir}/../baselines/{testFileName}/{arg}{ext}",
+      "../../target/design/{testFilePath}/{arg}{ext}",
+      "{testDir}/../baselines/{testFilePath}/{arg}{ext}",
     ]);
     assert.doesNotMatch(config, /\{platform\}|\{projectName\}/);
   });

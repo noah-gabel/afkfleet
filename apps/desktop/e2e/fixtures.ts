@@ -2,8 +2,8 @@
 // - `fakeBackend(context)`: a fresh FakeBackend, answering the page's commands through MSW
 //   on Playwright's routing (@msw/playwright). Assets and the page itself pass on to the
 //   context's own route.
-// - Every context answers its origin's requests from the e2e build on disk (dist-e2e/,
-//   e2e/served.ts), with the release CSP (e2e/csp.ts), inside the browser's routing: no server
+// - Every context answers its origin's requests from the e2e build on disk (`build`: dist-e2e/ for
+//   `test`, the new interface's dist-e2e-next/ for `nextTest`, ADR-0083; e2e/served.ts), with the release CSP (e2e/csp.ts), inside the browser's routing: no server
 //   runs and no request of a spec opens a connection, so none can fail as the Windows runner's
 //   did three times (`net::ERR_NO_BUFFER_SPACE`). A request the build doesn't answer is a 404.
 // - The guards, on every browser spec: an init script records every CSP violation, then
@@ -116,8 +116,8 @@ export async function fakeBackend(context: BrowserContext): Promise<FakeBackend>
   return backend;
 }
 
-/** The e2e build, which `just e2e` makes before the specs run. */
-const BUILD = fileURLToPath(new URL("../dist-e2e", import.meta.url));
+/** The two interfaces' e2e builds (ADR-0083), which `just e2e` makes before the specs run. */
+export type Build = "dist-e2e" | "dist-e2e-next";
 
 /** The header every answer carries, as the app's own pages carry the release CSP. */
 const CSP: string = e2eCsp(
@@ -133,18 +133,19 @@ function isFile(path: string): boolean {
 }
 
 /**
- * Answers every request of `context`'s pages to their own origin from the e2e build on disk;
+ * Answers every request of `context`'s pages to their own origin from the e2e `build` on disk;
  * see the file's header. A route added later (the fake backend's) is asked first.
  */
-export async function serveTheBuild(context: BrowserContext): Promise<void> {
-  if (!isFile(join(BUILD, DOCUMENT))) {
-    throw new Error(`${BUILD} holds no ${DOCUMENT}: build the e2e bundle first (just e2e)`);
+export async function serveTheBuild(context: BrowserContext, build: Build): Promise<void> {
+  const root = fileURLToPath(new URL(`../${build}`, import.meta.url));
+  if (!isFile(join(root, DOCUMENT))) {
+    throw new Error(`${root} holds no ${DOCUMENT}: build the e2e bundle first (just e2e)`);
   }
   await context.route(
     (url) => url.origin === BASE_URL,
     async (route) => {
       const request = route.request();
-      const found = answer(BUILD, request.method(), request.url(), isFile);
+      const found = answer(root, request.method(), request.url(), isFile);
       const headers = { "content-security-policy": CSP };
       if (found.status === 200) {
         await route.fulfill({ path: found.file, headers });
@@ -168,9 +169,10 @@ interface Found {
 }
 
 /** The specs' `test`: every context serves the build, with the guards on every page. */
-export const test = base.extend<{ guards: undefined }>({
-  context: async ({ context }, use) => {
-    await serveTheBuild(context);
+export const test = base.extend<{ build: Build; guards: undefined }>({
+  build: ["dist-e2e", { option: true }],
+  context: async ({ context, build }, use) => {
+    await serveTheBuild(context, build);
     await use(context);
   },
   guards: [
@@ -251,5 +253,8 @@ export const test = base.extend<{ guards: undefined }>({
     { auto: true },
   ],
 });
+
+/** The same over the new interface's build (ADR-0083). */
+export const nextTest = test.extend({ build: "dist-e2e-next" });
 
 export { expect };
