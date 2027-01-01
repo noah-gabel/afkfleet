@@ -24,7 +24,7 @@ Nobody who reads this needs the conversations it came from. What there is, and i
 - **A job** is what a bot does all the time (AFK, Sell, Auction and so on). **A background task** takes turns with it (a payout, eating). **A quick action** is one press ("Sell now").
 - **The band and the rooms** are the two parts of a bot's page (D4): what never scrolls away, and under it Job, Inventory, Chat and Live view.
 - **Look 2 and motion 2** are the look and the motion style chosen in D2, out of three each.
-- **T-1 to T-14** are decisions for the whole track; **D1-1** and so on belong to a topic. The topics are numbered as they were planned and stand here as they were decided: D1, D3, D2, D9, D6, D4, D5, D7, D8, D10.
+- **T-1 to T-15** are decisions for the whole track; **D1-1** and so on belong to a topic. The topics are numbered as they were planned and stand here as they were decided: D1, D3, D2, D9, D6, D4, D5, D7, D8, D10.
 
 ## Where each topic stands
 What is decided, where it's written, and where it can be tried.
@@ -71,9 +71,8 @@ An entry stays where it was written. These are the ones that no longer stand as 
 | The three quick actions on a bot whose job is AFK (D4's list) | D3-16: none |
 
 ### What is still open
-- **The exact words on Microsoft's page** (D6-32): the user gave them from memory.
+- **The name on Microsoft's page for Java** (D6-32): the user gave "Minecraft for Nintendo" from memory. The one for Bedrock has been seen.
 - **With the build track:** whether a sign-in can tell that an account doesn't own Bedrock Edition; whether the name a server shows for a bot can be read (D8-5); whether a Bedrock bot can drop items and ride minecarts.
-- **Still to come in the track itself:** what the friends get stuck on in the prototype's five tasks. It goes into [build-plan.md](build-plan.md) afterwards.
 
 ## For the whole track
 
@@ -169,7 +168,11 @@ Said when all nine topics were decided.
 
 ### T-14. The plan for the real interface comes before the friends' test (2027-01-01)
 - **In the user's words:** "Don't wait for my friends' test: write the plan for the real interface now. My friends try the prototype meanwhile, and what they find goes into the plan afterwards." And: "The Build session builds it, not you."
-- **What it binds:** the plan is [build-plan.md](build-plan.md). It names which pull requests the friends' test could still change, and they come last in their stage.
+- **What it binds:** the plan is [build-plan.md](build-plan.md). It named which pull requests the friends' test could still change (T-15: none did).
+
+### T-15. The friends tried the prototype, and the design track is done (2027-01-01)
+- **In the user's words:** "My friends tried the prototype. They like the design and have no new points." And: "Then the design track is done."
+- **What it binds:** nothing in [build-plan.md](build-plan.md) waits for the friends any more. The interface is built from these documents; the prototype stays on the branch `design/work`.
 
 ## D1: structure and navigation
 
@@ -805,7 +808,8 @@ The design track's own decisions on what building D6-26 to D6-31 left open. Each
 ### D6-32. The names on Microsoft's page are said before the person goes there (2027-01-01)
 - **Chosen, in the user's words:** "As far as I remember, Microsoft's page says "Minecraft for Nintendo" for Java and "Minecraft for Android" for Bedrock. afkfleet isn't named. So your sentence is true. Name the right one before the person goes to that page, and say that it's expected."
 - **What it binds:** over the button that opens Microsoft's page stands which name it will show for the edition chosen, and that this is expected. afkfleet isn't named there.
-- **To check:** the names come from the user's memory. Whoever builds it takes them from what the server really asks Microsoft with, one place for both, so the sentence can't drift from it.
+- **Seen since:** Microsoft's page names "Minecraft for Android" for Bedrock (the user's check of 2027-01-01, [ADR-0072](../adr/0072-a-bedrock-accounts-sign-in.md)).
+- **To check:** the name for Java comes from the user's memory. Whoever builds it takes both from what the server really asks Microsoft with, one place for both, so the sentence can't drift from it.
 
 ## D4: the bot's page
 
