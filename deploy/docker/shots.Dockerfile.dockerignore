@@ -2,6 +2,7 @@
 # and BuildKit reads this file in place of the root .dockerignore. This is an allowlist: only the
 # frontend's manifests, configs and sources get in, so nothing secret (secrets/, target/, .env
 # files, keys, databases) can enter the context, even a file added later (ADR-0020, S130).
+# Of crates/, two folders of golden files that the live view's page reads (ADR-0078).
 *
 !package.json
 !pnpm-lock.yaml
@@ -19,6 +20,8 @@
 !apps/desktop/src/
 !apps/desktop/e2e/
 !apps/desktop/src-tauri/tauri.conf.json
+!crates/fleet-core/src/live_view/golden/
+!crates/fleet-textures/golden/
 
 # Mounted when the shots run, never built in; and whatever a build or an install left.
 apps/desktop/e2e/baselines
