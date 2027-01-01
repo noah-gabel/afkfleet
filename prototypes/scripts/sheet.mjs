@@ -9,7 +9,10 @@ const at = join(dirname(fileURLToPath(import.meta.url)), "../target/shots", fold
 const all = readdirSync(at).filter((one) => one.endsWith(".png") && !one.startsWith("sheet"));
 const taken = names.length === 0 ? all : names.map((one) => `${one}.png`);
 const html = `<body style="margin:8px;background:#777;font:14px sans-serif;display:grid;grid-template-columns:1fr 1fr;gap:8px">${taken
-  .map((one) => `<div><b>${one}</b><br><img style="width:100%" src="${pathToFileURL(join(at, one)).href}"></div>`)
+  .map(
+    (one) =>
+      `<div><b>${one}</b><br><img style="width:100%" src="${pathToFileURL(join(at, one)).href}"></div>`,
+  )
   .join("")}</body>`;
 writeFileSync(join(at, `${to}.html`), html);
 const browser = await chromium.launch({ channel: "msedge" });

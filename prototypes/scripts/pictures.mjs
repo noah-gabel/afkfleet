@@ -19,18 +19,32 @@ const { w, ...viewport } = WINDOWS[size];
 const file = flags.has("--friends") ? FILE : MINE;
 const out = join(dirname(fileURLToPath(import.meta.url)), `../target/shots/${size}-${theme}`);
 
-const press = (name, nth = 0) => (page) => named(page, name).nth(nth).click({ timeout: 6_000 });
+const press =
+  (name, nth = 0) =>
+  (page) =>
+    named(page, name).nth(nth).click({ timeout: 6_000 });
 const bot = (name) => (page) =>
-  app(page).locator(`[data-name="bot-row"][aria-label^="${name},"]`).first().click({ timeout: 6_000 });
+  app(page)
+    .locator(`[data-name="bot-row"][aria-label^="${name},"]`)
+    .first()
+    .click({ timeout: 6_000 });
 const button = (name) => (page) =>
-  app(page).getByRole("button", { name }).filter({ visible: true }).last().click({ timeout: 6_000 });
-const type = (text) => (page) => page.keyboard.type(text);
+  app(page)
+    .getByRole("button", { name })
+    .filter({ visible: true })
+    .last()
+    .click({ timeout: 6_000 });
+const _type = (text) => (page) => page.keyboard.type(text);
 const close = (page) => page.keyboard.press("Escape");
 const wait = (ms) => (page) => page.waitForTimeout(ms);
 /** Something of the bar's "Make it happen". */
-const make = (label) => async (page) => {
+const _make = (label) => async (page) => {
   await page.locator('[data-slot="make-it-happen"] > button').click();
-  await page.locator('[data-slot="make-it-happen"]').getByRole("button", { name: label }).first().click();
+  await page
+    .locator('[data-slot="make-it-happen"]')
+    .getByRole("button", { name: label })
+    .first()
+    .click();
 };
 
 /** Each person's walk: what it takes to the next screen, and what that one is called. */
@@ -133,7 +147,10 @@ if (flags.has("--sheet")) {
   for (let at = 0; at < all.length; at += 4) {
     const four = all.slice(at, at + 4);
     const html = `<body style="margin:8px;background:#777;font:14px sans-serif;display:grid;grid-template-columns:1fr 1fr;gap:8px">${four
-      .map(({ name, path }) => `<div><b>${name}</b><br><img style="width:100%" src="${pathToFileURL(path).href}"></div>`)
+      .map(
+        ({ name, path }) =>
+          `<div><b>${name}</b><br><img style="width:100%" src="${pathToFileURL(path).href}"></div>`,
+      )
       .join("")}</body>`;
     const sheet = join(out, `sheet-${at / 4 + 1}.html`);
     writeFileSync(sheet, html);

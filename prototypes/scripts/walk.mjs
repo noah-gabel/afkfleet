@@ -23,17 +23,32 @@ for (const step of steps) {
   try {
     if (is === "n") await named(page, what).nth(Number(nth)).click(quick);
     else if (is === "b") await (await buttonOf(page, what)).click(quick);
-    else if (is === "o") await page.locator('[data-slot="outside"]').getByRole("button", { name: what }).first().click(quick);
+    else if (is === "o")
+      await page
+        .locator('[data-slot="outside"]')
+        .getByRole("button", { name: what })
+        .first()
+        .click(quick);
     else if (is === "m") {
       await page.locator('[data-slot="make-it-happen"] > button').click(quick);
-      await page.locator('[data-slot="make-it-happen"]').getByRole("button", { name: what }).first().click(quick);
-    } else if (is === "l") await app(page).getByRole("button", { name: what }).filter({ visible: true }).last().click(quick);
+      await page
+        .locator('[data-slot="make-it-happen"]')
+        .getByRole("button", { name: what })
+        .first()
+        .click(quick);
+    } else if (is === "l")
+      await app(page)
+        .getByRole("button", { name: what })
+        .filter({ visible: true })
+        .last()
+        .click(quick);
     else if (is === "t") await page.keyboard.type(what);
-    else if (is === "h") await page.evaluate((more) => {
-const all = new URLSearchParams(location.hash.slice(1));
-      for (const [key, value] of new URLSearchParams(more)) all.set(key, value);
-      location.hash = all.toString();
-    }, what);
+    else if (is === "h")
+      await page.evaluate((more) => {
+        const all = new URLSearchParams(location.hash.slice(1));
+        for (const [key, value] of new URLSearchParams(more)) all.set(key, value);
+        location.hash = all.toString();
+      }, what);
     else if (is === "k") await page.keyboard.press(what);
     else if (is === "w") await page.waitForTimeout(Number(what));
     else if (is === "s") await app(page).screenshot({ path: join(out, `${what}.png`) });
@@ -46,8 +61,16 @@ const all = new URLSearchParams(location.hash.slice(1));
 }
 const seen = await app(page).evaluate((root) =>
   [...root.querySelectorAll("button, input, select, [role=tab]")]
-    .filter((one) => one.getClientRects().length > 0 && one.closest("[inert]") === null && one.closest('[data-name="column"]') === null)
-    .map((one) => `${one.dataset.name ?? ""}|${(one.getAttribute("aria-label") ?? one.textContent ?? "").trim().slice(0, 50)}`),
+    .filter(
+      (one) =>
+        one.getClientRects().length > 0 &&
+        one.closest("[inert]") === null &&
+        one.closest('[data-name="column"]') === null,
+    )
+    .map(
+      (one) =>
+        `${one.dataset.name ?? ""}|${(one.getAttribute("aria-label") ?? one.textContent ?? "").trim().slice(0, 50)}`,
+    ),
 );
 console.log(seen.join("\n"));
 const outside = await page.locator('[data-slot="outside"]').innerText();
