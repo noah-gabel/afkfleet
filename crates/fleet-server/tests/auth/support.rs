@@ -1568,7 +1568,10 @@ fn bot_service(
         Arc::new(hooked.clone()),
         Arc::new(registry.clone()),
         events.clone(),
-        true,
+        fleet_core::placement::PlacePolicy {
+            allow_offline: true,
+            ..fleet_core::placement::PlacePolicy::default()
+        },
     )
     .with_allowlist(allowlist.clone())
     .with_reconcile(Arc::clone(hints) as Arc<dyn Reconcile>)
@@ -2189,6 +2192,7 @@ fn idle_link_flows(
     LinkFlowService::new(
         LinkFlowPorts {
             live_hints: std::sync::Arc::new(fleet_server::ports::live_hints::NoLiveHints),
+            bedrock: None,
             microsoft: Arc::new(
                 fleet_server::infra::msauth::ReqwestMicrosoftAuth::new(Arc::clone(&clock)).unwrap(),
             ),

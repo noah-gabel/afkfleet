@@ -78,6 +78,9 @@
     "allow-install-update",
     "allow-app-version",
     "allow-check-script",
-    "allow-convert-to-script"
+    "allow-convert-to-script",
+    "allow-textures",
+    "allow-change-textures",
+    "allow-texture-pack"
   ]
 }

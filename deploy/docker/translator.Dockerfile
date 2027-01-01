@@ -34,11 +34,18 @@ WORKDIR /opt/translator
 ADD --chmod=644 --checksum=sha256:d2e5a69bea90e3b5d9e1c8be182070f9af22b008d1ba2ddae998bd3961be660c \
     https://github.com/ViaVersion/ViaProxy/releases/download/v3.5.1/ViaProxy-3.5.1.jar \
     ViaProxy.jar
+COPY log4j2.xml viabedrock.yml NOTICES.md ./
 COPY plugin /plugin
+COPY protocol /protocol
+# The plugin's tests get one thread in Java's shared pool, as the running image
+# has with its one core. The transport needs that thread for each of a gate's
+# answers: whatever waits on it fails here, on a machine with many cores too.
 RUN --network=none set -eu; \
     javac --release 17 -encoding UTF-8 -cp /opt/translator/ViaProxy.jar -d /out $(find /plugin/src -name '*.java' | sort); \
     javac -encoding UTF-8 -cp /opt/translator/ViaProxy.jar:/out -d /tests $(find /plugin/test -name '*.java' | sort); \
-    java -cp /opt/translator/ViaProxy.jar:/out:/tests s7.Tests; \
+    (cd "$(mktemp -d)" && java -XX:MarkSweepDeadRatio=0 -Djava.util.concurrent.ForkJoinPool.common.parallelism=1 \
+        -Dlog4j2.configurationFile=/opt/translator/log4j2.xml \
+        -cp /opt/translator/ViaProxy.jar:/out:/tests:/plugin/test afkfleet.translator.Tests /protocol); \
     cp /plugin/viaproxy.yml /out/; \
     mkdir /opt/translator/plugins; \
     jar --create --file /opt/translator/plugins/afkfleet.jar --date=2026-12-30T00:00:00Z -C /out .
@@ -70,13 +77,16 @@ RUN --network=none set -eu; \
         --no-header-files --no-man-pages --add-modules \
         java.compiler,java.datatransfer,java.desktop,java.instrument,java.logging,java.management,java.naming,java.net.http,java.prefs,java.rmi,java.scripting,java.sql,java.xml,jdk.httpserver,jdk.jfr,jdk.management,jdk.unsupported,jdk.zipfs; \
     cp /opt/java/openjdk/NOTICE /runtime/
-COPY log4j2.xml viabedrock.yml NOTICES.md ./
 
 # --- rehearsed: the runtime, the native libraries and the keeper, tried out ---
 FROM translator AS rehearsed
 COPY --from=keeper /build/keeper/target/release/afkfleet-translator /usr/local/bin/afkfleet-translator
 COPY planted /planted
-RUN --network=none javac -encoding UTF-8 -cp /opt/translator/ViaProxy.jar -d /planted/classes /planted/Planted.java /planted/Natives.java
+RUN --network=none set -eu; \
+    javac -encoding UTF-8 -cp /opt/translator/ViaProxy.jar:/out:/tests -d /planted/classes /planted/Planted.java /planted/Natives.java /planted/Rehearsal.java; \
+    javac -encoding UTF-8 -cp /opt/translator/ViaProxy.jar -d /leaks /planted/Leaks.java; \
+    printf 'name: leaks\nauthor: afkfleet\nversion: 0.0.0\nmain: Leaks\nmin-version: 3.5.1\n' >/leaks/viaproxy.yml; \
+    jar --create --file /planted/classes/leaks.jar -C /leaks .
 USER 65532:65532
 RUN --network=none sh /planted/check.sh /runtime/bin/java /planted/classes
 
@@ -101,17 +111,15 @@ COPY --from=rehearsed /opt/translator /opt/translator
 # folders this makes get the mode too: they can be entered, not listed.
 COPY --from=rehearsed --chmod=0111 /usr/local/bin/afkfleet-translator /usr/local/bin/afkfleet-translator
 USER 65532:65532
-EXPOSE 25568
-# How the plugin plays (ADR-0067's decisions): stacks go one by one, never
-# several in one request, also in a menu that puts them back; and the device's
-# name is ViaBedrock's own.
-ENV S7_SHIFT=single S7_LABEL=0
+EXPOSE 25568 25569
 # The keeper is the first process, so it can't be ended by a signal it doesn't
 # catch, and it catches none: nothing is kept here that a stop could lose.
 STOPSIGNAL SIGKILL
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --start-interval=1s --retries=3 \
-    CMD ["/usr/local/bin/afkfleet-translator", "healthcheck", "127.0.0.1:25568"]
+    CMD ["/usr/local/bin/afkfleet-translator", "healthcheck", "127.0.0.1:25568", "127.0.0.1:25569"]
 ENTRYPOINT ["/usr/local/bin/afkfleet-translator"]
+# ViaProxy is told of no server: our plugin dials each bot's own gate, and without
+# it nobody gets anywhere.
 # Java's own switches first: a bound on its heap; no core file, no report of a
 # crash (it would hold pieces of memory), no counters in a file, nobody who
 # attaches to it; and an end instead of a life without memory.
@@ -125,6 +133,6 @@ CMD ["run", "/opt/java/openjdk/bin/java", "-Xmx512M", \
      "-DskipUpdateCheck=true", \
      "-jar", "/opt/translator/ViaProxy.jar", "cli", \
      "--bind-address", "0.0.0.0:25568", \
-     "--backend-address", "agent:19132", \
+     "--backend-address", "127.0.0.1:1", \
      "--backend-version", "Bedrock 1.26.70", \
      "--auth-method", "NONE"]

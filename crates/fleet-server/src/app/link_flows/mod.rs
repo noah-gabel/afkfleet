@@ -1,5 +1,6 @@
 //! [`LinkFlowService`]: linking a Microsoft account through Microsoft's
-//! device-code flow (Plan.md P9.4, §7.4, ADR-0018).
+//! device-code flow (Plan.md P9.4, §7.4, ADR-0018), to play Java or, on a
+//! host that allows it, Bedrock (P18.56; ADR-0074).
 //!
 //! # Starting a flow
 //! [`LinkFlowService::start`] refuses, cheapest check first:
@@ -47,8 +48,7 @@
 //! Microsoft account that its caller holds Manage on, with the same caps,
 //! the same daily count (its start is an `account.start_link` too, naming
 //! the account) and the same one flow per user. It refuses a pending
-//! account, which would skip its approval, an offline one, and one that
-//! plays Bedrock, which this flow can't sign in (ADR-0074), before
+//! account, which would skip its approval, and an offline one before
 //! Microsoft is asked; there's no quota. Its commit reads the account, the
 //! caller's grant and the owner's role again and asks `authorize()` again:
 //! an account gone, no longer the caller's to link again, or turned pending
@@ -60,14 +60,33 @@
 //! takes the profile's current name (`account.relink`). The new envelope
 //! makes a refresh in flight drop its rotated token (ADR-0018, group C).
 //!
+//! # A Bedrock account (P18.56; ADR-0074)
+//! [`LinkFlowService::start_bedrock`] links one, through the same flow with
+//! the same caps, count, quota and one flow per user, a Java one's included.
+//! - **Who may:** an Admin or the Owner, while the host's `[bedrock]` is on.
+//!   Both are asked before anything else, and a Member hears the same on
+//!   every host: that there's nothing there. The commit asks for the role
+//!   again.
+//! - **The sign-in** is Bedrock's from the code on (`sign_in.rs`). Behind the
+//!   approval it says which Xbox account it was, and the refresh token is
+//!   sealed with the device it's used from ([`BedrockRecords`]).
+//! - **Linking again** follows the account's edition, and asks for the same
+//!   permission beside the account's. While `[bedrock]` is off a Bedrock
+//!   account can't be linked again. Another Xbox account than the account's
+//!   is a `profile_mismatch`.
+//! - **Its audit entries** say `edition: "bedrock"`; one without an edition
+//!   is about a Java account.
+//!
 //! # Shutdown
 //! [`LinkFlowService::shutdown`] cancels every flow at once: a wait, a poll
 //! or a session call in flight. Only a commit that started finishes. The
 //! flows are lost with the server, and the users start again.
 
+mod bedrock;
 mod commit;
 mod error;
 mod poller;
+mod sign_in;
 mod table;
 
 use core::fmt;
@@ -80,8 +99,8 @@ use fleet_core::account::{
     AccountStatus, Edition, LINK_START_WINDOW, RefusalReason, link_start_wait, over_quota,
     relinkable,
 };
-use fleet_core::audit::{AuditAction, AuditMetadata, AuditOutcome, AuditTarget};
-use fleet_core::authz::{Actor, Permission, authorize};
+use fleet_core::audit::{AuditAction, AuditError, AuditMetadata, AuditOutcome, AuditTarget};
+use fleet_core::authz::{Actor, AuthzError, Permission, ResourceContext, authorize};
 use fleet_core::id::{AccountId, LinkFlowId, UserId};
 use fleet_core::resilience::Doubling;
 use fleet_core::system::{Clock, SecureRandom, mint};
@@ -93,10 +112,13 @@ use tracing::info;
 
 pub use self::error::LinkStartError;
 use self::poller::{Running, Target};
+use self::sign_in::SignIn;
 pub use self::table::LinkFlows;
 use super::audit::AuditService;
 use super::users::{ActingUser, recheck};
 use crate::ports::accounts::ListedAccount;
+use crate::ports::bedrock_auth::{BedrockAuthProvider, BedrockKeys};
+use crate::ports::bedrock_record::BedrockRecords;
 use crate::ports::live_hints::LiveHints;
 use crate::ports::msauth::{MicrosoftAuthProvider, UserCode, VerificationUri};
 use crate::ports::pace::Pace;
@@ -139,11 +161,25 @@ pub struct LinkFlowPorts {
     pub vault: Arc<dyn Vault>,
     /// Microsoft.
     pub microsoft: Arc<dyn MicrosoftAuthProvider>,
+    /// What links a Bedrock account, while the host's `[bedrock]` is on.
+    pub bedrock: Option<BedrockLinks>,
     /// The waits between polls and tries.
     pub pace: Arc<dyn Pace>,
     /// The live events sockets, told which bot a link's commit changed
     /// (ADR-0020, S42).
     pub live_hints: Arc<dyn LiveHints>,
+}
+
+/// What linking a Bedrock account takes beside [`LinkFlowPorts`] (ADR-0074).
+#[derive(Debug, Clone)]
+pub struct BedrockLinks {
+    /// The sign-in.
+    pub provider: Arc<dyn BedrockAuthProvider>,
+    /// The keys it signs in with: the account's device, and one pair for
+    /// each login.
+    pub keys: Arc<dyn BedrockKeys>,
+    /// Seals the device and the refresh token as one record.
+    pub records: Arc<dyn BedrockRecords>,
 }
 
 /// The caps (`[rate_limits]`, `[accounts]`).
@@ -301,7 +337,28 @@ impl LinkFlowService {
     /// [`LinkStartError::SessionGone`] when the session ended meanwhile, and
     /// the server's failures.
     pub async fn start(&self, by: &ActingUser) -> Result<StartedFlow, LinkStartError> {
-        self.start_flow(by, Target::Link).await
+        self.start_flow(by, Target::Link(Edition::Java)).await
+    }
+
+    /// Starts a flow for `by` that links a Bedrock account; see the
+    /// [module docs](self).
+    ///
+    /// # Errors
+    /// Before anything else [`LinkStartError::Denied`] for a Member, with
+    /// [`AuthzError::NotFound`], and [`LinkStartError::BedrockOff`]; then as
+    /// [`start`](Self::start).
+    pub async fn start_bedrock(&self, by: &ActingUser) -> Result<StartedFlow, LinkStartError> {
+        may_play(&by.actor, Edition::Bedrock).map_err(LinkStartError::Denied)?;
+        if !self.links_bedrock() {
+            return Err(LinkStartError::BedrockOff);
+        }
+        self.start_flow(by, Target::Link(Edition::Bedrock)).await
+    }
+
+    /// Whether the host allows Bedrock accounts (`[bedrock] enabled`).
+    #[must_use]
+    pub fn links_bedrock(&self) -> bool {
+        self.inner.ports.bedrock.is_some()
     }
 
     /// Starts a flow for `by` that links the Microsoft account `account`
@@ -347,12 +404,12 @@ impl LinkFlowService {
         if let Some(retry_after) = link_start_wait(&starts, inner.settings.per_user_per_day, now) {
             return Err(LinkStartError::DailyCap { retry_after });
         }
-        target_allowed(inner, &by.actor, target).await?;
+        let sign_in = target_allowed(inner, &by.actor, target).await?;
         let device = tokio::select! {
             biased;
             // Dropping the call is safe: nothing was stored yet.
             () = inner.stop.cancelled() => return Err(LinkStartError::ShuttingDown),
-            device = inner.ports.microsoft.start_device_flow() => {
+            device = sign_in.start_device_flow() => {
                 device.map_err(LinkStartError::Microsoft)?
             }
         };
@@ -362,7 +419,7 @@ impl LinkFlowService {
         let now = inner.ports.clock.now();
         let id: LinkFlowId =
             mint(now, inner.ports.random.as_ref()).map_err(LinkStartError::Mint)?;
-        let mut metadata = AuditMetadata::new().id("flow", id)?;
+        let mut metadata = playing(AuditMetadata::new().id("flow", id)?, sign_in.edition())?;
         if let Target::Relink { account } = target {
             metadata = metadata.id("account", account)?;
         }
@@ -398,6 +455,7 @@ impl LinkFlowService {
                 id,
                 by: *by,
                 target,
+                sign_in,
                 code: device.code,
                 interval: device.interval,
                 expires_at: device.expires_at,
@@ -437,25 +495,41 @@ impl LinkFlowService {
     }
 }
 
+impl Inner {
+    /// The sign-in of an account that plays `edition`: none for Bedrock while
+    /// the host's `[bedrock]` is off.
+    fn sign_in(&self, edition: Edition) -> Option<SignIn> {
+        match edition {
+            Edition::Java => Some(SignIn::Java(Arc::clone(&self.ports.microsoft))),
+            Edition::Bedrock => self.ports.bedrock.clone().map(SignIn::Bedrock),
+        }
+    }
+}
+
 /// The check of the flow's kind before Microsoft is asked: the Member quota
-/// for a new link, the account itself for a link again.
+/// for a new link, the account itself for a link again. It answers the
+/// sign-in the flow goes through.
 async fn target_allowed(
     inner: &Inner,
     actor: &Actor,
     target: Target,
-) -> Result<(), LinkStartError> {
+) -> Result<SignIn, LinkStartError> {
     let accounts = inner.ports.store.accounts();
     match target {
-        Target::Link => {
+        Target::Link(edition) => {
             let owned = accounts.count_owned_by(actor.id).await?;
-            if over_quota(actor.role, owned, inner.settings.max_per_member.get()) {
-                return Err(LinkStartError::OverQuota);
-            }
-            Ok(())
+            may_link(inner, actor, owned)?;
+            inner.sign_in(edition).ok_or(LinkStartError::BedrockOff)
         }
         Target::Relink { account } => {
-            let listed = accounts.listed(account, actor.id).await?;
-            may_relink(actor, listed.as_ref())
+            let listed = accounts
+                .listed(account, actor.id)
+                .await?
+                .ok_or(LinkStartError::AccountGone)?;
+            may_relink(actor, &listed)?;
+            inner
+                .sign_in(listed.player.edition())
+                .ok_or(LinkStartError::NotRelinkable)
         }
     }
 }
@@ -469,40 +543,67 @@ async fn target_still_allowed(
     target: Target,
 ) -> Result<(), LinkStartError> {
     match target {
-        Target::Link => {
+        Target::Link(edition) => {
+            may_play(actor, edition).map_err(LinkStartError::Denied)?;
             let owned = tx.accounts().count_owned_by(actor.id).await?;
-            if over_quota(actor.role, owned, inner.settings.max_per_member.get()) {
-                return Err(LinkStartError::OverQuota);
-            }
-            Ok(())
+            may_link(inner, actor, owned)
         }
         Target::Relink { account } => {
-            let listed = tx.accounts().listed(account, actor.id).await?;
-            may_relink(actor, listed.as_ref())
+            let listed = tx
+                .accounts()
+                .listed(account, actor.id)
+                .await?
+                .ok_or(LinkStartError::AccountGone)?;
+            may_relink(actor, &listed)
         }
     }
 }
 
-/// Whether `actor` may link `listed` again: it exists, they hold Manage on
-/// it, and this flow [`takes`] it.
-fn may_relink(actor: &Actor, listed: Option<&ListedAccount>) -> Result<(), LinkStartError> {
-    let listed = listed.ok_or(LinkStartError::AccountGone)?;
+/// Whether `actor`, who owns `owned` accounts, may link one more.
+fn may_link(inner: &Inner, actor: &Actor, owned: u32) -> Result<(), LinkStartError> {
+    if over_quota(actor.role, owned, inner.settings.max_per_member.get()) {
+        Err(LinkStartError::OverQuota)
+    } else {
+        Ok(())
+    }
+}
+
+/// Whether `actor` may link an account that plays `edition` at all: a Java
+/// one everybody, whom the route asked for it, a Bedrock one an Admin or the
+/// Owner. A Member is told that there's nothing there.
+fn may_play(actor: &Actor, edition: Edition) -> Result<(), AuthzError> {
+    match edition {
+        Edition::Java => Ok(()),
+        Edition::Bedrock => authorize(
+            actor,
+            Permission::LinkBedrockAccount,
+            &ResourceContext::Global,
+        ),
+    }
+}
+
+/// Whether `actor` may link `listed` again: they hold Manage on it, may link
+/// its edition, and it's a Microsoft account that isn't pending. Whoever
+/// manages a Bedrock account sees it, so without the right to link one it's
+/// forbidden, not gone.
+fn may_relink(actor: &Actor, listed: &ListedAccount) -> Result<(), LinkStartError> {
     authorize(actor, Permission::RelinkAccount, &listed.context())
         .map_err(LinkStartError::Denied)?;
-    if takes(listed) {
+    may_play(actor, listed.player.edition())
+        .map_err(|_| LinkStartError::Denied(AuthzError::Forbidden))?;
+    if relinkable(listed.player.kind(), listed.status) {
         Ok(())
     } else {
         Err(LinkStartError::NotRelinkable)
     }
 }
 
-/// Whether this flow may link `listed` again: a Microsoft account that isn't
-/// pending and plays Java. The flow ends at a Java profile and its refresh
-/// token, which a Bedrock account has neither of (ADR-0074).
-fn takes(listed: &ListedAccount) -> bool {
-    match listed.player.edition() {
-        Edition::Java => relinkable(listed.player.kind(), listed.status),
-        Edition::Bedrock => false,
+/// Names `edition` in `metadata` for a Bedrock account. An entry without one
+/// is about a Java account, as every one before Bedrock came (ADR-0074).
+fn playing(metadata: AuditMetadata, edition: Edition) -> Result<AuditMetadata, AuditError> {
+    match edition {
+        Edition::Java => Ok(metadata),
+        Edition::Bedrock => metadata.text("edition", edition.as_str()),
     }
 }
 

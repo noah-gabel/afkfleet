@@ -3,7 +3,7 @@
 - **Status:** decided on 2026-12-23 and 24: look 2 and motion 2 with the user's own values (see "What was decided"). The looks, the styles, the reviews and the first recommendation stay below as the record of how it got there.
 - **Date:** 2026-12-23
 - **Builds on:** [D1](D1-structure.md) (the structure: a rail of bots that opens into a list). It's shown on D1's screens and on [D3](D3-modes.md)'s, whichever of D3's options is chosen.
-- **Prototype:** three looks, switchable over every screen of the prototype, each tunable in the tuning panel (speed, spring, spacing, corners, colours), on the design track's local branch.
+- **Prototype:** three looks, switchable over every screen of the prototype, each tunable in the tuning panel (speed, spring, spacing, corners, colours), on the design track's local branch. Since 2027-01-01 all topics are one app there, with what was chosen alone.
 
 ## The problem
 The app works and passes its checks (contrast, focus, both themes), and the user still says it doesn't feel finished. Three things are behind that.

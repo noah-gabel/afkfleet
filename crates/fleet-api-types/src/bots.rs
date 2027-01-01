@@ -299,6 +299,13 @@ pub enum UnplacedReason {
     /// It may run, and plays a Bedrock account, for which no live agent has
     /// a translator (ADR-0071).
     NoTranslator,
+    /// It plays a Bedrock account, and the server doesn't allow those now.
+    BedrockNotAllowed,
+    /// It plays a Bedrock account whose owner is a Member by now.
+    OwnerNotAdmin,
+    /// It plays a Bedrock account, and its server isn't one this host lists
+    /// for them.
+    ServerNotListed,
 }
 
 impl OpenEnum for UnplacedReason {
@@ -313,6 +320,9 @@ impl OpenEnum for UnplacedReason {
         Self::AwaitingAgent,
         Self::AgentTooOld,
         Self::NoTranslator,
+        Self::BedrockNotAllowed,
+        Self::OwnerNotAdmin,
+        Self::ServerNotListed,
     ];
 
     fn as_str(self) -> &'static str {
@@ -327,6 +337,9 @@ impl OpenEnum for UnplacedReason {
             Self::AwaitingAgent => "awaiting_agent",
             Self::AgentTooOld => "agent_too_old",
             Self::NoTranslator => "no_translator",
+            Self::BedrockNotAllowed => "bedrock_not_allowed",
+            Self::OwnerNotAdmin => "owner_not_admin",
+            Self::ServerNotListed => "server_not_listed",
         }
     }
 }
@@ -342,6 +355,9 @@ impl From<UnplacedWhy> for UnplacedReason {
                 Unplaced::ReauthRequired => Self::ReauthRequired,
                 Unplaced::Refused => Self::Refused,
                 Unplaced::OfflineNotAllowed => Self::OfflineNotAllowed,
+                Unplaced::BedrockNotAllowed => Self::BedrockNotAllowed,
+                Unplaced::OwnerNotAdmin => Self::OwnerNotAdmin,
+                Unplaced::ServerNotListed => Self::ServerNotListed,
             },
             UnplacedWhy::AwaitingAgent => Self::AwaitingAgent,
             UnplacedWhy::AwaitingNewerAgent => Self::AgentTooOld,

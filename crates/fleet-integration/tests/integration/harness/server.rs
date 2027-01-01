@@ -52,9 +52,9 @@ use fleet_server::cli::serve::{
     ControlPlane, Exit, ServerPorts, ShutdownTimeouts, app_with, grpc_port, open, serve,
 };
 use fleet_server::config::{
-    AccountsConfig, AuditConfig, AuthConfig, BackupConfig, ChatConfig, DatabaseConfig, GrpcConfig,
-    Heartbeats, HttpConfig, LogConfig, LogFormat, PkiPaths, Rate, RateLimitConfig, ServerConfig,
-    VaultConfig,
+    AccountsConfig, AuditConfig, AuthConfig, BackupConfig, BedrockConfig, ChatConfig,
+    DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, LogConfig, LogFormat, PkiPaths, Rate,
+    RateLimitConfig, ServerConfig, VaultConfig,
 };
 use fleet_server::grpc::reconciler::ReconcileTimings;
 use fleet_server::grpc::registry::AgentRegistry;
@@ -62,7 +62,9 @@ use fleet_server::http::rate_limit::TrustedProxies;
 use fleet_server::infra::crypto::passwords::Argon2Passwords;
 use fleet_server::infra::crypto::tokens::Sha256Tokens;
 use fleet_server::infra::crypto::vault::{DerivedKey, VaultKeys};
-use fleet_server::infra::msauth::ReqwestMicrosoftAuth;
+use fleet_server::infra::msauth::{
+    BedrockClient, BedrockKeySource, ReqwestBedrockAuth, ReqwestMicrosoftAuth,
+};
 use fleet_server::infra::pki::load;
 use fleet_server::infra::sqlite::{self, Database, DatabaseOptions};
 use fleet_server::infra::system::{MonotonicClock, OsRandom, SystemClock, TokioPace};
@@ -528,6 +530,12 @@ impl Server {
             limiter_clock: Arc::new(MonotonicClock::start()),
             random: Arc::clone(&self.random),
             microsoft: Arc::clone(&self.microsoft),
+            // Never called: no case has a Bedrock account.
+            bedrock: Arc::new(
+                ReqwestBedrockAuth::new(BedrockClient::Android, Arc::clone(&self.clock))
+                    .map_err(|_| "the Bedrock accounts' HTTP client couldn't be built")?,
+            ),
+            bedrock_keys: Arc::new(BedrockKeySource::new(Arc::clone(&self.random))),
             pace: Arc::new(TokioPace),
             reconcile: self.reconcile,
             metrics,
@@ -877,6 +885,7 @@ fn config(
         } else {
             ChatConfig::default()
         },
+        bedrock: BedrockConfig::default(),
         audit: AuditConfig::default(),
         grpc: Some(GrpcConfig {
             bind: grpc,

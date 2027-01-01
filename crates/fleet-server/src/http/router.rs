@@ -27,6 +27,7 @@
 //! | `GET /api/v1/invites` | user (Admin+) | one page of invites |
 //! | `DELETE /api/v1/invites/{id}` | user (as creating) | revokes a pending invite |
 //! | `POST /api/v1/accounts/link` | user | starts a Microsoft link flow; its code, shown this once |
+//! | `POST /api/v1/accounts/link/bedrock` | user (Admin+, while `[bedrock] enabled` is on) | the same for a Bedrock account |
 //! | `GET /api/v1/accounts/link/{flow_id}` | user (the flow's creator) | where the flow stands |
 //! | `POST /api/v1/accounts/offline` | user (while `[accounts] allow_offline` is on) | a new offline account |
 //! | `GET /api/v1/accounts` | user | one page of the accounts the user may see |
@@ -267,6 +268,7 @@ pub fn api_routes(routes: Routes) -> Routes {
         .authed_route(RateClass::Standard, routes!(invites::list))
         .authed_route(RateClass::Standard, routes!(invites::revoke))
         .authed_route(RateClass::Standard, routes!(accounts::start_link))
+        .authed_route(RateClass::Standard, routes!(accounts::start_bedrock_link))
         .authed_route(RateClass::Standard, routes!(accounts::link_status))
         .authed_route(RateClass::Standard, routes!(accounts::create_offline))
         .authed_route(RateClass::Standard, routes!(accounts::list))

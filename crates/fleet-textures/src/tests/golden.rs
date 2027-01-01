@@ -7,8 +7,9 @@
 
 use std::path::Path;
 
-use super::made_up::{STATES, assets, blocks};
+use super::assets;
 use super::read::Seen;
+use crate::made_up::{STATES, blocks};
 use crate::{Counts, Pack};
 
 /// Compares `pack` with its golden file, or writes it when asked to.

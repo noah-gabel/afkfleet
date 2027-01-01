@@ -11,8 +11,9 @@ repository.workspace = true
 workspace = true
 
 [features]
-# Only for a fuzz target: `JarIdentity::made_up`, the one way to have a jar read that isn't
-# Mojang's (ADR-0077, T1). No production crate may enable it.
+# Only for the fuzz target and the desktop app's tests: made-up jars (`made_up`) and
+# `JarIdentity::made_up`, the one way to have a jar read that isn't Mojang's (ADR-0077, T1). No
+# production build may have it: `just tauri-check` holds the app's (ADR-0079).
 fuzzing = []
 
 [dependencies]

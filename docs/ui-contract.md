@@ -108,15 +108,52 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 - **The world around the bot.** The live view has a stream of its own (P18.9).
 
 ## An account's edition
-*Built: server (P18.53, [ADR-0071](adr/0071-the-wire-for-bedrock-accounts.md); P18.56, [ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)). Every account is a Java account until a Bedrock account can be linked (ADR-0067, part E1).*
+*Built: server (P18.53, [ADR-0071](adr/0071-the-wire-for-bedrock-accounts.md); P18.56, [ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)). An Admin or the Owner links a Bedrock account where the host allows it. The app's side comes with part E1's third piece.*
 
 - **`edition`** is `"java"` or `"bedrock"` (the type `Edition`; more may come, so the interface has a fallback for a value it doesn't know).
 - **Where:** always on `AccountResponse`, `AccountLabel` (so on every bot's account too) and `CreatedOfflineAccountResponse`; on `LinkFlowResponse` once its state is `linked`.
 - **An answer without it** comes from an older server and is a Java account's.
 - **An account's `name`** has up to 32 characters, wherever an account is shown. A Bedrock account's is its gamertag, which may have spaces and a `#`; a Java name keeps its 16 characters without either. So a place that shows a name has room for 32, and never takes one apart.
-- **A bot on a Bedrock account** waits while no live agent has a translator: its status is `unplaced` with `why` `no_translator`, "No agent with a Bedrock translator" in the app. An app that doesn't know the value shows its fallback.
 - **No answer has an Xbox ID.**
-- **Not yet:** choosing the edition at linking. It comes with part E1's next pieces.
+
+**Linking one**
+- **Offer Bedrock only where `GET /me` has `may_link_bedrock: true`.** That's an Admin or the Owner, on a host that allows it. Otherwise the field isn't there, for a Member always, and the screen is today's: nothing in it may tell a Member that there's such a thing.
+- **Start:** `POST /accounts/link/bedrock`, without a body. The answer, the flow's states and the 429 and 503 are `POST /accounts/link`'s. 404 means that the host stopped allowing it, or that the person isn't an Admin any more.
+- **New reasons of a `refused` flow, and of an account:** `no_bedrock_player` ("Open Minecraft Bedrock once with this account, then try again.") and `bedrock_banned` ("Banned from Minecraft Bedrock.").
+- **Linking it again** is `POST /accounts/{id}/relink`, as for Java: 403 for a person who isn't an Admin any more, 409 while the host doesn't allow Bedrock. So hide it without `may_link_bedrock`.
+
+**What's different for such an account**
+- **It can't be shared yet:** a new grant and a raised one are 409 `conflict`. Lowering and revoking work.
+- **Its bot's server must be on the host's list:** otherwise `PATCH /bots/{id}` is 422 at `server_address`, "This host allows Bedrock bots only on the servers in its configuration." The same for an unchanged address that's no longer on it, and for every address once the owner isn't an Admin any more. The list itself is in no answer.
+- **A server address without a port means 19132** there.
+- **Its bot waits for reasons of its own:** the status is `unplaced` with one of these as `why`. An app that doesn't know a value shows its fallback.
+
+| `why` | What it means | In the app |
+|---|---|---|
+| `no_translator` | No live agent has a translator | "No agent with a Bedrock translator" |
+| `bedrock_not_allowed` | The host doesn't allow Bedrock accounts (any more) | "Bedrock accounts not allowed" |
+| `server_not_listed` | The bot's server isn't on the host's list (any more) | "Server not on the host's Bedrock list" |
+| `owner_not_admin` | The account's owner isn't an Admin or the Owner any more | "Its owner isn't an Admin any more" |
+
+## The textures on this PC
+*Built: app (P18.9, [ADR-0079](adr/0079-the-textures-on-the-persons-pc.md)). Three commands of the app's own; none asks the fleet's server, and none needs a login.*
+
+The live view draws blocks with the pictures of the person's own Minecraft, and in plain colours without them. `ApiClient.textures()` answers a `TexturesStatus`: `minecraft` (the one version whose jar the app reads), `download_bytes` (43 MB) and `now`, which is one of:
+
+| `now.state` | What it means | What the interface can offer |
+|---|---|---|
+| `not_asked` | The app has looked at nothing | The question: `changeTextures("accept")` or `changeTextures("decline")` |
+| `declined` | The person said no, and nothing is kept | `accept`, when they change their mind |
+| `looking` | A jar is being looked for, checked or unpacked: a second or so | Ask again |
+| `downloading` with `done_bytes` | The jar comes from Mojang | Ask again for the progress; `cancel_download` |
+| `ready` | The live view has its pictures | `decline` removes them |
+| `failed` with `why` | The person wants them, and there are none | `download`, `choose_file`, `accept` to look again, or `decline` |
+
+- **`why`** (`TexturesFailure`): `not_found` (no launcher the app knows has the jar), `not_the_jar` (another version, or a changed file), `unreadable`, `unreachable` (Mojang's server, whatever kept it from answering), `wrong_download`, `not_saved` (the app's own folder; behind a `decline` it means that the no couldn't be stored or the pictures not removed: nothing is used any more, and the next start asks again or finishes the no). It's about the last try; after a cancelled download it's what it was before.
+- **`changeTextures` takes one of five words (`TexturesChange`) and answers the `TexturesStatus` after it,** once it's done: a download after minutes. Meanwhile `textures()` tells the progress. It doesn't reject because of a jar. A word that doesn't fit the state (a download before a yes, a second one beside the first) changes nothing and answers how things stand.
+- **The download starts only on the person's click,** and the dialog is Windows' own. The interface never learns a path or a file's name, so it can't show one.
+- **`texturePack({ states })`** answers an `ArrayBuffer` in the layout at the top of `crates/fleet-textures/src/pack.rs`: one record for each name, in the request's order, for at most 49,152 names of at most 256 bytes. It works in every state. While the textures aren't `ready`, every block that has a shape is an outline in a plain colour; ask again once they are. Always a direct call, never a query.
+- **After an update to a new Minecraft version** the old version's pictures aren't used: the app looks for the new jar by itself at the known places, and says `not_found` when there's none.
 
 ## What existed before this file
 Each area's routes, answers, rights and limits are described in [the developers' guide](development.md#running-the-server) under the heading given, and its types are in `packages/ui/src/generated/`. A row moves into a section of its own, in this file's form, when a group changes it or the design track asks about it.

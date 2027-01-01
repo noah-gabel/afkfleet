@@ -23,13 +23,16 @@ use fleet_core::mode::ModePreset;
 use fleet_core::system::Clock as _;
 use fleet_core::value::{McUsername, Username};
 use fleet_server::app::link_flows::{
-    LinkFlowPorts, LinkFlowService, LinkFlowSettings, LinkFlowStatus, LinkStartError, StartedFlow,
+    BedrockLinks, LinkFlowPorts, LinkFlowService, LinkFlowSettings, LinkFlowStatus, LinkStartError,
+    StartedFlow,
 };
 use fleet_server::app::users::ActingUser;
+use fleet_server::infra::crypto::bedrock_record::VaultBedrockRecords;
 use fleet_server::infra::crypto::vault::XChaChaVault;
 use fleet_server::infra::sqlite::{Database, DatabaseOptions};
 use fleet_server::ports::accounts::{AccountCredential, McAccount};
 use fleet_server::ports::audit::{AuditLimit, AuditPage, AuditRecord};
+use fleet_server::ports::bedrock_record::BedrockRecords as _;
 use fleet_server::ports::bots::NewBot;
 use fleet_server::ports::msauth::{DeviceFlow, PollInterval};
 use fleet_server::ports::sessions::{NewSession, Rotation};
@@ -41,6 +44,7 @@ use fleet_testkit::system::{ManualClock, SeededRandom};
 use secrecy::{ExposeSecret as _, SecretString};
 use sqlx::sqlite::SqliteConnectOptions;
 
+use super::bedrock::{CountedKeys, Device, FakeBedrockAuth};
 use super::hints::Heard;
 use super::msauth::{Call, FakeMicrosoftAuth, Script, device_flow};
 use super::pace::FakePace;
@@ -79,6 +83,11 @@ pub(crate) struct LinkSetup {
     /// without failing an ID.
     pub(crate) vault_random: SeededRandom,
     pub(crate) fake: Arc<FakeMicrosoftAuth>,
+    /// A Bedrock account's sign-in, the keys it signs in with, and what
+    /// seals its record.
+    pub(crate) bedrock: Arc<FakeBedrockAuth>,
+    pub(crate) keys: Arc<CountedKeys>,
+    pub(crate) records: Arc<VaultBedrockRecords>,
     pub(crate) pace: Arc<FakePace>,
     /// What the service told the live events sockets.
     pub(crate) heard: Arc<Heard>,
@@ -100,6 +109,9 @@ impl LinkSetup {
         let vault_random = SeededRandom::new(12);
         let vault = Arc::new(vault_with_key(1, &vault_random));
         let fake = Arc::new(FakeMicrosoftAuth::new());
+        let bedrock = Arc::new(FakeBedrockAuth::new());
+        let keys = Arc::new(CountedKeys::new(13));
+        let records = Arc::new(VaultBedrockRecords::new(vault.clone()));
         let pace = Arc::new(FakePace::new(clock.clone()));
         let heard = Arc::new(Heard::new(&db));
         let ports = LinkFlowPorts {
@@ -108,6 +120,11 @@ impl LinkSetup {
             store: store.clone(),
             vault: vault.clone(),
             microsoft: fake.clone(),
+            bedrock: Some(BedrockLinks {
+                provider: bedrock.clone(),
+                keys: keys.clone(),
+                records: records.clone(),
+            }),
             pace: pace.clone(),
             live_hints: heard.clone(),
         };
@@ -122,10 +139,23 @@ impl LinkSetup {
             vault,
             vault_random,
             fake,
+            bedrock,
+            keys,
+            records,
             pace,
             heard,
             service,
         }
+    }
+
+    /// The service of a host whose `[bedrock]` is off, over the same ports
+    /// and database.
+    pub(crate) fn without_bedrock(&self) -> LinkFlowService {
+        let ports = LinkFlowPorts {
+            bedrock: None,
+            ..self.ports.clone()
+        };
+        LinkFlowService::new(ports, self.settings)
     }
 
     /// A second service over the same ports and database, as after a
@@ -277,6 +307,43 @@ impl LinkSetup {
     pub(crate) async fn started(&self, by: &ActingUser, code: &str) -> LinkFlowId {
         self.script_start(code);
         self.start(by).await.unwrap().id
+    }
+
+    /// `by`'s start of a Bedrock link.
+    pub(crate) async fn start_bedrock(
+        &self,
+        by: &ActingUser,
+    ) -> Result<StartedFlow, LinkStartError> {
+        bounded(self.service.start_bedrock(by)).await
+    }
+
+    /// Scripts the next Bedrock start as [`script_start`](Self::script_start)
+    /// does a Java one.
+    pub(crate) fn script_bedrock_start(&self, code: &str) {
+        let expires_at = at(self.clock.now().timestamp_millis() + CODE_LIFETIME);
+        self.bedrock
+            .script_start(Script::Answer(Ok(device_flow(code, USER_CODE, expires_at))));
+    }
+
+    /// Starts a Bedrock link for `by` with the device code `code`.
+    pub(crate) async fn started_bedrock(&self, by: &ActingUser, code: &str) -> LinkFlowId {
+        self.script_bedrock_start(code);
+        self.start_bedrock(by).await.unwrap().id
+    }
+
+    /// The device and the refresh token the Bedrock account `id` stores.
+    pub(crate) async fn stored_record(&self, id: AccountId) -> (Device, String) {
+        let AccountCredential::Bedrock {
+            sign_in_envelope, ..
+        } = self.account(id).await.credential
+        else {
+            panic!("not a Bedrock account");
+        };
+        let record = self.records.open(id, &sign_in_envelope).unwrap();
+        (
+            (&record.device).into(),
+            record.refresh.expose_secret().to_owned(),
+        )
     }
 
     /// The flow `id`'s status now.

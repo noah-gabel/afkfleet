@@ -270,6 +270,13 @@ pub trait AccountReads: Send + Sync + fmt::Debug {
     /// [`StoreError`].
     async fn count_offline(&self) -> Result<u64, StoreError>;
 
+    /// How many Bedrock accounts exist: serve warns about them while
+    /// `[bedrock] enabled` is off (P18.56).
+    ///
+    /// # Errors
+    /// [`StoreError`].
+    async fn count_bedrock(&self) -> Result<u64, StoreError>;
+
     /// The account `id` as `viewer` sees it, whether or not they may see it:
     /// the caller asks `authorize()`.
     ///

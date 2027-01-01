@@ -5,6 +5,7 @@ use fleet_core::authz::CommandAllowlistError;
 use fleet_startup::config::{LogFilterError, UnknownLogFormatError};
 
 use fleet_core::net::IpNetError;
+use fleet_core::placement::BedrockServersError;
 
 /// Why [`load`](super::load) failed.
 pub type ConfigError = fleet_startup::config::ConfigError<ProblemKind>;
@@ -96,6 +97,10 @@ pub enum ProblemKind {
     /// shown.
     #[error(transparent)]
     CommandAllowlist(CommandAllowlistError),
+    /// A Bedrock server that isn't a server address, or too many of them
+    /// (`[bedrock] servers`); the entry's text is never shown.
+    #[error(transparent)]
+    BedrockServers(BedrockServersError),
     /// Set without the key it needs, like `backup_keep` without
     /// `backup_dir`.
     #[error("needs `{key}`")]

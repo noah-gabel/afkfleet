@@ -517,31 +517,26 @@ mod tests {
 
     use super::*;
 
-    // The four texts of the protocol's version 1, word for word. They come as
-    // files under `translator/protocol/` later, and these give way to them.
+    // The four texts of the protocol between the gate and the translator
+    // (`translator/protocol/`, B). The plugin's tests read the same files.
 
     /// The question.
-    const QUESTION: &str = "GET /v1/join?version=1.26.70&protocol=2259&id=1234567890123456789 HTTP/1.1\r\n\
-        Host: 192.0.2.2:40001\r\n\
-        Accept: application/json\r\n\r\n";
+    const QUESTION: &str = include_str!("../../../../translator/protocol/question.http");
 
     /// The gate's yes to it.
-    const YES: &str = "HTTP/1.1 200 OK\r\n\
-        afkfleet-scheme: https\r\n\
-        Content-Length: 0\r\n\
-        Connection: close\r\n\r\n";
+    const YES: &str = include_str!("../../../../translator/protocol/question-answered.http");
 
     /// The offer's head. Its body has 2,214 bytes.
-    const OFFER_HEAD: &str = "POST /v1/join/1234567890123456789 HTTP/1.1\r\n\
-        Host: 192.0.2.2:40001\r\n\
-        Content-Type: application/sdp\r\n\
-        Accept: application/sdp\r\n\
-        Content-Length: 2214\r\n\r\n";
+    const OFFER_HEAD: &str = include_str!("../../../../translator/protocol/offer.http");
 
     /// The gate's reply to the offer.
-    const ANSWERED: &str = "HTTP/1.1 200 OK\r\n\
-        Content-Length: 5\r\n\
-        Connection: close\r\n\r\nv=0\r\n";
+    const ANSWERED: &str = include_str!("../../../../translator/protocol/offer-answered.http");
+
+    /// One of the four as it is on the wire: a line ends with a line feed in
+    /// the file and with CR LF there.
+    fn wire(text: &str) -> String {
+        text.replace('\n', "\r\n")
+    }
 
     /// A question's target in the right form.
     const TARGET: &str = "/v1/join?version=1.26.70&protocol=2259&id=77";
@@ -585,7 +580,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_question_is_read_and_asked_on_with_the_same_three_parts() {
-        let question = question(asked(QUESTION.as_bytes()).await);
+        let question = question(asked(wire(QUESTION).as_bytes()).await);
 
         assert_eq!(
             question.query(),
@@ -652,7 +647,7 @@ mod tests {
     async fn the_offer_is_read_with_its_number() {
         let body = format!("v=0\r\n{}", "a".repeat(2209));
 
-        let posted = posted(asked(format!("{OFFER_HEAD}{body}").as_bytes()).await);
+        let posted = posted(asked(format!("{}{body}", wire(OFFER_HEAD)).as_bytes()).await);
 
         assert_eq!(posted.id(), "1234567890123456789");
         assert_eq!(posted.body(), body.as_bytes());
@@ -948,16 +943,24 @@ mod tests {
 
     #[test]
     fn a_yes_names_how_the_server_was_reached() {
-        assert_eq!(String::from_utf8(yes(Scheme::Https)).unwrap(), YES);
+        let yes_over_https = wire(YES);
+
+        assert_eq!(
+            String::from_utf8(yes(Scheme::Https)).unwrap(),
+            yes_over_https
+        );
         assert_eq!(
             String::from_utf8(yes(Scheme::Http)).unwrap(),
-            YES.replace("https", "http")
+            yes_over_https.replace("https", "http")
         );
     }
 
     #[test]
     fn the_answer_goes_out_in_the_protocols_form() {
-        assert_eq!(String::from_utf8(answer("v=0\r\n")).unwrap(), ANSWERED);
+        assert_eq!(
+            String::from_utf8(answer("v=0\r\n")).unwrap(),
+            wire(ANSWERED)
+        );
     }
 
     #[rstest]

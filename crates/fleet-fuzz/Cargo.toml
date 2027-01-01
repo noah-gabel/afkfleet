@@ -32,6 +32,8 @@ fleet-proto.workspace = true
 fleet-script.workspace = true
 # The vault and its envelope's header; a Bedrock sign-in's answers and its token.
 fleet-server = { workspace = true, features = ["fuzzing"] }
+# A Minecraft client jar and what the app stores of one, with made-up jars.
+fleet-textures = { workspace = true, features = ["fuzzing"] }
 # `Validate`, to check a request as the API's extractors do.
 garde.workspace = true
 # Decoding the wire messages.
@@ -52,5 +54,7 @@ uuid.workspace = true
 fleet-testkit.workspace = true
 # Every target over arbitrary bytes and text.
 proptest = { workspace = true, features = ["std"] }
+# One wrong byte of a pack at a time.
+rstest.workspace = true
 # The folder the kept failing input's test writes into.
 tempfile.workspace = true

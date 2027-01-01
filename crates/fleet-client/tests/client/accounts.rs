@@ -66,6 +66,24 @@ async fn a_members_starts_are_refused_before_microsoft_is_asked() {
     server.stop().await;
 }
 
+/// A host allows no Bedrock account until its files say so: nobody finds the
+/// route, and `/me` offers it to nobody.
+#[tokio::test]
+async fn a_bedrock_link_is_404_for_everybody_until_the_host_allows_it() {
+    let server = Server::start().await;
+    let (owner, _, _) = server.owner().await;
+    let (alice, _) = server.member(&owner, "alice").await;
+
+    for client in [&owner, &alice] {
+        let refused = client.start_bedrock_link().await.unwrap_err();
+        let me = client.me().await.unwrap();
+
+        assert!(is_api(&refused, 404, ErrorCode::NotFound), "{refused:?}");
+        assert!(!me.may_link_bedrock);
+    }
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn an_offline_account_is_created_listed_read_and_deleted() {
     let server = Server::start().await;

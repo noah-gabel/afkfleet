@@ -171,6 +171,10 @@ impl AccountReads for Reads {
         accounts::count_offline(&self.pool).await
     }
 
+    async fn count_bedrock(&self) -> Result<u64, StoreError> {
+        accounts::count_bedrock(&self.pool).await
+    }
+
     async fn listed(
         &self,
         id: AccountId,
@@ -816,6 +820,10 @@ impl BotWrites for SqliteWriteTx {
 
     async fn owned_by(&mut self, owner: UserId) -> Result<Vec<BotId>, StoreError> {
         bots::owned_by(&mut self.tx, owner).await
+    }
+
+    async fn bedrock_owned_by(&mut self, owner: UserId) -> Result<Vec<BotId>, StoreError> {
+        bots::bedrock_owned_by(&mut self.tx, owner).await
     }
 
     async fn assigned_to(&mut self, agent: AgentId) -> Result<Vec<BotId>, StoreError> {
