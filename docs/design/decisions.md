@@ -2,8 +2,30 @@
 
 Every decision here is the user's unless its entry says "the design track's". Each entry has the date, what was chosen, the reason, and what it binds. Newest last within a topic. Until 2026-12-30 the user was asked one question at a time; since T-10 all open questions of a topic at once.
 
+## For whoever builds the interface from this
+Nobody who reads this needs the conversations it came from. What there is, and in which order to read it:
+
+1. **This file** says what was decided, in the user's words where they're quoted. Begin with the tables below. Then read the topics in the order of the screens, which isn't the order they stand in: D1 (where things are), D2 (how it looks and moves), D4 (a bot's page), D3 (what a bot does), D5 (its chat), D7 (its live view, and playing as it), D6 (the first run and "Add a bot"), D9 (server presets), D8 (Bedrock accounts).
+2. **A topic's own document** has the problem, every option with why it wasn't chosen, what building and reviewing it showed, the acceptance criteria, and one task a person must manage without help.
+3. **[needs.md](needs.md)** says what each screen needs from the server, the bots' machines and the app's own side, and what it shows while that's missing. Where it and [`docs/ui-contract.md`](../ui-contract.md) disagree about what exists, the contract is right.
+4. **The prototype** shows all of it with made-up data, to click through: the folder `prototypes/` on the branch `design/work`. It isn't on `main`, and nothing of it ships. Its README says how to build its one HTML file and what each topic's task is.
+
+**Where the prototype and this file disagree, this file is right.** The topics aren't joined into one app yet: D1's, D3's and D4's still have the options that weren't chosen in the bar, and an older topic's screens don't show what a later one decided.
+
+**An entry marked "the design track's reading", "not asked" or "settled by the design track" is not the user's word.** It stands unless the user objects.
+
+### The words this file uses
+- **The user** decides here. They own the fleet and run its host.
+- **Owner, Admin, Member:** a person's role in a fleet. **View, Control, Manage:** what a person may do with one bot that's shared with them; each includes the one before.
+- **A bot** is one Minecraft account that the fleet keeps online. **Its machine** (in the code, its agent) is the computer that runs it.
+- **A preset** is what's known about one Minecraft server: its address, its commands, and the texts its plugins show.
+- **A job** is what a bot does all the time (AFK, Sell, Auction and so on). **A background task** takes turns with it (a payout, eating). **A quick action** is one press ("Sell now").
+- **The band and the rooms** are the two parts of a bot's page (D4): what never scrolls away, and under it Job, Inventory, Chat and Live view.
+- **Look 2 and motion 2** are the look and the motion style chosen in D2, out of three each.
+- **T-1 to T-11** are decisions for the whole track; **D1-1** and so on belong to a topic. The topics are numbered as they were planned and stand here as they were decided: D1, D3, D2, D9, D6, D4, D5, D7, D8.
+
 ## Where each topic stands
-For whoever builds the interface: this table says what is decided, where it's written, and where it can be tried. The prototype is `prototypes/`; its README says how to build and open it. A topic's own document has the problem, the options that weren't chosen and why, what the build track has to deliver, and the acceptance criteria.
+What is decided, where it's written, and where it can be tried.
 
 | Topic | Stands | Its decisions | Its document | In the prototype |
 |---|---|---|---|---|
@@ -15,7 +37,7 @@ For whoever builds the interface: this table says what is decided, where it's wr
 | D4, the bot's page | Decided | D4-1 to D4-13 | [D4-bot-page.md](D4-bot-page.md) | "D4 · The bot's page", option C |
 | D5, the chat | Decided | D5-1 to D5-18 | [D5-chat.md](D5-chat.md) | "D5 · Chat" |
 | D7, the live view and playing as a bot | Decided. What the design track settled itself is listed under D7 and can still be objected to | D7-1, D7-2 and the list under them | [D7-view-and-takeover.md](D7-view-and-takeover.md) | "D7 · Live view and playing" |
-| D8, Bedrock accounts | Decided. Its look isn't approved yet: the user looks at it inside the app's own screens (D8-7, T-11) | D8-1 to D8-9 | [D8-bedrock.md](D8-bedrock.md) | "D8 · Bedrock accounts" |
+| D8, Bedrock accounts | Decided. Its look isn't approved yet: it's built inside the app's own screens, and the user looks at it there (D8-7, T-11) | D8-1 to D8-9 | [D8-bedrock.md](D8-bedrock.md) | "D8 · Bedrock accounts" |
 
 What the build track has to deliver for all of it is in [needs.md](needs.md).
 
@@ -29,6 +51,8 @@ An entry stays where it was written. These are the ones that no longer stand as 
 | Coders and reviewers in panes, long checks before a hand-over | T-10: the design track builds itself, and checks for 15 minutes at most |
 | D5-5's first sentence, "the server wrote the line for certain" | D5-17: a filled chip means the line looks exactly like the server's own message |
 | The design track's reading of D3-12, "a payout's receiver and amount are Manage's in every view" | D5-11: in the chat everyone who sees the bot reads them |
+| D1-5's clause about a Bedrock account's skin | D8-3: the app draws a Bedrock bot's head itself |
+| D9-9, "a private preset shows its name alone below Manage" | Widened three times: the names of the commands a job types reach Control (D9-14), its values' labels reach View (D4-12), and so do its kinds of chat line with their colours (D5-15) |
 | D9-7's "a line the server's chat formats class as the server's own" (a reading) | D5-7: no kind of line acts; the build track's guard for a payout's reply is a declared whole line in the payout's own window |
 | D6-23's limit, changed in the person's row | D5-16: changed in a sheet for the person |
 | D4-2, the live view's room | D7-1: two pictures, the bot's eyes large and a map small; nothing of the game's own screen lies over them |
@@ -37,6 +61,14 @@ An entry stays where it was written. These are the ones that no longer stand as 
 | T-10's "A stays a press away inside them" (D7's pictures) | D7-1: both pictures are in the room at once |
 | D8's option A, a page of limits before linking | D8-7: option C alone; A is taken out of the prototype |
 | D8's "tried with a Bedrock bot on …" as a fact of the preset, and each job's windows declared in the preset | D8-9: a preset says only whether Bedrock players can join; when it was tried is the fleet's own data; what a job needs is read from its script, or "not known" |
+
+### What is still open
+- **D8's look.** Option C is built inside the decided screens, and the user hasn't looked at it there yet (D8-7).
+- **What the design track settled itself in D7 and D8** can still be objected to.
+- **The name of the app on Microsoft's real page,** where an account is linked (D6). Nobody has looked at the real page.
+- **Which servers get a preset that ships, and who looks at a preset somebody proposes** (D9).
+- **With the build track:** whether a sign-in can tell that an account doesn't own Bedrock Edition; whether the name a server shows for a bot can be read (D8-5); whether a Bedrock bot can drop items and ride minecarts.
+- **Still to come in the track itself:** the topics joined into one prototype, its tasks tried by friends, what they got stuck on, and the plan for building the interface once.
 
 ## For the whole track
 
@@ -981,7 +1013,7 @@ Asked after the user had tried A and C in the prototype's small world.
 
 ### D8-8. The eight smaller answers (2027-01-01)
 The user took the design track's recommendation on each ("your recommendation on questions 2 to 9").
-- **A job a Bedrock bot can't do** is dimmed where it's chosen, with why and with what does the same ("“Auction, with a price” does the same with a command.").
+- **A job a Bedrock bot can't do** is dimmed where it's chosen, with why, and with what does the same where the preset has such a job (in the build the user tried: "“Auction, with a price” does the same with a command.").
 - **A running job that meets a window it can't open** stops after its wait and says so: "It waited for a window that a Bedrock bot can't open. The job is stopped."
 - **A server nobody tried with a Bedrock bot** can be chosen, and says "not tried" (D8-9 says whose trying counts).
 - **"A Bedrock account is only for servers that allow bots."** stands where the account is linked, and behind the word "Bedrock" on the bot's page.

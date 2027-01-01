@@ -132,7 +132,9 @@ The same list stays behind the bot's "Bedrock" mark, and it changes when the job
 
 Most of this track's first recommendations didn't survive their reviews. The reviews and the user's own try decide whether this one does.
 
-## The options, as built
+## The options, as first built
+*This is the build the user tried before deciding. It's no longer in the prototype; what replaced it is "Option C inside the app's own screens", below.*
+
 Built on 2026-12-31 as a topic of its own in the prototype, "D8 · Bedrock accounts", with a small world of its own: two Java bots, six servers, eight jobs. Microsoft's page is three buttons.
 
 **The same in both options**
@@ -178,6 +180,36 @@ On 2027-01-01, after the user had tried A and C. The words are in [decisions.md]
 - **A job has three states for a Bedrock bot:** it works, it doesn't (with the window it needs), or "not known". Only "doesn't" dims it. "Not known" can be chosen and says that nobody can tell before it runs.
 - **"Tried with a Bedrock bot on …" is the fleet's own record,** and says so: "A Bedrock bot of this fleet last joined on 2026-12-29." A server no bot of the fleet has joined is "not tried in this fleet", whatever its preset says.
 - **A preset says one thing about Bedrock:** whether Bedrock players can join.
+
+## Option C inside the app's own screens
+Built on 2027-01-01 by the design track itself (T-10, T-11). The small world of the first build is gone, and so is option A. Nothing here is a screen of Bedrock's own: it's what a Bedrock account adds to the screens that are decided.
+
+**The fleet** is the other topics', with two more bots. MossyFox7 is a Bedrock bot that stands AFK on HugoSMP; MossyFox is the Java edition of the same Microsoft account, linked and never started. "Java" or "Bedrock" stands beside every name, in the column's page, on the overview's cards and under Accounts.
+
+| Where | What a Bedrock account adds |
+|---|---|
+| "Add a bot" (D6), before Microsoft's code | Two cards, **Java** and **Bedrock**, and under them: "A Microsoft account that has both can be linked once as Java and once as Bedrock: that's two bots." In the early version a Member has no cards and comes to the code at once |
+| The code's page | For a Bedrock account, under the user's own sentence: "A Bedrock account is only for servers that allow bots." |
+| "Signed in as" | For the second edition of one Microsoft account: "This is the same Microsoft account as SpareAlt. On some servers your Java and your Bedrock bot are the same player, so only one of them can be online there." |
+| An account without an Xbox profile | An end of linking of its own: "This Microsoft account has no Xbox profile. So it can't play Bedrock, and nothing was linked." |
+| "Where does it play?" | HugoSMP says that Bedrock players can join, and "A Bedrock bot of this fleet last joined on 2026-12-29." "Another server" lists the servers the fleet knows, each with what's known, and takes any other address. Three of the four are dimmed, each with its reason. One nobody tried says "not tried" and can be chosen |
+| "What is its job?" (D3's catalogue) | A job that's known not to work is dimmed: "Not for a Bedrock bot here. Its script types the price into an anvil, and a Bedrock bot can't open anvils in this version." A job nobody can tell of says "Not known for a Bedrock bot", with why, and can be chosen |
+| The last step, "BerryFan is ready" | **What works here**, under the server and the job: eight lines for the friend's sell bot, each with a tick, a cross or a question mark |
+| The bot's page, beside its name | "Bedrock" is a small button that opens the same list |
+| The page's head | "A Bedrock bot can't be played as in this version." in the button's place, and in the "Live view" room that it has none (both are D7's) |
+| The Job room, at the Sell job | "The sell menu on HugoSMP keeps the items: not known yet. It shows at the first sale." |
+| Under the page's head, when it stands still | A kick in words afkfleet doesn't know, with the server's words in their own lines and "Start it again"; "Somebody is playing on BerryFan's account."; "Its machine's Bedrock connection restarted."; a job that met a window it can't open |
+| Start, on the second edition of one account | The question of D8-1, under the head, with "Start it anyway" and "Leave it". After "Start it anyway" the other one is put off and stays stopped, and says why |
+
+**What changed against the first build**
+- **The app's jobs are D3's six,** not the small world's eight. There's one Auction job, and in the prototype its script needs an anvil, so nothing "does the same". The sentence about what helps stays in the design for a preset that has such a job.
+- **"Not known" is new** (D8-9). In the prototype it's Click-farm, whose script presses whatever is in front of the bot.
+- **"Tried" names the fleet** and a date, and is written down when a Bedrock bot of the fleet is started on a server.
+- **A server's choice has no long list.** D6's step has HugoSMP and "Another server"; the servers the fleet knows are under the second.
+
+**Not built:** an admin's page of a machine (D8-8); a head that's drawn differently for a Bedrock account, since every head in the prototype is drawn from the name; changing what "Bedrock" is allowed for from inside the app (the bar's "Early version" stands in for the host's setting).
+
+**Checked:** `pnpm typecheck`, `npx biome ci prototypes`, `pnpm mine` and `pnpm single` ("Nothing of Mojang's in it"), each exit 0. `node scripts/look-d8.mjs` in the user's own file at 800×600 in dark and in the friends' file at 1100×720 in light, 22 steps, "Nothing failed.": the fleet with both editions, the two cards, the code, the servers, the jobs, the task to its end, the list in both places, the room without a view, three kicks, "online already", the restarting translator, the question before the second edition starts, a Member in the early version, an account without an Xbox profile, the second edition of one account, and a Java account's way without the word "Bedrock". `look-d7.mjs`, `look-d5.mjs` and `look-all.mjs` in the user's own file, each "Nothing failed.", since D8 changed files the other topics share. Seven pictures looked at. No reviewer, no contrast run and no run by the keys alone (T-10).
 
 ## The questions, as they were asked
 All at once, after both options were tried, each with the design track's recommendation. The user took each recommendation.
