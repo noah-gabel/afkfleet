@@ -1,0 +1,3 @@
+{
+  "build": { "beforeDevCommand": "pnpm dev:next" }
+}

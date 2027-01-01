@@ -9,7 +9,8 @@ Nobody who reads this needs the conversations it came from. What there is, and i
 2. **A topic's own document** has the problem, every option with why it wasn't chosen, what building and reviewing it showed, the acceptance criteria, and one task a person must manage without help.
 3. **[needs.md](needs.md)** says what each screen needs from the server, the bots' machines and the app's own side, and what it shows while that's missing. Where it and [`docs/ui-contract.md`](../ui-contract.md) disagree about what exists, the contract is right.
 4. **[from-todays-app.md](from-todays-app.md)** goes through today's app place by place and says where each part is in the new one. Whoever replaces a screen reads its part.
-5. **The prototype** shows all of it as one app with made-up data, to click through: the folder `prototypes/` on the branch `design/work`. It isn't on `main`, and nothing of it ships. Its README says how to build its one HTML file, which five tasks it has, and what's only pretended.
+5. **[build-plan.md](build-plan.md)** says in which pull requests it's built, in which order, and how `main` stays ready for a release meanwhile.
+6. **The prototype** shows all of it as one app with made-up data, to click through: the folder `prototypes/` on the branch `design/work`. It isn't on `main`, and nothing of it ships. Its README says how to build its one HTML file, which five tasks it has, and what's only pretended.
 
 **Where the prototype and this file disagree, this file is right.** Since 2027-01-01 the prototype has the chosen options alone, and every screen shows what the later topics decided. What was settled on the way is under [T-12](#t-12-one-prototype-that-feels-like-the-finished-app-2027-01-01).
 
@@ -23,7 +24,7 @@ Nobody who reads this needs the conversations it came from. What there is, and i
 - **A job** is what a bot does all the time (AFK, Sell, Auction and so on). **A background task** takes turns with it (a payout, eating). **A quick action** is one press ("Sell now").
 - **The band and the rooms** are the two parts of a bot's page (D4): what never scrolls away, and under it Job, Inventory, Chat and Live view.
 - **Look 2 and motion 2** are the look and the motion style chosen in D2, out of three each.
-- **T-1 to T-13** are decisions for the whole track; **D1-1** and so on belong to a topic. The topics are numbered as they were planned and stand here as they were decided: D1, D3, D2, D9, D6, D4, D5, D7, D8, D10.
+- **T-1 to T-15** are decisions for the whole track; **D1-1** and so on belong to a topic. The topics are numbered as they were planned and stand here as they were decided: D1, D3, D2, D9, D6, D4, D5, D7, D8, D10.
 
 ## Where each topic stands
 What is decided, where it's written, and where it can be tried.
@@ -40,7 +41,7 @@ What is decided, where it's written, and where it can be tried.
 | D7, the live view and playing as a bot | Decided | D7-1 to D7-3, and the list between them | [D7-view-and-takeover.md](D7-view-and-takeover.md) | The room "Live view"; task 5, "Play as a bot" |
 | D8, Bedrock accounts | Decided, and its look inside the app's own screens approved (D8-10) | D8-1 to D8-11 | [D8-bedrock.md](D8-bedrock.md) | MossyFox7's page, "Add a bot", and a machine's page under "Admin" |
 
-| D10, making a job | **Open:** two options are built, the user plays them next | D10-1 | [D10-making-a-job.md](D10-making-a-job.md) | The Owner's "Workshop"; the bar's "Making a job" changes between the two |
+| D10, making a job | Decided | D10-1 to D10-5 | [D10-making-a-job.md](D10-making-a-job.md) | The Owner's "Workshop" |
 
 What the build track has to deliver for all of it is in [needs.md](needs.md).
 
@@ -70,10 +71,8 @@ An entry stays where it was written. These are the ones that no longer stand as 
 | The three quick actions on a bot whose job is AFK (D4's list) | D3-16: none |
 
 ### What is still open
-- **D10:** which of the two options, and the three smaller questions in [its document](D10-making-a-job.md).
-- **The exact words on Microsoft's page** (D6-32): the user gave them from memory.
+- **The name on Microsoft's page for Java** (D6-32): the user gave "Minecraft for Nintendo" from memory. The one for Bedrock has been seen.
 - **With the build track:** whether a sign-in can tell that an account doesn't own Bedrock Edition; whether the name a server shows for a bot can be read (D8-5); whether a Bedrock bot can drop items and ride minecarts.
-- **Still to come in the track itself:** D10 tried by the user, the joined prototype tried by friends and what they got stuck on, and then the plan for building the interface once.
 
 ## For the whole track
 
@@ -164,8 +163,16 @@ Said when all nine topics were decided.
 - **Short lists:** "Accounts is too cluttered. The list shows only the head, name, edition and state. A click opens the account in a window of its own, with everything else: who may use it, sign in again, its bot, remove or leave. Nothing unfolds inside the list, and long explanations go behind a \"?\". Check the other lists for the same problem."
 - **What it binds:** a row of any list has a picture, a name, one fact and a state, and opens a window with the rest. Built so for accounts, servers, presets, people, machines, invites, sessions and jobs.
 - **Nothing of today's app is forgotten:** "Nothing \"stays as in today's app\". Go through today's app screen by screen, list what the prototype doesn't have yet, and design it in the new look. The script editor is one of them." The list, and where each part is now, is [from-todays-app.md](from-todays-app.md).
-- **A new topic, D10, making a job.** "I play D10 before you write the plan for the real interface."
+- **A new topic, D10, making a job.** "I play D10 before you write the plan for the real interface." They did, the same day.
 - **The design track's readings, not asked:** a bot's states "Paused" and "Failed" with their buttons "Resume" and "Reset" are one state now, "Stopped", with "Start", and a sentence that says why and what helps.
+
+### T-14. The plan for the real interface comes before the friends' test (2027-01-01)
+- **In the user's words:** "Don't wait for my friends' test: write the plan for the real interface now. My friends try the prototype meanwhile, and what they find goes into the plan afterwards." And: "The Build session builds it, not you."
+- **What it binds:** the plan is [build-plan.md](build-plan.md). It named which pull requests the friends' test could still change (T-15: none did).
+
+### T-15. The friends tried the prototype, and the design track is done (2027-01-01)
+- **In the user's words:** "My friends tried the prototype. They like the design and have no new points." And: "Then the design track is done."
+- **What it binds:** nothing in [build-plan.md](build-plan.md) waits for the friends any more. The interface is built from these documents; the prototype stays on the branch `design/work`.
 
 ## D1: structure and navigation
 
@@ -801,7 +808,8 @@ The design track's own decisions on what building D6-26 to D6-31 left open. Each
 ### D6-32. The names on Microsoft's page are said before the person goes there (2027-01-01)
 - **Chosen, in the user's words:** "As far as I remember, Microsoft's page says "Minecraft for Nintendo" for Java and "Minecraft for Android" for Bedrock. afkfleet isn't named. So your sentence is true. Name the right one before the person goes to that page, and say that it's expected."
 - **What it binds:** over the button that opens Microsoft's page stands which name it will show for the edition chosen, and that this is expected. afkfleet isn't named there.
-- **To check:** the names come from the user's memory. Whoever builds it takes them from what the server really asks Microsoft with, one place for both, so the sentence can't drift from it.
+- **Seen since:** Microsoft's page names "Minecraft for Android" for Bedrock (the user's check of 2027-01-01, [ADR-0072](../adr/0072-a-bedrock-accounts-sign-in.md)).
+- **To check:** the name for Java comes from the user's memory. Whoever builds it takes both from what the server really asks Microsoft with, one place for both, so the sentence can't drift from it.
 
 ## D4: the bot's page
 
@@ -1124,3 +1132,11 @@ Said when the user gave the topic. Which of the two options is chosen comes afte
   - "Whether it works on Bedrock is found out by the app (D8-9)."
 - **The limits:** "Only Admins and the Owner make jobs, as today. Only the fixed controls, no layout of their own (D3-4)."
 - **The order:** "I play D10 before you write the plan for the real interface."
+
+### D10-2 to D10-5. The user played it, and took option A and every recommendation (2027-01-01)
+In the user's words: "D10: option A, and your recommendation on questions 2 to 4. Delete B."
+- **D10-2. Option A, "List":** the job's parts in a list, each opening in a window, and the live preview beside it.
+- **D10-3. A saved change reaches the bots that have the job at once.** The window before it says which ones and what changes for them, and "Go back to the last version" undoes it.
+- **D10-4. A new job is for "Only you"** until its maker shares it with everybody.
+- **D10-5. Members make no jobs any more,** lists of steps included. What they've made stays with their bots. An Admin can open it and make a job of it with a copy.
+- **The design track's reading, not asked:** nobody changes a Member's old list any more, not even an Admin; a copy is the way. An Admin or the Owner can delete it once no bot has it.

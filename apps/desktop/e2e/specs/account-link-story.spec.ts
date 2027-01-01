@@ -18,17 +18,19 @@ test("a Member's link waits for the Owner's approval, then is shared and deleted
 
   await page.getByRole("link", { name: "Accounts" }).click();
   await page.getByRole("link", { name: "Microsoft account" }).click();
-  await expect(page.getByText(/^Only enter a code you started yourself here\./)).toBeVisible();
+  await expect(
+    page.getByText("Microsoft will show an official Minecraft app, not afkfleet."),
+  ).toBeVisible();
+  await expect(page.getByText(/^Never enter a code someone sent you/)).toBeVisible();
   expect(backend.opened()).toBe(0);
   await page.getByRole("button", { name: "Get a code" }).click();
   await expect(page.getByText(LINK_CODE, { exact: true })).toBeVisible();
   // The page opens after the code shows, through its own request: poll for it.
   await expect.poll(() => backend.opened()).toBe(1);
-  await expect(
-    page.getByText("AfkBot1 linked. Waits for an Admin's or the Owner's approval", {
-      exact: false,
-    }),
-  ).toBeVisible({ timeout: FLOW_END_MS });
+  await expect(page.getByText("AfkBot1 is now connected to afkfleet")).toBeVisible({
+    timeout: FLOW_END_MS,
+  });
+  await expect(page.getByText("Waits for an Admin's or the Owner's approval.")).toBeVisible();
   await expect(page.getByText(LINK_CODE, { exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "Back to accounts" }).click();
   await expect(page.getByRole("main").getByText("Waiting for approval")).toBeVisible();

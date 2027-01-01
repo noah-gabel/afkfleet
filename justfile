@@ -454,11 +454,13 @@ demo-agent minutes="60":
     node scripts/demo-agent.mjs --minutes {{ minutes }}
 
 # No exit message: on Windows, Ctrl+C reaches just and PowerShell too, so just would
-# call a clean stop a failure.
+# call a clean stop a failure. `just dev-app next` opens the new interface in place of today's
+# (docs/design/build-plan.md, ADR-0083): the same app with another page, which nothing that ships
+# holds. Changing from one to the other compiles the app's own crate again.
 # Run the desktop app in development mode: Vite's dev server and the app, with hot reload.
 [no-exit-message]
-dev-app:
-    pnpm --filter @afkfleet/desktop tauri dev
+dev-app interface="today":
+    node scripts/dev-app.mjs "{{ interface }}"
 
 # The release exe lands in target/release/; `just app-build --debug` builds a debug exe
 # with the embedded frontend and the release CSP, plus devtools, in target/debug/.
@@ -621,9 +623,9 @@ ui-test:
     pnpm -r --if-present run test
 
 # The shipped bundles are built as they ship (the desktop app's frontend, packages/ui's web
-# entry) into target/e2e/, then the e2e bundle; the guard checks the e2e build reached
-# neither (scripts/e2e-bundle-guard.mjs), then Playwright runs the specs in the installed
-# Edge under the release CSP, its pages answered from the e2e bundle on disk inside the
+# entry) into target/e2e/, then the two interfaces' e2e bundles; the guard checks that neither the
+# e2e build nor the new interface reached what ships (scripts/e2e-bundle-guard.mjs), then Playwright runs the specs in the installed
+# Edge under the release CSP, its pages answered from the e2e bundles on disk inside the
 # browser's routing, with no server (Plan.md P8.9, ADR-0017). Edge must be installed; nothing
 # is downloaded.
 # End-to-end tests (Playwright, Edge) against the e2e build.

@@ -15,6 +15,12 @@
 //   WebView2 loader, NSIS, and the texts of crates that ship none, from their own repositories.
 //   And shadcn/ui's, from the repository's THIRD-PARTY-NOTICES.md, as its components are our files.
 //
+// The page is refused, and so there's no installer, if anything of the new interface is in it, which
+// no release holds before its switch (scripts/next-guard.mjs, ADR-0083).
+//
+// Above all of it stands the permission to combine afkfleet with the WebView2 loader, which comes
+// without its source: the README's own words, read from there, so that the two never differ.
+//
 // It fails, naming what's wrong, at a package or crate without a licence text, under a licence that
 // isn't known to fit GPL-3.0-or-later, or used under Apache-2.0 before anybody looked for the NOTICE
 // file that licence wants copied. So an app with something unnamed in it has no installer, and CI's
@@ -27,6 +33,8 @@ import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSy
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { refuseNext } from "./next-guard.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -45,7 +53,7 @@ const TEXTS = path.join(APP, "notices");
 const WINDOWS = "x86_64-pc-windows-msvc";
 
 /** The licences that fit GPL-3.0-or-later: deny.toml's, CC0 as it's excepted there, and the fonts'. */
-const FITTING = [
+export const FITTING = [
   "MIT",
   "ISC",
   "BSD-3-Clause",
@@ -112,9 +120,10 @@ export function imports(css) {
 /**
  * The Vite plugin that tells `found` the folder of every npm package the bundle has something of.
  * `helper(name)` is the folder of a bundler's own package, `resolver(config)` Vite's `@import`
- * resolver: `(environment, name, importer) => file`.
+ * resolver: `(environment, name, importer) => file`. `read(file)`, if given, hears of every file the
+ * page was built from: what the bundler read and threw away again too, and what a stylesheet imports.
  */
-export function bundledPackages({ found, helper, resolver }) {
+export function bundledPackages({ found, helper, resolver, read = () => {} }) {
   let root = "";
   let resolve;
   return {
@@ -156,6 +165,9 @@ export function bundledPackages({ found, helper, resolver }) {
           sheets.push(file);
         }
       }
+      for (const file of [...this.getModuleIds(), ...files]) {
+        read(file);
+      }
       for (const folder of [...files].map(packageFolder)) {
         if (folder !== null) {
           found(folder);
@@ -165,21 +177,28 @@ export function bundledPackages({ found, helper, resolver }) {
   };
 }
 
-/** Builds the page, into `outDir` or nowhere, and answers the folders of the npm packages in it. */
-export async function buildPage(root, { outDir = null, logLevel = "info" } = {}) {
+/**
+ * Builds the page, into `outDir` or nowhere, and answers the folders of the npm packages in it.
+ * Throws when anything of the new interface is in it (scripts/next-guard.mjs). `plugins` are a
+ * test's, which plants something in the build.
+ */
+export async function buildPage(root, { outDir = null, logLevel = "info", plugins = [] } = {}) {
   const app = path.join(root, APP);
   const vite = path.join(app, "node_modules", "vite");
   const { build, createIdResolver } = await import(
     pathToFileURL(path.join(vite, "dist", "node", "index.js")).href
   );
   const folders = new Set();
-  await build({
+  const modules = new Set();
+  const built = await build({
     root: app,
     logLevel,
     build: outDir === null ? { write: false } : { outDir, emptyOutDir: true },
     plugins: [
+      ...plugins,
       bundledPackages({
         found: (folder) => folders.add(realpathSync(folder)),
+        read: (file) => modules.add(file),
         // The bundler is Vite's dependency, so it lies beside the real Vite.
         helper: (name) =>
           name === "vite" ? vite : path.join(path.dirname(realpathSync(vite)), name),
@@ -194,6 +213,15 @@ export async function buildPage(root, { outDir = null, logLevel = "info" } = {})
           }),
       }),
     ],
+  });
+  refuseNext(root, {
+    modules,
+    files: [built].flat().flatMap(({ output }) =>
+      output.map((file) => ({
+        path: file.fileName,
+        text: file.type === "chunk" ? file.code : Buffer.from(file.source).toString("latin1"),
+      })),
+    ),
   });
   return [...folders].sort();
 }
@@ -305,6 +333,24 @@ export function crateParts(linked, about, text, problem) {
   return parts;
 }
 
+/** The permission's heading in the README and in the file: the one the GNU GPL's FAQ gives it. */
+const PERMISSION = "Additional permission under GNU GPL version 3 section 7";
+
+/**
+ * The README's additional permission to our licence, as one paragraph: it lets others pass on the app
+ * with Microsoft's loader in it. Only a program's own copyright holders can give one, so nobody else's
+ * GPL code may come into the app: no licence of that kind is in FITTING.
+ */
+export function permission(readme, problem) {
+  const found = new RegExp(`^### ${PERMISSION}\\n+([^\\n]+)\\n*(?:$(?![\\s\\S])|\\n#)`, "m").exec(
+    readme,
+  );
+  if (found === null) {
+    problem(`README.md has no section "${PERMISSION}" of one paragraph`);
+  }
+  return found?.[1] ?? "";
+}
+
 /** What neither lock file names. `text(file)` reads one of apps/desktop/notices/. */
 export function otherParts({ linked, toolchain, notices, text, problem }) {
   if (!linked.includes(`${LOADER.crate} ${LOADER.version}`)) {
@@ -345,7 +391,7 @@ export function otherParts({ linked, toolchain, notices, text, problem }) {
       ["BSD-3-Clause"],
       ["webview2-loader.txt"],
       `https://www.nuget.org/packages/Microsoft.Web.WebView2/${LOADER.sdk}`,
-      "Microsoft's own build, which its SDK brings without source",
+      "Microsoft's own build, which its SDK brings without source; see the additional permission above",
     ),
     part(
       "NSIS",
@@ -372,11 +418,17 @@ function label({ name, version }) {
 }
 
 /** The whole file. Each text is there once, above it everything it's the text of. */
-export function render({ version, sections }) {
+export function render({ version, sections, granted }) {
   const lines = [
     "# Third-party notices",
     "",
     `afkfleet ${version}, the desktop app. Its own licence, the GNU General Public License, version 3 or later, is in LICENSE.txt beside this file, and its source is at <https://github.com/noah-gabel/afkfleet>.`,
+    "",
+    `## ${PERMISSION}`,
+    "",
+    granted,
+    "",
+    "## The work of others",
     "",
     "It's built with the work of many others, which stays under their own licences. First comes what's in it, with where its source is; then every licence's text and notices, as they come with it. Of several licences to choose from, the one it's used under is named behind the arrow.",
   ];
@@ -490,6 +542,7 @@ async function main(args) {
   const linked = linkedCrates(output(ROOT, "cargo", TREE_ARGS), problem);
   const page = await buildPage(ROOT, { outDir: path.join(ROOT, APP, "dist") });
   const toolchain = /^channel = "([^"]+)"$/m.exec(read("rust-toolchain.toml"))[1];
+  const granted = permission(read("README.md"), problem);
   const sections = [
     { title: "In the page", parts: npmParts(page, problem) },
     { title: "In the program", parts: crateParts(linked, about, text, problem) },
@@ -502,7 +555,10 @@ async function main(args) {
     process.stderr.write(`no licence notices, so no installer:\n- ${problems.join("\n- ")}\n`);
     return 1;
   }
-  writeFileSync(path.join(ROOT, OUTPUT), render({ version: workspaceVersion(ROOT), sections }));
+  writeFileSync(
+    path.join(ROOT, OUTPUT),
+    render({ version: workspaceVersion(ROOT), sections, granted }),
+  );
   for (const { title, parts } of sections) {
     process.stdout.write(`${title}: ${parts.length} (${counts(parts)})\n`);
   }

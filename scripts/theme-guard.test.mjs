@@ -12,6 +12,7 @@ import {
   isScanned,
   lex,
   NATIVE_SELECT,
+  STYLESHEETS,
   scanSource,
   sourceFiles,
 } from "./theme-guard.mjs";
@@ -655,13 +656,21 @@ describe("the real tree", () => {
     const files = sourceFiles(root);
     assert.ok(files.includes("packages/ui/src/features/auth/components/SetupStep.tsx"));
     assert.ok(files.includes("apps/desktop/src/main.tsx"));
+    assert.ok(files.includes("apps/desktop/next/main.tsx"));
+    assert.ok(files.includes("packages/ui/src/next/App.tsx"));
     assert.ok(!files.some((file) => file.includes(".test.")));
   });
 
-  it("finds all of the token blocks", () => {
-    const css = readFileSync(`${root}packages/ui/src/styles.css`, "utf8");
-    for (const block of [":root {", ".dark {", "@theme inline {", "--color-*: initial"]) {
-      assert.ok(css.includes(block), block);
+  it("finds all of the token blocks, in both interfaces' stylesheets", () => {
+    assert.deepEqual(STYLESHEETS, [
+      "packages/ui/src/styles.css",
+      "packages/ui/src/next/styles.css",
+    ]);
+    for (const styles of STYLESHEETS) {
+      const css = readFileSync(`${root}${styles}`, "utf8");
+      for (const block of [":root {", ".dark {", "@theme inline {", "--color-*: initial"]) {
+        assert.ok(css.includes(block), `${styles}: ${block}`);
+      }
     }
   });
 
