@@ -149,15 +149,15 @@ impl FakeMicrosoftAuth {
     }
 }
 
-/// The next script of `method`'s `queue`.
-fn next<T>(queue: &mut VecDeque<Script<T>>, method: &str) -> Script<T> {
+/// The next script of `method`'s `queue`; `method` names its fake, too.
+pub(crate) fn next<T>(queue: &mut VecDeque<Script<T>>, method: &str) -> Script<T> {
     queue
         .pop_front()
-        .unwrap_or_else(|| panic!("FakeMicrosoftAuth::{method} was called with nothing scripted"))
+        .unwrap_or_else(|| panic!("{method} was called with nothing scripted"))
 }
 
 /// What `script` answers, or never.
-async fn answer<T>(script: Script<T>) -> T {
+pub(crate) async fn answer<T>(script: Script<T>) -> T {
     match script {
         Script::Answer(result) => result,
         Script::Hang => std::future::pending().await,
@@ -178,7 +178,7 @@ impl MicrosoftAuthProvider for FakeMicrosoftAuth {
         let script = {
             let mut scripts = self.lock();
             scripts.calls.push(Call::StartDeviceFlow);
-            next(&mut scripts.start, "start_device_flow")
+            next(&mut scripts.start, "FakeMicrosoftAuth::start_device_flow")
         };
         answer(script).await
     }
@@ -189,7 +189,7 @@ impl MicrosoftAuthProvider for FakeMicrosoftAuth {
             scripts.calls.push(Call::Poll {
                 device_code: code.expose_secret().to_owned(),
             });
-            next(&mut scripts.poll, "poll")
+            next(&mut scripts.poll, "FakeMicrosoftAuth::poll")
         };
         answer(script).await
     }
@@ -200,7 +200,7 @@ impl MicrosoftAuthProvider for FakeMicrosoftAuth {
             scripts.calls.push(Call::Refresh {
                 refresh_token: token.expose_secret().to_owned(),
             });
-            next(&mut scripts.refresh, "refresh")
+            next(&mut scripts.refresh, "FakeMicrosoftAuth::refresh")
         };
         answer(script).await
     }
@@ -214,7 +214,7 @@ impl MicrosoftAuthProvider for FakeMicrosoftAuth {
             scripts.calls.push(Call::MinecraftSession {
                 access_token: access.expose_secret().to_owned(),
             });
-            next(&mut scripts.session, "minecraft_session")
+            next(&mut scripts.session, "FakeMicrosoftAuth::minecraft_session")
         };
         answer(script).await
     }
