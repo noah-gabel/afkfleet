@@ -16,6 +16,7 @@ import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import com.viaversion.viaversion.exception.InformativeException;
 import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerEnumName;
+import net.raphimc.viabedrock.protocol.data.enums.java.generated.PlayerActionAction;
 import afkfleet.translator.Clicks.Move;
 import afkfleet.translator.Play.Asked;
 import afkfleet.translator.Play.Close;
@@ -437,6 +438,51 @@ final class ViewTests {
             same(List.of("CONTAINER_CLOSE", "own 39:7"), play.told());
             play.follows();
             same(List.of("answer"), play.told());
+        });
+        test("a slot of the bot's that changes behind a menu that it never saw is told once that one is gone", () -> {
+            final Play play = Play.answering();
+            play.window();
+            play.ownSlot(3, play.gold(7));
+            same(List.of(), play.told());
+            play.closes();
+            play.passes(10);
+            same(List.of("own 39:7"), play.told());
+        });
+        test("what the bot drops as the next menu opens is what it had heard of by then", () -> {
+            for (final boolean heard : new boolean[] {true, false}) {
+                for (final boolean shown : new boolean[] {true, false}) {
+                    final Play play = Play.answering();
+                    final Stack gold = play.gold(3);
+                    play.gives(Map.of(0, play.diamonds(64)));
+                    play.opens(Map.of(4, gold));
+                    play.takes(4, gold);
+                    play.asks();
+                    if (heard) {
+                        play.follows();
+                    }
+                    play.ownSlot(0, play.diamonds(1)); // in its hand, and kept back while the click has no answer
+                    if (heard) {
+                        play.closes();
+                        play.passes(10);
+                    }
+                    play.together(() -> {
+                        if (!heard) {
+                            play.closes();
+                        }
+                        play.menu++;
+                        if (shown) {
+                            play.opens(Map.of());
+                        } else {
+                            play.window();
+                        }
+                    });
+                    play.sent();
+                    play.told();
+                    play.drops(PlayerActionAction.DROP_ALL_ITEMS);
+                    same(heard ? List.of("drops") : List.of(), play.sent());
+                    same(heard ? List.of() : List.of(shown ? "slot 54:1" : "slot 36:1"), play.told());
+                }
+            }
         });
         test("what the bot was told of a menu that it had closed by then is told again", () -> {
             final Play play = Play.answering();

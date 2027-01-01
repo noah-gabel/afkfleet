@@ -62,8 +62,8 @@ final class Session implements StorableObject {
     private int stopped;
     /** The slots of the open menu that aren't as the bot was told: it hears of them with the next answer, or before. */
     final Set<Integer> changed = new TreeSet<>();
-    /** How many slots of its own the last menu had that the bot saw: behind them come the bot's. */
-    int slots;
+    /** How many slots of its own the last menu had: behind them come the bot's. -1: the bot hasn't seen it. */
+    int slots = -1;
     /** Something of the bot's own was told with an open menu or not at all: once there's none it hears of all it has. */
     boolean own;
     /** The number that the bot named with its last click: so much it had heard by then. */
@@ -191,9 +191,7 @@ final class Session implements StorableObject {
 
     /** Geyser refused something that nobody has sent. So nobody knows what is meant, and the next answer is a "no". */
     void refuseAny() {
-        if (this.waits()) {
-            this.refuse(this.expired + 1);
-        }
+        this.refuse(this.expired + 1);
     }
 
     /** The bot gets its answer to this question now, or waits for it no longer. Whether a click in front of it was refused. */
@@ -201,7 +199,6 @@ final class Session implements StorableObject {
         this.expired = Math.max(this.expired, ask);
         if (!late) {
             this.answered = Math.max(this.answered, ask);
-            this.firstClick = Math.max(this.firstClick, this.answered + 1);
         }
         final Set<Integer> mine = this.refused.headSet(ask, true);
         final boolean any = !mine.isEmpty();
@@ -233,9 +230,8 @@ final class Session implements StorableObject {
         this.refuse(ask);
     }
 
-    /** So it is, too, where the bot doesn't wait for the answer any more. */
     boolean hasStopped(final int ask) {
-        return ask == this.stopped || ask <= this.expired;
+        return ask == this.stopped;
     }
 
     /** The bot has another screen, or none: what it was told of the old one and expected there is over. */
@@ -244,6 +240,7 @@ final class Session implements StorableObject {
         this.changed.clear();
         this.alone.clear();
         this.differs.clear();
+        this.slots = -1;
         this.clicked = 0;
         this.stopped = 0;
         this.refused.clear();

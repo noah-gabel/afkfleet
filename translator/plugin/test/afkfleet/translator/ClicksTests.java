@@ -90,19 +90,21 @@ final class ClicksTests {
             same(false, play.held().contains("cursor"));
         });
         test("nothing is clicked on that Geyser hasn't answered for", () -> {
-            final Play play = with(false);
-            play.late = true;
-            clicks(play, CLICKS.get(0));
-            play.asks();
-            final String before = play.held();
-            clicks(play, CLICKS.get(3)); // with the stack that the first one has taken, if Geyser lets it
-            clicks(play, new Click("", false, 0, 2, 2, 0, "")); // and on the slot where it lay
-            play.asks();
-            same(List.of("-1: take 64 menu 0 > cursor 0"), play.sent().stream().filter(line -> line.startsWith("-")).toList());
-            same(before, play.held());
-            play.accepts(-1);
-            play.follows();
-            same(List.of("answer", "all 1:5 2:1 4:10 55:1 56:2 cursor:64", "answer"), play.told());
+            // With the stack that the first one has taken, if Geyser lets it; on the slot where it lay; and beside the menu.
+            for (final Click next : List.of(CLICKS.get(3), new Click("", false, 0, 2, 2, 0, ""), CLICKS.get(10))) {
+                final Play play = with(false);
+                play.late = true;
+                clicks(play, CLICKS.get(0));
+                play.asks();
+                final String before = play.held();
+                clicks(play, next);
+                play.asks();
+                same(List.of("-1: take 64 menu 0 > cursor 0"), play.sent().stream().filter(line -> line.startsWith("-")).toList());
+                same(before, play.held());
+                play.accepts(-1);
+                play.follows();
+                same(List.of("answer", "all 1:5 2:1 4:10 55:1 56:2 cursor:64", "answer"), play.told());
+            }
         });
         test("a stack that is put back has the server's newest name for it", () -> {
             final Play play = with(false);
@@ -273,6 +275,7 @@ final class ClicksTests {
         test("no stack grows past what Java has", () -> {
             final Play play = with(true);
             play.menuSlot(5, play.diamonds(36));
+            heard(play);
             clicks(play, new Click("", true, 5, 0, 0, 0, ""));
             same(List.of(), play.sent());
             heard(play);

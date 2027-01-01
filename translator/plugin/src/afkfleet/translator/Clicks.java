@@ -228,7 +228,6 @@ final class Clicks {
     /** What the answer says of the slots that the request touched, in the menu that is open by then. */
     private static List<Named> named(final Session session, final PacketWrapper answer) {
         final Menu menu = session.menu();
-        final boolean told = menu != null && menu.rows == 0; // Geyser tells all anew with a new menu's first content
         final List<Named> named = new ArrayList<>();
         for (int containers = answer.read(BedrockTypes.UNSIGNED_VAR_INT); containers > 0; containers--) {
             final Container container = switch (answer.read(BedrockTypes.FULL_CONTAINER_NAME).name()) {
@@ -245,7 +244,7 @@ final class Clicks {
                 answer.read(BedrockTypes.STRING); // its name, and that once more without foul words
                 answer.read(BedrockTypes.OPTIONAL_STRING);
                 answer.read(BedrockTypes.VAR_INT); // how worn it is
-                if (container != null && !told && slot < container.size()) {
+                if (container != null && slot < container.size()) {
                     named.add(new Named(container, slot, count, number));
                 }
             }

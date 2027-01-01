@@ -294,6 +294,9 @@ final class Screens {
         open.write(Types.VAR_INT, menu.rows - 1); // Java's first six menu types: one to six rows
         open.write(Types.TAG, TextUtil.textComponentToNbt(menu.title()));
         open.send(BedrockProtocol.class);
+        for (int slot = 0; session.own && slot < OWN; slot++) {
+            session.changed.add(menu.slots() + slot); // what it hadn't heard of them is news in here
+        }
         whole(session, menu);
         menu.first = session.revision;
         session.slots = menu.slots();
@@ -397,6 +400,9 @@ final class Screens {
     /** In one of its own 36, in a menu or right behind one. */
     static Saw saw(final Session session, final int own) {
         final Place place = own(session.inventory(), own);
+        if (session.slots < 0) {
+            return new Saw(place, own, session.heard, null, session.own ? null : place.item());
+        }
         return session.menu() == null && !session.own ? new Saw(place, own, session.heard, null, place.item()) : saw(session, place, session.slots + own, session.heard);
     }
 

@@ -163,6 +163,32 @@ final class ShiftsTests {
             play.follows();
             same(List.of("all 0:64 2:64 3:64 28:64", "answer"), play.told());
         });
+        test("a batch waits until Geyser has answered for its first stack's slot and for the cursor", () -> {
+            for (final boolean cursor : new boolean[] {false, true}) {
+                final Play play = Play.answering();
+                final Stack stack = play.diamonds(60);
+                play.gives(Map.of(9, play.diamonds(64)));
+                play.opens(Map.of(4, stack));
+                if (cursor) {
+                    play.takes(4, stack);
+                    play.accepts(-1);
+                    play.late = true;
+                    play.puts(5, stack);
+                    play.shifts(27, 0, play.diamonds(64));
+                } else {
+                    play.late = true;
+                    play.clicks(4, 0, 2, Map.of(4, Play.NOTHING, 54, stack), Play.NOTHING); // the hotbar's first number key
+                    play.shifts(54, 0, stack);
+                }
+                play.asks();
+                requests(play);
+                play.passes(1000);
+                same(List.of(), requests(play));
+                play.accepts(cursor ? -3 : -1);
+                play.passes(60);
+                same(List.of(cursor ? "-5: take 64 own 9 > cursor 0" : "-3: take 60 own 0 > cursor 0"), requests(play));
+            }
+        });
         test("nothing goes out any more once the bot has stopped waiting", () -> {
             final Play play = batch(Play.answering(), 3);
             requests(play);

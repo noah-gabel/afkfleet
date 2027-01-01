@@ -79,6 +79,7 @@ final class Play {
     /** The requests that Geyser hasn't answered yet. It does so before it says anything else, if it isn't `late`. */
     private final List<Integer> unanswered = new ArrayList<>();
     boolean late;
+    private boolean together;
     /** The open menu's number at the server. */
     int menu = MENU;
     /** The number of the last content or slot of a menu's that came to the bot: its next click names it. */
@@ -400,8 +401,24 @@ final class Play {
         }
     }
 
+    /** Several packets that came at once: no timer runs between them. */
+    void together(final Tests.Test packets) throws Exception {
+        this.loops(() -> {
+            this.together = true;
+            try {
+                packets.run();
+            } finally {
+                this.together = false;
+            }
+        });
+    }
+
     /** As a netty thread does it: a timer that is due by now runs behind the packet, never in the middle of it. */
     private void loops(final Tests.Test packet) throws Exception {
+        if (this.together) {
+            packet.run();
+            return;
+        }
         final Exception[] fault = new Exception[1];
         this.channel.eventLoop().execute(() -> {
             try {
