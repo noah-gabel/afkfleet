@@ -47,7 +47,8 @@
 //! Microsoft account that its caller holds Manage on, with the same caps,
 //! the same daily count (its start is an `account.start_link` too, naming
 //! the account) and the same one flow per user. It refuses a pending
-//! account, which would skip its approval, and an offline one, before
+//! account, which would skip its approval, an offline one, and one that
+//! plays Bedrock, which this flow can't sign in (ADR-0074), before
 //! Microsoft is asked; there's no quota. Its commit reads the account, the
 //! caller's grant and the owner's role again and asks `authorize()` again:
 //! an account gone, no longer the caller's to link again, or turned pending
@@ -76,7 +77,8 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use fleet_core::account::{
-    AccountStatus, LINK_START_WINDOW, RefusalReason, link_start_wait, over_quota, relinkable,
+    AccountStatus, Edition, LINK_START_WINDOW, RefusalReason, link_start_wait, over_quota,
+    relinkable,
 };
 use fleet_core::audit::{AuditAction, AuditMetadata, AuditOutcome, AuditTarget};
 use fleet_core::authz::{Actor, Permission, authorize};
@@ -84,7 +86,7 @@ use fleet_core::id::{AccountId, LinkFlowId, UserId};
 use fleet_core::resilience::Doubling;
 use fleet_core::system::{Clock, SecureRandom, mint};
 use fleet_core::time::sub;
-use fleet_core::value::McUsername;
+use fleet_core::value::AccountName;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tracing::info;
@@ -199,8 +201,8 @@ pub enum LinkFlowStatus {
         /// `pending`, or `active` for the Owner's and for an account linked
         /// again.
         status: AccountStatus,
-        /// Its Minecraft name.
-        name: McUsername,
+        /// Its name, which says the edition it plays.
+        name: AccountName,
     },
 }
 
@@ -482,15 +484,25 @@ async fn target_still_allowed(
 }
 
 /// Whether `actor` may link `listed` again: it exists, they hold Manage on
-/// it, and it's a Microsoft account that isn't pending.
+/// it, and this flow [`takes`] it.
 fn may_relink(actor: &Actor, listed: Option<&ListedAccount>) -> Result<(), LinkStartError> {
     let listed = listed.ok_or(LinkStartError::AccountGone)?;
     authorize(actor, Permission::RelinkAccount, &listed.context())
         .map_err(LinkStartError::Denied)?;
-    if relinkable(listed.kind, listed.status) {
+    if takes(listed) {
         Ok(())
     } else {
         Err(LinkStartError::NotRelinkable)
+    }
+}
+
+/// Whether this flow may link `listed` again: a Microsoft account that isn't
+/// pending and plays Java. The flow ends at a Java profile and its refresh
+/// token, which a Bedrock account has neither of (ADR-0074).
+fn takes(listed: &ListedAccount) -> bool {
+    match listed.player.edition() {
+        Edition::Java => relinkable(listed.player.kind(), listed.status),
+        Edition::Bedrock => false,
     }
 }
 

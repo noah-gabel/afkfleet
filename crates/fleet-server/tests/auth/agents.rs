@@ -16,6 +16,7 @@ use fleet_core::audit::{
 use fleet_core::authz::Role;
 use fleet_core::id::{AgentId, BotId, RequestId};
 use fleet_core::pki::CertFingerprint;
+use fleet_core::placement::Runs;
 use fleet_core::system::Clock as _;
 use fleet_core::value::AgentName;
 use fleet_server::app::agents::{AgentService, ReleaseAgentError, Releaser};
@@ -130,7 +131,10 @@ impl Setup {
                     halt: Halt::default(),
                     connected_at: self.clock.now(),
                     capacity: fleet_core::value::AgentCapacity::try_from(10_u32).unwrap(),
-                    script_api,
+                    runs: Runs {
+                        script_api,
+                        translator: false,
+                    },
                     facts,
                     running: Vec::new(),
                     welcome: fleet_proto::generated::ServerMessage::default(),

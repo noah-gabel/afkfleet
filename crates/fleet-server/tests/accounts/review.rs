@@ -24,7 +24,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use crate::support::hints::{Heard, Hinted};
 use crate::support::http::{HttpSetup, Person, Seen, meta, text};
-use crate::support::service::{T0, at, profile};
+use crate::support::service::{T0, at, profile, xuid};
 
 async fn approve(setup: &HttpSetup, by: &Person, id: AccountId) -> Seen {
     setup
@@ -87,6 +87,50 @@ async fn an_admin_approves_a_members_pending_link_which_is_active_from_then_on(
     assert_eq!(meta(entry, "name"), Some(text("AfkBot3")));
     assert_eq!(meta(entry, "uuid"), Some(text(&profile(3))));
     assert_eq!(entry.metadata.entries().len(), 3);
+}
+
+/// A pending Bedrock link is reviewed as a Java one is, and both entries say
+/// which game it plays and who it is there (ADR-0074).
+#[sqlx::test(migrations = false)]
+async fn a_bedrock_links_review_is_recorded_with_its_edition_and_xbox_id(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = HttpSetup::new(options).await;
+    let admin = setup.person(1, Role::Admin).await;
+    let member = setup.person(2, Role::Member).await;
+    let pending = AccountStatus::Pending;
+    let kept = setup
+        .add_bedrock_account(member.id, 3, "Afk Bot#1234", pending)
+        .await;
+    let gone = setup
+        .add_bedrock_account(member.id, 4, "AfkBot4", pending)
+        .await;
+
+    let approved = approve(&setup, &admin, kept).await;
+    let refused = refuse(&setup, &admin, gone).await;
+
+    assert_eq!(approved.status, 200, "{}", approved.text);
+    assert_eq!(approved.body["status"], "active");
+    assert_eq!(approved.body["edition"], "bedrock");
+    assert_eq!(refused.status, 204, "{}", refused.text);
+    assert_eq!(
+        setup.stored(kept).await.unwrap().status(),
+        AccountStatus::Active
+    );
+    assert_eq!(setup.stored(gone).await, None);
+    for (action, n, name) in [
+        (AuditAction::ACCOUNT_APPROVE, 3, "Afk Bot#1234"),
+        (AuditAction::ACCOUNT_REFUSE, 4, "AfkBot4"),
+    ] {
+        let entries = setup.entries(&action).await;
+        assert_eq!(entries.len(), 1, "{action:?}");
+        let entry = &entries[0];
+        assert_eq!(meta(entry, "name"), Some(text(name)));
+        assert_eq!(meta(entry, "edition"), Some(text("bedrock")));
+        assert_eq!(meta(entry, "xuid"), Some(text(&xuid(n).to_string())));
+        assert_eq!(meta(entry, "uuid"), None);
+    }
 }
 
 #[sqlx::test(migrations = false)]

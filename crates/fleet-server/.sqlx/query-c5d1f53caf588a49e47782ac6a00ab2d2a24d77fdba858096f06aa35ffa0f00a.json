@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT rowid, bot_id, agent_id, account_id, kind, mc_uuid, mc_name, created_at\n             FROM releasing_bots ORDER BY rowid",
+  "describe": {
+    "columns": [
+      {
+        "name": "rowid",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "releasing_bots",
+            "name": "rowid"
+          }
+        }
+      },
+      {
+        "name": "bot_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releasing_bots",
+            "name": "bot_id"
+          }
+        }
+      },
+      {
+        "name": "agent_id",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releasing_bots",
+            "name": "agent_id"
+          }
+        }
+      },
+      {
+        "name": "account_id",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releasing_bots",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releasing_bots",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "mc_uuid",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releasing_bots",
+            "name": "mc_uuid"
+          }
+        }
+      },
+      {
+        "name": "mc_name",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releasing_bots",
+            "name": "mc_name"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releasing_bots",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "c5d1f53caf588a49e47782ac6a00ab2d2a24d77fdba858096f06aa35ffa0f00a"
+}

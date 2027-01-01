@@ -1,4 +1,4 @@
-//! Who gets no session: only an active Microsoft account whose owner isn't
+//! Who gets no session: only an active Java account whose owner isn't
 //! disabled gets one, and a refusal never asks Microsoft. A cached session
 //! is withheld too once the account stopped being usable.
 
@@ -41,6 +41,12 @@ async fn an_account_that_cant_be_used_is_refused_without_asking_microsoft(
             "refused",
         ),
         (setup.link_offline(4, "Offline4").await, "offline"),
+        (
+            setup
+                .link_bedrock(5, "Afk Bot#1234", AccountStatus::Active)
+                .await,
+            "bedrock",
+        ),
         (Setup::account_id(9), "missing"),
     ];
 
@@ -57,6 +63,7 @@ async fn an_account_that_cant_be_used_is_refused_without_asking_microsoft(
                 }
                 ("refused", Err(SessionTokenError::NotActive { status })) => *status == refused,
                 ("offline", Err(SessionTokenError::Offline))
+                | ("bedrock", Err(SessionTokenError::Bedrock))
                 | ("missing", Err(SessionTokenError::NotFound)) => true,
                 _ => false,
             };

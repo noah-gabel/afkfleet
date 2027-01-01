@@ -20,7 +20,8 @@ use fleet_core::account::AccountStatus;
 use fleet_core::authz::Role;
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, RequestId};
 use fleet_core::live::{Health, LivePart, LiveParts, LiveUpdate, Vitals};
-use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
+use fleet_core::placement::Runs;
+use fleet_core::value::{AgentCapacity, AgentName, AgentVersion, McUsername};
 use fleet_proto::control::{AgentMessage, BotFacts, ServerMessage, Welcome};
 use fleet_proto::generated as wire;
 use fleet_server::app::events::BusEvent;
@@ -373,7 +374,10 @@ fn welcomed(
                 halt: Halt::default(),
                 connected_at: at(T0),
                 capacity: AgentCapacity::try_from(5_u32).unwrap(),
-                script_api: 1,
+                runs: Runs {
+                    script_api: 1,
+                    translator: false,
+                },
                 facts,
                 running: Vec::new(),
                 welcome,
@@ -548,7 +552,7 @@ async fn a_session_tokens_status_mark_tells_the_bus_its_bot(
         .insert(&McAccount {
             id,
             owner: member.id,
-            name: "AfkBot5".parse().unwrap(),
+            name: "AfkBot5".parse::<McUsername>().unwrap().into(),
             created_at: at(T0),
             credential: AccountCredential::Microsoft {
                 uuid: profile(5).parse().unwrap(),

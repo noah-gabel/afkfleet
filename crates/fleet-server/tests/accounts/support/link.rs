@@ -21,7 +21,7 @@ use fleet_core::authz::{Actor, Role};
 use fleet_core::id::{AccountId, BotId, LinkFlowId, SessionId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::system::Clock as _;
-use fleet_core::value::Username;
+use fleet_core::value::{McUsername, Username};
 use fleet_server::app::link_flows::{
     LinkFlowPorts, LinkFlowService, LinkFlowSettings, LinkFlowStatus, LinkStartError, StartedFlow,
 };
@@ -229,7 +229,7 @@ impl LinkSetup {
             .insert(&McAccount {
                 id,
                 owner,
-                name: format!("Owned{n}").parse().unwrap(),
+                name: format!("Owned{n}").parse::<McUsername>().unwrap().into(),
                 created_at: at(T0),
                 credential,
             })

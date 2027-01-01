@@ -26,7 +26,7 @@ use fleet_core::chat::{IncomingChat, PlayerChatKind};
 use fleet_core::id::{AccountId, AgentId, BotId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::system::Clock as _;
-use fleet_core::value::{ServerAddress, Username};
+use fleet_core::value::{McUsername, ServerAddress, Username};
 use fleet_proto::PROTOCOL_VERSION;
 use fleet_proto::control::{BotEvent, BotEventKind, ServerMessage};
 use fleet_proto::generated as wire;
@@ -1112,7 +1112,7 @@ async fn online_bot(config: &ServerConfig, database: &sqlite::Database) -> BotId
         .insert(&McAccount {
             id: account,
             owner: user,
-            name: ONLINE_NAME.parse().unwrap(),
+            name: ONLINE_NAME.parse::<McUsername>().unwrap().into(),
             created_at: now,
             credential: AccountCredential::Microsoft {
                 uuid: ONLINE_UUID.parse().unwrap(),

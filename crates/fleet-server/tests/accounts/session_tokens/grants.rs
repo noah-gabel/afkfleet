@@ -13,6 +13,7 @@ use fleet_core::id::{AccountId, AgentId, BotId, RequestId};
 use fleet_core::mc::{GrantedSession, SessionCredentials};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
+use fleet_core::placement::Runs;
 use fleet_core::value::{AgentCapacity, AgentName, ServerAddress};
 use fleet_proto::control::ServerMessage;
 use fleet_proto::generated as wire;
@@ -149,7 +150,10 @@ async fn rig(setup: &Setup, account: AccountId) -> Rig {
                 halt: Halt::default(),
                 connected_at: now,
                 capacity: AgentCapacity::try_from(10_u32).unwrap(),
-                script_api: 1,
+                runs: Runs {
+                    script_api: 1,
+                    translator: false,
+                },
                 facts: 0,
                 running: Vec::new(),
                 welcome: wire::ServerMessage::default(),
@@ -356,18 +360,9 @@ async fn a_bedrock_bot_is_never_granted_a_java_session(
 ) {
     let setup = Setup::new(options).await;
     let account = setup
-        .link(1, "AfkOnline1", PROFILE, AccountStatus::Active, "refresh-0")
+        .link_bedrock(1, "Afk Bot#1234", AccountStatus::Active)
         .await;
     let mut rig = rig(&setup, account).await;
-    setup
-        .fake
-        .script_refresh(Script::Answer(Ok(ms_tokens("access-1", "refresh-1"))));
-    setup.fake.script_session(Script::Answer(Ok(mc_session(
-        "token-1",
-        PROFILE,
-        "AfkOnline1",
-    ))));
-    setup.store.read_accounts_as_bedrock();
     let (logs, _guard) = json_logs();
 
     bounded(rig.grant(1, false)).await;

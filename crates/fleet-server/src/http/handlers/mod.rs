@@ -168,11 +168,6 @@ fn page<I: Copy>(query: &PageQuery<I>) -> Result<Page<I>, ApiError> {
     })
 }
 
-/// The edition every account plays: the server links no Bedrock account yet
-/// and stores no edition (ADR-0067). Once a row says it, the row's takes the
-/// place of each use of this.
-const EDITION: Edition = Edition::Java;
-
 /// An account as `viewer` sees it (ADR-0018, group E): its own facts, the
 /// viewer's level and whether they may leave it (ADR-0020, U83) for
 /// everyone, and who owns it and since when only for Admins, the Owner and
@@ -184,8 +179,8 @@ fn account_response(viewer: &Actor, account: &ListedAccount) -> Result<AccountRe
     Ok(AccountResponse {
         id: account.id,
         name: BoundedText::new(account.name.as_str()),
-        kind: AccountKind::from(account.kind).into(),
-        edition: EDITION.into(),
+        kind: AccountKind::from(account.player.kind()).into(),
+        edition: Edition::from(account.player.edition()).into(),
         status: AccountStatus::from(account.status).into(),
         reason: account
             .status
@@ -433,8 +428,9 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::ports::accounts::Player;
     use crate::ports::chat::{ChatMessageId, ChatRecord};
-    use fleet_core::account::{AccountKind as CoreAccountKind, AccountStatus as CoreAccountStatus};
+    use fleet_core::account::AccountStatus as CoreAccountStatus;
     use fleet_core::authz::UserRef;
     use fleet_core::id::AccountId;
     use fleet_core::value::McUsername;
@@ -481,9 +477,8 @@ mod tests {
             id: AccountId::new_v7(DateTime::UNIX_EPOCH, [3; 10]).unwrap(),
             owner,
             owner_name: Username::try_from("afkowner").unwrap(),
-            name: McUsername::try_from("AfkBot1").unwrap(),
-            uuid: None,
-            kind: CoreAccountKind::Offline,
+            name: McUsername::try_from("AfkBot1").unwrap().into(),
+            player: Player::Offline,
             status: CoreAccountStatus::Active,
             created_at: DateTime::UNIX_EPOCH,
             grant,

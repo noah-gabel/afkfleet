@@ -1,21 +1,19 @@
 //! [`FlakyStore`]: the real database, whose next write transactions can be
 //! made to fail with [`StoreError::Busy`], and whose next write or account
 //! read can be held at a [`StoreGate`] while the test changes the row, for
-//! the session-token service's races (P9.5). It can also read every bot's
-//! account as a Bedrock one, which no row can say yet (ADR-0067).
+//! the session-token service's races (P9.5).
 
 use core::time::Duration;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
 use fleet_core::authz::Actor;
-use fleet_core::bot::BotAccount;
-use fleet_core::id::{AccountId, BotId, UserId};
+use fleet_core::id::{AccountId, UserId};
 use fleet_server::infra::sqlite::Database;
 use fleet_server::ports::accounts::{AccountReads, ListedAccount, McAccount};
 use fleet_server::ports::agents::AgentReads;
 use fleet_server::ports::audit::AuditReads;
-use fleet_server::ports::bots::{Access, Bot, BotReads, BotRecord, Fleet, ListedBot};
+use fleet_server::ports::bots::BotReads;
 use fleet_server::ports::chat::ChatReads;
 use fleet_server::ports::enrollment_tokens::EnrollmentTokenReads;
 use fleet_server::ports::envelopes::EnvelopeReads;
@@ -53,8 +51,6 @@ struct Plan {
     write_gate: Option<Held>,
     /// How many account reads pass before one waits at the gate.
     find_gate: Option<(u32, Held)>,
-    /// Whether every bot's record names its account as a Bedrock one.
-    bedrock: bool,
 }
 
 /// The store's end of a gate.
@@ -154,11 +150,6 @@ impl FlakyStore {
         gate
     }
 
-    /// Reads every bot's account as a Bedrock one from now on.
-    pub(crate) fn read_accounts_as_bedrock(&self) {
-        self.plan().bedrock = true;
-    }
-
     /// Whether this write is refused.
     fn refuse(&self) -> bool {
         let mut plan = self.plan();
@@ -224,7 +215,7 @@ impl Store for FlakyStore {
     }
 
     fn bots(&self) -> &dyn BotReads {
-        self
+        self.inner.bots()
     }
 
     fn modes(&self) -> &dyn ModeReads {
@@ -323,57 +314,5 @@ impl AccountReads for FlakyStore {
         page: Page<AccountId>,
     ) -> Result<Vec<ListedAccount>, StoreError> {
         self.inner.accounts().shared_of(owner, viewer, page).await
-    }
-}
-
-#[async_trait]
-impl BotReads for FlakyStore {
-    async fn find(&self, id: BotId) -> Result<Option<Bot>, StoreError> {
-        self.inner.bots().find(id).await
-    }
-
-    async fn of_account(&self, account: AccountId) -> Result<Option<Bot>, StoreError> {
-        self.inner.bots().of_account(account).await
-    }
-
-    async fn record(&self, id: BotId) -> Result<Option<BotRecord>, StoreError> {
-        let bedrock = self.plan().bedrock;
-        let record = self.inner.bots().record(id).await?;
-        Ok(record.map(|record| BotRecord {
-            account: if bedrock {
-                BotAccount::Bedrock(record.bot.account)
-            } else {
-                record.account
-            },
-            ..record
-        }))
-    }
-
-    async fn records(&self, page: Page<BotId>) -> Result<Vec<BotRecord>, StoreError> {
-        self.inner.bots().records(page).await
-    }
-
-    async fn listed(&self, id: BotId, viewer: UserId) -> Result<Option<ListedBot>, StoreError> {
-        self.inner.bots().listed(id, viewer).await
-    }
-
-    async fn listed_in(&self, ids: &[BotId], viewer: UserId) -> Result<Vec<ListedBot>, StoreError> {
-        self.inner.bots().listed_in(ids, viewer).await
-    }
-
-    async fn visible(
-        &self,
-        viewer: Actor,
-        page: Page<BotId>,
-    ) -> Result<Vec<ListedBot>, StoreError> {
-        self.inner.bots().visible(viewer, page).await
-    }
-
-    async fn fleet(&self) -> Result<Fleet, StoreError> {
-        self.inner.bots().fleet().await
-    }
-
-    async fn access(&self) -> Result<Access, StoreError> {
-        self.inner.bots().access().await
     }
 }

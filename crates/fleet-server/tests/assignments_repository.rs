@@ -27,7 +27,9 @@ use fleet_core::disconnect::ConflictTexts;
 use fleet_core::id::{AccountId, AgentId, BotId, ServerSettingsId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::placement::McIdentity;
-use fleet_core::value::{AgentName, McUuid, ServerAddress, ServerKey, Username};
+use fleet_core::value::{
+    AgentName, Gamertag, McUsername, McUuid, ServerAddress, ServerKey, Username, Xuid,
+};
 use fleet_server::infra::sqlite::{Database, DatabaseOptions};
 use fleet_server::ports::accounts::{AccountCredential, DeletedAccount, McAccount};
 use fleet_server::ports::agents::NewAgent;
@@ -115,17 +117,45 @@ impl Setup {
         } else {
             AccountCredential::Offline
         };
-        let mut tx = self.db.write().await.unwrap();
-        tx.accounts()
-            .insert(&McAccount {
+        self.with_account(
+            n,
+            McAccount {
                 id: account,
                 owner: self.owner,
-                name: format!("AfkBot{n}").parse().unwrap(),
+                name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
                 created_at: at(T0),
                 credential,
-            })
-            .await
-            .unwrap();
+            },
+        )
+        .await
+    }
+
+    /// Adds account `n`, which plays Bedrock as [`xuid`], and its bot `n`.
+    async fn bedrock_bot(&self, n: u8) -> (AccountId, BotId) {
+        self.with_account(
+            n,
+            McAccount {
+                id: AccountId::new_v7(at(T0 + i64::from(n)), [n; 10]).unwrap(),
+                owner: self.owner,
+                name: Gamertag::try_from(format!("Afk Bot#{n}").as_str())
+                    .unwrap()
+                    .into(),
+                created_at: at(T0),
+                credential: AccountCredential::Bedrock {
+                    xuid: xuid(),
+                    sign_in_envelope: vec![n; 61],
+                    status: AccountStatus::ReauthRequired,
+                },
+            },
+        )
+        .await
+    }
+
+    /// Adds `new` and its bot `n`.
+    async fn with_account(&self, n: u8, new: McAccount) -> (AccountId, BotId) {
+        let account = new.id;
+        let mut tx = self.db.write().await.unwrap();
+        tx.accounts().insert(&new).await.unwrap();
         tx.bots()
             .insert(&NewBot {
                 id: bot(n),
@@ -160,6 +190,10 @@ impl Setup {
             .await
             .unwrap();
     }
+}
+
+fn xuid() -> Xuid {
+    Xuid::try_from(2_535_285_000_000_001).unwrap()
 }
 
 fn agent(n: u8) -> AgentId {
@@ -444,6 +478,36 @@ async fn a_stray_gets_a_record_from_its_row_or_another_agents_record_and_only_on
     );
 }
 
+/// A Bedrock bot that's let go is still a Bedrock player to its record, and
+/// to the copy of it for another agent: the scheduler never takes its Xbox ID
+/// for a Java player's UUID (ADR-0074).
+#[sqlx::test(migrations = false)]
+async fn a_record_of_a_bedrock_bot_keeps_its_xbox_id(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = Setup::new(options).await;
+    let (account, id) = setup.bedrock_bot(1).await;
+    setup
+        .write(async |tx| {
+            assert!(tx.bots().assign(id, agent(1)).await.unwrap());
+            assert!(tx.bots().stray(id, agent(2), at(T0)).await.unwrap());
+            tx.accounts().delete(account, at(T0)).await.unwrap();
+            assert!(tx.bots().stray(id, agent(3), at(T0)).await.unwrap());
+        })
+        .await;
+
+    let mut releases = setup.db.bots().fleet().await.unwrap().releases;
+
+    releases.sort_by_key(|record| record.agent);
+    let record = |agent| ReleaseRecord {
+        bot: id,
+        agent,
+        identity: McIdentity::Bedrock(xuid()),
+    };
+    assert_eq!(releases, [1, 2, 3].map(|n| record(agent(n))));
+}
+
 #[sqlx::test(migrations = false)]
 async fn releasing_an_agent_clears_its_assignments_and_records_and_nothing_else(
     _pool: SqlitePoolOptions,
@@ -488,10 +552,12 @@ async fn a_record_reads_the_bots_account_owner_and_mode_and_the_fleet_its_agents
     let setup = Setup::new(options).await;
     let (microsoft, ms_bot) = setup.bot(1, true).await;
     let (_, off_bot) = setup.bot(2, false).await;
+    let (bedrock, bedrock_bot) = setup.bedrock_bot(3).await;
     setup.disable(3).await;
 
     let ms = setup.db.bots().record(ms_bot).await.unwrap().unwrap();
     let off = setup.db.bots().record(off_bot).await.unwrap().unwrap();
+    let on_bedrock = setup.db.bots().record(bedrock_bot).await.unwrap().unwrap();
     let fleet = setup.db.bots().fleet().await.unwrap();
 
     assert_eq!(ms.account, BotAccount::Online(microsoft));
@@ -510,8 +576,14 @@ async fn a_record_reads_the_bots_account_owner_and_mode_and_the_fleet_its_agents
         McIdentity::offline(&"AFKBOT2".parse().unwrap())
     );
     assert_eq!(off.kind, AccountKind::Offline);
+    assert_eq!(on_bedrock.account, BotAccount::Bedrock(bedrock));
+    assert_eq!(on_bedrock.identity, McIdentity::Bedrock(xuid()));
+    assert_eq!(
+        (on_bedrock.kind, on_bedrock.status),
+        (AccountKind::Microsoft, AccountStatus::ReauthRequired)
+    );
     assert_eq!(setup.db.bots().record(bot(9)).await.unwrap(), None);
-    assert_eq!(fleet.bots, [ms, off]);
+    assert_eq!(fleet.bots, [ms, off, on_bedrock]);
     assert_eq!(fleet.enabled_agents, BTreeSet::from([agent(1), agent(2)]));
 }
 
@@ -811,7 +883,9 @@ async fn a_bot_whose_servers_texts_dont_read_back_is_unreadable_and_the_others_r
         }]
     );
     assert_eq!(
-        fleet.server_texts.of(&"mc.example.com".parse().unwrap()),
+        fleet
+            .server_texts
+            .of(&"mc.example.com:25565".parse().unwrap()),
         None
     );
     assert_eq!(
@@ -852,7 +926,7 @@ async fn the_fleets_read_carries_each_servers_chat_formats(
     assert_eq!(fleet.unreadable, []);
     let read = fleet
         .server_texts
-        .of(&"mc.example.com".parse().unwrap())
+        .of(&"mc.example.com:25565".parse().unwrap())
         .unwrap();
     assert_eq!(
         read.conflict_texts,

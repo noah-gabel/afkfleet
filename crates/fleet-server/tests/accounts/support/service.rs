@@ -20,7 +20,7 @@ use fleet_core::audit::{AuditAction, AuditOutcome, RecordedTarget, RecordedValue
 use fleet_core::authz::Role;
 use fleet_core::id::{AccountId, BotId, UserId};
 use fleet_core::mode::ModePreset;
-use fleet_core::value::Username;
+use fleet_core::value::{Gamertag, McUsername, Username, Xuid};
 use fleet_server::app::session_tokens::{SessionTokenPorts, SessionTokenService};
 use fleet_server::infra::crypto::vault::{VaultKeys, XChaChaVault};
 use fleet_server::infra::sqlite::{Database, DatabaseOptions};
@@ -66,6 +66,11 @@ pub(crate) fn at(millis: i64) -> DateTime<Utc> {
 /// The `n`-th invented profile UUID, for tests with many accounts.
 pub(crate) fn profile(n: u8) -> String {
     format!("{n:08x}-0000-4000-8000-{n:012x}")
+}
+
+/// The `n`-th invented Xbox ID.
+pub(crate) fn xuid(n: u8) -> Xuid {
+    Xuid::try_from(2_535_285_000_000_000 + u64::from(n)).unwrap()
 }
 
 /// JSON logs at `debug` from every target, written on this thread until the
@@ -237,11 +242,39 @@ impl Setup {
         let account = McAccount {
             id,
             owner: self.owner,
-            name: name.parse().unwrap(),
+            name: name.parse::<McUsername>().unwrap().into(),
             created_at: at(T0),
             credential: AccountCredential::Microsoft {
                 uuid: profile.parse().unwrap(),
                 refresh_envelope: envelope,
+                status,
+            },
+        };
+        self.insert(&account).await;
+        id
+    }
+
+    /// Adds account `n` of the owner, which plays Bedrock as `gamertag`, with
+    /// `status`. No service reads its sign-in yet, so its envelope holds a
+    /// text of the test's.
+    pub(crate) async fn link_bedrock(
+        &self,
+        n: u8,
+        gamertag: &str,
+        status: AccountStatus,
+    ) -> AccountId {
+        let id = Self::account_id(n);
+        let account = McAccount {
+            id,
+            owner: self.owner,
+            name: Gamertag::try_from(gamertag).unwrap().into(),
+            created_at: at(T0),
+            credential: AccountCredential::Bedrock {
+                xuid: xuid(n),
+                sign_in_envelope: self
+                    .vault
+                    .seal(VaultPurpose::MsBedrockSignIn, id.into(), b"sign-in")
+                    .unwrap(),
                 status,
             },
         };
@@ -272,7 +305,7 @@ impl Setup {
         let account = McAccount {
             id,
             owner: self.owner,
-            name: name.parse().unwrap(),
+            name: name.parse::<McUsername>().unwrap().into(),
             created_at: at(T0),
             credential: AccountCredential::Offline,
         };
@@ -297,6 +330,9 @@ impl Setup {
             AccountCredential::Microsoft {
                 refresh_envelope, ..
             } => refresh_envelope,
+            AccountCredential::Bedrock {
+                sign_in_envelope, ..
+            } => sign_in_envelope,
             AccountCredential::Offline => panic!("an offline account has no envelope"),
         }
     }

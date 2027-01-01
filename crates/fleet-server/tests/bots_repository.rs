@@ -25,7 +25,7 @@ use fleet_core::chat::ChatFormats;
 use fleet_core::disconnect::{ConflictKind, ConflictTexts};
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, ServerSettingsId, UserId};
 use fleet_core::mode::ModePreset;
-use fleet_core::value::{AgentName, ServerAddress, ServerKey, Username};
+use fleet_core::value::{AgentName, McUsername, ServerAddress, ServerKey, Username};
 use fleet_server::app::events::Rights;
 use fleet_server::infra::sqlite::{Database, DatabaseOptions, MIGRATOR, PoolRole, connect_options};
 use fleet_server::ports::accounts::{AccountCredential, DeletedAccount, McAccount};
@@ -93,7 +93,7 @@ async fn add_account(db: &Database, owner: UserId, n: u8) -> AccountId {
     let account = McAccount {
         id: AccountId::new_v7(at(T0 + i64::from(n)), [n; 10]).unwrap(),
         owner,
-        name: format!("AfkBot{n}").parse().unwrap(),
+        name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
         created_at: at(T0 + i64::from(n)),
         credential: AccountCredential::Offline,
     };

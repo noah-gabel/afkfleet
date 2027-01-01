@@ -16,7 +16,7 @@ use fleet_core::audit::{AuditAction, AuditOutcome};
 use fleet_core::authz::Role;
 use fleet_core::backup::BackupPolicy;
 use fleet_core::id::{AccountId, ModeId, UserId};
-use fleet_core::value::Username;
+use fleet_core::value::{McUsername, Username};
 use fleet_server::config::{BackupConfig, ServerConfig};
 use fleet_server::ports::accounts::{AccountCredential, McAccount};
 use fleet_server::ports::audit::NewAuditEntry;
@@ -316,7 +316,7 @@ async fn keep_offline_accounts(config: &ServerConfig, offline: u8) {
             .insert(&McAccount {
                 id: AccountId::new_v7(at, [n; 10]).unwrap(),
                 owner,
-                name: format!("OffBot{n}").parse().unwrap(),
+                name: format!("OffBot{n}").parse::<McUsername>().unwrap().into(),
                 created_at: at,
                 credential: AccountCredential::Offline,
             })

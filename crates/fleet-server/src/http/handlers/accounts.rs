@@ -32,7 +32,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use fleet_api_types::accounts::{
     AccountKind, AccountPage, AccountResponse, AccountStatus, CreateOfflineAccountRequest,
-    CreatedOfflineAccountResponse, LinkFlowResponse, LinkFlowState, LinkStartedResponse,
+    CreatedOfflineAccountResponse, Edition, LinkFlowResponse, LinkFlowState, LinkStartedResponse,
     RefusalReason,
 };
 use fleet_api_types::{BoundedText, ErrorResponse, PageQuery, SecretText};
@@ -40,7 +40,7 @@ use fleet_core::authz::{Actor, Permission, ResourceContext};
 use fleet_core::id::{AccountId, LinkFlowId};
 use fleet_core::value::McUsername;
 
-use super::{EDITION, account_response, acting, page, timestamp};
+use super::{account_response, acting, page, timestamp};
 use crate::app::accounts::{
     CreateOfflineError, DeleteAccountError, ListAccountsError, ReviewError,
 };
@@ -200,7 +200,7 @@ pub(crate) async fn create_offline(
             id: account.id,
             name: BoundedText::new(account.name.as_str()),
             kind: AccountKind::from(account.credential.kind()).into(),
-            edition: EDITION.into(),
+            edition: Edition::from(account.credential.edition()).into(),
             status: AccountStatus::from(account.status()).into(),
         }),
     ))
@@ -531,7 +531,7 @@ fn flow_response(status: LinkFlowStatus) -> Result<LinkFlowResponse, ApiError> {
             response.account_id = Some(account);
             response.account_status = Some(AccountStatus::from(status).into());
             response.name = Some(BoundedText::new(name.as_str()));
-            response.edition = Some(EDITION.into());
+            response.edition = Some(Edition::from(name.edition()).into());
             LinkFlowState::Linked
         }
     };
@@ -563,7 +563,7 @@ mod tests {
             LinkFlowStatus::Linked {
                 account: AccountId::new_v7(at, [1; 10]).unwrap(),
                 status: account::AccountStatus::Pending,
-                name: "AfkBot1".parse().unwrap(),
+                name: "AfkBot1".parse::<McUsername>().unwrap().into(),
             },
         ];
 

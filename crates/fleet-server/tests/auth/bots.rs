@@ -19,7 +19,7 @@ use fleet_core::id::{AccountId, AgentId, BotId, ModeId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
 use fleet_core::system::Clock as _;
-use fleet_core::value::AgentName;
+use fleet_core::value::{AgentName, McUsername};
 use fleet_proto::control::{AgentMessage, LifecycleCommand, ServerMessage};
 use fleet_server::config::{Rate, RateLimitConfig};
 use fleet_server::grpc::registry::{Hold, HoldEntry, Lease};
@@ -97,7 +97,7 @@ impl Setup {
             .insert(&McAccount {
                 id: account,
                 owner,
-                name: format!("AfkBot{n}").parse().unwrap(),
+                name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
                 created_at: at(T0 + i64::from(n)),
                 credential: AccountCredential::Offline,
             })

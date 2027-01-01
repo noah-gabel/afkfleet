@@ -41,9 +41,9 @@ use fleet_core::disconnect::ConflictKind;
 use fleet_core::id::{AccountId, AgentId, BotId, ChatRequestId, ModeId, SessionId, UserId};
 use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
-use fleet_core::placement::Unplaced;
+use fleet_core::placement::{Runs, Unplaced};
 use fleet_core::system::RandomError;
-use fleet_core::value::{AgentName, ServerAddress, Username};
+use fleet_core::value::{AgentName, McUsername, ServerAddress, Username};
 use fleet_proto::control::{ChatFailedReason, ScreenOutcome, ScreenUnseen, Seen};
 use fleet_server::app::bots::{
     BotAction, BotService, BotSight, BotWriteError, ChatHistory, ChatHistoryError, ChatOutcome,
@@ -167,13 +167,13 @@ impl LiveAgents for Live {
         self.streams.lock().unwrap().get(&agent).copied()
     }
 
-    fn newest_script_api(&self) -> Option<u32> {
+    fn live_runs(&self) -> Vec<Runs> {
         self.streams
             .lock()
             .unwrap()
             .values()
-            .map(|stream| stream.script_api)
-            .max()
+            .map(|stream| stream.runs)
+            .collect()
     }
 
     fn held(&self, agent: AgentId, bot: BotId) -> Option<HeldBot> {
@@ -697,7 +697,7 @@ impl Setup {
             .insert(&McAccount {
                 id: account,
                 owner: owner(),
-                name: format!("AfkBot{n}").parse().unwrap(),
+                name: format!("AfkBot{n}").parse::<McUsername>().unwrap().into(),
                 created_at: at(T0),
                 credential: AccountCredential::Offline,
             })
@@ -847,7 +847,10 @@ async fn a_scripted_bot_awaits_a_newer_agent_while_every_live_one_is_too_old(
     let stream = |script_api| LiveStream {
         connected_at: at(T0),
         last_seen: at(T0),
-        script_api,
+        runs: Runs {
+            script_api,
+            translator: false,
+        },
     };
     let waiting = |why| ShownState::Unplaced { why, sticky: None };
 
@@ -937,7 +940,10 @@ async fn a_bot_on_a_disabled_agent_reads_unknown_even_while_its_stream_lives(
         LiveStream {
             connected_at: at(T0),
             last_seen: seen,
-            script_api: 1,
+            runs: Runs {
+                script_api: 1,
+                translator: false,
+            },
         },
     );
 
@@ -973,7 +979,10 @@ async fn a_bot_on_a_live_agent_reads_its_report_on_that_stream(
         LiveStream {
             connected_at: at(T0),
             last_seen: at(T0),
-            script_api: 1,
+            runs: Runs {
+                script_api: 1,
+                translator: false,
+            },
         },
     );
     setup.live.held.lock().unwrap().insert(
@@ -1007,7 +1016,10 @@ async fn a_bot_on_a_live_agent_awaits_its_report_since_it_was_given(
         LiveStream {
             connected_at: connected,
             last_seen: connected,
-            script_api: 1,
+            runs: Runs {
+                script_api: 1,
+                translator: false,
+            },
         },
     );
     setup.live.held.lock().unwrap().insert(
@@ -1441,7 +1453,10 @@ impl Setup {
             LiveStream {
                 connected_at: at(T0),
                 last_seen: at(T0),
-                script_api: 1,
+                runs: Runs {
+                    script_api: 1,
+                    translator: false,
+                },
             },
         );
         self.live.held.lock().unwrap().insert(
@@ -2274,7 +2289,7 @@ impl Setup {
     async fn held_at(&self, bot: BotId, state: BotState, script_api: u32) {
         self.held_in(bot, state).await;
         if let Some(stream) = self.live.streams.lock().unwrap().get_mut(&agent(1)) {
-            stream.script_api = script_api;
+            stream.runs.script_api = script_api;
         }
     }
 

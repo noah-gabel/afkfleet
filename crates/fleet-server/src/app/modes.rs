@@ -416,7 +416,7 @@ impl ModeService {
         for agent in tx.bots().agents_with_mode(id).await? {
             if live
                 .live(agent)
-                .is_some_and(|stream| !needs.runs_on(stream.script_api))
+                .is_some_and(|stream| !needs.runs_on(stream.runs.script_api))
             {
                 debug!(user_id = %user, mode_id = %id, agent_id = %agent, "a mode edit was refused: a bot that uses it is on an agent that doesn't run its script");
                 return Err(UpdateModeError::AgentTooOld);

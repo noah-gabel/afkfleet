@@ -164,6 +164,39 @@ pub(crate) fn tar_files(tar: &[u8]) -> Vec<(String, Vec<u8>)> {
     found
 }
 
+/// `tar`, a ustar stream of one regular file, with `data` as that file's
+/// bytes: its name, owner and mode stay as its header has them.
+pub(crate) fn tar_with(tar: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut at = 0;
+    loop {
+        let head = tar.get(at..at + 512).expect("a regular file in the tar");
+        let size = head
+            .get(124..135)
+            .and_then(|digits| core::str::from_utf8(digits).ok())
+            .and_then(|digits| usize::from_str_radix(digits, 8).ok())
+            .expect("a header's size");
+        if matches!(head.get(156), Some(b'0' | 0)) {
+            break;
+        }
+        // A header of its own for what a ustar one can't hold: it stays.
+        at += 512 + size.div_ceil(512) * 512;
+    }
+    let mut out = tar.get(..at + 512).unwrap_or_default().to_vec();
+    let head = out.get_mut(at..).unwrap();
+    head.get_mut(124..136)
+        .unwrap()
+        .copy_from_slice(format!("{:011o}\0", data.len()).as_bytes());
+    // The sum is over the header with its own field as spaces.
+    head.get_mut(148..156).unwrap().fill(b' ');
+    let sum: u32 = head.iter().copied().map(u32::from).sum();
+    head.get_mut(148..156)
+        .unwrap()
+        .copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    out.extend_from_slice(data);
+    out.resize(out.len().next_multiple_of(512) + 1024, 0);
+    out
+}
+
 /// The stamp a restore or a renewal named, right after `aside-` (a file set
 /// aside) or `forget-aside ` (the command it prints), the first one in
 /// `text`: never a backup's own time.
@@ -346,6 +379,41 @@ mod tests {
             tar_files(&tar),
             [("vault-key-1".to_owned(), b"key".to_vec())]
         );
+    }
+
+    #[test]
+    fn a_tars_file_gets_other_bytes_and_keeps_its_header() {
+        let mut head = header("afkfleet.db", 3, b'0');
+        head.get_mut(100..108)
+            .unwrap()
+            .copy_from_slice(b"0000600\0");
+        // A header before it, as Go's writer puts one for a longer name.
+        let mut tar = header("PaxHeaders", 5, b'x');
+        tar.extend_from_slice(&[b'p'; 512]);
+        tar.extend(head);
+        tar.extend_from_slice(&[b'd'; 512]);
+        tar.extend(vec![0_u8; 1024]);
+        let data = vec![b'n'; 700];
+
+        let changed = tar_with(&tar, &data);
+
+        assert_eq!(changed.len(), 1024 + 512 + 1024 + 1024);
+        assert_eq!(changed.get(..1024), tar.get(..1024));
+        assert_eq!(tar_files(&changed), [("afkfleet.db".to_owned(), data)]);
+        let head = changed.get(1024..1536).unwrap();
+        assert_eq!(head.get(100..108), Some(&b"0000600\0"[..]));
+        let sum: u32 = head
+            .iter()
+            .enumerate()
+            .map(|(at, byte)| {
+                u32::from(if (148..156).contains(&at) {
+                    b' '
+                } else {
+                    *byte
+                })
+            })
+            .sum();
+        assert_eq!(head.get(148..156), Some(format!("{sum:06o}\0 ").as_bytes()));
     }
 
     #[test]

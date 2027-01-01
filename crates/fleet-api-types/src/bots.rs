@@ -296,6 +296,9 @@ pub enum UnplacedReason {
     /// It may run, and its mode is a script that every live agent is too
     /// old to run: an agent must be updated (ADR-0036, D13).
     AgentTooOld,
+    /// It may run, and plays a Bedrock account, for which no live agent has
+    /// a translator (ADR-0071).
+    NoTranslator,
 }
 
 impl OpenEnum for UnplacedReason {
@@ -309,6 +312,7 @@ impl OpenEnum for UnplacedReason {
         Self::OfflineNotAllowed,
         Self::AwaitingAgent,
         Self::AgentTooOld,
+        Self::NoTranslator,
     ];
 
     fn as_str(self) -> &'static str {
@@ -322,6 +326,7 @@ impl OpenEnum for UnplacedReason {
             Self::OfflineNotAllowed => "offline_not_allowed",
             Self::AwaitingAgent => "awaiting_agent",
             Self::AgentTooOld => "agent_too_old",
+            Self::NoTranslator => "no_translator",
         }
     }
 }
@@ -340,6 +345,7 @@ impl From<UnplacedWhy> for UnplacedReason {
             },
             UnplacedWhy::AwaitingAgent => Self::AwaitingAgent,
             UnplacedWhy::AwaitingNewerAgent => Self::AgentTooOld,
+            UnplacedWhy::AwaitingTranslator => Self::NoTranslator,
         }
     }
 }
@@ -921,6 +927,10 @@ mod tests {
         assert_eq!(
             UnplacedReason::from(UnplacedWhy::AwaitingNewerAgent).as_str(),
             "agent_too_old"
+        );
+        assert_eq!(
+            UnplacedReason::from(UnplacedWhy::AwaitingTranslator).as_str(),
+            "no_translator"
         );
     }
 

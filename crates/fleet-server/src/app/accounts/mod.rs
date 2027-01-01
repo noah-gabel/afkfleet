@@ -34,6 +34,8 @@ mod view;
 use std::sync::Arc;
 
 use core::num::NonZeroU32;
+use fleet_core::account::Edition;
+use fleet_core::audit::{AuditError, AuditMetadata};
 use fleet_core::authz::Actor;
 use fleet_core::id::AccountId;
 use fleet_core::system::{Clock, SecureRandom};
@@ -41,7 +43,7 @@ use fleet_core::value::Username;
 
 use super::audit::AuditService;
 use super::users::{ActingUser, recheck};
-use crate::ports::accounts::ListedAccount;
+use crate::ports::accounts::{ListedAccount, Player};
 use crate::ports::live_hints::{LiveHints, NoLiveHints};
 use crate::ports::reconcile::{NoReconcile, Reconcile};
 use crate::ports::store::{Store, StoreError, WriteTx};
@@ -50,6 +52,21 @@ pub use delete::DeleteAccountError;
 pub use offline::CreateOfflineError;
 pub use review::ReviewError;
 pub use view::ListAccountsError;
+
+/// Names in `metadata` who `player` is: a Java profile by its `uuid`, a
+/// Bedrock player by `edition` and `xuid`, and nobody for an offline
+/// account, which only its name tells apart. An entry without an `edition`
+/// is about a Java account, as every one before Bedrock accounts came is
+/// (ADR-0074).
+fn naming(metadata: AuditMetadata, player: Player) -> Result<AuditMetadata, AuditError> {
+    match player {
+        Player::Java(uuid) => metadata.id("uuid", *uuid.as_uuid()),
+        Player::Bedrock(xuid) => metadata
+            .text("edition", Edition::Bedrock.as_str())?
+            .text("xuid", &xuid.to_string()),
+        Player::Offline => Ok(metadata),
+    }
+}
 
 /// The accounts' settings (`[accounts]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

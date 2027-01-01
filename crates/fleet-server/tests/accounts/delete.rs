@@ -22,7 +22,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use crate::support::hints::{Heard, Hinted};
 use crate::support::http::{HttpSetup, Person, Seen, meta, text};
-use crate::support::service::{T0, at, profile};
+use crate::support::service::{T0, at, profile, xuid};
 
 async fn delete(setup: &HttpSetup, by: &Person, id: AccountId) -> Seen {
     setup
@@ -144,6 +144,35 @@ async fn the_owner_deletes_their_account_with_its_grants_and_it_is_audited(
     assert_eq!(meta(entry, "bot"), Some(text(&bot.to_string())));
     assert_eq!(entry.metadata.entries().len(), 6);
     assert_eq!(setup.db.bots().find(bot).await.unwrap(), None);
+}
+
+/// The entry says which game the account played and who it was there, since
+/// nothing else is left of it (ADR-0074).
+#[sqlx::test(migrations = false)]
+async fn a_bedrock_accounts_deletion_is_recorded_with_its_edition_and_xbox_id(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = HttpSetup::new(options).await;
+    let member = setup.person(1, Role::Member).await;
+    let id = setup
+        .add_bedrock_account(member.id, 3, "Afk Bot#1234", AccountStatus::Active)
+        .await;
+
+    let deleted = delete(&setup, &member, id).await;
+
+    assert_eq!(deleted.status, 204, "{}", deleted.text);
+    assert_eq!(setup.stored(id).await, None);
+    let entries = setup.entries(&AuditAction::ACCOUNT_DELETE).await;
+    assert_eq!(entries.len(), 1);
+    let entry = &entries[0];
+    assert_eq!(meta(entry, "owner"), Some(text(&member.id.to_string())));
+    assert_eq!(meta(entry, "kind"), Some(text("microsoft")));
+    assert_eq!(meta(entry, "name"), Some(text("Afk Bot#1234")));
+    assert_eq!(meta(entry, "status"), Some(text("active")));
+    assert_eq!(meta(entry, "edition"), Some(text("bedrock")));
+    assert_eq!(meta(entry, "xuid"), Some(text(&xuid(3).to_string())));
+    assert_eq!(entry.metadata.entries().len(), 6);
 }
 
 #[sqlx::test(migrations = false)]

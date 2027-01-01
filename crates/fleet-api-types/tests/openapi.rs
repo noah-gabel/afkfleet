@@ -17,11 +17,11 @@ use std::fmt::Write as _;
 use std::fs;
 
 use fleet_api_types::accounts::{
-    AccountKind, AccountLabel, AccountPage, AccountResponse, AccountStatus, ChangeGrantRequest,
-    CreateGrantRequest, CreateOfflineAccountRequest, CreatedOfflineAccountResponse, Edition,
-    GrantCandidates, GrantLevel, GrantPage, GrantResponse, HeldGrantPage, HeldGrantResponse,
-    LinkFlowResponse, LinkFlowState, LinkStartedResponse, MC_NAME_MAX_CHARS, RefusalReason,
-    USER_CODE_MAX_CHARS, VERIFICATION_URI_MAX_CHARS,
+    ACCOUNT_NAME_MAX_CHARS, AccountKind, AccountLabel, AccountPage, AccountResponse, AccountStatus,
+    ChangeGrantRequest, CreateGrantRequest, CreateOfflineAccountRequest,
+    CreatedOfflineAccountResponse, Edition, GrantCandidates, GrantLevel, GrantPage, GrantResponse,
+    HeldGrantPage, HeldGrantResponse, LinkFlowResponse, LinkFlowState, LinkStartedResponse,
+    MC_NAME_MAX_CHARS, RefusalReason, USER_CODE_MAX_CHARS, VERIFICATION_URI_MAX_CHARS,
 };
 use fleet_api_types::agents::{
     AGENT_NAME_MAX_CHARS, AGENT_VERSION_MAX_CHARS, AgentPage, AgentResponse, AgentStatus,
@@ -612,12 +612,12 @@ fn safe_int_is_a_component_spanning_exactly_the_safe_range() {
 #[case::link_started_expires_at("LinkStartedResponse", "expires_at", TIMESTAMP_CHARS)]
 #[case::link_expires_at("LinkFlowResponse", "expires_at", TIMESTAMP_CHARS)]
 #[case::link_account_id("LinkFlowResponse", "account_id", ID_CHARS)]
-#[case::link_name("LinkFlowResponse", "name", MC_NAME_MAX_CHARS)]
+#[case::link_name("LinkFlowResponse", "name", ACCOUNT_NAME_MAX_CHARS)]
 #[case::offline_request_name("CreateOfflineAccountRequest", "name", MC_NAME_MAX_CHARS)]
 #[case::offline_id("CreatedOfflineAccountResponse", "id", ID_CHARS)]
 #[case::offline_name("CreatedOfflineAccountResponse", "name", MC_NAME_MAX_CHARS)]
 #[case::account_id("AccountResponse", "id", ID_CHARS)]
-#[case::account_name("AccountResponse", "name", MC_NAME_MAX_CHARS)]
+#[case::account_name("AccountResponse", "name", ACCOUNT_NAME_MAX_CHARS)]
 #[case::account_linked_at("AccountResponse", "linked_at", TIMESTAMP_CHARS)]
 #[case::account_page_next("AccountPage", "next", ID_CHARS)]
 #[case::grant_username("CreateGrantRequest", "username", USERNAME_MAX_CHARS)]
@@ -681,7 +681,7 @@ fn safe_int_is_a_component_spanning_exactly_the_safe_range() {
 #[case::audit_key("AuditDetail", "key", AUDIT_KEY_MAX_CHARS)]
 #[case::audit_text("AuditDetail", "text", AUDIT_TEXT_MAX_CHARS)]
 #[case::held_account_id("AccountLabel", "id", ID_CHARS)]
-#[case::held_account_name("AccountLabel", "name", MC_NAME_MAX_CHARS)]
+#[case::held_account_name("AccountLabel", "name", ACCOUNT_NAME_MAX_CHARS)]
 #[case::held_granted_at("HeldGrantResponse", "granted_at", TIMESTAMP_CHARS)]
 #[case::held_page_next("HeldGrantPage", "next", ID_CHARS)]
 #[case::script_request_source("ModeScriptRequest", "source", SCRIPT_SOURCE_MAX_BYTES)]

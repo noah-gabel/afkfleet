@@ -15,8 +15,8 @@ use fleet_core::disconnect::{ConflictKind, ConflictTexts};
 use fleet_core::id::{AccountId, AgentId, BotId, RequestId, ServerSettingsId};
 use fleet_core::mode::ModeDefinition;
 use fleet_core::pki::CertFingerprint;
-use fleet_core::placement::{DetachReason, McIdentity, UnassignReason, Unplaced};
-use fleet_core::value::{AgentCapacity, AgentName, ServerAddress, ServerKey};
+use fleet_core::placement::{DetachReason, McIdentity, Runs, UnassignReason, Unplaced};
+use fleet_core::value::{AgentCapacity, AgentName, ServerAddress, ServerKey, Xuid};
 use fleet_proto::control::{
     AgentMessage, BotEvent, BotEventKind, KEEPALIVE_INTERVAL, KEEPALIVE_TIMEOUT,
     RECONNECT_DELAY_MAX, ServerMessage, WELCOME_TIMEOUT, Welcome,
@@ -341,6 +341,22 @@ fn connect_at(
     running: Vec<BotSnapshot>,
     depth: usize,
 ) -> Stream {
+    let runs = Runs {
+        script_api,
+        translator: false,
+    };
+    connect_running(registry, n, runs, capacity, running, depth)
+}
+
+/// The same, its hello saying what its agent `runs`.
+fn connect_running(
+    registry: &AgentRegistry,
+    n: u8,
+    runs: Runs,
+    capacity: u32,
+    running: Vec<BotSnapshot>,
+    depth: usize,
+) -> Stream {
     let lease = registry
         .claim(&Admitted {
             request: RequestId::new_v7(at(T0), [n; 10]).unwrap(),
@@ -365,7 +381,7 @@ fn connect_at(
                 halt: Halt::default(),
                 connected_at: at(T0),
                 capacity: AgentCapacity::try_from(capacity).unwrap(),
-                script_api,
+                runs,
                 facts: 0,
                 running,
                 welcome,
@@ -1677,6 +1693,124 @@ async fn a_mode_that_becomes_a_script_while_its_bot_runs_on_an_older_agent_unass
             registry.latest(bot(1)).map(|report| report.last())
         )]
     );
+    running.stop().await;
+}
+
+// --- A Bedrock account and the agents' translators (ADR-0071) ---------------------------
+
+/// Bot `n` of a Bedrock account: placeable, unassigned.
+fn bedrock_record(n: u8) -> BotRecord {
+    let mut record = record(n);
+    record.account = BotAccount::Bedrock(record.bot.account);
+    record.identity =
+        McIdentity::Bedrock(Xuid::try_from(2_535_400_000_000_000 + u64::from(n)).unwrap());
+    record.kind = AccountKind::Microsoft;
+    record
+}
+
+/// An agent with a translator, at Phase 15's script API level.
+const TRANSLATING: Runs = Runs {
+    script_api: 1,
+    translator: true,
+};
+
+/// A waiting Bedrock bot goes only to an agent whose hello names a
+/// translator, whatever its place in the order; a Java bot goes to the
+/// first with room, as ever.
+#[tokio::test(start_paused = true)]
+async fn a_bedrock_bot_is_placed_only_on_an_agent_with_a_translator() {
+    let registry = registry();
+    let store = Store::with(Vec::new(), &[1, 2]);
+    let mut without = connect(&registry, 1, 5, Vec::new(), 8);
+    let mut with = connect_running(&registry, 2, TRANSLATING, 5, Vec::new(), 8);
+    let running = start(&registry, &store, 8);
+    assert_eq!(reconciled(without.next().await), []);
+    assert_eq!(reconciled(with.next().await), []);
+
+    {
+        let mut state = store.state();
+        state.fleet.bots.push(bedrock_record(1));
+        state.fleet.bots.push(record(2));
+    }
+    running.hints.changed(Change::Store);
+    let to_the_one_without = drained(&mut without).await;
+    let to_the_one_with = drained(&mut with).await;
+
+    assert_eq!(
+        specs_in(&to_the_one_without),
+        [bot(2)],
+        "{to_the_one_without:?}"
+    );
+    assert_eq!(specs_in(&to_the_one_with), [bot(1)], "{to_the_one_with:?}");
+    running.stop().await;
+}
+
+/// An agent that comes back without its translator, still running the
+/// Bedrock bot it was given beside a Java one: its full reconcile leaves
+/// the Bedrock bot out, so it stops it, and nothing of its account goes
+/// there. The bot is unassigned as `no_translator`; the Java bot stays.
+#[tokio::test(start_paused = true)]
+async fn an_agent_back_without_its_translator_gets_nothing_of_its_bedrock_bot_and_lets_it_go() {
+    let registry = registry();
+    let mut stored = bedrock_record(1);
+    stored.bot.agent = Some(agent(1));
+    let store = Store::with(vec![stored, on(2, 1)], &[1]);
+    let mut stream = connect(&registry, 1, 5, vec![online(1), online(2)], 8);
+    let last = Some(LastReport {
+        state: LastState::Online,
+        at: at(T0),
+    });
+
+    let running = start(&registry, &store, 8);
+    let messages = drained(&mut stream).await;
+
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert_eq!(
+        ids_of(reconciled(messages.into_iter().next())),
+        [bot(2)],
+        "the Bedrock bot is left out"
+    );
+    assert_eq!(
+        store.calls(),
+        [Call::Unassign(
+            bot(1),
+            agent(1),
+            UnassignReason::NoTranslator,
+            last
+        )]
+    );
+    assert!(
+        stream.ended.try_recv().is_err(),
+        "the stream lives, and with it the Java bot"
+    );
+    running.stop().await;
+}
+
+/// A Bedrock bot finds its server's settings under Bedrock's default port:
+/// a row for the same host on Java's port is another server's.
+#[tokio::test(start_paused = true)]
+async fn a_bedrock_bots_spec_carries_the_texts_of_the_server_on_bedrocks_port() {
+    let registry = registry();
+    let mut stored = bedrock_record(1);
+    stored.bot.agent = Some(agent(1));
+    let store = Store::with(vec![stored, on(2, 1)], &[1]);
+    store.texts("play.example.com:19132", &["Logged in elsewhere"]);
+    store.texts("play.example.com:25565", &["Already connected"]);
+    let mut stream = connect_running(&registry, 1, TRANSLATING, 5, vec![online(1), online(2)], 8);
+    let running = start(&registry, &store, 8);
+
+    let Some(ServerMessage::Reconcile(assignments)) = stream.next().await else {
+        panic!("a reconcile");
+    };
+
+    let of = |n| {
+        assignments
+            .iter()
+            .find(|assignment| assignment.spec.id == bot(n))
+            .map(|assignment| assignment.spec.conflict_texts.clone())
+    };
+    assert_eq!(of(1), Some(texts(&["Logged in elsewhere"])));
+    assert_eq!(of(2), Some(texts(&["Already connected"])));
     running.stop().await;
 }
 

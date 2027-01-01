@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO account_grants (account_id, user_id, level, granted_by, granted_at)\n         VALUES (?1, ?2, 'control', ?3, ?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "a8f929630c0331a90be1e6f81ec23284101aa35f9efda4bec384a14ef41c79ba"
+}

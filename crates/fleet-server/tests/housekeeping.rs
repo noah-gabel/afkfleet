@@ -21,6 +21,7 @@ use fleet_core::authz::Role;
 use fleet_core::bot::{BotSnapshot, BotState};
 use fleet_core::id::{AgentId, BotId, LoginStepId, RequestId, SessionId, UserId};
 use fleet_core::pki::CertFingerprint;
+use fleet_core::placement::Runs;
 use fleet_core::system::Clock as _;
 use fleet_core::value::AgentName;
 use fleet_core::value::Username;
@@ -291,7 +292,10 @@ async fn a_run_logs_one_line_per_agent_whose_reports_session_requests_or_chat_we
                 halt: Halt::default(),
                 connected_at: now,
                 capacity: fleet_core::value::AgentCapacity::try_from(10_u32).unwrap(),
-                script_api: 1,
+                runs: Runs {
+                    script_api: 1,
+                    translator: false,
+                },
                 facts: 0,
                 running: Vec::new(),
                 welcome: fleet_proto::generated::ServerMessage::default(),

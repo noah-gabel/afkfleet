@@ -14,7 +14,7 @@ expression: document
         "type": "string"
       },
       "AccountLabel": {
-        "description": "An account named by its ID, its Minecraft name and its edition.",
+        "description": "An account named by its ID, its name and its edition.",
         "properties": {
           "edition": {
             "$ref": "#/components/schemas/Edition",
@@ -25,7 +25,7 @@ expression: document
             "type": "string"
           },
           "name": {
-            "maxLength": 16,
+            "maxLength": 32,
             "type": "string"
           }
         },
@@ -84,7 +84,7 @@ expression: document
             "type": "string"
           },
           "name": {
-            "maxLength": 16,
+            "maxLength": 32,
             "type": "string"
           },
           "owner": {
@@ -1890,7 +1890,7 @@ expression: document
             "type": "string"
           },
           "name": {
-            "maxLength": 16,
+            "maxLength": 32,
             "type": "string"
           },
           "reason": {
@@ -3401,7 +3401,8 @@ expression: document
           "refused",
           "offline_not_allowed",
           "awaiting_agent",
-          "agent_too_old"
+          "agent_too_old",
+          "no_translator"
         ],
         "type": "string"
       },

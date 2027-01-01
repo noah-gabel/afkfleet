@@ -20,7 +20,9 @@ use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
 use fleet_core::placement::{DetachReason, UnassignReason};
 use fleet_core::system::Clock as _;
-use fleet_core::value::{AgentCapacity, AgentName, AgentVersion, Username};
+use fleet_core::value::{
+    AccountName, AgentCapacity, AgentName, AgentVersion, Gamertag, McUsername, Username, Xuid,
+};
 use fleet_proto::PROTOCOL_VERSION;
 use fleet_proto::control::{
     AgentMessage, Assignment, BotEvent, BotEventKind, Hello, RejectReason, RenewResponse,
@@ -1105,6 +1107,7 @@ impl Port {
     /// User `n`, their offline account `name` and its bot `n`, as
     /// [`Port::bot`].
     pub(crate) async fn bot_named(&self, n: u8, name: &str) -> (AccountId, BotId) {
+        let name = name.parse::<McUsername>().unwrap().into();
         self.bot_with(n, name, AccountCredential::Offline).await
     }
 
@@ -1117,7 +1120,20 @@ impl Port {
             refresh_envelope: vec![n; 64],
             status: AccountStatus::Active,
         };
-        self.bot_with(n, &format!("AfkOnline{n}"), credential).await
+        let name = format!("AfkOnline{n}").parse::<McUsername>().unwrap();
+        self.bot_with(n, name.into(), credential).await
+    }
+
+    /// User `n`, their active Bedrock account `Afk Bot#<n>` and its bot, as
+    /// [`Port::bot`]. Its envelope is never opened.
+    pub(crate) async fn bedrock_bot(&self, n: u8) -> BotId {
+        let credential = AccountCredential::Bedrock {
+            xuid: Xuid::try_from(2_535_285_000_000_000 + u64::from(n)).unwrap(),
+            sign_in_envelope: vec![n; 64],
+            status: AccountStatus::Active,
+        };
+        let name = Gamertag::try_from(format!("Afk Bot#{n}").as_str()).unwrap();
+        self.bot_with(n, name.into(), credential).await.1
     }
 
     /// User `n`, their account `name` with `credential`, and its bot `n`, as
@@ -1125,7 +1141,7 @@ impl Port {
     async fn bot_with(
         &self,
         n: u8,
-        name: &str,
+        name: AccountName,
         credential: AccountCredential,
     ) -> (AccountId, BotId) {
         let now = self.clock.now();
@@ -1147,7 +1163,7 @@ impl Port {
             .insert(&McAccount {
                 id: account,
                 owner: user,
-                name: name.parse().unwrap(),
+                name,
                 created_at: now,
                 credential,
             })

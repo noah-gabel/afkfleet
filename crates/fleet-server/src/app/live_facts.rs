@@ -1147,6 +1147,7 @@ mod tests {
     use fleet_core::id::{AgentId, ChatRequestId};
     use fleet_core::live::{Food, LiveItem, LiveSlot, Place, SlotValue, Vitals};
     use fleet_core::mode::HotbarSlot;
+    use fleet_core::placement::Runs;
     use fleet_core::script::Position;
     use fleet_core::script::menu::{Item, ItemData};
     use fleet_testkit::system::ManualClock;
@@ -1217,8 +1218,8 @@ mod tests {
             None
         }
 
-        fn newest_script_api(&self) -> Option<u32> {
-            None
+        fn live_runs(&self) -> Vec<Runs> {
+            Vec::new()
         }
 
         fn held(&self, _: AgentId, _: BotId) -> Option<HeldBot> {

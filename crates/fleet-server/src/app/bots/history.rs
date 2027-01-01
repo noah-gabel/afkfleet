@@ -76,9 +76,9 @@ impl BotService {
         authorize(viewer, Permission::ViewBot, &listed.account.context())
             .map_err(ChatHistoryError::Denied)?;
         let rows = self.store.chat().page(id, page).await?;
-        let formats = match &listed.record.bot.server {
+        let formats = match listed.record.server_key() {
             None => ChatFormats::default(),
-            Some(server) => self.formats_of(&ServerKey::from(server)).await?,
+            Some(server) => self.formats_of(&server).await?,
         };
         Ok(ChatHistory {
             account: listed.account,

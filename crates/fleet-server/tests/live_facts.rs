@@ -23,6 +23,7 @@ use fleet_core::live::{
 };
 use fleet_core::mode::HotbarSlot;
 use fleet_core::pki::CertFingerprint;
+use fleet_core::placement::Runs;
 use fleet_core::script::Position;
 use fleet_core::script::menu::{Item, ItemData};
 use fleet_core::value::{AgentCapacity, AgentName};
@@ -232,7 +233,10 @@ impl Rig {
                     halt: Halt::default(),
                     connected_at: at(T0),
                     capacity: AgentCapacity::try_from(10_u32).unwrap(),
-                    script_api: 1,
+                    runs: Runs {
+                        script_api: 1,
+                        translator: false,
+                    },
                     facts: level,
                     running: Vec::new(),
                     welcome: fleet_proto::generated::ServerMessage::default(),

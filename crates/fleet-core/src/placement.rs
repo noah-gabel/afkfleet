@@ -28,6 +28,10 @@
 //!   of its welcome or sent an unassign ([`UnassignReason::AgentTooOld`]),
 //!   one it doesn't run is freed, and its undelivered assignment isn't sent
 //!   again.
+//! - **A Bedrock account only beside a translator** (ADR-0071): the same
+//!   rule, for a bot whose account an agent without one couldn't even read:
+//!   it would end its stream at it, every other bot's too
+//!   ([`UnassignReason::NoTranslator`]). [`Needs`] and [`Runs`] hold both.
 //! - **When:** right after serve starts, new placements wait until every
 //!   enabled agent has said hello, or a grace has passed ([`Facts::gate_open`],
 //!   S45).
@@ -36,20 +40,25 @@
 //!   slot and fences its account, and a welcome that lists it as its own waits
 //!   until it reads back, since no full reconcile could keep it running.
 
+mod fit;
+
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+pub use self::fit::{Missing, Needs, Runs};
 use crate::account::{AccountKind, AccountStatus};
 use crate::bot::DesiredRunState;
 use crate::id::{AgentId, BotId};
-use crate::script::ScriptApiLevel;
-use crate::value::{AgentCapacity, McUsername, McUuid};
+use crate::value::{AgentCapacity, McUsername, McUuid, Xuid};
 
 /// A Minecraft account as a player sees it: two bots with the same identity
 /// can't run side by side, whichever account rows they belong to.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum McIdentity {
-    /// A Microsoft account: its profile's UUID.
+    /// A Microsoft account: its Java profile's UUID.
     Microsoft(McUuid),
+    /// A Bedrock account: its Xbox ID. One person's Java account and Bedrock
+    /// account are two players, whose bots run side by side (ADR-0067).
+    Bedrock(Xuid),
     /// An offline account: its name, ignoring ASCII case, as Minecraft
     /// compares names.
     Offline(OfflineName),
@@ -180,9 +189,9 @@ pub struct BotFacts {
     pub agent: Option<AgentId>,
     /// Whether its last known state is Paused or Failed.
     pub sticky: bool,
-    /// The script API level its mode needs: `None` for a step mode, which
-    /// every agent runs (ADR-0036, D13).
-    pub needs: Option<ScriptApiLevel>,
+    /// What it asks of its agent: its mode's script API level, and the
+    /// translator of a Bedrock account (ADR-0036, D13; ADR-0071).
+    pub needs: Needs,
 }
 
 /// An open release record: an agent that may still run a bot whose row no
@@ -209,9 +218,8 @@ pub struct AgentFacts {
     pub plannable: bool,
     /// The capacity its hello reported.
     pub capacity: AgentCapacity,
-    /// The script API level its hello reported: 0 for an agent from before
-    /// scripts, which runs none.
-    pub script_api: u32,
+    /// What its hello said it runs.
+    pub runs: Runs,
     /// What the stream holds.
     pub phase: Phase,
 }
@@ -400,17 +408,30 @@ pub enum UndeliveredWhy {
     /// The agent runs a lower script API level than the bot's mode needs
     /// (ADR-0036, D13).
     AgentTooOld,
+    /// The bot plays a Bedrock account and the agent has no translator
+    /// (ADR-0071).
+    NoTranslator,
 }
 
 impl UndeliveredWhy {
     /// The reason's stable name, for the logs: an [`Unplaced`] name,
-    /// `no_room` or `agent_too_old`.
+    /// `no_room`, `agent_too_old` or `no_translator`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Unqualified(why) => why.as_str(),
             Self::NoRoom => "no_room",
             Self::AgentTooOld => "agent_too_old",
+            Self::NoTranslator => "no_translator",
+        }
+    }
+}
+
+impl From<Missing> for UndeliveredWhy {
+    fn from(missing: Missing) -> Self {
+        match missing {
+            Missing::Translator => Self::NoTranslator,
+            Missing::ScriptApi => Self::AgentTooOld,
         }
     }
 }
@@ -462,17 +483,31 @@ pub enum UnassignReason {
     /// without a spec, so the mode never reaches that agent (ADR-0036,
     /// D13).
     AgentTooOld,
+    /// It plays a Bedrock account and its agent came back without a
+    /// translator. It's let go without a spec, so its account never reaches
+    /// that agent, which couldn't read it (ADR-0071).
+    NoTranslator,
 }
 
 impl UnassignReason {
     /// The reason's stable name, for the audit log: an [`Unplaced`] name,
-    /// `capacity` or `agent_too_old`.
+    /// `capacity`, `agent_too_old` or `no_translator`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Unqualified(why) => why.as_str(),
             Self::Capacity => "capacity",
             Self::AgentTooOld => "agent_too_old",
+            Self::NoTranslator => "no_translator",
+        }
+    }
+}
+
+impl From<Missing> for UnassignReason {
+    fn from(missing: Missing) -> Self {
+        match missing {
+            Missing::Translator => Self::NoTranslator,
+            Missing::ScriptApi => Self::AgentTooOld,
         }
     }
 }
@@ -519,8 +554,8 @@ struct Planner<'a> {
     /// Bots whose row loses its agent in this plan.
     detached: HashSet<BotId>,
     /// Each plannable agent's part, how many bots it may still be given,
-    /// and the script API level it runs.
-    parts: BTreeMap<AgentId, (AgentPlan, usize, u32)>,
+    /// and what it runs.
+    parts: BTreeMap<AgentId, (AgentPlan, usize, Runs)>,
     plan: Plan,
 }
 
@@ -624,19 +659,19 @@ impl<'a> Planner<'a> {
         let mut added = 0_usize;
         for facts in own {
             let bot = facts.id;
-            if !runs(facts.needs, agent.script_api) {
+            if let Err(missing) = facts.needs.fits(agent.runs) {
                 if listed.contains_key(&bot) {
                     // Left out of the full reconcile, so the agent removes
-                    // it: no spec of its mode goes there, not even one that
-                    // stops it.
+                    // it: no spec of its mode or its account goes there, not
+                    // even one that stops it.
                     part.release.push(Let {
                         bot,
-                        unassign: Some(UnassignReason::AgentTooOld),
+                        unassign: Some(missing.into()),
                         send: false,
                     });
                 } else {
                     // The hello proves it doesn't run it: freed at once,
-                    // and placed on an agent that runs its mode if one has
+                    // and placed on an agent that can run it if one has
                     // room.
                     self.detach_not_running(bot, agent.id);
                 }
@@ -679,7 +714,7 @@ impl<'a> Planner<'a> {
             }
         }
         let free = new_room.saturating_sub(added);
-        self.parts.insert(agent.id, (part, free, agent.script_api));
+        self.parts.insert(agent.id, (part, free, agent.runs));
     }
 
     /// Lets go of the listed bots `agent`'s row doesn't give it, in `part`:
@@ -751,12 +786,13 @@ impl<'a> Planner<'a> {
                 });
                 continue;
             };
-            if !runs(facts.needs, agent.script_api) {
-                // Its mode became one this agent doesn't run: an unassign
-                // carries no spec, where a stop would carry the mode.
+            if let Err(missing) = facts.needs.fits(agent.runs) {
+                // Its mode became one this agent doesn't run, or its account
+                // is one it can't read: an unassign carries no spec, where a
+                // stop would carry both.
                 part.release.push(Let {
                     bot,
-                    unassign: Some(UnassignReason::AgentTooOld),
+                    unassign: Some(missing.into()),
                     send: true,
                 });
                 continue;
@@ -795,20 +831,20 @@ impl<'a> Planner<'a> {
             if facts.agent != Some(agent.id) || holds.contains_key(&facts.id) {
                 continue;
             }
-            let why = match facts.qualifies {
-                _ if !runs(facts.needs, agent.script_api) => UndeliveredWhy::AgentTooOld,
-                Ok(()) if resent < room => {
+            let why = match (facts.needs.fits(agent.runs), facts.qualifies) {
+                (Err(missing), _) => missing.into(),
+                (Ok(()), Ok(())) if resent < room => {
                     resent = resent.saturating_add(1);
                     part.run.push(running(facts.id, false));
                     continue;
                 }
-                Ok(()) => UndeliveredWhy::NoRoom,
-                Err(why) => UndeliveredWhy::Unqualified(why),
+                (Ok(()), Ok(())) => UndeliveredWhy::NoRoom,
+                (Ok(()), Err(why)) => UndeliveredWhy::Unqualified(why),
             };
             part.undelivered.push(Undelivered { bot: facts.id, why });
         }
         let free = room.saturating_sub(resent);
-        self.parts.insert(agent.id, (part, free, agent.script_api));
+        self.parts.insert(agent.id, (part, free, agent.runs));
     }
 
     /// How many untouchable bots name `agent` without being `counted`
@@ -849,12 +885,12 @@ impl<'a> Planner<'a> {
             if self.fenced_accounts.contains(&facts.identity) {
                 continue;
             }
-            // No agent with room runs this one's mode: a later one may
-            // still fit somewhere.
+            // No agent with room can run this one: a later one may still
+            // fit somewhere.
             let Some((part, free, _)) = self
                 .parts
                 .values_mut()
-                .find(|(_, free, level)| *free > 0 && runs(facts.needs, *level))
+                .find(|(_, free, runs)| *free > 0 && facts.needs.fits(*runs).is_ok())
             else {
                 continue;
             };
@@ -879,12 +915,6 @@ impl<'a> Planner<'a> {
             .sort_by_key(|stray| (stray.bot, stray.agent));
         self.plan
     }
-}
-
-/// Whether an agent at script API level `agent` runs a mode that `needs`
-/// one: every agent runs a step mode (ADR-0036, D13).
-fn runs(needs: Option<ScriptApiLevel>, agent: u32) -> bool {
-    needs.is_none_or(|level| level.runs_on(agent))
 }
 
 /// `bot` running, `placed` now or already its agent's.
@@ -915,6 +945,7 @@ mod tests {
 
     use super::*;
     use crate::account::RefusalReason;
+    use crate::script::ScriptApiLevel;
 
     const T0: &str = "2027-01-15T08:00:00Z";
 
@@ -946,14 +977,47 @@ mod tests {
             qualifies: Ok(()),
             agent: None,
             sticky: false,
-            needs: None,
+            needs: Needs::default(),
         }
     }
 
     /// `facts` with a scripted mode of Phase 15's level.
     fn scripted(facts: BotFacts) -> BotFacts {
         BotFacts {
-            needs: Some(ScriptApiLevel::V1),
+            needs: Needs {
+                script_api: Some(ScriptApiLevel::V1),
+                ..facts.needs
+            },
+            ..facts
+        }
+    }
+
+    /// `facts` playing the Bedrock account of the same person.
+    fn bedrock(facts: BotFacts) -> BotFacts {
+        let identity = match facts.identity {
+            McIdentity::Microsoft(uuid) => {
+                let (_, number) = uuid.as_uuid().as_u64_pair();
+                McIdentity::Bedrock(Xuid::try_from(number).unwrap())
+            }
+            other => other,
+        };
+        BotFacts {
+            identity,
+            needs: Needs {
+                translator: true,
+                ..facts.needs
+            },
+            ..facts
+        }
+    }
+
+    /// `facts` of an agent with a translator.
+    fn translating(facts: AgentFacts) -> AgentFacts {
+        AgentFacts {
+            runs: Runs {
+                translator: true,
+                ..facts.runs
+            },
             ..facts
         }
     }
@@ -962,7 +1026,7 @@ mod tests {
     /// API level.
     fn before_scripts(facts: AgentFacts) -> AgentFacts {
         AgentFacts {
-            script_api: 0,
+            runs: Runs::default(),
             ..facts
         }
     }
@@ -981,7 +1045,7 @@ mod tests {
             generation: u64::from(a),
             plannable: true,
             capacity: cap(capacity),
-            script_api: 1,
+            runs: SCRIPTS,
             phase: Phase::Welcomed {
                 listed: listed
                     .iter()
@@ -997,7 +1061,7 @@ mod tests {
             generation: u64::from(a),
             plannable: true,
             capacity: cap(capacity),
-            script_api: 1,
+            runs: SCRIPTS,
             phase: Phase::Reconciled {
                 holds: holds
                     .iter()
@@ -1006,6 +1070,12 @@ mod tests {
             },
         }
     }
+
+    /// An agent of Phase 15, without a translator.
+    const SCRIPTS: Runs = Runs {
+        script_api: 1,
+        translator: false,
+    };
 
     const ASSIGNED: Held = Held::Assigned {
         stopping: None,
@@ -1916,7 +1986,10 @@ mod tests {
         let agents = [
             before_scripts(welcomed(1, 5, &[])),
             AgentFacts {
-                script_api: level,
+                runs: Runs {
+                    script_api: level,
+                    translator: false,
+                },
                 ..welcomed(2, 5, &[])
             },
         ];
@@ -2015,23 +2088,228 @@ mod tests {
     fn the_new_reasons_have_their_stable_names() {
         assert_eq!(UnassignReason::AgentTooOld.as_str(), "agent_too_old");
         assert_eq!(UndeliveredWhy::AgentTooOld.as_str(), "agent_too_old");
+        assert_eq!(UnassignReason::NoTranslator.as_str(), "no_translator");
+        assert_eq!(UndeliveredWhy::NoTranslator.as_str(), "no_translator");
+    }
+
+    // --- A Bedrock account and the agent's translator (ADR-0071) ---------------------------
+
+    #[test]
+    fn a_bedrock_bot_goes_to_the_first_agent_with_room_and_a_translator() {
+        let bots = [bedrock(waiting(1))];
+        let agents = [
+            welcomed(1, 5, &[]),
+            translating(reconciled(2, 1, &[(9, ASSIGNED)])),
+            translating(reconciled(3, 5, &[])),
+        ];
+
+        let plan = plan_of(&bots, &[], &agents);
+
+        assert_eq!(part(&plan, 1).run, [], "it has no translator");
+        assert_eq!(part(&plan, 2).run, [], "it has no room");
+        assert_eq!(part(&plan, 3).run, [place(1)]);
+    }
+
+    #[test]
+    fn a_bedrock_bot_waits_while_no_agent_has_a_translator_and_a_java_bot_behind_it_is_placed() {
+        let bots = [bedrock(waiting(1)), waiting(2)];
+        let agents = [welcomed(1, 5, &[]), reconciled(2, 5, &[])];
+
+        let plan = plan_of(&bots, &[], &agents);
+
+        assert_eq!(part(&plan, 1).run, [place(2)]);
+        assert_eq!(part(&plan, 2).run, []);
+    }
+
+    #[rstest]
+    #[case::running(false)]
+    #[case::resting(true)]
+    fn an_agent_back_without_its_translator_isnt_sent_the_bedrock_bot_it_runs(#[case] rests: bool) {
+        let bots = [bedrock(on(1, 1)), on(2, 1)];
+        let agents = [welcomed(1, 5, &[(1, rests), (2, false)])];
+
+        let plan = plan_of(&bots, &[], &agents);
+
+        assert_eq!(part(&plan, 1).run, [keep(2)]);
+        assert_eq!(
+            part(&plan, 1).release,
+            [left(1, Some(UnassignReason::NoTranslator), false)]
+        );
+        assert_eq!(plan.detach, []);
+    }
+
+    #[test]
+    fn an_agent_back_without_its_translator_frees_the_bedrock_bot_it_doesnt_run() {
+        let bots = [bedrock(on(1, 1))];
+        let agents = [welcomed(1, 5, &[]), translating(welcomed(2, 5, &[]))];
+
+        let plan = plan_of(&bots, &[], &agents);
+
+        assert_eq!(plan.detach, [detach(1, 1)]);
+        assert_eq!(part(&plan, 1).run, []);
+        assert_eq!(part(&plan, 2).run, [place(1)]);
+    }
+
+    #[rstest]
+    #[case::running(Ok(()), ASSIGNED)]
+    #[case::moving(Ok(()), Held::Assigned { stopping: Some(Stopping::Move), rests: false })]
+    #[case::being_stopped(
+        Err(Unplaced::Stopped),
+        Held::Assigned { stopping: Some(Stopping::Unqualified { overdue: false }), rests: false }
+    )]
+    fn a_bedrock_bot_held_without_a_translator_is_unassigned_without_a_spec(
+        #[case] qualifies: Result<(), Unplaced>,
+        #[case] held: Held,
+    ) {
+        let bots = [BotFacts {
+            qualifies,
+            ..bedrock(on(1, 1))
+        }];
+        let agents = [reconciled(1, 5, &[(1, held)])];
+
+        let plan = plan_of(&bots, &[], &agents);
+
+        assert_eq!(part(&plan, 1).run, []);
+        assert_eq!(
+            part(&plan, 1).release,
+            [left(1, Some(UnassignReason::NoTranslator), true)]
+        );
+    }
+
+    #[test]
+    fn a_bedrock_bot_its_agent_never_got_isnt_sent_again_without_a_translator() {
+        let bots = [bedrock(on(1, 1))];
+        let agents = [reconciled(1, 5, &[])];
+
+        let plan = plan_of(&bots, &[], &agents);
+
+        assert_eq!(part(&plan, 1).run, []);
+        assert_eq!(
+            part(&plan, 1).undelivered,
+            [Undelivered {
+                bot: bot(1),
+                why: UndeliveredWhy::NoTranslator,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_bedrock_bot_beside_a_translator_is_kept_sent_again_and_stopped_as_any_other() {
+        let bots = [
+            bedrock(on(1, 1)),
+            bedrock(on(2, 1)),
+            BotFacts {
+                qualifies: Err(Unplaced::Stopped),
+                ..bedrock(on(3, 1))
+            },
+        ];
+        let agents = [translating(reconciled(
+            1,
+            5,
+            &[(1, ASSIGNED), (3, ASSIGNED)],
+        ))];
+
+        let plan = plan_of(&bots, &[], &agents);
+
+        assert_eq!(
+            part(&plan, 1).run,
+            [keep(1), keep(2), stop(3, StopWhy::Unqualified)]
+        );
+        assert_eq!(part(&plan, 1).release, []);
+        assert_eq!(part(&plan, 1).undelivered, []);
+    }
+
+    #[test]
+    fn a_scripted_bedrock_bot_needs_the_level_and_the_translator_of_one_agent() {
+        let bots = [bedrock(scripted(waiting(1)))];
+        let agents = [
+            welcomed(1, 5, &[]),
+            translating(before_scripts(welcomed(2, 5, &[]))),
+            translating(welcomed(3, 5, &[])),
+        ];
+
+        let plan = plan_of(&bots, &[], &agents);
+
+        assert_eq!(part(&plan, 1).run, []);
+        assert_eq!(part(&plan, 2).run, []);
+        assert_eq!(part(&plan, 3).run, [place(1)]);
+    }
+
+    #[test]
+    fn one_persons_java_bot_and_bedrock_bot_run_side_by_side() {
+        let bots = [
+            waiting(1),
+            BotFacts {
+                id: bot(2),
+                ..bedrock(waiting(1))
+            },
+        ];
+        let agents = [translating(welcomed(1, 5, &[]))];
+
+        let plan = plan_of(&bots, &[], &agents);
+
+        assert_eq!(part(&plan, 1).run, [place(1), place(2)]);
+    }
+
+    #[test]
+    fn two_bots_of_one_bedrock_account_never_run_side_by_side() {
+        let bots = [
+            bedrock(waiting(1)),
+            BotFacts {
+                id: bot(2),
+                ..bedrock(waiting(1))
+            },
+        ];
+        let agents = [translating(welcomed(1, 5, &[]))];
+
+        let plan = plan_of(&bots, &[], &agents);
+
+        assert_eq!(part(&plan, 1).run, [place(1)]);
     }
 
     // --- Properties -----------------------------------------------------------------------
 
-    /// A scenario of up to 8 bots over 4 accounts and up to 3 agents; a bot's
-    /// mode may be a script, and an agent may run script API level 0 to 2.
-    fn scenario() -> impl Strategy<Value = (Vec<BotFacts>, Vec<ReleaseFacts>, Vec<AgentFacts>)> {
-        let bots = proptest::collection::vec(
-            (
-                0..4_u8,
-                any::<bool>(),
-                prop::option::of(1..5_u8),
-                any::<bool>(),
-                any::<bool>(),
-            ),
-            0..8,
+    /// Up to 8 bots over 4 people's Java and Bedrock accounts; a bot's mode
+    /// may be a script.
+    fn some_bots() -> impl Strategy<Value = Vec<BotFacts>> {
+        let bot_facts = (
+            0..4_u8,
+            any::<bool>(),
+            prop::option::of(1..5_u8),
+            any::<bool>(),
+            any::<bool>(),
+            any::<bool>(),
         );
+        proptest::collection::vec(bot_facts, 0..8).prop_map(|bots| {
+            bots.into_iter()
+                .enumerate()
+                .map(
+                    |(n, (account, qualifies, on, sticky, script, plays_bedrock))| {
+                        let facts = BotFacts {
+                            id: bot(u8::try_from(n).unwrap()),
+                            identity: ms(account),
+                            qualifies: if qualifies {
+                                Ok(())
+                            } else {
+                                Err(Unplaced::Stopped)
+                            },
+                            agent: on.map(agent),
+                            sticky,
+                            needs: Needs {
+                                script_api: script.then_some(ScriptApiLevel::V1),
+                                translator: false,
+                            },
+                        };
+                        if plays_bedrock { bedrock(facts) } else { facts }
+                    },
+                )
+                .collect()
+        })
+    }
+
+    /// A scenario of [`some_bots`] and up to 3 agents; an agent may run
+    /// script API level 0 to 2 and have a translator.
+    fn scenario() -> impl Strategy<Value = (Vec<BotFacts>, Vec<ReleaseFacts>, Vec<AgentFacts>)> {
         let releases = proptest::collection::vec((10..14_u8, 0..4_u8, 1..5_u8), 0..3);
         let agents = proptest::collection::vec(
             (
@@ -2039,29 +2317,11 @@ mod tests {
                 1..4_u32,
                 any::<bool>(),
                 proptest::collection::vec((0..14_u8, 0..4_u8), 0..5),
-                0..3_u32,
+                (0..3_u32, any::<bool>()),
             ),
             0..4,
         );
-        (bots, releases, agents).prop_map(|(bots, releases, agents)| {
-            let bots = bots
-                .into_iter()
-                .enumerate()
-                .map(
-                    |(n, (account, qualifies, assigned, sticky, script))| BotFacts {
-                        id: bot(u8::try_from(n).unwrap()),
-                        identity: ms(account),
-                        qualifies: if qualifies {
-                            Ok(())
-                        } else {
-                            Err(Unplaced::Stopped)
-                        },
-                        agent: assigned.map(agent),
-                        sticky,
-                        needs: script.then_some(ScriptApiLevel::V1),
-                    },
-                )
-                .collect();
+        (some_bots(), releases, agents).prop_map(|(bots, releases, agents)| {
             let releases = releases
                 .into_iter()
                 .map(|(n, account, a)| ReleaseFacts {
@@ -2073,7 +2333,7 @@ mod tests {
             let agents = agents
                 .into_iter()
                 .enumerate()
-                .map(|(n, (welcome, capacity, plannable, items, script_api))| {
+                .map(|(n, (welcome, capacity, plannable, items, runs))| {
                     let id = u8::try_from(n + 1).unwrap();
                     let mut seen = BTreeSet::new();
                     let items: Vec<_> =
@@ -2109,7 +2369,11 @@ mod tests {
                         reconciled(id, capacity, &holds)
                     };
                     facts.plannable = plannable;
-                    facts.script_api = script_api;
+                    let (script_api, translator) = runs;
+                    facts.runs = Runs {
+                        script_api,
+                        translator,
+                    };
                     facts
                 })
                 .collect();
@@ -2182,7 +2446,7 @@ mod tests {
         }
 
         #[test]
-        fn no_agent_is_ever_sent_a_bot_whose_mode_needs_a_level_it_lacks(
+        fn no_agent_is_ever_sent_a_bot_that_needs_what_it_lacks(
             (bots, releases, agents) in scenario(),
         ) {
             let plan = plan_of(&bots, &releases, &agents);
@@ -2190,10 +2454,14 @@ mod tests {
             for part in &plan.agents {
                 let agent = agents.iter().find(|agent| agent.id == part.agent).unwrap();
                 for run in &part.run {
-                    let needs = bots.iter().find(|bot| bot.id == run.bot).and_then(|bot| bot.needs);
+                    let needs = bots.iter().find(|bot| bot.id == run.bot).unwrap().needs;
                     prop_assert!(
-                        needs.is_none_or(|level| level.runs_on(agent.script_api)),
+                        needs.script_api.is_none_or(|level| level.runs_on(agent.runs.script_api)),
                         "a spec, running or stopping, goes only to an agent that runs its mode"
+                    );
+                    prop_assert!(
+                        !needs.translator || agent.runs.translator,
+                        "a Bedrock account goes only to an agent that has a translator"
                     );
                 }
             }

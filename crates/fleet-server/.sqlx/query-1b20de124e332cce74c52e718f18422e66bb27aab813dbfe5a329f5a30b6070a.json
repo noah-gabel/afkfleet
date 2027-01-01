@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE mc_accounts\n         SET refresh_envelope = ?, status = 'active', status_reason = NULL, mc_name = ?\n         WHERE id = ? AND kind = 'microsoft' AND edition = ? AND refresh_envelope = ?\n           AND status <> 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "1b20de124e332cce74c52e718f18422e66bb27aab813dbfe5a329f5a30b6070a"
+}

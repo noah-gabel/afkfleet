@@ -10,11 +10,12 @@
 //! `docker cp -a`, so their owners and modes come through as the server's
 //! image made them.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use fleet_testkit::docker::{Finished, finish};
 
-use super::super::checks::{stamp_in, tar_files};
+use super::super::checks::{stamp_in, tar_files, tar_with};
 use super::super::holders;
 use super::super::stack::{QUICK, Root, SERVER_CONFIG, SLOW, Setup, Stack};
 
@@ -399,6 +400,67 @@ impl Stack {
                 self.ok(&["rm", "--force", "server"], QUICK);
             }
         }
+    }
+
+    /// Has `edit` change the stopped server's database: its file as it lies
+    /// in the volume, copied out into a folder of the test's own, and back
+    /// with its owner and its mode. It goes through no operator's command:
+    /// it's for a row the API can't make.
+    pub(crate) async fn edit_database(&mut self, edit: impl AsyncFnOnce(&Path)) {
+        const FILE: &str = "afkfleet.db";
+        let server = self.container("server");
+        let copy = |stack: &Self, path: &str| {
+            let tar = stack
+                .compose
+                .run_bytes(&["cp", &format!("server:/data/{path}"), "-"], QUICK)
+                .unwrap();
+            assert!(tar.success, "{}", tar.stderr);
+            tar.stdout
+        };
+        // A server that stopped cleanly left everything in the one file.
+        let left: Vec<String> = tar_files(&copy(self, "."))
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert!(
+            !left.iter().any(|name| name.ends_with("-wal")),
+            "the server left its log: {left:?}"
+        );
+        let tar = copy(self, FILE);
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join(FILE);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // As the server's own: it opens no database others can read.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        let stored = tar_files(&tar);
+        let [(_, bytes)] = stored.as_slice() else {
+            panic!("one file was asked for, not {}", stored.len());
+        };
+        options.open(&file).unwrap().write_all(bytes).unwrap();
+
+        edit(&file).await;
+
+        assert!(
+            !folder.path().join(format!("{FILE}-wal")).exists(),
+            "the edit's connection left its log"
+        );
+        let edited = std::fs::read(&file).unwrap();
+        let dir = self.dir().to_path_buf();
+        docker_with_stdin(
+            &dir,
+            &["cp", "-a", "-", &format!("{server}:/data")],
+            &tar_with(&tar, &edited),
+        );
+        assert_eq!(
+            tar_files(&copy(self, FILE)),
+            [(FILE.to_owned(), edited)],
+            "the volume has another file"
+        );
     }
 
     /// The uninstall (S47): the project's containers, networks and volumes

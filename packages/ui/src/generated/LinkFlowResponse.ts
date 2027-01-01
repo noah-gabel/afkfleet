@@ -30,7 +30,7 @@ account_id?: string,
  */
 account_status?: AccountStatus, 
 /**
- * `linked`: the account's Minecraft name.
+ * `linked`: the account's name, a Java name or a gamertag.
  */
 name?: string, 
 /**

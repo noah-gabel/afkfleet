@@ -10,7 +10,7 @@ use fleet_core::authz::{AuthzError, Permission, authorize};
 use fleet_core::id::AccountId;
 use tracing::{debug, info};
 
-use super::{AccountService, Reread, reread};
+use super::{AccountService, Reread, naming, reread};
 use crate::app::users::ActingUser;
 use crate::ports::accounts::{DeletedAccount, ListedAccount};
 use crate::ports::audit::NewAuditEntry;
@@ -81,12 +81,10 @@ impl AccountService {
     ) -> Result<NewAuditEntry, AuditError> {
         let mut metadata = AuditMetadata::new()
             .id("owner", account.owner.id)?
-            .text("kind", account.kind.as_str())?
+            .text("kind", account.player.kind().as_str())?
             .text("name", account.name.as_str())?
             .text("status", account.status.as_str())?;
-        if let Some(uuid) = account.uuid {
-            metadata = metadata.id("uuid", *uuid.as_uuid())?;
-        }
+        metadata = naming(metadata, account.player)?;
         if let Some(bot) = deleted.bot {
             metadata = metadata.id("bot", bot)?;
         }
