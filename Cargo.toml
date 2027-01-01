@@ -50,6 +50,9 @@ fleet-script = { path = "crates/fleet-script" }
 fleet-server = { path = "crates/fleet-server" }
 fleet-startup = { path = "crates/fleet-startup" }
 fleet-testkit = { path = "crates/fleet-testkit" }
+# fleet-textures: the live view's textures out of the person's own Minecraft jar, for the desktop
+# app alone (P18.9, ADR-0077, ADR-0079).
+fleet-textures = { path = "crates/fleet-textures" }
 
 # azalea: one exact commit of azalea's own `main` (ADR-0055, Z2; the commit is ADR-0064's):
 # "use proper codec for reading shadow colors", 0.17.0+mc26.4.1, protocol 779. By `rev` with all

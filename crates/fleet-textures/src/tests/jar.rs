@@ -2,7 +2,7 @@
 
 use std::io::{self, Read};
 
-use super::made_up::blocks;
+use crate::made_up::blocks;
 use crate::{JarError, JarIdentity, MINECRAFT};
 
 /// Gives out bytes without end and counts them.
