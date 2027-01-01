@@ -90,7 +90,7 @@ function pressesOf(world: World): readonly Press[] {
       : [
           {
             key: "approve",
-            label: "An admin approves your bot",
+            label: `An admin approves ${pendingOf(world)}`,
             title: "As if sam had pressed Approve",
             action: { type: "setup", step: { do: "approved" } },
           } as const,

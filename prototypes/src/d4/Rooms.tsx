@@ -6,10 +6,9 @@ import { type KeyboardEvent, type ReactNode, useId, useMemo, useState } from "re
 import { PlaceContext, ROOM_IDS, type RoomId, useRoom } from "../frame/page";
 import { useIsCompact } from "../frame/window";
 import { useActivity } from "../shared/activity";
-import { BotTimeline, SHOWN } from "../shared/bot/BotTimeline";
+import { BotTimeline } from "../shared/bot/BotTimeline";
 import { isUnfinished } from "../shared/bot/state";
 import { Moves } from "../shared/motion/Moves";
-import { PauseUpdates, useUpdates } from "../shared/pause";
 import { cx } from "../shared/ui";
 import { isLost } from "../shared/world/facts";
 import type { Bot, World } from "../shared/world/types";
@@ -17,7 +16,7 @@ import { useWorld } from "../shared/world/world";
 import { Health, NotOnline } from "./Health";
 import { Place } from "./Place";
 import { Slots } from "./Slots";
-import { JobLine, Top } from "./Top";
+import { isInDoubt, JobLine, Top } from "./Top";
 import { type BotTold, useTold } from "./told";
 import { Values } from "./Values";
 
@@ -59,6 +58,17 @@ function Rooms({ bot }: { bot: Bot }) {
       <Glance bot={bot} told={told} />
       <Inside bot={bot} told={told} />
     </div>
+  );
+}
+
+/** Brings the question about a payout into sight, once the job's room is there. */
+function toTheQuestion() {
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() =>
+      document
+        .querySelector('[data-name="unsure-payout"]')
+        ?.scrollIntoView({ block: "center", behavior: "smooth" }),
+    ),
   );
 }
 
@@ -134,7 +144,16 @@ function Glance({ bot, told }: { bot: Bot; told: BotTold }) {
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rule-t pt-2">
         <JobLine
           bot={bot}
-          onOpen={room === "job" ? null : () => setRoom("job")}
+          onOpen={
+            isInDoubt(bot)
+              ? () => {
+                  setRoom("job");
+                  toTheQuestion();
+                }
+              : room === "job"
+                ? null
+                : () => setRoom("job")
+          }
           className="flex-1 basis-72"
         />
         {told.quiet === "offline" ? (
@@ -258,7 +277,6 @@ function Room({ room, bot, told }: { room: RoomId; bot: Bot; told: BotTold }) {
   const { Cards, Chat, View } = useActivity();
   const { world } = useWorld();
   const isCompact = useIsCompact();
-  const updates = useUpdates((event) => event.bot === bot.name);
   switch (room) {
     case "job":
       return (
@@ -272,8 +290,7 @@ function Room({ room, bot, told }: { room: RoomId; bot: Bot; told: BotTold }) {
               <Cards bot={bot} />
             </Moves>
             <Moves className="flex min-w-0 flex-col gap-cards">
-              <PauseUpdates paused={updates} className="px-1" />
-              <BotTimeline bot={bot} events={updates.events.slice(0, SHOWN)} />
+              <BotTimeline bot={bot} />
             </Moves>
           </div>
         </Scrolls>

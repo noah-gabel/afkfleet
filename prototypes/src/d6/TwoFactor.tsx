@@ -42,9 +42,6 @@ export function ScanIt({ picture }: { picture: number }) {
       <div className="flex flex-wrap items-center gap-4">
         <FakeQr picture={picture} />
         <div className="flex min-w-0 flex-1 basis-48 flex-col items-start gap-2">
-          <p className="text-note text-muted-foreground">
-            Prototype: a picture of ours, it leads nowhere. Any six digits work but 000000.
-          </p>
           <Button
             data-name="key-as-text"
             variant="link"

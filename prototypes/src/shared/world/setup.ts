@@ -114,6 +114,8 @@ export interface SetupWorld {
   codesLater: boolean;
   /** Since when Microsoft's code is on the screen; null while none is. */
   codeSince: number | null;
+  /** The account that's signed in again with that code; null where it's for a new one. */
+  again: string | null;
   /** The account that was signed in with the last code. */
   linked: string | null;
   /** What came of the last code, where that's no account. */
@@ -214,6 +216,7 @@ export const freshSetup = (role: Role, isReady: boolean): SetupWorld => ({
   codes: "saved",
   codesLater: false,
   codeSince: null,
+  again: null,
   linked: null,
   linkEnd: null,
   tries: { day: 0, left: TRIES_A_DAY },
@@ -255,7 +258,7 @@ export type SetupAction =
   | { do: "codes-saved" }
   | { do: "codes-later" }
   /** Microsoft's code is on the screen, or gone from it. */
-  | { do: "code"; shown: boolean }
+  | { do: "code"; shown: boolean; again?: string }
   /** An account and its bot go; `wrong`: it was the wrong one, linked just now. */
   | { do: "remove"; bot: string; wrong?: boolean }
   /** Where a new bot plays; `address` where that's no server the app knows. */
@@ -445,6 +448,7 @@ export function setUp(world: World, action: SetupAction): World {
     case "code":
       return withSetup(world, {
         codeSince: action.shown ? world.clock : null,
+        again: action.again ?? null,
         ...(action.shown
           ? {
               linked: null,
@@ -695,10 +699,26 @@ function entered(world: World, name: string): World {
 }
 
 /** The account with the shown code is signed in: its bot stands in the column from now on. */
+/** The account `name`, whose sign-in had ended, is signed in at Microsoft again. */
+function signedInAgain(world: World, name: string): World {
+  return happened(
+    {
+      ...withSetup(world, { codeSince: null, again: null }),
+      accounts: world.accounts.map((one) =>
+        one.name === name ? { ...one, state: "linked" } : one,
+      ),
+    },
+    { kind: "account", phrase: `signed ${name} in again at Microsoft`, bot: name },
+  );
+}
+
 function signedIn(world: World): World {
   const { setup } = world;
   if (setup === null) {
     return world;
+  }
+  if (setup.again !== null) {
+    return signedInAgain(world, setup.again);
   }
   // Nobody stands above the Owner; an Admin's account waits for the Owner, as a Member's does for either.
   const waits = setup.role !== "Owner";

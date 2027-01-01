@@ -95,17 +95,7 @@ export function HowHandled() {
         {HANDLED}
       </Button>
       {open ? (
-        <Sheet
-          name="handled-sheet"
-          title={HANDLED}
-          wide
-          onClose={() => setOpen(false)}
-          footer={
-            <Button variant="outline" className="flex-1" onClick={() => setOpen(false)}>
-              Done
-            </Button>
-          }
-        >
+        <Sheet name="handled-sheet" title={HANDLED} wide onClose={() => setOpen(false)}>
           <Handled />
         </Sheet>
       ) : null}
@@ -135,7 +125,12 @@ function triesWords(left: number): string | null {
 }
 
 /** Microsoft's code. The page goes on by itself once the account is signed in there. */
-export function MicrosoftCode() {
+export function MicrosoftCode({
+  again,
+}: {
+  /** The account that's signed in again with it; without one it's a new one. */
+  again?: string;
+}) {
   const { world } = useWorld();
   const { note } = useAppWindow();
   const [copied, setCopied] = useState(false);
@@ -147,7 +142,11 @@ export function MicrosoftCode() {
       <StepHead
         key="code"
         title="Sign in at Microsoft"
-        line={`Enter Microsoft's code on Microsoft's page, and sign in with the account the bot plays on. It's linked at ${hostOf(world)}.`}
+        line={
+          again === undefined
+            ? `Enter Microsoft's code on Microsoft's page, and sign in with the account the bot plays on. It's linked at ${hostOf(world)}.`
+            : `Enter Microsoft's code on Microsoft's page, and sign in with ${again}'s account. The password stays with Microsoft.`
+        }
       />
       <div
         data-name="microsoft-code"

@@ -33,17 +33,7 @@ export function PersonSheet({ person, onClose }: { person: Person; onClose: () =
   const canSwitch = !isMe && role !== "Owner" && (isOwner || role === "Member");
   const done = () => setAsked(null);
   return (
-    <Sheet
-      name="person-sheet"
-      title={name}
-      mark={role}
-      onClose={onClose}
-      footer={
-        <Button variant="outline" onClick={onClose}>
-          Close
-        </Button>
-      }
-    >
+    <Sheet name="person-sheet" title={name} mark={role} onClose={onClose}>
       <p className="text-note text-muted-foreground">{seenWords(person, world.clock)}</p>
       <Block
         name="person-role"

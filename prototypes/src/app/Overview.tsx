@@ -17,7 +17,7 @@ import { Rolling } from "../shared/motion/Rolling";
 import { NeedsYou, OrderOffer, useOffered, useOrder, useStillness } from "../shared/order";
 import { usePreset, useReads } from "../shared/preset";
 import { useShell } from "../shared/shell";
-import { Badge, Button, EditionMark, Empty, ScreenHead, StatusLine } from "../shared/ui";
+import { Badge, Button, EditionMark, ScreenHead, StatusLine } from "../shared/ui";
 import { wasAsked } from "../shared/world/change";
 import { isLost } from "../shared/world/facts";
 import type { Bot } from "../shared/world/types";
@@ -37,7 +37,6 @@ export function Overview() {
         <ScreenHead title="Bots" />
         {/* The card has the way to the first one. */}
         <setup.Home />
-        <Empty title="No bots yet">They show here once you've added one.</Empty>
       </div>
     );
   }
@@ -54,8 +53,10 @@ export function Overview() {
         </Button>
       </ScreenHead>
       <setup.Home />
+      {/* About one bot its card says all of it. */}
       <dl
         data-name="overview-summary"
+        hidden={world.bots.length === 1}
         className="flex flex-wrap items-baseline gap-x-6 gap-y-1 surface-card pad-card"
       >
         <Fact name="Online" value={`${online} of ${world.bots.length}`} />
@@ -80,7 +81,7 @@ export function Overview() {
       </dl>
       <Moves
         as="ul"
-        className="grid gap-cards @min-[34rem]/home:grid-cols-2 @min-[80rem]/home:grid-cols-3"
+        className="grid gap-cards @min-[34rem]/home:grid-cols-2 @min-[62rem]/home:grid-cols-3"
       >
         {sorted.map((bot) => (
           <li key={bot.name} data-key={bot.name} className="min-w-0">
@@ -116,7 +117,8 @@ function CardProblem({ bot, shown }: { bot: Bot; shown: boolean }) {
   });
   if (shown) {
     return (
-      <div ref={box} className="relative">
+      // Its words open the page as the rest of the card does; only its button is a button of its own.
+      <div ref={box} className="pointer-events-none relative [&_button]:pointer-events-auto">
         <Problem bot={bot} />
       </div>
     );
@@ -167,7 +169,10 @@ function BotCard({
             </h2>
             <EditionMark edition={bot.edition} />
             {bot.sharedBy === null ? null : (
-              <Badge>{bot.byRole ? `${bot.sharedBy}'s` : "Shared"}</Badge>
+              // In a small window the column's line says it alone.
+              <Badge className="@max-[44rem]/home:hidden">
+                {bot.byRole ? `${bot.sharedBy}'s` : "Shared"}
+              </Badge>
             )}
           </div>
           <span className="flex flex-wrap items-center gap-x-2">
@@ -208,13 +213,16 @@ function CardParts({ bot, isNew }: { bot: Bot; isNew: boolean }) {
         <span className="text-muted-foreground"> · {doing.line}</span>
       </p>
       <CardProblem bot={bot} shown={needsYou && !isNew} />
-      <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         {/* A stopped bot shows nothing of what it had (D4-11). */}
-        {isGone(bot) ? null : <Vitals bot={bot} short />}
+        {isGone(bot) ? null : <Vitals bot={bot} short nameless />}
         <CardValues bot={bot} />
       </div>
-      {preset ? <CardActions bot={bot} /> : null}
-      <setup.CardPlay bot={bot} />
+      {/* Its row is there whatever the bot does, so no card changes its height by itself. */}
+      <div className="mt-auto flex min-h-7 flex-wrap items-start gap-2">
+        {preset ? <CardActions bot={bot} /> : null}
+        <setup.CardPlay bot={bot} />
+      </div>
     </>
   );
 }

@@ -24,7 +24,7 @@ const SCRIPTS: readonly Script[] = [
     by: "alex",
     about: "Clicks the star vendor every hour and counts what it got.",
     used: "Tried by StarCollector, changed yesterday",
-    text: `// Collect stars, made up for the prototype.
+    text: `// Collect stars.
 let every = minutes(60);
 
 fn on_start() {
@@ -45,7 +45,7 @@ fn round() {
     by: "sam",
     about: "Sells once the inventory has no free slot, instead of by the clock.",
     used: "Used by no bot",
-    text: `// Sell when full, made up for the prototype.
+    text: `// Sell when full.
 fn on_tick() {
     if free_slots() == 0 {
         run("sell");
@@ -60,7 +60,7 @@ fn on_tick() {
     by: "alex",
     about: "Mines by day, goes AFK from 23:00 to 07:00.",
     used: "Used by no bot",
-    text: `// Night shift, made up for the prototype.
+    text: `// Night shift.
 from 07:00 do mine
 from 23:00 do afk
 on restart: continue`,
@@ -72,7 +72,7 @@ on restart: continue`,
     by: "alex",
     about: "Sells for 50 minutes, then lists the rest at the auction house.",
     used: "Used by no bot",
-    text: `// Berry round, made up for the prototype.
+    text: `// Berry round.
 repeat {
     sell for 50 min
     auction for 10 min
@@ -119,9 +119,6 @@ export function Workshop({ script: open }: { script: string | null }) {
             {script.text}
           </pre>
         </Panel>
-        <p className="text-muted-foreground">
-          The editor is today's; it's not part of this prototype.
-        </p>
       </div>
     );
   }

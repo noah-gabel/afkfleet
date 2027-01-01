@@ -1,10 +1,13 @@
 // The chat of a bot as the app reads it: the lines it has loaded, in their order, with what the rules make of
 // each. Every screen and every count goes by these same lines, and no option reads the chat in another way.
 import { useMemo, useState } from "react";
+import { useManages } from "../frame/rights";
 import { count } from "../shared/format";
 import { type Read, type RoomLine, type RuleSet, readAll } from "../shared/world/chatRules";
+import { withoutPlayed } from "../shared/world/played";
 import { loadedOf, type Mine, mineOf, PAGE, setOf } from "../shared/world/room";
 import type { Bot, Edition, ServerId, World } from "../shared/world/types";
+import { PLAYED } from "../shared/world/viewing";
 import { useWorld } from "../shared/world/world";
 
 const NONE: readonly RoomLine[] = [];
@@ -29,7 +32,14 @@ function read(
 /** Every line that came for `bot`, whether the app has loaded it or not, the oldest first. */
 function useCame(bot: Bot): { lines: readonly RoomLine[]; reads: readonly Read[] } {
   const { world } = useWorld();
-  const room = world.chat?.rooms[bot.name] ?? NONE;
+  const manages = useManages()(bot);
+  const stored = world.chat?.rooms[bot.name] ?? NONE;
+  const played = bot.name === PLAYED ? (world.view?.played ?? null) : null;
+  // Below Manage, a time somebody played is one line: what they type and read is theirs.
+  const room = useMemo(
+    () => (manages || played === null ? stored : withoutPlayed(stored, played)),
+    [manages, played, stored],
+  );
   const set = setOf(world, bot.server);
   const { name, edition } = bot;
   const lines = useMemo(() => room.filter(({ level = 1 }) => level <= BUSY), [room]);

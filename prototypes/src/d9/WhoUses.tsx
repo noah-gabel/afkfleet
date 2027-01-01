@@ -6,7 +6,7 @@ import { BotTile } from "../shared/icons";
 import { Moves } from "../shared/motion/Moves";
 import { useShell } from "../shared/shell";
 import { Button, Panel } from "../shared/ui";
-import { serverNameOf, serverOf } from "../shared/world/jobs";
+import { playsThere, serverNameOf, serverOf, serverOfPreset } from "../shared/world/jobs";
 import { goesBy, knownTo } from "../shared/world/known";
 import { differs, type OwnPreset } from "../shared/world/presets";
 import type { Bot, ServerId } from "../shared/world/types";
@@ -25,8 +25,10 @@ export function WhoUses({
   isGone?: boolean;
 }) {
   const { world } = useWorld();
-  const { name } = serverOf(server);
-  const there = world.bots.filter((bot) => bot.server === server);
+  const { name } = preset === null ? serverOf(server) : serverOfPreset(preset);
+  const there = world.bots.filter((bot) =>
+    preset === null ? bot.server === server : playsThere(preset, bot),
+  );
   const using = preset === null ? goByShipped(world, server) : goByOwn(world, preset.id);
   // Nobody but its owner can put one on a bot that isn't shared, or that's deleted.
   const isOffered = preset !== null && !isGone && (preset.shared || preset.owner === world.me);

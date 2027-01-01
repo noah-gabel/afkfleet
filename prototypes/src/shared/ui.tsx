@@ -129,13 +129,22 @@ export function StatusLine({
 }
 
 /** A small label. */
-export function Badge({ children, strong = false }: { children: ReactNode; strong?: boolean }) {
+export function Badge({
+  children,
+  strong = false,
+  className,
+}: {
+  children: ReactNode;
+  strong?: boolean;
+  className?: string;
+}) {
   return (
     <span
       data-name="badge"
       className={cx(
         "badge-box inline-flex h-5 shrink-0 items-center text-mark whitespace-nowrap",
         strong ? "border-chosen font-semibold text-chosen" : "text-muted-foreground",
+        className,
       )}
     >
       {children}

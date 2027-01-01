@@ -123,6 +123,13 @@ export const KindRow = memo(function KindRow({
   onJob: (() => void) | null;
 }) {
   const look = lookOfKind(kind);
+  if (read.isApps) {
+    return (
+      <li data-name="played-line" className="px-2 py-1 font-sans text-note text-console-muted">
+        {read.text}
+      </li>
+    );
+  }
   return (
     <li
       {...lineData(read)}

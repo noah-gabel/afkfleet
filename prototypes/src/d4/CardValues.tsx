@@ -10,11 +10,14 @@ export function CardValues({ bot }: { bot: Bot }) {
   const ids = useReadable(bot, ON_A_CARD);
   const readings = useReadings(bot, ids ?? []);
   const { isHidden } = useTold(bot);
+  // Of a bot that isn't there: its state says so, and dashes would say no more.
+  if (isHidden) {
+    return null;
+  }
   if (ids === null) {
     return <Badge>{serverNameOf(bot)}</Badge>;
   }
-  // Of a bot that isn't there: its state says so, and dashes would say no more.
-  return readings.length === 0 || isHidden ? null : (
+  return readings.length === 0 ? null : (
     <dl
       data-name="card-values"
       className="ml-auto flex flex-wrap items-end justify-end gap-x-4 gap-y-1"

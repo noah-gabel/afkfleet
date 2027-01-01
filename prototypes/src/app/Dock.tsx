@@ -24,6 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useData } from "../frame/data";
 import { useTip } from "../frame/window";
 import { useActivity, useDoing } from "../shared/activity";
 import { Logo, Wordmark } from "../shared/Brand";
@@ -54,6 +55,7 @@ import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { Overview } from "./Overview";
 import { useBack } from "./useBack";
+import { BotLoads, ColumnLoads, Failed, HomeLoads, PlaceLoads } from "./Waits";
 
 type View =
   | { at: "home" }
@@ -74,6 +76,9 @@ function keyOf(view: View): string {
       return `${view.place} ${view.place === "admin" ? view.part : ""} ${view.sub ?? ""}`;
   }
 }
+/** What the screen is called before anything of it is there. */
+const titleOf = (view: View): string =>
+  view.at === "home" ? "Bots" : view.at === "bot" ? view.name : PLACE_NAMES[view.place];
 const isSame = (one: View, other: View) => keyOf(one) === keyOf(other);
 
 /** From this width of the window on, the column shows names by itself. */
@@ -101,6 +106,7 @@ export function Dock() {
     },
   );
   const view = step?.view ?? HOME;
+  const data = useData();
   /** The bot that's being added or gone on with; `bot` is null for a new one. */
   const [adding, setAdding] = useState<{ bot: string | null } | null>(null);
   // What the person chose with the fold button; until then the window's width decides.
@@ -134,6 +140,8 @@ export function Dock() {
     [go],
   );
   const bot = view.at === "bot" ? world.bots.find((one) => one.name === view.name) : undefined;
+  // As wide as its lines can be read and no wider: a list ends sooner than a page of cards.
+  const reach = view.at === "place" ? "max-w-[calc(52rem+2rem)]" : "max-w-[98rem]";
   return (
     <HeadsContext value={true}>
       <ShellContext value={shell}>
@@ -146,7 +154,10 @@ export function Dock() {
             onHome={() => go(HOME)}
           />
           <div ref={page} className="flex min-w-0 flex-1 flex-col">
-            <div data-name="back-row" className="flex h-[40px] shrink-0 items-center px-4">
+            <div
+              data-name="back-row"
+              className={cx("mx-auto flex h-[40px] w-full shrink-0 items-center px-4", reach)}
+            >
               {canGoBack ? (
                 <Button data-name="back" variant="ghost" size="sm" onClick={goBack}>
                   <ArrowLeftIcon aria-hidden />
@@ -163,17 +174,27 @@ export function Dock() {
               className="relative min-h-0 flex-1 overflow-y-auto p-4 pt-1 -outline-offset-2"
             >
               <KeptContext value={step?.kept ?? null}>
-                {view.at === "place" ? (
-                  <div className="mx-auto max-w-3xl">
+                <div className={cx("mx-auto", reach, view.at === "bot" && "h-full")}>
+                  {data.is === "failed" ? (
+                    <Failed title={titleOf(view)} />
+                  ) : data.is === "loading" ? (
+                    view.at === "home" ? (
+                      <HomeLoads />
+                    ) : view.at === "bot" ? (
+                      <BotLoads bot={view.name} />
+                    ) : (
+                      <PlaceLoads title={titleOf(view)} />
+                    )
+                  ) : view.at === "place" ? (
                     <PlaceScreen place={view.place} part={view.part} sub={view.sub} />
-                  </div>
-                ) : bot !== undefined ? (
-                  <OpenBot bot={bot}>
-                    <BotPage bot={bot} />
-                  </OpenBot>
-                ) : (
-                  <Overview />
-                )}
+                  ) : bot !== undefined ? (
+                    <OpenBot bot={bot}>
+                      <BotPage bot={bot} />
+                    </OpenBot>
+                  ) : (
+                    <Overview />
+                  )}
+                </div>
               </KeptContext>
             </main>
           </div>
@@ -243,6 +264,7 @@ function Column({
   const shared = sorted.filter((bot) => bot.sharedBy !== null);
   const online = world.bots.filter(isOnline).length;
   const needy = world.bots.filter((bot) => openProblem(bot, world) !== null).length;
+  const { is } = useData();
   return (
     // The room it takes in the end, at once; the column itself goes there over the page.
     <div
@@ -281,7 +303,12 @@ function Column({
           aria-label="Bots"
           className="-m-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1"
         >
-          {world.bots.length === 0 ? null : (
+          {is === "loading" ? (
+            <ul aria-hidden className="flex flex-col gap-1">
+              <ColumnLoads />
+            </ul>
+          ) : null}
+          {is !== "here" || world.bots.length === 0 ? null : (
             <button
               type="button"
               data-name="all-bots"
@@ -305,7 +332,7 @@ function Column({
             </button>
           )}
           <Moves as="ul" className="flex flex-col gap-1">
-            {[...own, ...shared].map((bot, at) => (
+            {(is === "here" ? [...own, ...shared] : []).map((bot, at) => (
               <li key={bot.name} data-key={bot.name}>
                 {at === own.length && own.length > 0 ? (
                   // A line under the heads, a heading beside the names, in the same room.
@@ -332,6 +359,7 @@ function Column({
             type="button"
             data-name="add-bot"
             aria-label="Add a bot"
+            hidden={is !== "here"}
             onClick={openLink}
             className={cx(ROW, "p-1.5 text-muted-foreground")}
             {...(open ? {} : tip("Add a bot"))}
@@ -362,7 +390,7 @@ function Column({
                 // Beside the name, or on the icon's corner.
                 className="absolute top-[calc(50%*var(--fold))] right-[calc(var(--spacing)*(0.5+1.5*var(--fold)))] -translate-y-[calc(50%*var(--fold))]"
               >
-                <PlaceCount place={one} />
+                {is === "here" ? <PlaceCount place={one} /> : null}
               </span>
             </button>
           ))}

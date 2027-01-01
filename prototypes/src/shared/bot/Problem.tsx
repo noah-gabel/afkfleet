@@ -5,6 +5,7 @@ import { useActivity } from "../activity";
 import { SignInAgain } from "../screens/SignInAgain";
 import { useShell } from "../shell";
 import { Button } from "../ui";
+import { serverNameOf } from "../world/jobs";
 import { serverFor } from "../world/known";
 import { misfitWords } from "../world/presets";
 import { fixerOf } from "../world/servers";
@@ -114,9 +115,21 @@ export function accountProblem(bot: Bot, world: World): string | null {
       : null;
 }
 
+/** Why a Bedrock bot, or its job, stays stopped until its person does something. Its page says more. */
+function endedProblem(bot: Bot, world: World): string | null {
+  const how = world.bedrock?.ended[bot.name]?.how;
+  return how === "kick"
+    ? `${serverNameOf(bot)} sent it away, in words afkfleet doesn't know. It stays stopped until you start it.`
+    : how === "logged-in"
+      ? "Somebody is playing on its account. It tries again when you start it."
+      : how === "window"
+        ? "It waited for a window that a Bedrock bot can't open. Its job is stopped."
+        : null;
+}
+
 /** What's wrong with `bot` and still open; a problem that's over is only on its page. */
 export function openProblem(bot: Bot, world: World): string | null {
-  return accountProblem(bot, world) ?? jobProblem(bot, world);
+  return accountProblem(bot, world) ?? endedProblem(bot, world) ?? jobProblem(bot, world);
 }
 
 export function Problem({

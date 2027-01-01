@@ -6,7 +6,7 @@ import { freshView } from "../shared/world/viewing";
 
 /** What's wrong with a bot whose machine is off, without the machine's name: it means nothing to a Member. */
 const MACHINE_GONE =
-  "The computer in the fleet that keeps it online went offline at 09:41. The bot goes on by itself when that's back.";
+  "Its machine, the computer that runs it, went offline at 09:41. The bot goes on by itself once it's back.";
 
 /** `page` with a live view of every Java bot in it. */
 export const withView = (page: World): World => ({

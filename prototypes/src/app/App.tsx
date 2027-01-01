@@ -54,12 +54,19 @@ function BotPage({ bot }: { bot: Bot }) {
 }
 
 /** Under the page's head and on a card: what a Bedrock bot has to say comes with what's said about a game. */
-function withNotices(Part: ComponentType<{ bot: Bot }>) {
+function withNotices(Part: ComponentType<{ bot: Bot }>, isOnCard = false) {
   return function WithNotices({ bot }: { bot: Bot }) {
     return (
       <>
         <Part bot={bot} />
-        <Notices bot={bot} />
+        {isOnCard ? (
+          // Under the card's buttons, which stand in one row.
+          <div className="basis-full empty:hidden">
+            <Notices bot={bot} onCard />
+          </div>
+        ) : (
+          <Notices bot={bot} />
+        )}
       </>
     );
   };
@@ -96,7 +103,7 @@ const ACTIVITY: Activity = {
     Home,
     PlayAs: HeadPlay,
     Game: withNotices(Game),
-    CardPlay: withNotices(CardPlay),
+    CardPlay: withNotices(CardPlay, true),
     EndsGame,
   },
   bedrock: BEDROCK,

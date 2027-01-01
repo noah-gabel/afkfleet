@@ -134,17 +134,17 @@ export function KindSheet({
       onClose={onClose}
       footer={
         <>
-          <Button data-name="keep" disabled={!canSave} onClick={keep}>
-            {toFleet ? "Save for the fleet" : "Save for me"}
-          </Button>
           <Button data-name="cancel" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           {chosen?.isMine === true ? (
-            <Button data-name="back-to-fleet" variant="ghost" onClick={backToFleets}>
+            <Button data-name="back-to-fleet" variant="outline" onClick={backToFleets}>
               Back to the fleet's look
             </Button>
           ) : null}
+          <Button data-name="keep" className="flex-1" disabled={!canSave} onClick={keep}>
+            {toFleet ? "Save for the fleet" : "Save for me"}
+          </Button>
         </>
       }
     >
@@ -350,17 +350,7 @@ export function KindsList({
     mine: "Yours",
   } as const;
   return (
-    <Sheet
-      name="kinds-list"
-      title="Kinds of line"
-      wide
-      onClose={onClose}
-      footer={
-        <Button data-name="cancel" variant="outline" onClick={onClose}>
-          Close
-        </Button>
-      }
-    >
+    <Sheet name="kinds-list" title="Kinds of line" wide onClose={onClose}>
       <div className="flex flex-col gap-3">
         <p className="flex flex-wrap items-center gap-1.5 text-note text-muted-foreground">
           <KindChip kind={kinds[0] ?? SAMPLE} filled means={false} /> looks exactly like the

@@ -103,6 +103,8 @@ export interface RoomLine {
   text: string;
   /** Who had the bot send it, through the app; null where its job did. */
   by?: string;
+  /** The app's own words in the place of lines the person may not read. */
+  isApps?: true;
   /** From how busy a server on it came: 1 is always, 2 not on a calm one, 3 only on a very busy one. */
   level?: 1 | 2 | 3;
 }
@@ -125,6 +127,8 @@ export interface Read {
   rule: ChatRule | null;
   /** It was said to the bot: in private, or by a player who names it. Never the bot's own words. */
   toBot: "whisper" | "names" | null;
+  /** The app's own words, which nothing is made of. */
+  isApps: boolean;
 }
 
 /** The longest patterns, as today's chat formats and the scripts' replies have them. */
@@ -460,8 +464,8 @@ export function readAll(
   return lines.map((line) => {
     let read = known?.get(line);
     if (read === undefined) {
-      const { id, at, real, time, by = null } = line;
-      read = { ...told(line, around, said), id, at, real, time, by };
+      const { id, at, real, time, by = null, isApps = false } = line;
+      read = { ...told(line, around, said), id, at, real, time, by, isApps };
       known?.set(line, read);
     }
     if (line.kind === "own" && !line.text.startsWith("/")) {

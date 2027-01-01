@@ -2,6 +2,7 @@
 import { useActivity } from "../activity";
 import { capital } from "../format";
 import { Moves } from "../motion/Moves";
+import { PauseUpdates, useUpdates } from "../pause";
 import { EventIcon } from "../screens/EventTimeline";
 import { Panel } from "../ui";
 import { dayName, sentence } from "../world/events";
@@ -10,18 +11,22 @@ import { useWorld } from "../world/world";
 import { useEventWords } from "./wording";
 
 /** How many of its events a bot's page has. */
-export const SHOWN = 10;
+const SHOWN = 10;
 
 /** What a bot did by itself, on its own page: `is back online` reads `Back online`. */
 function ownPhrase(phrase: string): string {
   return capital(phrase.replace(/^(?:is|was) /, ""));
 }
 
-export function BotTimeline({ bot, events }: { bot: Bot; events: readonly FleetEvent[] }) {
+export function BotTimeline({ bot }: { bot: Bot }) {
   const { More } = useActivity();
+  const updates = useUpdates((event) => event.bot === bot.name);
   return (
-    <Panel name="timeline" title="Timeline" aside={<More bot={bot} />}>
-      <EventList events={events} />
+    <Panel name="timeline" title="Timeline" aside={<PauseUpdates paused={updates} />}>
+      <EventList events={updates.events.slice(0, SHOWN)} />
+      <div className="mt-3">
+        <More bot={bot} />
+      </div>
     </Panel>
   );
 }

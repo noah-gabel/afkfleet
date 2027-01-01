@@ -28,4 +28,9 @@ export const knownAt = (address: string | null | undefined): KnownServer | undef
   KNOWN.find((one) => one.address === address);
 
 /** The preset somebody in the fleet made for the made-up server at `address`. */
-export const presetIdOf = (address: string): string => `own-made-up-${address}`;
+export const presetIdOf = (address: string): string => `${MADE_UP}${address}`;
+const MADE_UP = "own-made-up-";
+
+/** The made-up server the preset `id` is for. */
+export const madeUpOf = (id: string): KnownServer | undefined =>
+  id.startsWith(MADE_UP) ? knownAt(id.slice(MADE_UP.length)) : undefined;

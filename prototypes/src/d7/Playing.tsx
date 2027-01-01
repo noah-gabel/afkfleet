@@ -226,46 +226,51 @@ export function CardPlay({ bot }: { bot: Bot }) {
     </Button>
   );
   return (
-    <div data-name="card-play" className="flex min-h-7 flex-wrap items-center gap-2">
-      {isOut ? (
-        // Whoever has less than Manage has no button here either.
-        manages ? (
-          <NotYet />
-        ) : null
-      ) : mine ? (
-        button(
-          "give-back",
-          "Give it back",
-          () => {
-            act({ type: "view", step: { do: "give-back" } });
-            // What came of it is said on its page.
-            openBot(bot.name);
-          },
-          `Give ${bot.name} back`,
-        )
-      ) : !manages ? null : theirs ? (
-        button("take-back", "Take it back", () => setSure(!sure), `Take ${bot.name} back`)
-      ) : awaited !== null || failed ? (
-        button(
-          "see-game",
-          awaited !== null ? "Your Minecraft is on its way" : "Your Minecraft didn't arrive",
-          () => openBot(bot.name),
-        )
-      ) : bot.state === "online" ? (
-        button(
-          "play-as",
-          <>
-            <GamepadIcon aria-hidden />
-            Play as this bot
-          </>,
-          begin,
-          `Play as ${bot.name}`,
-        )
-      ) : null}
-      {theirs && sure ? (
-        <TakeBack bot={bot} by={bot.playedBy ?? null} onDone={() => setSure(false)} />
-      ) : sure && bot.state === "online" ? (
-        <JavaToo bot={bot} onYes={begin} onNo={() => setSure(false)} />
+    <div data-name="card-play" className="contents">
+      {isOut
+        ? null
+        : mine
+          ? button(
+              "give-back",
+              "Give it back",
+              () => {
+                act({ type: "view", step: { do: "give-back" } });
+                // What came of it is said on its page.
+                openBot(bot.name);
+              },
+              `Give ${bot.name} back`,
+            )
+          : !manages
+            ? null
+            : theirs
+              ? button("take-back", "Take it back", () => setSure(!sure), `Take ${bot.name} back`)
+              : awaited !== null || failed
+                ? button(
+                    "see-game",
+                    awaited !== null
+                      ? "Your Minecraft is on its way"
+                      : "Your Minecraft didn't arrive",
+                    () => openBot(bot.name),
+                  )
+                : bot.state === "online"
+                  ? button(
+                      "play-as",
+                      <>
+                        <GamepadIcon aria-hidden />
+                        Play as this bot
+                      </>,
+                      begin,
+                      `Play as ${bot.name}`,
+                    )
+                  : null}
+      {sure && (theirs || bot.state === "online") ? (
+        <div className="basis-full">
+          {theirs ? (
+            <TakeBack bot={bot} by={bot.playedBy ?? null} onDone={() => setSure(false)} />
+          ) : (
+            <JavaToo bot={bot} onYes={begin} onNo={() => setSure(false)} />
+          )}
+        </div>
       ) : null}
       {sheet}
     </div>

@@ -66,16 +66,7 @@ export function AtLimit({ onClose, onGoOn }: { onClose: () => void; onGoOn: () =
 export const NO_TRIES = "No more tries today. Tomorrow you can add another.";
 export function NoTries({ onClose }: { onClose: () => void }) {
   return (
-    <Sheet
-      name="no-tries"
-      title="Add a bot"
-      onClose={onClose}
-      footer={
-        <Button data-name="limit-close" variant="outline" className="flex-1" onClick={onClose}>
-          Close
-        </Button>
-      }
-    >
+    <Sheet name="no-tries" title="Add a bot" onClose={onClose}>
       <StepHead
         title={NO_TRIES}
         line={`Every code from Microsoft is a try, used or not. There are ${TRIES_A_DAY} a day.`}

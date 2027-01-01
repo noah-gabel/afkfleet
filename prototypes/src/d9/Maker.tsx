@@ -12,7 +12,7 @@ import { Moves } from "../shared/motion/Moves";
 import { useComing } from "../shared/motion/useComing";
 import { useKept, useShell } from "../shared/shell";
 import { Button, cx, Panel, ScreenHead, Select } from "../shared/ui";
-import { SERVERS, serverOf } from "../shared/world/jobs";
+import { nameAt, SERVERS } from "../shared/world/jobs";
 import { ownerOf } from "../shared/world/known";
 import {
   BLANKS,
@@ -67,7 +67,7 @@ function startOf(world: World, from: From): Filled {
   const details = shipped === undefined ? NO_DETAILS : withCorrections(shipped);
   return {
     id: `own-${Date.now()}`,
-    name: shipped === undefined ? "" : `My ${serverOf(server).name}`,
+    name: shipped === undefined ? "" : `My ${nameAt(server, world.bots)}`,
     server,
     details,
     copied: shipped === undefined ? null : { version: shipped.version, details },
@@ -109,7 +109,7 @@ export function Maker({ from }: { from: From }) {
   };
   const before = presetsOf(world).own.find((one) => one.id === filled.id);
   const isNew = before === undefined;
-  const server = serverOf(filled.server);
+  const serverName = nameAt(filled.server, world.bots);
   const there = world.bots.filter((bot) => bot.server === filled.server);
   const able = there.filter((bot) => manages(bot) && bot.state === "online");
   // With only one there's nothing to choose.
@@ -171,7 +171,7 @@ export function Maker({ from }: { from: From }) {
         />
         <p data-name="own-responsibility">
           {isNew && filled.copied !== null
-            ? `Everything in it is as the ${server.name} preset has it now, and you can change all of it. `
+            ? `Everything in it is as the ${serverName} preset has it now, and you can change all of it. `
             : null}
           It's your own preset and your own responsibility: the commands in it are what your bots
           type. It holds nothing of a person: no receiver, no amount, no place.
@@ -186,7 +186,7 @@ export function Maker({ from }: { from: From }) {
                   type="text"
                   maxLength={40}
                   autoComplete="off"
-                  placeholder={`My ${server.name}`}
+                  placeholder={`My ${serverName}`}
                   value={filled.name}
                   onChange={(event) => change({ name: event.target.value })}
                   className={cx(INPUT, "w-64 max-w-full")}
@@ -216,7 +216,7 @@ export function Maker({ from }: { from: From }) {
                 <span className="text-note font-semibold">Its server</span>
                 <span className="flex h-8 items-center gap-2">
                   <ServerMark id={filled.server} size="size-6" />
-                  {server.name}
+                  {serverName}
                 </span>
               </div>
             )}
@@ -224,7 +224,7 @@ export function Maker({ from }: { from: From }) {
         </Panel>
         <LookThrough
           bots={there}
-          server={server.name}
+          server={serverName}
           chosen={bot}
           onChoose={(one) => change({ bot: one })}
         />

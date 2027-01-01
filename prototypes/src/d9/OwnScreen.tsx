@@ -7,7 +7,7 @@ import { useAppWindow } from "../frame/window";
 import { Moves } from "../shared/motion/Moves";
 import { useShell } from "../shared/shell";
 import { Badge, Button, Panel, ScreenHead } from "../shared/ui";
-import { serverOf } from "../shared/world/jobs";
+import { serverOfPreset } from "../shared/world/jobs";
 import type { DetailKey, OwnPreset } from "../shared/world/presets";
 import { asTitle, changedInOriginal, losesIt } from "../shared/world/servers";
 import { useWorld } from "../shared/world/world";
@@ -35,7 +35,7 @@ export function OwnScreen({
   const { openServer } = useShell();
   const [deletes, setDeletes] = useState(false);
   const isMine = preset.owner === world.me;
-  const server = serverOf(preset.server);
+  const server = serverOfPreset(preset);
   const brings = broughtBy(preset.details);
   return (
     <div data-name="own-preset">
@@ -106,7 +106,7 @@ function Deleting({ preset, onNo }: { preset: OwnPreset; onNo: () => void }) {
   const { world, act } = useWorld();
   const { note } = useAppWindow();
   const { openServer } = useShell();
-  const { name } = serverOf(preset.server);
+  const { name } = serverOfPreset(preset);
   const mine = losesIt(world, preset);
   const names = mine.map((bot) => bot.name);
   const hasShipped = presetsOf(world).shipped[preset.server] !== undefined;
@@ -146,7 +146,7 @@ function Original({ preset }: { preset: OwnPreset }) {
   if (changed === null) {
     return null;
   }
-  const { name } = serverOf(preset.server);
+  const { name } = serverOfPreset(preset);
   return (
     <Panel name="original-changed" title={`The ${name} preset has changed`}>
       <p className="mb-1 text-muted-foreground">

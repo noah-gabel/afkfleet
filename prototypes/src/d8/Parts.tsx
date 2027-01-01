@@ -62,16 +62,7 @@ export function AddBot(props: ComponentProps<typeof D6_ADD>) {
     return <D6_ADD {...props} />;
   }
   return (
-    <Sheet
-      name="add-bot-sheet"
-      title="Add a bot"
-      onClose={props.onClose}
-      footer={
-        <Button variant="outline" onClick={props.onClose}>
-          Cancel
-        </Button>
-      }
-    >
+    <Sheet name="add-bot-sheet" title="Add a bot" onClose={props.onClose}>
       <StepHead
         title="Which Minecraft does the account play?"
         line="You choose it here, once. The account keeps it."
@@ -356,11 +347,6 @@ function EditionOf({ bot }: { bot: Bot }) {
           name="what-works-sheet"
           title={`${bot.name} is a Bedrock bot`}
           onClose={() => setOpen(false)}
-          footer={
-            <Button variant="outline" className="flex-1" onClick={() => setOpen(false)}>
-              Done
-            </Button>
-          }
         >
           <Works bot={bot} />
         </Sheet>
@@ -416,7 +402,14 @@ function ServerSaid({ bot, words }: { bot: Bot; words: string }) {
 }
 
 /** Under the page's head: why a Bedrock bot stands still, and the question before its other edition starts. */
-export function Notices({ bot }: { bot: Bot }) {
+export function Notices({
+  bot,
+  onCard = false,
+}: {
+  bot: Bot;
+  /** A card says with its other problems why the bot stays stopped. */
+  onCard?: boolean;
+}) {
   const { world, act } = useWorld();
   const coming = useComing<HTMLDivElement>();
   const { bedrock } = world;
@@ -471,7 +464,7 @@ export function Notices({ bot }: { bot: Bot }) {
     );
   }
   const ended = bedrock.ended[bot.name];
-  if (ended === undefined) {
+  if (ended === undefined || (onCard && ended.how !== "translator")) {
     return null;
   }
   const Icon = ended.how === "translator" ? ServerCrashIcon : TriangleAlertIcon;

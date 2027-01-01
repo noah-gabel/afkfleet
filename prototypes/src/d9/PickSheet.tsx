@@ -6,7 +6,7 @@ import { capital } from "../shared/format";
 import { Sheet } from "../shared/Sheet";
 import { useShell } from "../shared/shell";
 import { Button, ChoiceCard } from "../shared/ui";
-import { serverNameOf } from "../shared/world/jobs";
+import { playsThere, serverNameOf } from "../shared/world/jobs";
 import { goesBy } from "../shared/world/known";
 import type { OwnPreset } from "../shared/world/presets";
 import { newsFor } from "../shared/world/servers";
@@ -19,7 +19,7 @@ import { broughtBy, presetsOf, restsWithout, together } from "./words";
 /** The presets of people that `bot` could go by, the person's own first. */
 export const offeredTo = (world: World, bot: Bot): readonly OwnPreset[] =>
   presetsOf(world)
-    .own.filter((one) => one.server === bot.server && (one.owner === world.me || one.shared))
+    .own.filter((one) => playsThere(one, bot) && (one.owner === world.me || one.shared))
     .toSorted((one, other) => Number(other.owner === world.me) - Number(one.owner === world.me));
 
 export function PickSheet({ bot, onClose }: { bot: Bot; onClose: () => void }) {

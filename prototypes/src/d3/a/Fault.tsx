@@ -106,7 +106,7 @@ export function FaultLookup() {
           <p className="text-note text-muted-foreground">
             {typed.trim() === ""
               ? world.faults.length === 0
-                ? "No job has had a fault. The bar's “Make it happen” can cause one."
+                ? "No job has had a fault."
                 : `The last one: ${world.faults[0]?.id}, ${world.faults[0]?.bot}.`
               : "Nothing under that ID."}
           </p>
@@ -120,9 +120,6 @@ export function FaultLookup() {
               {found.log?.join("\n") ??
                 `${timeOfDay(found.at)}  menu "Shop" opened, 54 slots\n${timeOfDay(found.at)}  line 48: no button "Sell all" in the menu\n${timeOfDay(found.at)}  stopped, error ${found.id}`}
             </pre>
-            <p className="text-note text-muted-foreground">
-              Made up here. In the app this is the script's own log, for who may edit it.
-            </p>
           </div>
         )}
       </div>

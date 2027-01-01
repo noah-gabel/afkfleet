@@ -22,7 +22,7 @@ import {
   rulesOfKind,
   wrongInPattern,
 } from "../shared/world/chatRules";
-import { serverOf } from "../shared/world/jobs";
+import { nameAt } from "../shared/world/jobs";
 import { setOf } from "../shared/world/room";
 import type { Bot, ServerId } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
@@ -60,7 +60,7 @@ type Asked = { is: "add"; pattern: string } | { is: "remove"; rule: ChatRule };
 export function PlayerLines({ server }: { server: ServerId }) {
   const { world } = useWorld();
   const reader = readerOf(world, server);
-  const { name } = serverOf(server);
+  const name = nameAt(server, world.bots);
   return (
     <div data-name="player-lines" className="flex flex-col gap-cards">
       <ScreenHead title="How a player's line looks" />
@@ -269,11 +269,11 @@ function FormSheet({
       onClose={onClose}
       footer={
         <>
-          <Button data-name="keep-form" disabled={!canSave} onClick={save}>
-            {isAdding ? "These are players' lines" : "Remove it"}
-          </Button>
           <Button data-name="cancel" variant="outline" onClick={onClose}>
             Cancel
+          </Button>
+          <Button data-name="keep-form" className="flex-1" disabled={!canSave} onClick={save}>
+            {isAdding ? "These are players' lines" : "Remove it"}
           </Button>
         </>
       }

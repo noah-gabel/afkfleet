@@ -271,8 +271,25 @@ function heard(
   return withChat({ ...world, nextId: world.nextId + lines.length }, { rooms });
 }
 
+/** Puts what was said just now into the room of the bot `name`. */
+export function saidThere(
+  world: World,
+  name: string,
+  said: Pick<RoomLine, "kind" | "from" | "text">,
+): World {
+  const { chat, clock, nextId } = world;
+  return chat === null
+    ? world
+    : heard(
+        world,
+        [{ ...said, id: nextId, at: clock, real: nowIn(world, chat), time: timeOfDay(clock) }],
+        (bot) => bot.name === name,
+      );
+}
+
 const isOnHugo = (bot: Bot) => bot.server === "hugo";
-const readsHugo = (bot: Bot) => isOnHugo(bot) && bot.state === "online";
+/** Also while somebody plays as it: then the lines go to their game, and to whoever may manage the bot. */
+const readsHugo = (bot: Bot) => isOnHugo(bot) && (bot.state === "online" || bot.state === "taken");
 
 /** One step of the chat's life, `real` seconds long. */
 export function roomTick(before: World, real: number): World {

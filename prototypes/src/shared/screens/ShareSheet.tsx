@@ -51,14 +51,9 @@ export function ShareSheet({ account, onClose }: { account: Account; onClose: ()
       title={`Share ${name}`}
       onClose={onClose}
       footer={
-        <>
-          <Button data-name="share-it" className="flex-1" disabled={who === null} onClick={share}>
-            {who === null ? "Share it" : `Share it with ${who}`}
-          </Button>
-          <Button variant="outline" onClick={onClose}>
-            Close
-          </Button>
-        </>
+        <Button data-name="share-it" className="flex-1" disabled={who === null} onClick={share}>
+          {who === null ? "Share it" : `Share it with ${who}`}
+        </Button>
       }
     >
       <Field

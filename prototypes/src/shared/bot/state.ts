@@ -3,10 +3,6 @@ import { span } from "../format";
 import type { Tone } from "../ui";
 import type { Bot, BotState } from "../world/types";
 
-/** Where a bot runs, for a line about it: an Admin knows the machines by their names, and nobody else does. */
-export const machineOf = ({ agent, sharedBy }: Bot): string =>
-  sharedBy === null ? agent : "its machine";
-
 export const STATE: Record<BotState, { word: string; tone: Tone }> = {
   online: { word: "Online", tone: "success" },
   reconnecting: { word: "Reconnecting", tone: "warning" },
@@ -86,9 +82,7 @@ export function stateSince(bot: Bot, clock: number): string {
           ? "somebody joined with its account"
           : `for ${since}`;
     case "waiting":
-      return bot.noRoom === true
-        ? `for ${since}, for a free place in the fleet`
-        : `for ${since}, its machine is offline`;
+      return bot.noRoom === true ? `for ${since}, for a free place in the fleet` : `for ${since}`;
     case "approval":
       return `for ${since}`;
     case "unset":

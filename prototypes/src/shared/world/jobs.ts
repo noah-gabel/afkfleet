@@ -1,10 +1,10 @@
 // The jobs, the quick actions and the servers: what every person's fake fleet shares. The jobs'
 // list is a placeholder until D3 decides what a job is and how one is set up.
 
-import { machineOf, whenHandedBack } from "../bot/state";
+import { whenHandedBack } from "../bot/state";
 import { count, money, span } from "../format";
 import { countOf } from "./items";
-import { knownAt } from "./madeUp";
+import { knownAt, madeUpOf } from "./madeUp";
 import type { ActionId, Bot, JobId, Server, ServerId, World } from "./types";
 
 export interface Counter {
@@ -106,7 +106,7 @@ export function jobLine(bot: Bot, clock: number): string {
     case "reconnecting":
       return "Goes on as soon as it's back";
     case "waiting":
-      return `Goes on when ${machineOf(bot)} is back`;
+      return "Goes on when its machine is back";
     case "starting":
       return "Begins when the bot is online";
     case "stopping":
@@ -184,6 +184,29 @@ const OTHER: Server = {
 /** What the server `bot` plays on is called: its name, or the address somebody typed. */
 export const serverNameOf = (bot: Pick<Bot, "server" | "address">): string =>
   knownAt(bot.address)?.name ?? bot.address ?? serverOf(bot.server).name;
+
+/** What the server `id` is called for `bots`: one that only its address tells has its name from who plays there. */
+export function nameAt(id: ServerId, bots: readonly Pick<Bot, "server" | "address">[]): string {
+  const there = id === "other" ? bots.find((bot) => bot.server === id) : undefined;
+  return there === undefined ? serverOf(id).name : serverNameOf(there);
+}
+
+/** The server somebody's own preset is for. */
+export function serverOfPreset({ id, server }: { id: string; server: ServerId }): Server {
+  const made = madeUpOf(id);
+  return made === undefined
+    ? serverOf(server)
+    : { ...serverOf(server), name: made.name, address: made.address };
+}
+
+/** Whether `bot` plays where `preset` is for. */
+export const playsThere = (
+  preset: { id: string; server: ServerId },
+  bot: Pick<Bot, "server" | "address">,
+): boolean => {
+  const made = madeUpOf(preset.id);
+  return bot.server === preset.server && (made === undefined || bot.address === made.address);
+};
 
 /** The server `id`. */
 export function serverOf(id: ServerId): Server {

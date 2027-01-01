@@ -7,6 +7,7 @@ import { withView } from "../d7/start";
 import { withBedrock } from "../d8/start";
 import type { NewRole } from "../frame/choices";
 import { TASKS, type TaskId } from "../frame/tasks";
+import { bedrockDone, OWN_BEDROCK } from "../shared/world/bedrock";
 import type { Bot, Persona, World } from "../shared/world/types";
 
 /** What alex lets kim use. */
@@ -34,7 +35,44 @@ export function startApp(persona: Persona, role: NewRole): World {
   return withChat(withBedrock(withView(fleet)));
 }
 
+/** What the third bot of the fourth task waits for: its last payout's answer was one its preset doesn't know. */
+const IN_DOUBT = "BerryBot";
+
+/** What went wrong while kim was away: three bots, each with something else and a way out of its own. */
+function whileAway(world: World): World {
+  const payout = world.bots
+    .find(({ name }) => name === IN_DOUBT)
+    ?.turns?.plan.tasks.find(({ kind }) => kind === "payout");
+  const kicked = bedrockDone(world, { do: "kick", bot: OWN_BEDROCK, words: "short" });
+  return {
+    ...kicked,
+    accounts: kicked.accounts.map((one) =>
+      one.name === "AfkBot1" ? { ...one, state: "sign-in" } : one,
+    ),
+    bots: kicked.bots.map((bot) =>
+      bot.name !== IN_DOUBT || bot.turns === null || payout === undefined
+        ? bot
+        : {
+            ...bot,
+            turns: {
+              ...bot.turns,
+              unsure: {
+                key: payout.key,
+                at: world.clock - 6 * 60,
+                money: 300_000_000,
+                to: "Trader22",
+                said: "Transfer to Trader22 done: 300M",
+                from: null,
+                left: false,
+              },
+            },
+          },
+    ),
+  };
+}
+
 /** The world a task begins in. */
 export function startTask(task: TaskId): World {
-  return startApp(TASKS[task].who, "member");
+  const world = startApp(TASKS[task].who, "member");
+  return task === "4" ? whileAway(world) : world;
 }

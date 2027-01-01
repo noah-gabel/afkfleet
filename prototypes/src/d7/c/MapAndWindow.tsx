@@ -3,6 +3,7 @@
 // that can't draw in 3D has the map alone. The large picture is moved by hand, the small one is one button.
 import { ArrowLeftRightIcon, EyeIcon, LocateFixedIcon, MapIcon, MapPinIcon } from "lucide-react";
 import { useState } from "react";
+import { isGone } from "../../shared/bot/state";
 import type { Bot } from "../../shared/world/types";
 import { useHand } from "../hand";
 import { Legend } from "../Legend";
@@ -46,7 +47,7 @@ export function MapAndWindow({ bot }: { bot: Bot }) {
   const looks = useHand(LOOKS);
   const { large, setLarge } = useLarge();
   const [off, setOff] = useState<{ side: string; blocks: number } | null>(null);
-  if (stream.isShut) {
+  if (stream.isShut || (stream.refusal === "offline" && isGone(bot))) {
     return <NoView stream={stream} />;
   }
   const isOn = stream.refusal === null;

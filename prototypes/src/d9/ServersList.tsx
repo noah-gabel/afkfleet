@@ -7,7 +7,7 @@ import { ServerMark } from "../shared/icons";
 import { Moves } from "../shared/motion/Moves";
 import { useShell } from "../shared/shell";
 import { Badge, Button, Panel, Rows, ScreenHead } from "../shared/ui";
-import { SERVERS, serverOf } from "../shared/world/jobs";
+import { SERVERS, serverNameOf, serverOf, serverOfPreset } from "../shared/world/jobs";
 import { detailOf, type OwnPreset } from "../shared/world/presets";
 import { changedInOriginal, heldOn } from "../shared/world/servers";
 import { repliesAt } from "../shared/world/suggest";
@@ -35,7 +35,7 @@ export function ServersList() {
   const made = own
     .filter((one) => one.owner === world.me || one.shared)
     .toSorted((one, other) => Number(other.owner === world.me) - Number(one.owner === world.me));
-  const played = SERVERS.filter(({ id }) => world.bots.some((bot) => bot.server === id));
+  const played = placesOf(world.bots);
   return (
     <div data-name="servers">
       <Moves className="flex flex-col gap-3">
@@ -87,8 +87,8 @@ export function ServersList() {
           <p className="text-muted-foreground">Nowhere yet: you have no bot.</p>
         ) : (
           <Rows>
-            {played.map((server) => (
-              <ServerRow key={server.id} server={server} admin={admin} />
+            {played.map(({ server, bots }) => (
+              <ServerRow key={server.name} server={server} bots={bots} admin={admin} />
             ))}
           </Rows>
         )}
@@ -208,7 +208,7 @@ function ShippedRow({ server }: { server: Server }) {
 function OwnRow({ preset }: { preset: OwnPreset }) {
   const { world } = useWorld();
   const { openServer } = useShell();
-  const server = serverOf(preset.server);
+  const server = serverOfPreset(preset);
   const isMine = preset.owner === world.me;
   const brings = broughtBy(preset.details);
   const replies = repliesAt(world, { own: preset.id }).length;
@@ -245,21 +245,49 @@ function OwnRow({ preset }: { preset: OwnPreset }) {
   );
 }
 
-function ServerRow({ server, admin }: { server: Server; admin: boolean }) {
+/** Where `bots` play, each place with its bots: one that only its address tells stands under its name. */
+function placesOf(bots: readonly Bot[]): { server: Server; bots: readonly Bot[] }[] {
+  const names = [...new Set(bots.map(serverNameOf))];
+  return names.flatMap((name) => {
+    const there = bots.filter((bot) => serverNameOf(bot) === name);
+    const [first] = there;
+    return first === undefined
+      ? []
+      : [
+          {
+            server: {
+              ...serverOf(first.server),
+              name,
+              address: first.address ?? serverOf(first.server).address,
+            },
+            bots: there,
+          },
+        ];
+  });
+}
+
+function ServerRow({
+  server,
+  bots,
+  admin,
+}: {
+  server: Server;
+  bots: readonly Bot[];
+  admin: boolean;
+}) {
   const { world } = useWorld();
   const { openServer } = useShell();
   const { id, name, motd, address } = server;
-  const bots = world.bots.filter((bot) => bot.server === id);
   return (
     <li
       data-name="server-row"
-      data-key={id}
+      data-key={name}
       className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3"
     >
       <ServerMark id={id} size="size-11" />
       <div className="flex min-w-0 flex-1 basis-52 flex-col gap-0.5">
         <span className="font-semibold">{name}</span>
-        <span className="truncate">{motd}</span>
+        {motd === "" ? null : <span className="truncate">{motd}</span>}
         <span className="text-note text-muted-foreground">
           {address === null ? "" : `${address} · `}
           {capital(together(bots.map((bot) => bot.name)))}

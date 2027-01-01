@@ -115,7 +115,6 @@ export type Action =
   | { type: "say"; bot: string; text: string }
   | { type: "quick"; target: string; bots: readonly string[]; action: ActionId }
   | { type: "link" }
-  | { type: "sign-in-again"; account: string }
   | { type: "approve"; account: string }
   | { type: "decline"; account: string }
   | { type: "take-back"; invite: string }
@@ -330,20 +329,6 @@ function reduce(world: World, action: Action): World {
         },
       );
     }
-    case "sign-in-again":
-      return happened(
-        {
-          ...world,
-          accounts: world.accounts.map((account) =>
-            account.name === action.account ? { ...account, state: "linked" } : account,
-          ),
-        },
-        {
-          kind: "account",
-          phrase: `signed ${action.account} in again at Microsoft`,
-          bot: action.account,
-        },
-      );
     case "approve":
     case "decline": {
       const approval = world.approvals.find((one) => one.name === action.account);

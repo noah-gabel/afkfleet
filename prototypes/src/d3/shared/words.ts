@@ -1,6 +1,6 @@
 // The words for what a bot is doing, the same in all three options: who has the bot, what's paused
 // meanwhile, and when each thing comes next. No word of a script's own is ever among them.
-import { machineOf, whenHandedBack } from "../../shared/bot/state";
+import { whenHandedBack } from "../../shared/bot/state";
 import { amount, count, countdown, money, span } from "../../shared/format";
 import { isOnSpot } from "../../shared/world/post";
 import { awayWords, cityOf, momentAt, momentWords } from "../../shared/world/schedule";
@@ -87,7 +87,7 @@ export function notOnline(bot: Bot): string | null {
     case "waiting":
       return bot.noRoom === true
         ? "Begins when the fleet has a free place"
-        : `Goes on when ${machineOf(bot)} is back`;
+        : "Goes on when its machine is back";
     case "starting":
       return "Begins when the bot is online";
     case "stopping":

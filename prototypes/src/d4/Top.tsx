@@ -116,6 +116,10 @@ function SlimLine({ bot }: { bot: Bot }) {
   );
 }
 
+/** A payout went out, and somebody has to say whether it arrived. */
+export const isInDoubt = (bot: Bot): boolean =>
+  bot.state === "online" && bot.turns?.fault == null && bot.turns?.unsure?.left === false;
+
 /**
  * What it does and how that goes, which leads to all of it. It goes on in a second line rather than being cut
  * off. `onOpen` is null where all of it is in sight already: then it's no button.
@@ -136,8 +140,10 @@ export function JobLine({
   className?: string;
 }) {
   const { world } = useWorld();
-  const { name, line } = useDoing(bot);
+  const { name, line: doing } = useDoing(bot);
   const rests = useNotAtWork(bot);
+  // The question itself stands at the payout, under what the job shows first.
+  const line = isInDoubt(bot) ? "Its last payout needs your word" : doing;
   const isCompact = useIsCompact();
   const problem = openProblem(bot, world) !== null || (rests !== null && !rests.goesOn);
   const tone = problem ? "tone-warning tone-word" : rests === null ? null : "tone-info tone-word";

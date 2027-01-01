@@ -28,7 +28,7 @@ export type {
 export const PLAYED = "BerryBot";
 const TOOL = "Sweet berries";
 /** What the person's Minecraft is signed in with: the app knows the name it joined with, and no more. */
-export const GAME_NAME = "Robin_2";
+export const GAME_NAME = "AfkMain";
 /** Who does something as somebody else. */
 const OTHER = "sam";
 const OWNER = "alex";
