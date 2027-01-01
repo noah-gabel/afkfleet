@@ -1,8 +1,7 @@
 // Writes the licence notices of everything the desktop app's installer puts on a PC, into
 // target/notices/THIRD-PARTY-NOTICES.md, which is installed beside the exe (ADR-0020, S110).
 //
-//   node scripts/notices.mjs        (the installer's `beforeBuildCommand`,
-//                                    apps/desktop/src-tauri/tauri.installer.conf.json)
+//   node scripts/notices.mjs        (the installer's `beforeBuildCommand`, scripts/app-installer.mjs)
 //
 // The file is written at each installer's build and never committed: what's in it is read from that
 // very build, so it can't fall behind a lock file.
@@ -34,7 +33,7 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 /** The file's name, here and beside the exe. */
 export const NOTICES = "THIRD-PARTY-NOTICES.md";
 
-/** Where it's written. tauri.installer.conf.json takes it from there. */
+/** Where it's written. scripts/app-installer.mjs takes it from there. */
 export const OUTPUT = path.join("target", "notices", NOTICES);
 
 /** The one version of cargo-about, which CI's and the release's installer jobs install. */
@@ -293,7 +292,7 @@ export function crateParts(linked, about, text, problem) {
     return {
       name,
       version,
-      licence: declared.get(crate) ?? "",
+      licence: (declared.get(crate) ?? "").replace(/ +/g, " "),
       under,
       texts: own === null ? [...new Set(texts)] : [tidy(text(own))],
       note: own === null ? null : "ships no licence file; the text is its repository's",

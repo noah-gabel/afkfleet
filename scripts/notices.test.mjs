@@ -223,6 +223,8 @@ describe("the crates in the exe", () => {
       [["ISC", "MIT"], ["a 1.0.0's"], null],
     );
     assert.deepEqual(parts[2].texts, ["garde.txt"]);
+    const spaced = check(["a 1.0.0"], entry("a 1.0.0", "MIT  OR  ISC")).parts[0];
+    assert.equal(spaced.licence, "MIT OR ISC");
     assert.match(parts[2].note, /ships no licence file/);
   });
 
