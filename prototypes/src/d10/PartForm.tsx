@@ -14,7 +14,7 @@ import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { KeyField, Line, TextField } from "./fields";
 import { ACTION_ICONS } from "./icons";
-import { type Part, usesOf, withGaps, withoutWhile } from "./parts";
+import { gives, type Part, surelyGives, usesOf, withGaps, withoutWhile } from "./parts";
 import { pickable, useShelf } from "./shelf";
 import { type Action, type ActionIcon, type Gap, isTask, type Made, type Off } from "./types";
 import { keyOf, WANTS } from "./words";
@@ -793,10 +793,18 @@ function ActionForm({
         ) : null}
       </div>
       <OffFields made={made} action={action} set={set} />
-      <Line label="It gives something away" about="Then only somebody with Manage may press it.">
+      <Line
+        label="It gives something away"
+        about={
+          surelyGives(made, action)
+            ? "Always so here: it sends money or items. Only somebody with Manage may press it."
+            : "Then only somebody with Manage may press it."
+        }
+      >
         <Switch
           label="It gives something away"
-          on={action.gives}
+          on={gives(made, action)}
+          disabled={surelyGives(made, action)}
           onChange={(gives) => set({ gives })}
         />
       </Line>

@@ -18,7 +18,7 @@ import { together } from "../shared/format";
 import { Menu } from "../shared/Menu";
 import { Sheet } from "../shared/Sheet";
 import { useShell } from "../shared/shell";
-import { Button, ScreenTitle, Segmented, StatusLine } from "../shared/ui";
+import { Button, cx, ScreenTitle, Segmented, StatusLine } from "../shared/ui";
 import { useWorld } from "../shared/world/world";
 import { Does } from "./Does";
 import { problemsOf } from "./editor/check";
@@ -28,12 +28,14 @@ import { useMaking } from "./making";
 import { OnPage } from "./OnPage";
 import { wantsOf } from "./parts";
 import { Preview } from "./preview";
+import { ReadDoes, ReadFriends } from "./Reading";
 import { SaveSheet } from "./SaveSheet";
 import {
   begin,
   draftId,
   dropDraft,
   goBack,
+  mayChange,
   remove,
   setDraft,
   share,
@@ -77,6 +79,7 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
   const users = usersOf(world, id);
   const bot = world.bots.find((each) => each.sharedBy === null && isHere(each)) ?? world.bots[0];
   const what = isTask(made) ? "background task" : "job";
+  const may = mayChange(world, one);
   // The editor is there only once its room is.
   useEffect(() => {
     if (goTo !== null && room === "does") {
@@ -130,7 +133,13 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
             {one.by === world.me ? null : <span>· made by {one.by}</span>}
           </span>
         </div>
-        <span className="flex items-center gap-2">
+        {may ? null : (
+          <Button data-name="copy-made" variant="outline" onClick={() => copy(id)}>
+            <CopyIcon aria-hidden />
+            Make a copy
+          </Button>
+        )}
+        <span className={cx("items-center gap-2", may ? "flex" : "hidden")}>
           <Menu
             name="maker-menu"
             label="More"
@@ -177,6 +186,12 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
           </Button>
         </span>
       </div>
+      {may ? null : (
+        <p data-name="not-yours" className="surface-quiet p-3 text-muted-foreground">
+          Only {one.by} and the fleet's Owner can change it. You can read it, try it, and make a
+          copy of your own.
+        </p>
+      )}
       {one.clash === null ? null : (
         <div data-name="maker-clash" role="status" className="flex flex-col gap-2 surface-alert">
           <p>
@@ -214,7 +229,7 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
           onChange={setRoom}
         />
         {/* In a small window the preview has no room beside the form, so it's a press away. */}
-        {room === "friends" && option === "list" ? (
+        {room === "friends" && option === "list" && may ? (
           <Button
             data-name="see-it"
             variant="outline"
@@ -235,7 +250,11 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
           <Preview key={made.id} made={made} bot={form.bot} />
         </Sheet>
       ) : null}
-      {room === "friends" ? (
+      {!may && room === "friends" ? (
+        <ReadFriends made={made} bot={bot} />
+      ) : !may && room === "does" ? (
+        <ReadDoes made={made} />
+      ) : room === "friends" ? (
         option === "list" ? (
           <Friends {...form} onNewTask={onNewTask} />
         ) : (
@@ -266,6 +285,10 @@ function Open({ one, first }: { one: Shelved; first: string | null }) {
           onTry={() => {
             setAsks(null);
             setRoom("try");
+          }}
+          onCopy={() => {
+            copy(draftId(id));
+            dropDraft(id);
           }}
           onShow={(at) => {
             setAsks(null);

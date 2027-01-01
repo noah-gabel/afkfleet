@@ -9,8 +9,8 @@ import type { Read } from "../../shared/world/chatRules";
 import type { Bot } from "../../shared/world/types";
 import { useWorld } from "../../shared/world/world";
 import { ChatBox, ChatFoot } from "../ChatFoot";
-import { type GroupOf, NO_PLACES, type Places, placesOf, rowsOf } from "../foldRows";
-import { EarlierRow, FurtherRow } from "../Heads";
+import { type GroupOf, NO_PLACES, type Places, placesOf, type Row, rowsOf } from "../foldRows";
+import { DayRow, EarlierRow, FurtherRow } from "../Heads";
 import { useRowKeys } from "../PressedRow";
 import { useEarlier, useFurther, usePaused, useReads } from "../reads";
 import { Stream, type StreamTools } from "../Stream";
@@ -22,6 +22,17 @@ const ALL: ChipOf = { id: "all", name: "All", kind: null };
 const TO_BOT: ChipOf = { id: "bot", name: "To the bot", kind: null };
 const SAMPLE = { id: "sample", name: "Payment", colour: 3, icon: "coins" } as const;
 const NO_FOLDS: readonly string[] = [];
+
+/** The line that stands over the row `nth`, past any fold between them. */
+function lineOver(rows: readonly Row[], nth: number): Read | null {
+  for (let at = nth - 1; at >= 0; at -= 1) {
+    const row = rows[at];
+    if (row?.is === "line") {
+      return row.read;
+    }
+  }
+  return null;
+}
 
 type Asked = { is: "line"; read: Read } | { is: "kind"; id: string } | { is: "list" };
 
@@ -219,12 +230,22 @@ export function KindChat({ bot }: { bot: Bot }) {
                 : `No line of the kind “${chosen.name}” among these.`}
             </li>
           ) : (
-            lines.map(line)
+            lines.map((read, nth) => [
+              <DayRow key={`day-${read.id}`} at={read.at} before={lines[nth - 1]?.at ?? null} />,
+              line(read),
+            ])
           )
         ) : (
-          rows.map((row) => {
+          rows.map((row, nth) => {
             if (row.is === "line") {
-              return line(row.read);
+              return [
+                <DayRow
+                  key={`day-${row.read.id}`}
+                  at={row.read.at}
+                  before={lineOver(rows, nth)?.at ?? null}
+                />,
+                line(row.read),
+              ];
             }
             const kind = kinds.find(({ id }) => id === row.id);
             return row.is !== "fold" || kind === undefined ? null : (

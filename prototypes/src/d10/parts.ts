@@ -1,5 +1,5 @@
 // The parts of a job in the Workshop, how each is added and taken away, and what's still missing in it.
-import type { Control } from "../d3/a/declared";
+import { type Control, needsManage } from "../d3/a/declared";
 import type { Action, Counts, Made, Says } from "./types";
 import { gapsOf, type Kind, keyOf, newSetting } from "./words";
 
@@ -143,3 +143,20 @@ export const withGaps = (one: Says, text: string): Says => ({
     ]),
   ),
 });
+
+/** What `action` runs sends money or items away, whatever its maker says of it (D3-15). */
+export function surelyGives(made: Made, { runs }: Action): boolean {
+  if (runs.do === "task") {
+    return runs.id === "payout";
+  }
+  const sent =
+    runs.do === "message" ? made.messages.find(({ key }) => key === runs.key) : undefined;
+  return (
+    sent?.values.some(
+      ({ is, setting }) =>
+        is === "setting" && made.settings.some((one) => one.key === setting && needsManage(one)),
+    ) ?? false
+  );
+}
+export const gives = (made: Made, action: Action): boolean =>
+  action.gives || surelyGives(made, action);

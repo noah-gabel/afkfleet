@@ -100,18 +100,22 @@ export function SaveSheet({
   one,
   onClose,
   onTry,
+  onCopy,
   onShow,
   onSaved,
 }: {
   one: Shelved;
   onClose: () => void;
   onTry: () => void;
+  /** Keeps the change as a job of its own. */
+  onCopy: () => void;
   /** Goes to a line of the script. */
   onShow: (line: number) => void;
   onSaved: () => void;
 }) {
   const { world } = useWorld();
-  const { refusesNext } = useShelf();
+  const { refusesNext, held } = useShelf();
+  const isHeld = held === one.now.id;
   const [refused, setRefused] = useState<number | null>(null);
   const after = one.draft ?? one.now;
   const before = one.isNew ? null : one.now;
@@ -121,10 +125,35 @@ export function SaveSheet({
   const isTried = one.tried?.of === JSON.stringify(after) && one.tried.isGood;
   const [shared, setShared] = useState(one.isShared);
   const what = isTask(after) ? "background task" : "job";
+  const title = `Save “${after.name}”`;
+  if (isHeld) {
+    return (
+      <Sheet
+        name="save-sheet"
+        title={title}
+        onClose={onClose}
+        footer={
+          <>
+            <Button variant="outline" onClick={onClose}>
+              Not yet
+            </Button>
+            <Button data-name="save-copy" className="flex-1" onClick={onCopy}>
+              Save it as a copy
+            </Button>
+          </>
+        }
+      >
+        <p data-name="save-held">
+          A bot that you may not change has this {what} too, so you can't change what it does. Save
+          yours as a copy, or ask the fleet's Owner.
+        </p>
+      </Sheet>
+    );
+  }
   return (
     <Sheet
       name="save-sheet"
-      title={`Save “${after.name}”`}
+      title={title}
       onClose={onClose}
       footer={
         <>

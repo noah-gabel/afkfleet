@@ -37,7 +37,7 @@ function Shelf() {
             <SearchIcon aria-hidden />
             Look up an error ID
           </Button>
-          <Button data-name="new-job" onClick={() => setOpen("job")}>
+          <Button data-name="new-job" variant="outline" onClick={() => setOpen("job")}>
             <PlusIcon aria-hidden />
             New job
           </Button>

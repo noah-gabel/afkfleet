@@ -3,7 +3,9 @@
 import { ChevronUpIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { count } from "../shared/format";
+import { dayName } from "../shared/world/events";
 import type { Bot } from "../shared/world/types";
+import { useWorld } from "../shared/world/world";
 import { type Further, useEarlier, useReads } from "./reads";
 
 const BUTTON =
@@ -17,6 +19,25 @@ function HeadRow({ name, children }: { name: string; children: ReactNode }) {
       className="flex flex-wrap items-center gap-x-2 px-1.5 pb-1 font-sans text-note text-console-muted"
     >
       {children}
+    </li>
+  );
+}
+
+const DAY_S = 86_400;
+/** How many days before the one of `clock` the moment `at` was. */
+const daysAgo = (at: number, clock: number): number =>
+  Math.floor(clock / DAY_S) - Math.floor(at / DAY_S);
+
+/** Over the first line of another day: its name. `before`: when the line above it came; null over the first. */
+export function DayRow({ at, before }: { at: number; before: number | null }) {
+  const { clock } = useWorld().world;
+  const day = daysAgo(at, clock);
+  return day === (before === null ? 0 : daysAgo(before, clock)) ? null : (
+    <li
+      data-name="chat-day"
+      className="flex items-center gap-2 px-1.5 py-1 font-sans text-note text-console-muted"
+    >
+      {dayName(day, clock)}
     </li>
   );
 }

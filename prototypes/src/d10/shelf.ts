@@ -37,9 +37,11 @@ interface Shelf {
   presses: Readonly<Record<string, readonly { at: number; key: string }[]>>;
   /** The server finds something in the next save that the app couldn't see. */
   refusesNext: boolean;
+  /** A job that a bot has which the person may not change. */
+  held: string | null;
 }
 
-const START: Shelf = { items: FIRST, trial: null, presses: {}, refusesNext: false };
+const START: Shelf = { items: FIRST, trial: null, presses: {}, refusesNext: false, held: null };
 let shelf = START;
 const listeners = new Set<() => void>();
 const put = (next: Shelf) => {
@@ -116,6 +118,10 @@ export const usersOf = (world: World, id: string): readonly Bot[] =>
     const own = bot.turns?.own as JobSetup | undefined;
     return own !== undefined && (own.job === id || own.made[id]?.on === true);
   });
+
+/** Who changes a job: whoever made it, and the Owner, who changes them all. Everybody else copies it. */
+export const mayChange = ({ me, setup }: World, { by, isNew }: Shelved): boolean =>
+  isNew || by === me || setup?.role === "Owner";
 
 // What its author does.
 
@@ -233,6 +239,8 @@ export const savedByAnother = (id: string, by: string): void =>
     now: { ...one.now, line: `${one.now.line.replace(/\.$/, "")}, as ${by} wants it.` },
     clash: { by },
   }));
+/** A bot the person has no right to change gets the job `id`; `null`: none has. */
+export const hold = (id: string | null): void => put({ ...shelf, held: id });
 export const refuseNext = (is: boolean): void => put({ ...shelf, refusesNext: is });
 
 // Trying it.

@@ -7,7 +7,7 @@
 // one of three ways: it's there, nothing moved, or nobody can say.
 
 import type { ValueId } from "../../frame/page";
-import { count, money } from "../format";
+import { count, money, span } from "../format";
 import { chatted, happened, withBot } from "./change";
 import { diceAt } from "./dice";
 import { countOf, made, without } from "./items";
@@ -600,7 +600,23 @@ export function madeFact(world: World, what: MadeFact, name: string): World {
   const { now } = world.life;
   // The fleet's server is every bot's.
   if (facts !== null && what === "fleet-back") {
-    return { ...world, facts: { ...facts, lostSince: null } };
+    const away = facts.lostSince === null ? 0 : Math.round(now - facts.lostSince);
+    const back: World = { ...world, facts: { ...facts, lostSince: null } };
+    // What a bot did meanwhile never came: its timeline says so, and doesn't look whole.
+    return away < 1
+      ? back
+      : world.bots
+          .filter(({ state }) => state === "online")
+          .reduce(
+            (next, one) =>
+              happened(next, {
+                kind: "connection",
+                phrase: `${span(away)} without a connection: what it did then is missing here`,
+                bot: one.name,
+                byItself: true,
+              }),
+            back,
+          );
   }
   const bot =
     world.bots.find((one) => one.name === name) ??

@@ -15,6 +15,7 @@ import { isOnSpot } from "../shared/world/post";
 import type { Bot } from "../shared/world/types";
 import { useWorld } from "../shared/world/world";
 import { ACTION_ICONS } from "./icons";
+import { gives } from "./parts";
 import { madeValues, press, pressesOn, useShelf } from "./shelf";
 import type { Action, Made, Off, Values } from "./types";
 import { offWords } from "./words";
@@ -56,7 +57,7 @@ export function MadeButtons({ bot, made }: { bot: Bot; made: Made }) {
   return (
     <Moves className="flex flex-wrap gap-2">
       {made.actions
-        .filter((one) => manages || !one.gives)
+        .filter((one) => manages || !gives(made, one))
         .map((one) =>
           one.runs.do === "task" && ENGINE.includes(one.runs.id) ? (
             <NowButton

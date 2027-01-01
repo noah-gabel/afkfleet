@@ -5,10 +5,11 @@ Every decision here is the user's unless its entry says "the design track's". Ea
 ## For whoever builds the interface from this
 Nobody who reads this needs the conversations it came from. What there is, and in which order to read it:
 
-1. **This file** says what was decided, in the user's words where they're quoted. Begin with the tables below. Then read the topics in the order of the screens, which isn't the order they stand in: D1 (where things are), D2 (how it looks and moves), D4 (a bot's page), D3 (what a bot does), D5 (its chat), D7 (its live view, and playing as it), D6 (the first run and "Add a bot"), D9 (server presets), D8 (Bedrock accounts).
+1. **This file** says what was decided, in the user's words where they're quoted. Begin with the tables below. Then read the topics in the order of the screens, which isn't the order they stand in: D1 (where things are), D2 (how it looks and moves), D4 (a bot's page), D3 (what a bot does), D5 (its chat), D7 (its live view, and playing as it), D6 (the first run and "Add a bot"), D9 (server presets), D8 (Bedrock accounts), D10 (making a job).
 2. **A topic's own document** has the problem, every option with why it wasn't chosen, what building and reviewing it showed, the acceptance criteria, and one task a person must manage without help.
 3. **[needs.md](needs.md)** says what each screen needs from the server, the bots' machines and the app's own side, and what it shows while that's missing. Where it and [`docs/ui-contract.md`](../ui-contract.md) disagree about what exists, the contract is right.
-4. **The prototype** shows all of it as one app with made-up data, to click through: the folder `prototypes/` on the branch `design/work`. It isn't on `main`, and nothing of it ships. Its README says how to build its one HTML file, which five tasks it has, and what's only pretended.
+4. **[from-todays-app.md](from-todays-app.md)** goes through today's app place by place and says where each part is in the new one. Whoever replaces a screen reads its part.
+5. **The prototype** shows all of it as one app with made-up data, to click through: the folder `prototypes/` on the branch `design/work`. It isn't on `main`, and nothing of it ships. Its README says how to build its one HTML file, which five tasks it has, and what's only pretended.
 
 **Where the prototype and this file disagree, this file is right.** Since 2027-01-01 the prototype has the chosen options alone, and every screen shows what the later topics decided. What was settled on the way is under [T-12](#t-12-one-prototype-that-feels-like-the-finished-app-2027-01-01).
 
@@ -22,22 +23,24 @@ Nobody who reads this needs the conversations it came from. What there is, and i
 - **A job** is what a bot does all the time (AFK, Sell, Auction and so on). **A background task** takes turns with it (a payout, eating). **A quick action** is one press ("Sell now").
 - **The band and the rooms** are the two parts of a bot's page (D4): what never scrolls away, and under it Job, Inventory, Chat and Live view.
 - **Look 2 and motion 2** are the look and the motion style chosen in D2, out of three each.
-- **T-1 to T-12** are decisions for the whole track; **D1-1** and so on belong to a topic. The topics are numbered as they were planned and stand here as they were decided: D1, D3, D2, D9, D6, D4, D5, D7, D8.
+- **T-1 to T-13** are decisions for the whole track; **D1-1** and so on belong to a topic. The topics are numbered as they were planned and stand here as they were decided: D1, D3, D2, D9, D6, D4, D5, D7, D8, D10.
 
 ## Where each topic stands
 What is decided, where it's written, and where it can be tried.
 
 | Topic | Stands | Its decisions | Its document | In the prototype |
 |---|---|---|---|---|
-| D1, structure and navigation | Decided | D1-1 to D1-11 | [D1-structure.md](D1-structure.md) | The column and the overview |
-| D2, the look and the motion | Decided | D2-1 to D2-10 | [D2-look-and-motion.md](D2-look-and-motion.md) | Every screen |
-| D3, what a bot does | Decided | D3-1 to D3-15 | [D3-modes.md](D3-modes.md) | The room "Job" on a bot's page; task 2, "Give a job" |
-| D9, server presets | Decided | D9-1 to D9-14 | [D9-presets.md](D9-presets.md) | "Servers" |
-| D6, the first run | Decided | D6-1 to D6-31 | [D6-setup.md](D6-setup.md) | The bar's "A new friend"; task 1, "Get in" |
-| D4, the bot's page | Decided | D4-1 to D4-13 | [D4-bot-page.md](D4-bot-page.md) | Any bot's page; task 4, "Fix it" |
+| D1, structure and navigation | Decided | D1-1 to D1-12 | [D1-structure.md](D1-structure.md) | The column and the overview |
+| D2, the look and the motion | Decided | D2-1 to D2-11 | [D2-look-and-motion.md](D2-look-and-motion.md) | Every screen |
+| D3, what a bot does | Decided | D3-1 to D3-16 | [D3-modes.md](D3-modes.md) | The room "Job" on a bot's page; task 2, "Give a job" |
+| D9, server presets | Decided | D9-1 to D9-15 | [D9-presets.md](D9-presets.md) | "Servers" |
+| D6, the first run | Decided | D6-1 to D6-32 | [D6-setup.md](D6-setup.md) | The bar's "A new friend"; task 1, "Get in" |
+| D4, the bot's page | Decided | D4-1 to D4-14 | [D4-bot-page.md](D4-bot-page.md) | Any bot's page; task 4, "Fix it" |
 | D5, the chat | Decided | D5-1 to D5-18 | [D5-chat.md](D5-chat.md) | The room "Chat"; task 3, "Read the chat" |
 | D7, the live view and playing as a bot | Decided | D7-1 to D7-3, and the list between them | [D7-view-and-takeover.md](D7-view-and-takeover.md) | The room "Live view"; task 5, "Play as a bot" |
-| D8, Bedrock accounts | Decided, and its look inside the app's own screens approved (D8-10) | D8-1 to D8-10 | [D8-bedrock.md](D8-bedrock.md) | MossyFox7's page, "Add a bot", and a machine's page under "Admin" |
+| D8, Bedrock accounts | Decided, and its look inside the app's own screens approved (D8-10) | D8-1 to D8-11 | [D8-bedrock.md](D8-bedrock.md) | MossyFox7's page, "Add a bot", and a machine's page under "Admin" |
+
+| D10, making a job | **Open:** two options are built, the user plays them next | D10-1 | [D10-making-a-job.md](D10-making-a-job.md) | The Owner's "Workshop"; the bar's "Making a job" changes between the two |
 
 What the build track has to deliver for all of it is in [needs.md](needs.md).
 
@@ -61,14 +64,16 @@ An entry stays where it was written. These are the ones that no longer stand as 
 | T-10's "A stays a press away inside them" (D7's pictures) | D7-1: both pictures are in the room at once |
 | D8's option A, a page of limits before linking | D8-7: option C alone; A is taken out of the prototype |
 | D8's "tried with a Bedrock bot on …" as a fact of the preset, and each job's windows declared in the preset | D8-9: a preset says only whether Bedrock players can join; when it was tried is the fleet's own data; what a job needs is read from its script, or "not known" |
+| D2-3's open point, which theme a new PC starts in | D2-11: as Windows is |
+| D4-1 and D4-13, "the band never changes" | D4-14: the job's line leaves it while the room "Job" is open |
+| D8-10's open point, whose trying counts for a job | D8-11: the own fleet's, as for a server |
+| The three quick actions on a bot whose job is AFK (D4's list) | D3-16: none |
 
 ### What is still open
-- **The name of the app on Microsoft's real page,** where an account is linked (D6). Nobody has looked at the real page.
-- **Which servers get a preset that ships, and who looks at a preset somebody proposes** (D9).
-- **With the build track:** who writes down that a job was tried with a Bedrock bot (D8-10); whether a sign-in can tell that an account doesn't own Bedrock Edition; whether the name a server shows for a bot can be read (D8-5); whether a Bedrock bot can drop items and ride minecarts.
-- **Which theme a new PC starts in** (D2-3), whether a bot that only stands AFK has the three quick actions (D4's list), and D4's five points under "Proposed, not built yet".
-- **The job's line stands twice in the room "Job"** (T-12).
-- **Still to come in the track itself:** the joined prototype tried by the user and by friends, what they got stuck on, and the plan for building the interface once.
+- **D10:** which of the two options, and the three smaller questions in [its document](D10-making-a-job.md).
+- **The exact words on Microsoft's page** (D6-32): the user gave them from memory.
+- **With the build track:** whether a sign-in can tell that an account doesn't own Bedrock Edition; whether the name a server shows for a bot can be read (D8-5); whether a Bedrock bot can drop items and ride minecarts.
+- **Still to come in the track itself:** D10 tried by the user, the joined prototype tried by friends and what they got stuck on, and then the plan for building the interface once.
 
 ## For the whole track
 
@@ -151,7 +156,16 @@ Said when all nine topics were decided.
 - **Changing the password, setting up 2FA again and new recovery codes** ask for the password first, in the same sheet. Under "Sessions" stands when each PC was signed in and last used, with "Sign it out" for every other one.
 - **On a card in a small window** the badge "Shared" is left out; the bot's page has it.
 
-**Two decisions that don't sit well together,** given to the user with a picture: the job's line stands in the band (D4-1, and D4-13: "the band never changes") and again in the card "Job" right under it when that room is open (D3). Built as decided.
+**Two decisions that don't sit well together,** given to the user with a picture: the job's line stands in the band (D4-1, and D4-13: "the band never changes") and again in the card "Job" right under it when that room is open (D3). Built as decided, and answered by D4-14.
+
+### T-13. The joined prototype was played, and what was said then (2027-01-01)
+- **In the user's words:** "I played the joined prototype. The general design is very good." Eight open questions were answered in the same message, and three things were asked for.
+- **The answers** stand with their topics: D2-11 (the theme of a new PC), D3-16 (quick actions), D4-14 (the job's line, and D4's five points), D1-12 (no title beside the greeting), D6-32 (the names on Microsoft's page), D8-11 (when a job counts as tried) and D9-15 (which presets ship).
+- **Short lists:** "Accounts is too cluttered. The list shows only the head, name, edition and state. A click opens the account in a window of its own, with everything else: who may use it, sign in again, its bot, remove or leave. Nothing unfolds inside the list, and long explanations go behind a \"?\". Check the other lists for the same problem."
+- **What it binds:** a row of any list has a picture, a name, one fact and a state, and opens a window with the rest. Built so for accounts, servers, presets, people, machines, invites, sessions and jobs.
+- **Nothing of today's app is forgotten:** "Nothing \"stays as in today's app\". Go through today's app screen by screen, list what the prototype doesn't have yet, and design it in the new look. The script editor is one of them." The list, and where each part is now, is [from-todays-app.md](from-todays-app.md).
+- **A new topic, D10, making a job.** "I play D10 before you write the plan for the real interface."
+- **The design track's readings, not asked:** a bot's states "Paused" and "Failed" with their buttons "Resume" and "Reset" are one state now, "Stopped", with "Start", and a sentence that says why and what helps.
 
 ## D1: structure and navigation
 
@@ -228,6 +242,9 @@ Not decisions. Each gets its question in its topic.
 - **Chosen:** "Please keep the back button in the UI like it is already."
 - **What it is today** (ADR-0020, U111, S126): one row over the content, which never scrolls away and keeps its height; in it, "← Back" when there's somewhere to go back to; also Alt+Left and the mouse's side button; never past the first screen after signing in. No screen has a back link of its own.
 - **What it binds:** the new structure (D1-2) keeps that row over the content, beside the bots' column. The prototype's own back links ("← Accounts" over a bot's page) are replaced by it. U111 stands unchanged.
+
+### D1-12. No title "Bots" while the greeting is there (2027-01-01)
+- **Chosen:** the design track's recommendation ("as you recommend"). While "Welcome, robin" stands over the overview (D6-16), the title "Bots" isn't drawn. It comes once the greeting is gone.
 
 ## D3: what a bot does
 
@@ -309,6 +326,10 @@ Asked because "a normal user never sees a script" met the user's guard 5 of ADR-
 - **Not chosen:** no view at all for normal users; the full log as today.
 - **What it binds:** a receiver and an amount are shown only to Manage, on the payout's settings as in this view (the design track's reading of addition 2: everyone else sees that a payout exists and when it's next due, not to whom or how much). Every error of a job gets an ID that the script's full log carries too.
 
+### D3-16. A job has exactly the quick actions its maker gave it (2027-01-01)
+- **Chosen, in the user's words:** "A job has exactly the quick actions its maker gave it (D3-4). Our AFK job has none."
+- **What it binds:** on the bot's page and on its card on the overview alike. A background task that runs beside the job ("Pay out") brings no button of its own. A job without quick actions has no such card. This closes what D4's list had left open.
+
 ## D2: the look and the motion
 
 All of 2026-12-23, after the user had tuned the prototype in their own file, with both reviews in.
@@ -384,6 +405,10 @@ Shown as "Problems and alternatives" in the prototype, each with its measured ca
 ### D2-10. The blur isn't measured beside Minecraft (2026-12-24)
 - **Chosen:** "The blur I won't test. I mean people can disable or enable it in settings and it seems fine at the moment."
 - **What it binds:** it lifts D2-2's condition that the blur be measured in a visible window with Minecraft running. Blur at 5 stays the default, with its switch, and everything stays readable without it. What was measured stands as it is: once, in a visible window without the game, one late frame in about 1,080 with the blur on.
+
+### D2-11. A new PC starts as Windows is (2027-01-01)
+- **Chosen, in the user's words:** "A new PC follows Windows: light if Windows is light, dark if it's dark. Profile offers "Like Windows", "Light" and "Dark"."
+- **What it binds:** it closes D2-3's open point. Dark stays the theme the design is judged in first. "Like Windows" follows a change of Windows while the app is open. The choice is kept on the PC.
 
 ## D9: server presets
 
@@ -503,6 +528,9 @@ Asked because building D9-9 showed that it meets D9-3: someone with Control can 
 - **Not chosen:** nothing, with a line saying that the preset decides; Control not being able to set such a job.
 - **Reason:** whoever sets a job on an account should know what it types, and these names show anyway in "What it sent and read" once the bot has typed them.
 - **What it binds:** it refines D9-9: of a private preset, the names of the commands a job types are sent to everyone who may set that job on the bot. Its titles, button names, labels and replies stay with Manage.
+
+### D9-15. HugoSMP alone ships at first, and the user looks at every proposed preset (2027-01-01)
+- **Chosen:** the design track's recommendation ("as you recommend"). One preset ships with the first release that has them. A preset somebody proposes for the repository is a pull request, and the user looks at it before it's merged.
 
 ## D6: the first run
 
@@ -770,6 +798,11 @@ The design track's own decisions on what building D6-26 to D6-31 left open. Each
 - **Left for D4:** the status card of a bot that was never online, and a sale's amount passing over the stars' number in the small window.
 - **Left for D7:** whether "Play as this bot" is offered on a bot that waits for a free place.
 
+### D6-32. The names on Microsoft's page are said before the person goes there (2027-01-01)
+- **Chosen, in the user's words:** "As far as I remember, Microsoft's page says "Minecraft for Nintendo" for Java and "Minecraft for Android" for Bedrock. afkfleet isn't named. So your sentence is true. Name the right one before the person goes to that page, and say that it's expected."
+- **What it binds:** over the button that opens Microsoft's page stands which name it will show for the edition chosen, and that this is expected. afkfleet isn't named there.
+- **To check:** the names come from the user's memory. Whoever builds it takes them from what the server really asks Microsoft with, one place for both, so the sentence can't drift from it.
+
 ## D4: the bot's page
 
 The user tried options A, B and C on 2026-12-28 with the task "BerryBot is selling. Is it healthy? How much money does it have? Put its bread into the hand it doesn't use. And what did the server last tell it?" (T-3), after two reviews and a second round that mended what they found. The questions were asked afterwards, one at a time.
@@ -863,6 +896,11 @@ The design track's own decisions on what the draft, the reviews and the two roun
 - **Proposed, not built yet:** after an unclear end the line says where the item is once the slots are known again; the notice about a lost connection stands over every page, the overview too; a job's sheet that is open when the connection drops stays open with its buttons off; the server's long text behind a "?" opens at the value; taking the tool out of a paused job's slot asks first, as a worn slot does.
 - **Left for D3's next look:** whether a bot whose job is AFK has the three quick actions at all.
 - **Left for D7:** what the "Live view" room holds (D4-2), and what it says when a view is refused.
+
+### D4-14. The job's line leaves the band while the room "Job" is open (2027-01-01)
+- **Chosen:** the design track's recommendation ("as you recommend"), after the joined prototype had shown the same line twice, in the band and in the card right under it.
+- **What it binds:** it changes D4-1 and D4-13 in this one point. In the other rooms the band has the job's line as before, and a press on it leads to the room "Job".
+- **The five points under "Proposed, not built yet"** of the list below D4-13 are built with the real app, all of them, also as recommended.
 
 ## D5: chat, its classes and their styles
 
@@ -1063,3 +1101,26 @@ Said after the user had looked at option C inside the app's own screens.
 - **Chosen, in the user's words:** "D8's look is fine." And: "The auction job uses the command \"/ah sell {price}\" and needs no anvil. So it isn't dimmed for a Bedrock bot. It says \"not known\", because nobody has tried it on Bedrock. Use a made-up job that writes a sign as the example of a dimmed one."
 - **What it binds:** D8-7's open point is closed. "Not known" has two grounds: the script can't tell which window a job opens, or the job opens none of the three and nobody has tried it with a Bedrock bot. A job is said to work only once it has been tried.
 - **The design track's reading, not asked:** whose trying counts for a job, the build track's before a release or the fleet's own as for a server (D8-9), is open, and needs.md lists it.
+
+### D8-11. A job counts as tried once a bot of the own fleet has done it (2027-01-01)
+- **Chosen:** the design track's recommendation ("as you recommend"): as for a server (D8-9). It closes the point D8-10 had left open.
+- **What it binds:** "not known" turns into "works" in the fleet whose Bedrock bot did the job, and nowhere else. A release never says that a job works on Bedrock. For a job an admin made, a try in the Workshop on a Bedrock bot that ends well counts too; that last part is the design track's reading.
+
+## D10: making a job
+
+### D10-1. What it has to have (2027-01-01)
+Said when the user gave the topic. Which of the two options is chosen comes after they have played them.
+- **The goal, in the user's words:** "an admin makes a job in the Workshop, from the idea to a bot that runs it, without a manual. A friend then sees a job like every other one."
+- **"It needs:"**
+  - "Start empty, from a copy, or from one of our jobs."
+  - "The basics: name, one sentence, picture, whether it has a spot."
+  - "Settings: add one of the ten controls, with its name, default, limits and a short help text, and change the order."
+  - "Quick actions: a button's name, icon, what it runs, and when it can't be pressed."
+  - "Background tasks: which ones may run beside it, and how I make one of my own."
+  - "Commands, chat replies and the script, with everything today's editor can do. The job's settings are offered while I type."
+  - "A live preview beside it: exactly what a friend sees when setting the job up and on the bot's page."
+  - ""Try it" on one of my bots, with its log, before others get it."
+  - "Before I save a change: which bots use the job, and what happens to a setting I removed."
+  - "Whether it works on Bedrock is found out by the app (D8-9)."
+- **The limits:** "Only Admins and the Owner make jobs, as today. Only the fixed controls, no layout of their own (D3-4)."
+- **The order:** "I play D10 before you write the plan for the real interface."

@@ -4,7 +4,7 @@
 // way back here.
 import { ChevronDownIcon, ZapIcon } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { changing, refuseNext, savedByAnother, useShelf } from "../d10/shelf";
+import { changing, hold, refuseNext, savedByAnother, useShelf } from "../d10/shelf";
 import { cannotMakeBedrock, type MadeBedrock, NEXT_JAVA } from "../shared/world/bedrock";
 import { cannotMakeFact, type MadeFact } from "../shared/world/facts";
 import { cannotMake, type Made } from "../shared/world/make";
@@ -177,6 +177,7 @@ const TO_SERVERS: readonly { what: MadeToServer; label: string }[] = [
 const TO_JOBS = [
   { what: "saved", label: "sam saves the job you're changing" },
   { what: "refused", label: "The server doesn't take your next save" },
+  { what: "held", label: "A bot you may not change has that job too" },
 ] as const;
 
 /** The first run: at the door, at Microsoft's code, and while an admin's word is waited for. */
@@ -245,7 +246,7 @@ export function MakeItHappen({
   onChange: (change: Partial<Choices>) => void;
 }) {
   const { world, act } = useWorld();
-  const { refusesNext } = useShelf();
+  const { refusesNext, held } = useShelf();
   const now = useNow();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
@@ -470,16 +471,28 @@ export function MakeItHappen({
               <Entries
                 all={TO_JOBS}
                 why={(what) =>
-                  what === "saved" && changing() === null
-                    ? "Change something of a saved job first"
-                    : what === "saved" && changing()?.clash != null
-                      ? "sam did already"
-                      : null
+                  what === "refused"
+                    ? null
+                    : changing() === null
+                      ? "Change something of a saved job first"
+                      : what === "held"
+                        ? world.setup?.role === "Owner"
+                          ? "You own the fleet, and may change every bot"
+                          : held === null
+                            ? null
+                            : "It is so"
+                        : changing()?.clash != null
+                          ? "sam did already"
+                          : world.setup?.role === "Owner" && changing()?.by !== "sam"
+                            ? "Only with a job that sam made"
+                            : null
                 }
                 isNext={(what) => what === "refused" && refusesNext}
                 onMake={(what) => {
                   if (what === "refused") {
                     refuseNext(true);
+                  } else if (what === "held") {
+                    hold(changing()?.now.id ?? null);
                   } else {
                     savedByAnother(changing()?.now.id ?? "", "sam");
                   }
