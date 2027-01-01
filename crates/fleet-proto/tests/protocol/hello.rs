@@ -3,7 +3,7 @@
 //! The version is read before anything else in it, so an agent of another
 //! version learns that and not some field's problem.
 
-use fleet_proto::control::{HelloRefusal, RejectReason, read_hello};
+use fleet_proto::control::{HelloRefusal, RejectReason, VIEWS_LEVEL, ViewSupport, read_hello};
 use fleet_proto::generated as wire;
 use fleet_proto::{PROTOCOL_VERSION, Problem};
 use proptest::prelude::*;
@@ -26,6 +26,8 @@ fn hello() -> wire::Hello {
         script_api: 1,
         facts: 1,
         translator: false,
+        views: 0,
+        views_at_once: 0,
     }
 }
 
@@ -55,6 +57,23 @@ fn a_hello_says_whether_the_agent_has_a_translator(#[case] translator: bool) {
     let read = read_hello(with_hello(|hello| hello.translator = translator)).unwrap();
 
     assert_eq!(read.translator, translator);
+}
+
+/// A later release's level is kept as it is: whoever compares it asks for "at
+/// least", so a newer agent still shows its views to this server.
+#[rstest]
+#[case::none(0, 0)]
+#[case::this_builds(VIEWS_LEVEL, 4)]
+#[case::this_builds_with_no_view_to_give(VIEWS_LEVEL, 0)]
+#[case::a_later_releases(u32::MAX, u32::MAX)]
+fn a_hello_says_what_the_agent_sends_of_the_live_view(#[case] level: u32, #[case] at_once: u32) {
+    let read = read_hello(with_hello(|hello| {
+        hello.views = level;
+        hello.views_at_once = at_once;
+    }))
+    .unwrap();
+
+    assert_eq!(read.views, ViewSupport { level, at_once });
 }
 
 #[test]

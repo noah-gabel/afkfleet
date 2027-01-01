@@ -17,6 +17,8 @@
 //!   belongs to a redacted message.
 //! - `schema`: the pinned wire schema.
 //! - `strategies`: the proptest strategies the files share.
+//! - `views`: the live view's messages: their bytes, what a peer of another
+//!   release makes of them, and their place in the limits (ADR-0081).
 // Integration tests are test code, but clippy only applies the test allowances
 // of clippy.toml (unwrap, panic, …) inside `#[cfg(test)]`; without this, the
 // helper functions would count as library code.
@@ -35,6 +37,7 @@ mod schema;
 mod screen;
 mod script;
 mod strategies;
+mod views;
 
 use fleet_core::mc::{BedrockLogin, GrantedSession, SessionCredentials};
 use fleet_proto::control::{RejectReason, ServerMessage, SessionGrant};
@@ -128,6 +131,8 @@ fn same_server_message(a: &ServerMessage, b: &ServerMessage) -> bool {
         (ServerMessage::Lifecycle(a), ServerMessage::Lifecycle(b)) => a == b,
         (ServerMessage::ReadScreen(a), ServerMessage::ReadScreen(b)) => a == b,
         (ServerMessage::WatchFacts(a), ServerMessage::WatchFacts(b)) => a == b,
+        (ServerMessage::WatchView(a), ServerMessage::WatchView(b)) => a == b,
+        (ServerMessage::ViewTaken(a), ServerMessage::ViewTaken(b)) => a == b,
         _ => false,
     }
 }

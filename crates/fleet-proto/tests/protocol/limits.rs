@@ -29,7 +29,8 @@ use fleet_core::value::{AgentCapacity, AgentName, AgentVersion, Gamertag, Server
 use fleet_proto::PROTOCOL_VERSION;
 use fleet_proto::control::{
     AgentMessage, Assignment, BotEvent, BotEventKind, Hello, MAX_AGENT_MESSAGE_BYTES, MAX_BOTS,
-    MAX_SERVER_MESSAGE_BYTES, ServerMessage, SessionGrant, SessionRequestId, server_message_len,
+    MAX_SERVER_MESSAGE_BYTES, ServerMessage, SessionGrant, SessionRequestId, ViewSupport,
+    server_message_len,
 };
 use fleet_proto::generated as wire;
 use prost::Message as _;
@@ -89,6 +90,10 @@ fn largest_hello() -> AgentMessage {
         script_api: u32::MAX,
         facts: u32::MAX,
         translator: true,
+        views: ViewSupport {
+            level: u32::MAX,
+            at_once: u32::MAX,
+        },
     })
 }
 

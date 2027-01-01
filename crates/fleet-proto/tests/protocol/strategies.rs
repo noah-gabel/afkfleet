@@ -35,7 +35,8 @@ use fleet_proto::control::{
     AgentMessage, Assignment, BotEvent, BotEventKind, BotFacts, ChatFailedReason, Hello,
     LifecycleCommand, ScreenAnswer, ScreenOutcome, ScreenRequest, ScreenRequestId, ScreenUnseen,
     Seen, SeenSign, SendChat, ServerMessage, SessionDenied, SessionGrant, SessionRequest,
-    SessionRequestId, WatchFacts, Welcome,
+    SessionRequestId, VIEW_PART_MAX_BYTES, ViewAsk, ViewLacks, ViewPart, ViewStatus, ViewSupport,
+    ViewTaken, WatchFacts, WatchView, Welcome,
 };
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -685,6 +686,7 @@ pub(crate) fn hello() -> impl Strategy<Value = Hello> {
         any::<u32>(),
         any::<u32>(),
         any::<bool>(),
+        any::<(u32, u32)>(),
     )
         .prop_map(
             |(
@@ -696,6 +698,7 @@ pub(crate) fn hello() -> impl Strategy<Value = Hello> {
                 script_api,
                 facts,
                 translator,
+                (level, at_once),
             )| Hello {
                 name: name.parse().unwrap(),
                 agent_version: version.parse().unwrap(),
@@ -705,6 +708,7 @@ pub(crate) fn hello() -> impl Strategy<Value = Hello> {
                 script_api,
                 facts,
                 translator,
+                views: ViewSupport { level, at_once },
             },
         )
 }
@@ -818,7 +822,36 @@ pub(crate) fn agent_message() -> impl Strategy<Value = AgentMessage> {
         // Boxed: the union of every message is a value tree that lives on a test
         // thread's stack, and this one would be most of it.
         bot_facts().prop_map(AgentMessage::Facts).boxed(),
+        view_part().prop_map(AgentMessage::ViewPart),
+        view_status().prop_map(AgentMessage::ViewStatus),
     ]
+}
+
+/// A part of a bot's live view. Its bytes are the app's to read, so any will
+/// do.
+fn view_part() -> impl Strategy<Value = ViewPart> {
+    let data = prop_oneof![
+        vec(any::<u8>(), 1..=64),
+        any::<u8>().prop_map(|byte| vec![byte; VIEW_PART_MAX_BYTES]),
+    ];
+    (bot_id(), data, any::<bool>(), any::<bool>()).prop_map(
+        |(bot_id, data, begins_picture, ends_message)| ViewPart {
+            bot_id,
+            data,
+            begins_picture,
+            ends_message,
+        },
+    )
+}
+
+/// How a bot's live view stands.
+fn view_status() -> impl Strategy<Value = ViewStatus> {
+    let lacks = select(vec![ViewLacks::Nothing, ViewLacks::Unreadable]);
+    (bot_id(), any::<bool>(), lacks).prop_map(|(bot_id, no_picture, lacks)| ViewStatus {
+        bot_id,
+        no_picture,
+        lacks,
+    })
 }
 
 /// A set of a bot's facts' parts.
@@ -936,5 +969,10 @@ pub(crate) fn server_message() -> impl Strategy<Value = ServerMessage> {
             .prop_map(|(id, bot_id)| ServerMessage::ReadScreen(ScreenRequest { id, bot_id })),
         (bot_id(), live_parts())
             .prop_map(|(bot_id, parts)| ServerMessage::WatchFacts(WatchFacts { bot_id, parts })),
+        (bot_id(), any::<u64>()).prop_map(|(bot_id, ask)| {
+            let ask = NonZeroU64::new(ask).map(ViewAsk::new);
+            ServerMessage::WatchView(WatchView { bot_id, ask })
+        }),
+        any::<u64>().prop_map(|bytes| ServerMessage::ViewTaken(ViewTaken { bytes })),
     ]
 }

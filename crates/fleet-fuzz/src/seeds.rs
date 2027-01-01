@@ -12,7 +12,10 @@ use fleet_core::id::{AgentId, BotId};
 use fleet_core::live::LiveParts;
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
 use fleet_proto::PROTOCOL_VERSION;
-use fleet_proto::control::{AgentMessage, Hello, ServerMessage, WatchFacts, Welcome};
+use fleet_proto::control::{
+    AgentMessage, Hello, ServerMessage, VIEWS_LEVEL, ViewAsk, ViewSupport, ViewTaken, WatchFacts,
+    WatchView, Welcome,
+};
 use fleet_proto::generated as wire;
 use fleet_server::ports::vault::header_of;
 use prost::Message as _;
@@ -282,7 +285,7 @@ fn texts(texts: &[&str]) -> Vec<Vec<u8>> {
     texts.iter().map(|text| text.as_bytes().to_vec()).collect()
 }
 
-/// A hello, a heartbeat, a script's reports, a bot's live facts and an
+/// A hello, a heartbeat, a script's reports, a bot's live facts, its live view and an
 /// enrollment request, as an agent sends them.
 fn agent_messages() -> Vec<Vec<u8>> {
     let hello = AgentName::try_from("agent-1")
@@ -299,6 +302,10 @@ fn agent_messages() -> Vec<Vec<u8>> {
                 script_api: 1,
                 facts: 1,
                 translator: true,
+                views: ViewSupport {
+                    level: VIEWS_LEVEL,
+                    at_once: 4,
+                },
             })
         });
     let scripts = script_reports();
@@ -312,6 +319,7 @@ fn agent_messages() -> Vec<Vec<u8>> {
         .chain([AgentMessage::Heartbeat])
         .chain(scripts)
         .chain(live_facts())
+        .chain(live_view())
         .filter_map(|message| wire::AgentMessage::try_from(message).ok())
         .map(|message| message.encode_to_vec())
         .chain([enroll.encode_to_vec()])
@@ -393,6 +401,26 @@ fn live_facts() -> Option<AgentMessage> {
     }))
 }
 
+/// A watched bot's live view as an agent sends it: that something couldn't be
+/// read, and a picture's first message in one part (P18.9).
+fn live_view() -> Vec<AgentMessage> {
+    use fleet_proto::control::{ViewLacks, ViewMessage, ViewStatus};
+
+    let Ok(bot_id) = BotId::try_from(ID) else {
+        return Vec::new();
+    };
+    let status = AgentMessage::ViewStatus(ViewStatus {
+        bot_id,
+        no_picture: true,
+        lacks: ViewLacks::Unreadable,
+    });
+    let mut messages = vec![status];
+    if let Ok(picture) = ViewMessage::try_new(vec![0x78, 0x9C, 0x01], true) {
+        messages.extend(picture.parts(bot_id).map(AgentMessage::ViewPart));
+    }
+    messages
+}
+
 /// The scripted mode with every kind of declaration, as a mode stores it.
 const SCRIPTED: &str = r#"{"script":{"api":1,"source":"fn on_join(first) {\n    chat.send(\"balance\");\n}\n","leash":8,"tool_guard":2,"block_guard":["minecraft:cobblestone"],"messages":[{"key":"balance","text":"/balance","values":[]},{"key":"pay","text":"/pay {to} {amount} x{n}","values":[{"name":"to","type":"word","options":["AfkMain","AfkBot2"]},{"name":"amount","type":"decimal","min":0.01,"max":1000000.0,"places":2},{"name":"n","type":"integer","min":1,"max":64}]}],"patterns":[{"key":"balance","when":"reply","text":"Balance: ${amount}","captures":[{"name":"amount","type":"amount","min":0,"max":1000000000,"decimal_mark":"."}]}]}}"#;
 
@@ -461,8 +489,8 @@ fn bedrock_messages() -> Option<[ServerMessage; 2]> {
 }
 
 /// A welcome, an unassignment, a scripted bot's assignment, a watch of a
-/// bot's live facts, and a Bedrock bot's assignment and login, as the server
-/// sends them.
+/// bot's live facts, a Bedrock bot's assignment and login, and a live view's
+/// watch and count, as the server sends them.
 fn server_messages() -> Vec<Vec<u8>> {
     let welcome = AgentId::try_from(ID).ok().map(|agent_id| {
         ServerMessage::Welcome(Welcome {
@@ -477,12 +505,20 @@ fn server_messages() -> Vec<Vec<u8>> {
             parts: LiveParts::ALL,
         })
     });
+    let views = BotId::try_from(ID).ok().map(|bot_id| {
+        let ask = Some(ViewAsk::FIRST);
+        [
+            ServerMessage::WatchView(WatchView { bot_id, ask }),
+            ServerMessage::ViewTaken(ViewTaken { bytes: 65_536 }),
+        ]
+    });
     welcome
         .into_iter()
         .chain(unassign)
         .chain(scripted_assignment())
         .chain(watch)
         .chain(bedrock_messages().into_iter().flatten())
+        .chain(views.into_iter().flatten())
         .filter_map(|message| wire::ServerMessage::try_from(message).ok())
         .map(|message| message.encode_to_vec())
         .collect()
@@ -598,9 +634,24 @@ mod tests {
     #[test]
     fn the_message_seeds_are_whole_messages() {
         // A hello, a heartbeat, a script's status and a line of its log, a
-        // bot's live facts, and an enrollment request.
+        // bot's live facts, how its live view stands and a part of it, and an
+        // enrollment request.
         let agent = agent_messages();
-        assert_eq!(agent.len(), 6);
+        assert_eq!(agent.len(), 8);
+        let view = agent[5..7].iter().map(|message| {
+            let message = wire::AgentMessage::decode(message.as_slice()).unwrap();
+            AgentMessage::try_from(message).unwrap()
+        });
+        let view: Vec<AgentMessage> = view.collect();
+        let [
+            AgentMessage::ViewStatus(status),
+            AgentMessage::ViewPart(part),
+        ] = view.as_slice()
+        else {
+            panic!("a live view: {view:?}");
+        };
+        assert!(status.no_picture);
+        assert!(part.begins_picture && part.ends_message);
         let facts = wire::AgentMessage::decode(agent[4].as_slice()).unwrap();
         let Ok(AgentMessage::Facts(facts)) = AgentMessage::try_from(facts) else {
             panic!("live facts");
@@ -617,9 +668,24 @@ mod tests {
             "{slots:?}"
         );
         // A welcome, an unassignment, a scripted bot's assignment, a watch
-        // of every part, and a Bedrock bot's assignment and login.
+        // of every part, a Bedrock bot's assignment and login, and a live
+        // view's watch and count.
         let server = server_messages();
-        assert_eq!(server.len(), 6);
+        assert_eq!(server.len(), 8);
+        let views = server[6..].iter().map(|message| {
+            let message = wire::ServerMessage::decode(message.as_slice()).unwrap();
+            ServerMessage::try_from(message).unwrap()
+        });
+        let views: Vec<ServerMessage> = views.collect();
+        let [
+            ServerMessage::WatchView(watch),
+            ServerMessage::ViewTaken(taken),
+        ] = views.as_slice()
+        else {
+            panic!("a live view's two: {views:?}");
+        };
+        assert_eq!(watch.ask, Some(ViewAsk::FIRST));
+        assert!(taken.bytes > 0);
         let bedrock = wire::ServerMessage::decode(server[4].as_slice()).unwrap();
         let Ok(ServerMessage::Assign(bedrock)) = ServerMessage::try_from(bedrock) else {
             panic!("a Bedrock bot's assignment");

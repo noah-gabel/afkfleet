@@ -1,10 +1,12 @@
 //! A secret on the wire never prints: not in a generated message's `Debug`, not
 //! in an envelope or a request around it, and not in a conversion's error. Any
-//! field named like a secret belongs to a redacted message (ADR-0019).
+//! field named like a secret belongs to a redacted message (ADR-0019). Nor does
+//! a byte of a bot's live view print, which says where the bot stands
+//! (ADR-0081).
 
 use std::collections::BTreeSet;
 
-use fleet_proto::control::ServerMessage;
+use fleet_proto::control::{AgentMessage, ServerMessage, ViewMessage, ViewPart, ViewParts};
 use fleet_proto::generated as wire;
 
 use crate::WIRE_SCHEMA;
@@ -241,6 +243,47 @@ const NOT_SECRETS: [(&str, &str, &str); 4] = [
         "the name a script writes a declared sign by, such as price",
     ),
 ];
+
+/// The bytes of a view print in no form: not as the list of numbers a derived
+/// `Debug` writes, and not in the error of one that's too long.
+#[test]
+fn a_live_views_bytes_never_print() {
+    let part = wire::ViewPart {
+        bot_id: BOT.to_vec(),
+        data: vec![0xC7; 7],
+        begins_picture: true,
+        ends_message: false,
+    };
+    let envelope = wire::AgentMessage {
+        msg: Some(wire::agent_message::Msg::ViewPart(part.clone())),
+    };
+    let read = AgentMessage::try_from(envelope.clone()).unwrap();
+    let message = ViewMessage::try_new(vec![0xC7; 7], true).unwrap();
+    let mut parts = ViewParts::default();
+    let AgentMessage::ViewPart(first) = read.clone() else {
+        panic!("a part");
+    };
+    assert_eq!(parts.take(first), Ok(None), "the message goes on");
+    let too_long = ViewPart::try_from(wire::ViewPart {
+        data: vec![0xC7; 1 << 15],
+        ..part.clone()
+    })
+    .unwrap_err();
+
+    for shown in [
+        format!("{part:?}"),
+        format!("{envelope:?}"),
+        format!("{read:?}"),
+        format!("{message:?}"),
+        format!("{parts:?}"),
+        format!("{too_long:?} {too_long}"),
+    ] {
+        for form in ["199", "c7", "C7"] {
+            assert!(!shown.contains(form), "{form} in {shown}");
+        }
+        assert!(shown.contains('7') || shown.contains("32768"), "{shown}");
+    }
+}
 
 /// Words that make a field name look like a secret's.
 const SECRET_WORDS: [&str; 4] = ["token", "secret", "password", "key"];

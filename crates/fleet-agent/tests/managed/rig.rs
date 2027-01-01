@@ -23,7 +23,9 @@ use fleet_core::mc::{SessionCredentials, SessionEvent};
 use fleet_core::mode::ModePreset;
 use fleet_core::resilience::{CircuitPolicy, RetryPolicy};
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion, McUsername};
-use fleet_proto::control::{AgentMessage, Assignment, BotEventKind, Hello, SessionGrant};
+use fleet_proto::control::{
+    AgentMessage, Assignment, BotEventKind, Hello, SessionGrant, ViewSupport,
+};
 use fleet_runtime::{Fleet, FleetParts, HangNotes, RuntimeClock, RuntimeConfig};
 use fleet_testkit::mc::{EmitOutcome, FakeConnector, SessionController};
 use tokio::task::JoinSet;
@@ -288,6 +290,7 @@ impl Rig {
             script_api: 1,
             facts: fleet_proto::control::FACTS_LEVEL,
             translator: false,
+            views: ViewSupport::NONE,
         });
         let first = outbound.next().await.expect("the hello");
         assert!(matches!(

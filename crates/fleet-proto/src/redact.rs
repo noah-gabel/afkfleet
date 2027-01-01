@@ -1,5 +1,6 @@
 //! The `Debug` and `Drop` of every generated message that holds a secret
-//! (ADR-0019).
+//! (ADR-0019), and the `Debug` of the one that holds a picture of where a bot
+//! is (ADR-0081).
 //!
 //! The build script skips prost's derived `Debug` for them, so the derived
 //! `Debug` of the oneofs and envelopes that contain them calls these instead,
@@ -15,7 +16,7 @@ use core::fmt;
 
 use zeroize::Zeroize;
 
-use crate::generated::{BedrockSession, EnrollRequest, OnlineSession};
+use crate::generated::{BedrockSession, EnrollRequest, OnlineSession, ViewPart};
 
 impl fmt::Debug for OnlineSession {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -81,5 +82,25 @@ impl fmt::Debug for EnrollRequest {
 impl Drop for EnrollRequest {
     fn drop(&mut self) {
         self.token.zeroize();
+    }
+}
+
+/// How many bytes it has, and never one of them: inflated, they say where the
+/// bot stands and what's around it, which no log line does (ADR-0063). They're
+/// no secret, so nothing wipes them.
+impl fmt::Debug for ViewPart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            bot_id,
+            data,
+            begins_picture,
+            ends_message,
+        } = self;
+        f.debug_struct("ViewPart")
+            .field("bot_id", bot_id)
+            .field("bytes", &data.len())
+            .field("begins_picture", begins_picture)
+            .field("ends_message", ends_message)
+            .finish()
     }
 }

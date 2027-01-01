@@ -27,7 +27,7 @@ use fleet_core::value::{
 use fleet_proto::PROTOCOL_VERSION;
 use fleet_proto::control::{
     AgentMessage, Assignment, BotEvent, BotEventKind, Hello, RejectReason, RenewResponse,
-    ServerMessage, SessionRequest, SessionRequestId, Welcome,
+    ServerMessage, SessionRequest, SessionRequestId, ViewSupport, Welcome,
 };
 use fleet_proto::generated as wire;
 use fleet_proto::generated::agent_control_client::AgentControlClient;
@@ -1510,6 +1510,8 @@ pub(crate) fn hello_with(name: &str, protocol_version: u32, capacity: u32) -> wi
             script_api: 1,
             facts: 0,
             translator: false,
+            views: 0,
+            views_at_once: 0,
         })),
     }
 }
@@ -1532,6 +1534,7 @@ pub(crate) fn hello_at(
         script_api,
         facts: 0,
         translator: false,
+        views: ViewSupport::NONE,
     }))
     .unwrap()
 }
@@ -1551,6 +1554,7 @@ pub(crate) fn hello_running(
         script_api: 1,
         facts: 0,
         translator: false,
+        views: ViewSupport::NONE,
     }))
     .unwrap()
 }
