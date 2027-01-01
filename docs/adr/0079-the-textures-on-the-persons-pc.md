@@ -25,7 +25,7 @@ The maintainer's rules (2026-12-23): ask once; then only the known places of the
 ## Consequences
 - A person behind a proxy that alone reaches the internet can't download, and picks a file instead. The calls to the fleet's server have the same limit.
 - Prism's place is worked out from how it names its libraries, not seen on a PC. If it's wrong, the jar isn't found and the download is offered.
-- **A Minecraft bump moves the address** with `MINECRAFT`. Until the person's launcher has the new jar, or they download it, an updated app draws plain colours: the old version's file isn't used.
+- **A Minecraft bump moves the address** with `MINECRAFT`, **and has to keep the last version's identity for reading the stored file.** The maintainer decided that the old pictures stay in use until the new ones are fetched, and that "This PC" names the version they came from ([D6-25](../design/decisions.md)). Nothing here does that yet, since there is no older version: an app that knew only the new jar would draw plain colours. The stored file names its jar by its hash, so the bump can tell them apart, and it's a step there ([Releasing](../releasing.md)).
 - **A no that can't be stored, or carried out, is told as a failure and is still no yes:** nothing is downloaded or picked from there until the person answers again.
 - An uninstall leaves the folder `textures` behind, as it leaves the server profile.
 
