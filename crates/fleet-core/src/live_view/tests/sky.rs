@@ -185,6 +185,13 @@ fn the_sky_begins_at_the_worlds_own_top() {
     assert_eq!(lit(&rig, 5, 5), dark);
 
     // So many changes at once that they aren't kept one by one.
+    cuboid((16, 901, 16), (31, 905, 31)).for_each(|at| rig.change(at, rock(4)));
+    rig.tell_all();
+    assert_eq!(lit(&rig, 22, 22), dark);
+    cuboid((16, 901, 16), (31, 905, 31)).for_each(|at| rig.change(at, Block::Air));
+    rig.tell_all();
+    assert_eq!(lit(&rig, 22, 22), open);
+
     roof().for_each(|at| rig.change(at, Block::Air));
     rig.tell_all();
     assert_true(&rig.viewer, &rig.world, some());
@@ -192,28 +199,44 @@ fn the_sky_begins_at_the_worlds_own_top() {
     assert_eq!(lit(&rig, 5, 5), open, "one sees in from beside it");
 }
 
-/// A world so high that it takes many looks to know what closes its columns: until then they're
-/// dark, and the picture isn't whole.
+/// A world so high that it takes seconds to know what closes its columns: until then they're dark,
+/// and the picture isn't whole.
 #[test]
 fn a_sky_that_isnt_looked_at_to_its_end_is_closed() {
-    let mut world = high_world();
+    let mut world = World::of_air(2);
     world.dimension = Dimension::new(kind("test:highest"), 0, 126).unwrap();
-    let mut rig = Rig::new(world, Radius::One);
+    dig(&mut world, ((0, 299, 0), (2, 302, 2)), rock(1));
+    dig(&mut world, ((1, 300, 1), (1, 301, 1)), Block::Air);
+    world.walk_to(1.5, 300.0, 1.5);
     // Right above the picture, where it's looked at last.
-    dig(&mut rig.world, ((-16, 481, -16), (31, 481, 31)), rock(4));
+    dig(&mut world, ((-32, 481, -32), (47, 481, 47)), rock(4));
+    // One in every chunk, which is told as soon as its place is open.
+    for (id, at) in (10..).zip(cuboid((-2, 0, -2), (2, 0, 2))) {
+        let spot = spot(
+            f64::from(at.x) * 16.0 + 8.5,
+            400.0,
+            f64::from(at.z) * 16.0 + 8.5,
+        );
+        let cow = Entity::new(id, kind("cow"), [0.9, 1.4], spot);
+        world.entities.insert(id, cow);
+    }
+    let mut rig = Rig::new(world, Radius::Two);
     let mut ticks = 0;
     while !rig.viewer.is_whole() {
         rig.tell();
         assert_eq!(rig.viewer.area().map(|area| area.top()), Some(30));
+        assert_eq!(ids(&rig), [0; 0], "after {ticks} ticks");
         assert!(!lit(&rig, 5, 5).contains(&Block::Air), "{ticks} ticks");
         rig.pass(50);
         ticks += 1;
     }
-    assert!((3..100).contains(&ticks), "{ticks}");
+    // 25 chunks with 96 sections above each, at 10 units: more than a second of them.
+    assert!((20..100).contains(&ticks), "{ticks}");
 
     rig.change(block(5, 481, 5), Block::Air);
     rig.tell();
-    assert_eq!(lit(&rig, 5, 5), [HIDDEN, Block::Air, Block::Air]);
+    assert_eq!(rig.sees(block(5, 450, 5)), Block::Air);
+    assert_eq!(rig.sees(block(9, 450, 9)), HIDDEN);
 }
 
 /// So much changes at once that there's no time to look at all of it: light ends at the first
