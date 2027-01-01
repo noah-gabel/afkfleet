@@ -33,6 +33,9 @@ impl Console {
     }
 
     pub async fn run(&self, command: &str) -> String {
+        if way().is_none() {
+            return super::docker(&["exec", super::paper(), "rcon", command]).await; // a run from outside
+        }
         let mut line = self.0.lock().await;
         let mut why = String::new();
         for _ in 0..2 {
