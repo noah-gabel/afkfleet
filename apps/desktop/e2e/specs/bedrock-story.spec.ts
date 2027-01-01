@@ -106,3 +106,48 @@ for (const [who, username, allowed] of [
     expect(backend.timesCalled("start_bedrock_link")).toBe(0);
   });
 }
+
+test("a long Bedrock name wraps between its words, on its cards and its screens", async ({
+  page,
+  context,
+}) => {
+  const name = "Afk Bot With A Very Long Tag#123";
+  const backend = await fakeBackend(context);
+  backend.allowBedrock("play.example.com");
+  backend.addBedrockAccount(OWNER, { name });
+  await page.goto("/");
+  await logIn(page, OWNER);
+  await enterCode(page, backend.code(OWNER));
+  // The lines each word of the heading stands on: one, unless it's cut.
+  const wordLines = (level: number) =>
+    page.getByRole("heading", { name, level }).evaluate((heading) => {
+      const text = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode();
+      const words = [...(text?.textContent ?? "").matchAll(/\S+/g)];
+      return words.map((word) => {
+        const range = document.createRange();
+        range.setStart(text as Text, word.index);
+        range.setEnd(text as Text, word.index + word[0].length);
+        return range.getClientRects().length;
+      });
+    });
+  const whole = [1, 1, 1, 1, 1, 1, 1];
+
+  await expect(page.getByRole("link", { name: `Open ${name}` })).toBeVisible();
+  for (const width of [1280, 1000, 800]) {
+    await page.setViewportSize({ width, height: 720 });
+    expect.soft(await wordLines(2), `Home at ${width}`).toEqual(whole);
+  }
+  await page.getByRole("link", { name: `Open ${name}` }).click();
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  for (const width of [1280, 1000, 800]) {
+    await page.setViewportSize({ width, height: 720 });
+    expect.soft(await wordLines(1), `its bot at ${width}`).toEqual(whole);
+  }
+  await page.getByRole("link", { name: "Accounts" }).click();
+  await page.getByRole("link", { name, exact: true }).click();
+  await expect(page.getByText("Nobody else has access.")).toBeVisible();
+  for (const width of [1280, 1000, 800]) {
+    await page.setViewportSize({ width, height: 720 });
+    expect.soft(await wordLines(1), `its account at ${width}`).toEqual(whole);
+  }
+});

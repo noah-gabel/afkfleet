@@ -102,7 +102,7 @@ export function AccountScreen({ id }: { id: string }) {
         <section aria-labelledby={nameId} className="min-w-0">
           <Card className="gap-3 p-3">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <h1 id={nameId} className="font-mono text-lg font-semibold break-all">
+              <h1 id={nameId} className="font-mono text-lg font-semibold wrap-anywhere">
                 {data.name}
               </h1>
               <StatusLine tone={line.tone}>{line.text}</StatusLine>
