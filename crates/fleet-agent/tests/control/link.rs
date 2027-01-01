@@ -17,7 +17,7 @@ use fleet_core::mode::ModePreset;
 use fleet_proto::PROTOCOL_VERSION;
 use fleet_proto::control::{
     AgentMessage, Assignment, BotFacts, FACTS_LEVEL, RejectReason, SendChat, ServerMessage,
-    WatchFacts,
+    ViewAsk, ViewSupport, ViewTaken, WatchFacts, WatchView,
 };
 use fleet_testkit::log_buffer::LogBuffer;
 use fleet_testkit::mc::EmitOutcome;
@@ -99,6 +99,11 @@ async fn the_agent_says_hello_over_mtls_with_its_name_its_capacity_and_no_bots()
     assert_eq!(hello.protocol_version, PROTOCOL_VERSION);
     assert_eq!(hello.facts, FACTS_LEVEL);
     assert!(!hello.translator, "this build has no translator yet");
+    assert_eq!(
+        hello.views,
+        ViewSupport::NONE,
+        "this build sends no view yet"
+    );
     assert_eq!(hello.running, []);
     assert!(!certificates.contains(&ca.der), "its own certificate alone");
     if let Some(presented) = certificates.first() {
@@ -187,6 +192,49 @@ async fn a_watch_is_answered_with_the_bots_facts_and_an_unknown_bots_is_ignored(
     let mut numbers = text.split(|c: char| !c.is_ascii_digit());
     let logged = numbers.find(|number| ["4815162", "2342108"].contains(number));
     assert_eq!(logged, None, "{text}");
+    assert_eq!(outcome.exit, Exit::Stopped);
+}
+
+/// An agent whose hello names no `views` level is never sent a live view's
+/// messages (ADR-0081). One that comes all the same ends nothing: the agent
+/// reads it, and the watch of the bot's facts behind it is answered.
+#[tokio::test]
+async fn a_live_views_messages_to_an_agent_that_sends_none_end_nothing() {
+    let dir = test_dir("control", "views");
+    let ca = TestCa::new(1);
+    let mut server = FakeServer::start(&ca).await;
+    let running = Agent::start(&dir, &server.url(), &ca);
+    let mut call = server.pending().await.accept();
+    one_bot_online(&running, &mut call).await;
+
+    call.send(ServerMessage::WatchView(WatchView {
+        bot_id: bot(1),
+        ask: Some(ViewAsk::FIRST),
+    }))
+    .await;
+    call.send(ServerMessage::ViewTaken(ViewTaken { bytes: 1 }))
+        .await;
+    call.send(ServerMessage::WatchFacts(WatchFacts {
+        bot_id: bot(1),
+        parts: LiveParts::ALL,
+    }))
+    .await;
+    let told = call.until(|message| match message {
+        AgentMessage::ViewPart(_) | AgentMessage::ViewStatus(_) => Some(false),
+        AgentMessage::Facts(_) => Some(true),
+        _ => None,
+    });
+    let answered = tokio::time::timeout(PATIENCE, told)
+        .await
+        .expect("the bot's facts should come");
+    let ignored = (running.logs)
+        .lines_with("a live view's message to an agent that sends none was ignored")
+        .unwrap();
+    let outcome = running.stop().await;
+
+    assert!(answered, "nothing of a view is sent");
+    assert_eq!(ignored.len(), 2);
+    assert_eq!(ignored[0]["level"], "DEBUG");
     assert_eq!(outcome.exit, Exit::Stopped);
 }
 

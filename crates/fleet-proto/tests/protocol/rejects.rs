@@ -95,6 +95,8 @@ fn hello() -> wire::Hello {
         script_api: 1,
         facts: 1,
         translator: true,
+        views: 0,
+        views_at_once: 0,
     }
 }
 

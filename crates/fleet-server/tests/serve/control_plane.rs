@@ -294,6 +294,8 @@ async fn welcomed_agent(
         script_api: 1,
         facts: 0,
         translator: false,
+        views: 0,
+        views_at_once: 0,
     };
     agent
         .send(wire::AgentMessage {
@@ -1218,6 +1220,8 @@ async fn connected_agent(
         script_api: 1,
         facts: 0,
         translator: false,
+        views: 0,
+        views_at_once: 0,
     };
     agent
         .send(wire::AgentMessage {

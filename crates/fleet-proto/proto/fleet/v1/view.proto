@@ -1,0 +1,98 @@
+// A bot's live view, while someone watches (Plan.md P18.9; ADR-0081): the
+// server tells an agent which bots' views are watched and when somebody needs
+// a new picture, and the agent sends the view's messages (ADR-0076). Each is
+// deflated by the agent and inflated by the app alone: the server carries the
+// bytes, and never reads them. So whatever the server has to know stands
+// beside them: where a picture begins, where a message ends, and whether
+// there's a picture at all.
+//
+// Only an agent whose hello names a `views` level is ever sent a message of
+// these, and only a server that sent a WatchView is sent the agent's.
+syntax = "proto3";
+
+package fleet.v1;
+
+// Whether a bot's view is watched, and the newest ask for a picture.
+//
+// A watch ends with its stream, with the bot's Unassign, and with a WatchView
+// without an ask. It doesn't survive an Unassign followed by an Assign: the
+// server sends it again. It goes on over the bot's own reconnects.
+//
+// One for a bot the agent doesn't hold, and one past its `views_at_once`, is
+// ignored with a `debug` line and never ends the stream: an Unassign can
+// cross it.
+message WatchView {
+  // The bot's ID, a version 7 UUID.
+  bytes bot_id = 1;
+  // The newest ask's number, from 1: it rises whenever somebody needs a new
+  // picture, and never falls for a bot while the stream lasts. A higher one
+  // than the last asks the agent to begin a picture, as soon as the view's
+  // own pace allows it; the same one again asks for nothing. 0, or absent:
+  // nobody watches any more.
+  uint64 ask = 2;
+}
+
+// A part of one message of a bot's view, 1 to 16384 bytes of it. A message's
+// parts come in order, and no part of another message of the same bot comes
+// between them; other bots' may.
+//
+// Where a watch or a bot's session ends, a message may stay unfinished. The
+// next part of that bot then begins a picture, and the server forgets what it
+// had of the unfinished one. At a watch's start, and behind a ViewStatus
+// without a picture, it drops every part until one begins a picture.
+//
+// The server drops one for a bot it doesn't watch, or from a stream that
+// doesn't hold the bot assigned, and never ends the stream for it: one can be
+// on its way when a watch ends. It counts as taken all the same.
+message ViewPart {
+  // The bot's ID, a version 7 UUID.
+  bytes bot_id = 1;
+  // The bytes, 1 to 16384. A whole message has 262144 at most.
+  bytes data = 2;
+  // Whether a picture begins here. Such a part always begins a message too,
+  // which is the picture's first; a message's later parts never say it.
+  bool begins_picture = 3;
+  // Whether the message ends here.
+  bool ends_message = 4;
+}
+
+// How a bot's view stands, whole: as it is at this place among the bot's
+// parts. The first message of every watch is one, also when there's nothing to
+// say, and one comes whenever it changes. The server keeps the last, for
+// whoever joins.
+message ViewStatus {
+  // The bot's ID, a version 7 UUID.
+  bytes bot_id = 1;
+  // Whether what was told before no longer holds: the bot left its world, or
+  // its session can't tell. There's no picture then until the next part that
+  // begins one, which ends this without a message of its own.
+  bool no_picture = 2;
+  // What the view can't show, with or without a picture. A new picture doesn't
+  // end it: it holds until a ViewStatus says otherwise.
+  ViewLacks lacks = 3;
+}
+
+// What a bot's view can't show, and why.
+enum ViewLacks {
+  // Not set; never valid.
+  VIEW_LACKS_UNSPECIFIED = 0;
+  // Nothing. Without a picture, or without a whole one, the rest is still
+  // coming.
+  VIEW_LACKS_NOTHING = 1;
+  // All or a part of what's around the bot, since something the Minecraft
+  // server sent couldn't be read. It comes back when that server sends it
+  // again, which may be at the bot's next connection.
+  VIEW_LACKS_UNREADABLE = 2;
+}
+
+// How many bytes of views the server has taken from this stream: the `data` of
+// every ViewPart since the stream began, whichever bot it was about, and
+// whether the server used or dropped it. An agent has at most 65536 bytes on
+// the way that the server hasn't named as taken, over all its bots: so its
+// other messages never stand behind more than that. The server says it behind
+// every part it takes; where one still waits to be sent, the newer count takes
+// its place.
+message ViewTaken {
+  // The count.
+  uint64 bytes = 1;
+}

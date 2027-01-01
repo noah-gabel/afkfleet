@@ -11,7 +11,7 @@ use fleet_agent::managed::outbound::{Outbound, Outbox};
 use fleet_core::bot::{BotSnapshot, BotState};
 use fleet_core::chat::{IncomingChat, PlayerChatKind};
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
-use fleet_proto::control::{AgentMessage, Hello, SessionRequest, SessionRequestId};
+use fleet_proto::control::{AgentMessage, Hello, SessionRequest, SessionRequestId, ViewSupport};
 use tokio_stream::StreamExt as _;
 
 use crate::rig::bot;
@@ -32,6 +32,7 @@ fn hello() -> Hello {
         script_api: 1,
         facts: 0,
         translator: false,
+        views: ViewSupport::NONE,
     }
 }
 

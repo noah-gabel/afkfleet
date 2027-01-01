@@ -212,6 +212,8 @@ fn a_hello_without_a_script_api_level_is_an_agent_from_before_scripts() {
         script_api: 0,
         facts: 0,
         translator: false,
+        views: 0,
+        views_at_once: 0,
     };
     let encoded = hello.encode_to_vec();
 

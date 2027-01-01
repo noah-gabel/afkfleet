@@ -17,6 +17,11 @@
 //!   `watch_events` command's channel: the server's frames, why to fetch
 //!   again, and why the socket went down with its wait; never the ticket or
 //!   the token the socket spent.
+//! - A bot's live view is one command: the page sends a [`LiveViewAct`] and
+//!   asks for the next message again and again, so that nothing waits for a
+//!   page that doesn't fetch it (ADR-0081). A message comes as bytes, inflated;
+//!   everything else is a [`LiveViewNews`]. Never the ticket, the token or a
+//!   close code.
 //! - The live view's textures have a state of a few words and two numbers
 //!   ([`TexturesStatus`]). No type has a place for a path, a file's name or
 //!   an address, so neither side can name one to the other (ADR-0079).
@@ -29,6 +34,8 @@ use ts_rs::TS;
 use crate::bots::BotResponse;
 use crate::error::{ErrorCode, FieldError, MESSAGE_MAX_CHARS, REQUEST_ID_MAX_CHARS};
 use crate::events::EventMessage;
+use crate::ids::BotId;
+use crate::live_view::{LiveViewRefusal, LiveViewStatus};
 use crate::modes::{ModeStepRequest, ModeSteps};
 use crate::open::Open;
 use crate::script::{ModeScript, SCRIPT_SOURCE_MAX_BYTES};
@@ -822,6 +829,106 @@ pub enum LiveDisconnect {
     },
 }
 
+/// What the page asks of the `live_view` command (Plan.md P18.9; ADR-0081).
+/// The app holds one view at a time: opening another ends it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "act", rename_all = "snake_case")]
+pub enum LiveViewAct {
+    /// Open a bot's view: `opened` or `refused` answers it.
+    Open(LiveViewOpening),
+    /// The view's next message as bytes, or what else happened. It waits a
+    /// while for one, and the page asks again as soon as it has read the
+    /// answer.
+    Next(LiveViewNumber),
+    /// Ask for a new picture from its beginning: what came couldn't be read or
+    /// drawn. `done` answers it.
+    Picture(LiveViewNumber),
+    /// End the view. `done` answers it, also when it had ended already.
+    Close(LiveViewNumber),
+}
+
+/// Which bot's live view to open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct LiveViewOpening {
+    /// The bot.
+    #[ts(as = "String")]
+    pub bot_id: BotId,
+    /// Whether to end the view this person has open elsewhere.
+    pub take_over: bool,
+}
+
+/// Which view an act is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct LiveViewNumber {
+    /// The number `opened` named.
+    pub view: u32,
+}
+
+/// What the `live_view` command answers where it answers no message's bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "news", rename_all = "snake_case")]
+pub enum LiveViewNews {
+    /// The view is open.
+    Opened {
+        /// Its number, which every later act names. An older view's number is
+        /// never used again.
+        view: u32,
+    },
+    /// The act is done.
+    Done,
+    /// Nothing happened for a while: ask again.
+    Quiet,
+    /// How the view stands now.
+    Status {
+        /// The server's own word.
+        status: LiveViewStatus,
+    },
+    /// There's no view, or none any more, since the bot moved. A reason this
+    /// version doesn't know means "not now".
+    Refused {
+        /// Why.
+        #[ts(as = "LiveViewRefusal")]
+        why: Open<LiveViewRefusal>,
+    },
+    /// The socket is down and comes back by itself. What is shown stays until
+    /// the next picture.
+    Reconnecting {
+        /// Seconds until the next try, rounded up: 0 for the one an access
+        /// token's end asks for, which no one needs to see.
+        retry_in_secs: u32,
+    },
+    /// The app's window went out of sight, or came back.
+    Window {
+        /// Whether it can be seen.
+        shown: bool,
+    },
+    /// The view is over, and doesn't come back by itself.
+    Ended {
+        /// Why.
+        why: LiveViewEnd,
+    },
+}
+
+/// Why a live view is over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveViewEnd {
+    /// The page closed it, or opened another.
+    Closed,
+    /// The same person opened a view elsewhere.
+    TakenOver,
+    /// The person may no longer watch this bot, or it's gone.
+    NotAllowed,
+    /// The connection was too slow for the view.
+    TooSlow,
+    /// The session ended.
+    SignedOut,
+    /// The app and the server didn't understand each other.
+    Failed,
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -830,6 +937,7 @@ mod tests {
 
     use super::*;
     use crate::events::EventMessageKind;
+    use crate::live_view::LiveViewLacks;
 
     #[test]
     fn a_script_check_request_takes_its_source_up_to_four_times_a_scripts_limit_and_nothing_else() {
@@ -988,6 +1096,119 @@ mod tests {
             serde_json::from_value::<ScriptCheck>(serde_json::to_value(&problem).unwrap()).unwrap(),
             problem
         );
+    }
+
+    const WATCHED: &str = "0190a5b0-0000-7000-8000-000000000001";
+
+    #[test]
+    fn each_act_of_a_live_view_is_tagged_and_reads_back() {
+        let acts = [
+            (
+                LiveViewAct::Open(LiveViewOpening {
+                    bot_id: serde_json::from_value(json!(WATCHED)).unwrap(),
+                    take_over: true,
+                }),
+                json!({ "act": "open", "bot_id": WATCHED, "take_over": true }),
+            ),
+            (
+                LiveViewAct::Next(LiveViewNumber { view: 7 }),
+                json!({ "act": "next", "view": 7 }),
+            ),
+            (
+                LiveViewAct::Picture(LiveViewNumber { view: 7 }),
+                json!({ "act": "picture", "view": 7 }),
+            ),
+            (
+                LiveViewAct::Close(LiveViewNumber { view: 7 }),
+                json!({ "act": "close", "view": 7 }),
+            ),
+        ];
+
+        for (act, expected) in acts {
+            assert_eq!(serde_json::to_value(act).unwrap(), expected);
+            let read: LiveViewAct = serde_json::from_value(expected).unwrap();
+            assert_eq!(read, act);
+        }
+    }
+
+    #[test]
+    fn an_act_of_a_live_view_takes_nothing_else() {
+        for refused in [
+            json!({ "act": "open", "bot_id": WATCHED }),
+            json!({ "act": "open", "bot_id": "AfkBot1", "take_over": false }),
+            json!({ "act": "next" }),
+            json!({ "act": "next", "view": -1 }),
+            json!({ "act": "next", "view": 7, "url": "https://example.com" }),
+            json!({ "act": "ticket", "view": 7 }),
+        ] {
+            assert!(
+                serde_json::from_value::<LiveViewAct>(refused.clone()).is_err(),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_news_of_a_live_view_is_tagged_and_reads_back() {
+        let status = LiveViewStatus {
+            no_picture: true,
+            lacks: LiveViewLacks::Unreadable.into(),
+        };
+        let news = [
+            (
+                LiveViewNews::Opened { view: 7 },
+                json!({ "news": "opened", "view": 7 }),
+            ),
+            (LiveViewNews::Done, json!({ "news": "done" })),
+            (LiveViewNews::Quiet, json!({ "news": "quiet" })),
+            (
+                LiveViewNews::Status { status },
+                json!({
+                    "news": "status",
+                    "status": { "no_picture": true, "lacks": "unreadable" }
+                }),
+            ),
+            (
+                LiveViewNews::Refused {
+                    why: LiveViewRefusal::Elsewhere.into(),
+                },
+                json!({ "news": "refused", "why": "elsewhere" }),
+            ),
+            (
+                LiveViewNews::Refused {
+                    why: Open::recorded("the_moon_is_full"),
+                },
+                json!({ "news": "refused", "why": "the_moon_is_full" }),
+            ),
+            (
+                LiveViewNews::Reconnecting { retry_in_secs: 3 },
+                json!({ "news": "reconnecting", "retry_in_secs": 3 }),
+            ),
+            (
+                LiveViewNews::Window { shown: false },
+                json!({ "news": "window", "shown": false }),
+            ),
+        ];
+        let ends = [
+            (LiveViewEnd::Closed, "closed"),
+            (LiveViewEnd::TakenOver, "taken_over"),
+            (LiveViewEnd::NotAllowed, "not_allowed"),
+            (LiveViewEnd::TooSlow, "too_slow"),
+            (LiveViewEnd::SignedOut, "signed_out"),
+            (LiveViewEnd::Failed, "failed"),
+        ]
+        .map(|(why, name)| {
+            (
+                LiveViewNews::Ended { why },
+                json!({ "news": "ended", "why": name }),
+            )
+        });
+
+        for (news, expected) in news.into_iter().chain(ends) {
+            assert_eq!(serde_json::to_value(&news).unwrap(), expected);
+            let read: LiveViewNews = serde_json::from_value(expected).unwrap();
+            assert_eq!(read, news);
+        }
     }
 
     #[test]

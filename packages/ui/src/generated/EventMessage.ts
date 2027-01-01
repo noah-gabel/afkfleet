@@ -75,4 +75,9 @@ log?: ScriptLogLine,
 /**
  * `bot_facts`: what changed of the bot's live facts.
  */
-facts?: BotFacts, };
+facts?: BotFacts, 
+/**
+ * `bot_watchers`: the usernames of who watches the bot's live view now,
+ * without the viewer's own. `[]`: nobody any more.
+ */
+watchers?: Array<string>, };

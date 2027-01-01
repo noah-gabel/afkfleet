@@ -41,7 +41,7 @@ use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
 use fleet_proto::PROTOCOL_VERSION;
 use fleet_proto::control::{
     FACTS_LEVEL, Hello, KEEPALIVE_INTERVAL, KEEPALIVE_TIMEOUT, MAX_AGENT_MESSAGE_BYTES,
-    MAX_SERVER_MESSAGE_BYTES, ServerMessage, WELCOME_TIMEOUT,
+    MAX_SERVER_MESSAGE_BYTES, ServerMessage, ViewSupport, WELCOME_TIMEOUT,
 };
 use fleet_proto::generated::agent_control_client::AgentControlClient;
 use fleet_runtime::RuntimeClock;
@@ -340,6 +340,9 @@ impl Link {
             facts: FACTS_LEVEL,
             // This build has no translator yet (ADR-0067).
             translator: false,
+            // Nor does it send a live view: no server may ask it for one
+            // (ADR-0081).
+            views: ViewSupport::NONE,
         };
         let (generation, outbound) = self.parts.outbox.open(hello);
         Ok((generation, channel, outbound))
@@ -467,6 +470,12 @@ impl Link {
             ServerMessage::Lifecycle(command) => Instruction::Lifecycle(command),
             ServerMessage::ReadScreen(request) => Instruction::ReadScreen(request),
             ServerMessage::WatchFacts(watch) => Instruction::WatchFacts(watch),
+            // Never sent to an agent whose hello names no `views` level
+            // (ADR-0081). One that comes all the same costs no bot its stream.
+            ServerMessage::WatchView(_) | ServerMessage::ViewTaken(_) => {
+                debug!("a live view's message to an agent that sends none was ignored");
+                return None;
+            }
         };
         match self.parts.inbox.instruction(generation, instruction) {
             Ok(()) => None,
