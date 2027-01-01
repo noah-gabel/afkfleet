@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.e2e.json",
+  "include": ["next", "e2e/next", "vite.next.config.ts", "vite.e2e.next.config.ts"],
+  "exclude": []
+}

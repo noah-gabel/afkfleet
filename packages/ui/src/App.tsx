@@ -3,14 +3,13 @@ import "./app/themeStart";
 
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import type { ApiClient } from "./api/ApiClient";
 import { ApiClientProvider } from "./api/context";
+import { useAttached } from "./app/attached";
 import { StoresProvider } from "./app/context";
-import { useWindowFocus } from "./app/focus";
 import { type AppRuntime, createAppRuntime } from "./app/runtime";
-import { attachTheme } from "./app/theme";
 import { Toaster } from "./components/Toaster";
 import { AppErrorBoundary } from "./features/shell/components/AppErrorBoundary";
 
@@ -28,15 +27,11 @@ export function App({ apiClient }: { apiClient: ApiClient }) {
 /**
  * The app over an existing runtime: the error boundary around everything, the providers,
  * the router and the toasts. Tests render it to reach the runtime; `onRestart` replaces
- * the error screen's reload. While it's mounted, the window's focus counts (app/focus.ts),
- * the live events layer follows the session (app/live.ts), the bots' live facts are watched
- * (app/factsWatcher.ts), and the theme follows the choice and Windows (app/theme.ts).
+ * the error screen's reload. While it's mounted, the runtime's layers are attached
+ * (app/attached.ts).
  */
 export function AppRoot({ runtime, onRestart }: { runtime: AppRuntime; onRestart?: () => void }) {
-  useWindowFocus();
-  useEffect(() => runtime.live.attach(), [runtime]);
-  useEffect(() => runtime.facts.attach(), [runtime]);
-  useEffect(() => attachTheme(runtime.stores.theme, runtime.apiClient), [runtime]);
+  useAttached(runtime);
   return (
     <AppErrorBoundary {...(onRestart === undefined ? {} : { onRestart })}>
       <ApiClientProvider client={runtime.apiClient}>

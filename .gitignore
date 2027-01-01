@@ -22,6 +22,7 @@ apps/desktop/dist/
 packages/ui/dist/
 # The e2e build and Playwright's output (Plan.md P8.9)
 apps/desktop/dist-e2e/
+apps/desktop/dist-e2e-next/
 apps/desktop/test-results/
 apps/desktop/playwright-report/
 apps/desktop/src-tauri/gen/

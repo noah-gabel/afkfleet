@@ -11,7 +11,10 @@
 //   purpose), fetchInvoke's path `/e2e/ipc/`, the live events hook's name (e2e/app/push.ts's
 //   `PUSH_HOOK`) or the live view page's (`LIVE_VIEW_HOOK`, beside the marker), repeated too; a
 //   test pins every copy to its source;
-// - the e2e bundle does hold every one of them, so the search finds what it looks for;
+// - no shipped bundle holds the new interface's mark (scripts/next-guard.mjs, ADR-0083), nor does
+//   today's e2e bundle, which has to render what ships;
+// - the e2e bundle does hold every one of the first, and the new interface's own e2e bundle the mark,
+//   in its code and in its styles, so the search finds what it looks for;
 // - every bundle exists and holds files, so a skipped build can't pass;
 // - every bundle holds the Latin fonts as files of their own, none inlined as `data:`, which the
 //   CSP refuses (Vite inlines a small asset unless told not to; ADR-0020, S111).
@@ -20,6 +23,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { NEXT_MARK, nextInFiles } from "./next-guard.mjs";
 
 /** The e2e build's marker: e2e/app/marker.ts's `E2E_MARKER`. */
 export const MARKER = "afkfleet-e2e-build-only";
@@ -93,8 +98,35 @@ function fontProblems(folder) {
   return problems;
 }
 
-/** The problems of the shipped bundles `shipped` and the e2e bundle `e2e`; see the module comment. */
-export function check({ shipped, e2e }) {
+/** What's wrong with an e2e bundle in `folder`, which has to hold every one of `needles`. */
+function e2eProblems(folder, needles) {
+  const missing = empty(folder);
+  if (missing.length > 0) {
+    return missing;
+  }
+  const built = files(folder);
+  return [
+    ...fontProblems(folder),
+    ...needles
+      .filter((needle) => !built.some((file) => file.text.includes(needle)))
+      .map((needle) => `${folder} doesn't hold "${needle}", so the check proves nothing`),
+  ];
+}
+
+/** The files of the bundle in `folder` that hold the new interface's mark, as problems. */
+function nextProblems(folder) {
+  return existsSync(folder)
+    ? nextInFiles(files(folder)).map(
+        (file) => `${folder}/${file} holds "${NEXT_MARK}": the new interface reached today's page`,
+      )
+    : [];
+}
+
+/**
+ * The problems of the shipped bundles `shipped`, the e2e bundle `e2e` and the new interface's own
+ * e2e bundle `next`; see the module comment.
+ */
+export function check({ shipped, e2e, next }) {
   const problems = [];
   for (const folder of shipped) {
     const missing = empty(folder);
@@ -113,14 +145,16 @@ export function check({ shipped, e2e }) {
       }
     }
   }
-  const missing = empty(e2e);
-  problems.push(...missing);
-  if (missing.length === 0) {
-    problems.push(...fontProblems(e2e));
-    const built = files(e2e);
-    for (const needle of NEEDLES) {
-      if (!built.some((file) => file.text.includes(needle))) {
-        problems.push(`${e2e} doesn't hold "${needle}", so the check proves nothing`);
+  problems.push(...[...shipped, e2e].flatMap(nextProblems));
+  problems.push(...e2eProblems(e2e, NEEDLES));
+  problems.push(...e2eProblems(next, [MARKER, "/e2e/ipc/", PUSH_HOOK]));
+  if (existsSync(next)) {
+    const marked = nextInFiles(files(next));
+    for (const kind of [".js", ".css"]) {
+      if (!marked.some((file) => file.endsWith(kind))) {
+        problems.push(
+          `${next} holds "${NEXT_MARK}" in no ${kind} file, so the check proves nothing`,
+        );
       }
     }
   }
@@ -138,6 +172,7 @@ export function repositoryBundles(root = ROOT) {
       join(root, "target", "e2e", "shipped-ui"),
     ],
     e2e: join(root, "apps", "desktop", "dist-e2e"),
+    next: join(root, "apps", "desktop", "dist-e2e-next"),
   };
 }
 
