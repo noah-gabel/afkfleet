@@ -151,10 +151,16 @@ The variants:
   - **`drops`, `cart`, `press`** (`src/farm.rs`): items on the ground, a minecart, and the sell button.
     `drops.txt`, `cart.txt` and `press.txt` have the server's word and the bot's for each case. Over the
     translator the bot thinks it sits 0.35 blocks higher in a cart than it does, so those lines say FAIL.
+  - **`silent`** (`src/farm.rs`): a server that never answers the plugin's question behind a click.
+    `docker exec afkfleet-s7-paper-1 rcon "s7 distance 4 4"` makes this one so, before the bot joins: it
+    then sends everyone its own distance, whatever a client asks for. A batch in the menu that keeps its
+    items isn't confirmed there; the step says what the bot and the server have then, 20 s later and
+    after the close, with room for the stack in the inventory and with none.
 - **arm64 under emulation:** `S7_ARCH=arm64`.
 - `S7_SHIFT=group|single|naive`: how a batch goes on in a menu that cancels its clicks: in the bot's
   own groups, one click after the other's answer, or without looking at what the menu does.
-- `S7_ASK=distance|statistics`: what the plugin asks the server with. `statistics` plays a server
-  that doesn't answer the other question.
+- `S7_ASK=distance|statistics`: what the spike's own plugin asks the server with. `statistics` plays a
+  server that doesn't answer the other question. The product's plugin knows only the distance
+  (ADR-0075, L14).
 - `S7_WAIT=answer|none`: whether the plugin holds a click back until the one before it is answered.
   `fill:27/flow` sends one a tick without waiting, `fill:27/wait` waits for each.

@@ -49,6 +49,55 @@ impl Bot {
         self.logged.store(server_log().await.lines().count(), Relaxed);
     }
 
+    /// On a server that never names a distance (`rcon s7 distance 4 4`, before the bot joins), in the menu
+    /// that keeps its items: a batch's first stack isn't confirmed. What the bot and the server have then, a
+    /// while later, and once the bot has closed the menu: with room for the stack, and with none.
+    pub async fn silent(&self) {
+        for full in [false, true] {
+            let what = if full { "no room" } else { "room" };
+            self.fresh(&[]).await;
+            if full {
+                self.s7(&format!("stock {} COBBLESTONE", self.name)).await;
+            } else {
+                for slot in 0..3 {
+                    self.give(slot, "cobblestone 64").await;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            self.logged.store(server_log().await.lines().count(), Relaxed);
+            let Some(screen) = self.open("/menu sell4", "Sell Items").await else { continue };
+            let (mark, sent) = (self.mark(), Instant::now());
+            let fate = match ShiftBatch::on(&screen, screen.kind().own_slots(), Some(PerTick::try_from(10).unwrap())) {
+                Ok(batch) => self.fate(MenuAction::ShiftBatch(Box::new(batch))).await,
+                Err(refused) => format!("refused {refused:?}"),
+            };
+            self.say(&format!("{what}: the batch reads {fate} after {:?}", sent.elapsed()));
+            self.both(&format!("{what}, then")).await;
+            if let Ok(click) = Click::on(&screen, ClickKind::Left, 35) {
+                let next = self.session.menu(MenuCommand::Act(MenuAction::Click(click))).await;
+                self.say(&format!("{what}: another click is {next:?}"));
+            }
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            self.both(&format!("{what}, 20 s later")).await;
+            let closed = self.since(mark).iter().filter(|(_, event)| matches!(event, SessionEvent::MenuClosed(_))).count();
+            self.say(&format!("{what}: the menu closed {closed} times"));
+            self.show_log("harness-click").await;
+            if full {
+                self.give(0, "dirt 64").await; // where the stack came from
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            self.close(&format!("{what}: that menu")).await;
+            self.both(&format!("{what}, after the close")).await;
+        }
+    }
+
+    async fn both(&self, when: &str) {
+        let server = self.s7(&format!("count {} COBBLESTONE", self.name)).await;
+        let own = self.own("minecraft:cobblestone").await;
+        let open = self.screen().await.is_some();
+        self.say(&format!("{when}: the server {server}; the bot own={} cursor={}, a menu open={open}", own.slots, own.cursor));
+    }
+
     /// Items on the ground: from the hand, and from a menu's slots and its cursor.
     pub async fn drops(&self) {
         let tap = |key| GameAction::Tap(Input::Key(key));
