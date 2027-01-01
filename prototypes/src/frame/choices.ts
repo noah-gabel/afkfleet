@@ -136,6 +136,10 @@ export const PAGE_OPTIONS: Values<PageOption> = [
 ];
 /** D5-10: the user chose B, the channels. The other three were tried and aren't offered any more. */
 export const CHAT_OPTIONS: Values<ChatOption> = [{ value: "b", label: "The chat, as decided" }];
+/**
+ * D7-1: the user chose C, with the bot's eyes large. A and B were tried and aren't offered any more; a link
+ * with `o=a` or `o=b` still opens them, for the pictures and checks of the rounds before.
+ */
 export const VIEW_OPTIONS: Values<ViewOption> = [
   { value: "a", label: "A · Through its eyes" },
   { value: "b", label: "B · From outside" },
@@ -259,7 +263,7 @@ export function optionsOf(topic: Topic): Values<OptionId> {
     d4: PAGE_OPTIONS,
     d5: [],
     d6: [],
-    d7: VIEW_OPTIONS,
+    d7: [],
     d8: BEDROCK_OPTIONS,
     d9: [],
   }[topic];
@@ -287,8 +291,14 @@ export function bedrockOption(option: OptionId): BedrockOption {
 
 /** `option` as one of D7's. */
 export function viewOption(option: OptionId): ViewOption {
-  return known(VIEW_OPTIONS, option) ?? "a";
+  return known(VIEW_OPTIONS, option) ?? "c";
 }
+
+/** The option `topic` opens with where the bar offers none: D7's decided room. */
+const decidedOf = (topic: Topic): OptionId => (topic === "d7" ? "c" : "a");
+/** What `raw` is as an option of `topic`, with D7's two that only a link opens. */
+const optionOf = (topic: Topic, raw: unknown): OptionId | null =>
+  known(optionsOf(topic), raw) ?? (topic === "d7" ? known(VIEW_OPTIONS, raw) : null);
 
 /** Who `topic` opens for where nobody is named: the first run is a new friend's, the chat the Owner's. */
 const firstPersonOf = (topic: Topic): Persona =>
@@ -320,7 +330,8 @@ export function parseChoices(hash: string): Choices {
   const moves = known(MOVES, given.get("m")) ?? DECIDED.moves;
   return {
     topic,
-    option: only ?? known(optionsOf(topic), given.get("o")) ?? optionsOf(topic)[0]?.value ?? "a",
+    option:
+      only ?? optionOf(topic, given.get("o")) ?? optionsOf(topic)[0]?.value ?? decidedOf(topic),
     look,
     moves,
     lab: given.get("lab") === "open",
@@ -350,7 +361,7 @@ const hasPc = (topic: Topic): boolean => topic === "d6" || topic === "d7";
 
 const PARAMETERS: Readonly<Record<string, (value: string, topic: Topic) => boolean>> = {
   topic: (value) => known(TOPICS, value) !== null,
-  o: (value, topic) => known(optionsOf(topic), value) !== null,
+  o: (value, topic) => optionOf(topic, value) !== null,
   only: (value, topic) => known(optionsOf(topic), value) !== null,
   look: (value) => known(LOOK_NAMES, value) !== null,
   m: (value) => known(MOVES, value) !== null,
@@ -391,7 +402,13 @@ export function formatChoices(choices: Choices): string {
   const { topic, option, only, look, moves, lab, who, size, theme, preset, time } = choices;
   const { panel, names, right, alternatives, role, pc, room } = choices;
   const first =
-    optionsOf(topic).length === 0 ? "" : only === null ? `&o=${option}` : `&only=${only}`;
+    optionsOf(topic).length === 0
+      ? option === decidedOf(topic) || optionOf(topic, option) === null
+        ? ""
+        : `&o=${option}`
+      : only === null
+        ? `&o=${option}`
+        : `&only=${only}`;
   const last =
     topic === "d1"
       ? ""
@@ -463,7 +480,10 @@ export function useChoices(): [Choices, (change: Partial<Choices>) => void] {
           !isNew && hasRooms(next.topic) && next.option === now.option
             ? (next.room ?? firstRoomOf(next.topic))
             : firstRoomOf(next.topic),
-        option: known(optionsOf(next.topic), next.option) ?? "a",
+        option:
+          (isNew ? null : optionOf(next.topic, next.option)) ??
+          known(optionsOf(next.topic), next.option) ??
+          decidedOf(next.topic),
         // A right on what others shared is another thing than the right on the page's own bot.
         right:
           isNew && (next.topic === "d7" || now.topic === "d7")

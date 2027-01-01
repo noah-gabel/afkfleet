@@ -22,6 +22,7 @@ import { ThroughItsEyes } from "./a/ThroughItsEyes";
 import { FromOutside } from "./b/FromOutside";
 import { MapAndWindow } from "./c/MapAndWindow";
 import { Closing, EndsGame } from "./EndsGame";
+import { type Large, LargeContext } from "./large";
 import {
   AskContext,
   type Asking,
@@ -179,10 +180,15 @@ export function D7App({ option }: { option: ViewOption }) {
     [option, isFilled],
   );
   const more = useMemo<Partial<Activity>>(() => ({ ...SHARED, View: VIEWS[option] }), [option]);
+  // The bot's eyes are the large picture until the person says otherwise.
+  const [large, setLarge] = useState<Large>("eyes");
+  const kept = useMemo(() => ({ large, setLarge }), [large]);
   return (
-    <OnPictureContext value={onPicture}>
-      <D6App more={more} />
-      <Closing />
-    </OnPictureContext>
+    <LargeContext value={kept}>
+      <OnPictureContext value={onPicture}>
+        <D6App more={more} />
+        <Closing />
+      </OnPictureContext>
+    </LargeContext>
   );
 }

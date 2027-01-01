@@ -60,7 +60,7 @@ export const VIEW_SWITCHES = {
   /** What's read below Manage of the chat of a time somebody played. */
   chat: ["played", "all"],
   /** Whether the owner reads what changed while somebody else played. */
-  changes: ["untold", "told"],
+  changes: ["told", "untold"],
   /** Whose bot it is: the bar's "Your right" sets it, for somebody else who has Manage. */
   whose: ["own", "shared"],
 } as const;
@@ -98,7 +98,7 @@ export const VIEW_START: ViewSwitches = {
   watch: "no",
   place: "stays",
   chat: "played",
-  changes: "untold",
+  changes: "told",
   whose: "own",
 };
 

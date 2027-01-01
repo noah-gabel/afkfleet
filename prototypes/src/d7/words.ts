@@ -278,23 +278,35 @@ export const MACHINE = (name: string): string =>
 /** What the picture doesn't show, for whoever wonders: one text for each edition. */
 export function leftOut(
   bot: Bot,
-  kind: "picture" | "map",
+  kind: "picture" | "map" | "both",
   showsHidden: boolean,
 ): readonly string[] {
   const isBedrock = bot.edition === "bedrock";
   const drawn =
-    kind === "map"
-      ? "afkfleet draws this map itself, from above: a colour for each block, and a dot for everybody."
-      : isBedrock
-        ? "afkfleet draws this picture itself. Everybody is a plain box, with what they are written over it: a Bedrock server doesn't tell a view their names."
-        : "afkfleet draws this picture itself. Everybody is a plain box with their name over it, and chests and signs are plain boxes too.";
+    kind === "both"
+      ? isBedrock
+        ? "afkfleet draws both pictures itself. Everybody is a plain box or a dot, with what they are written beside it: a Bedrock server doesn't tell a view their names."
+        : "afkfleet draws both pictures itself. Everybody is a plain box or a dot with their name, and chests and signs are plain boxes too."
+      : kind === "map"
+        ? "afkfleet draws this map itself, from above: a colour for each block, and a dot for everybody."
+        : isBedrock
+          ? "afkfleet draws this picture itself. Everybody is a plain box, with what they are written over it: a Bedrock server doesn't tell a view their names."
+          : "afkfleet draws this picture itself. Everybody is a plain box with their name over it, and chests and signs are plain boxes too.";
   return [
     drawn,
     ...(kind === "map" && isBedrock
       ? ["A Bedrock server doesn't tell a view who's who, so there are no names."]
       : []),
-    "It leaves out light, rain, water that flows, things on the ground, and what others wear or hold.",
-    ...(isBedrock && kind === "picture"
+    // D7-2, in the user's words nearly: servers send made-up blocks where nobody can see.
+    ...(kind === "picture"
+      ? []
+      : [
+          `The map shows only what's open to the sky or to ${bot.name}. Nothing inside rock is drawn: servers send made-up blocks there.`,
+        ]),
+    kind === "both"
+      ? "They leave out light, rain, water that flows, things on the ground, and what others wear or hold."
+      : "It leaves out light, rain, water that flows, things on the ground, and what others wear or hold.",
+    ...(isBedrock && kind !== "map"
       ? ["A few blocks look like another one, and item frames are missing."]
       : []),
     showsHidden

@@ -1,7 +1,7 @@
 // Option B, "From outside": the bot from above and behind, as a box with a head and its name. The person turns
 // around it and goes nearer. What stands between the camera and the bot is cut away, so a roof doesn't hide it,
 // and the job's spot is a mark on the ground. What it sees itself is one press away.
-import { MinusIcon, PlusIcon, RotateCcwIcon, RotateCwSquareIcon } from "lucide-react";
+import { RotateCcwIcon, RotateCwSquareIcon } from "lucide-react";
 import { useState } from "react";
 import type { Bot } from "../../shared/world/types";
 import { EyesPicture, EyesSwitch, LookAhead } from "../Eyes";
@@ -9,7 +9,7 @@ import { useHand, type Way } from "../hand";
 import type { Camera } from "../land/Picture";
 import { LOOKS } from "../looks";
 import { Grip, Shown } from "../Shown";
-import { Asks, Box, Fills, Lines, NoView, OnView, Tools, Under } from "../Stage";
+import { Asks, Box, Fills, Lines, NoView, OnView, Tools, Under, Zooms } from "../Stage";
 import { useStream } from "../stream";
 
 type Around = Omit<Camera, "isEased">;
@@ -106,24 +106,5 @@ export function FromOutside({ bot }: { bot: Bot }) {
         </div>
       )}
     </Fills>
-  );
-}
-
-/** Nearer and further, for a hand without a wheel. */
-export function Zooms({ zoom }: { zoom: (nearer: number) => void }) {
-  return (
-    <div className="flex gap-1.5">
-      <OnView
-        data-name="zoom-out"
-        aria-label="Further away"
-        className="px-2!"
-        onClick={() => zoom(-1)}
-      >
-        <MinusIcon aria-hidden />
-      </OnView>
-      <OnView data-name="zoom-in" aria-label="Nearer" className="px-2!" onClick={() => zoom(1)}>
-        <PlusIcon aria-hidden />
-      </OnView>
-    </div>
   );
 }

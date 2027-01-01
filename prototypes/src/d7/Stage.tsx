@@ -1,7 +1,15 @@
 // What stands around every option's picture: the box it's drawn in, "Fill the window", what's said over it or
 // in its place, what it leaves out behind a "?", and under it who's near and how it's drawn. What comes and goes
 // by itself lies over the picture or has its place kept, so nothing in the page moves for it (D2-8).
-import { ArrowDownIcon, CircleHelpIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  CircleHelpIcon,
+  Maximize2Icon,
+  Minimize2Icon,
+  MinusIcon,
+  PlusIcon,
+  XIcon,
+} from "lucide-react";
 import {
   type ComponentProps,
   type ReactNode,
@@ -184,6 +192,25 @@ export function OnView({ className, ...props }: Omit<ComponentProps<"button">, "
   );
 }
 
+/** Nearer and further away, on a map. */
+export function Zooms({ zoom }: { zoom: (nearer: number) => void }) {
+  return (
+    <div className="flex gap-1.5">
+      <OnView
+        data-name="zoom-out"
+        aria-label="Further away"
+        className="px-2!"
+        onClick={() => zoom(-1)}
+      >
+        <MinusIcon aria-hidden />
+      </OnView>
+      <OnView data-name="zoom-in" aria-label="Nearer" className="px-2!" onClick={() => zoom(1)}>
+        <PlusIcon aria-hidden />
+      </OnView>
+    </div>
+  );
+}
+
 /**
  * What every picture has at its upper right: what it leaves out, the whole window for it, and what's an option's
  * own.
@@ -198,14 +225,18 @@ export function Tools({
 }: {
   bot: Bot;
   fill: Fill;
-  kind: "picture" | "map";
+  kind: "picture" | "map" | "both";
   showsHidden: boolean;
   /** What the signs on it mean, over what it leaves out. */
   legend?: ReactNode;
   children?: ReactNode;
 }) {
   const about =
-    kind === "map" ? "What this map shows, and what it leaves out" : "What this view leaves out";
+    kind === "both"
+      ? "What these pictures show, and what they leave out"
+      : kind === "map"
+        ? "What this map shows, and what it leaves out"
+        : "What this view leaves out";
   const [isOpen, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -480,7 +511,16 @@ function Somebody({ one: { name, what, where }, isAlone }: { one: Near; isAlone:
  * Under every picture, in two lines whose place is kept: who's near the bot, in words, and how the picture is
  * drawn. It's there as well where nothing can be drawn.
  */
-export function Under({ bot, stream }: { bot: Bot; stream: Stream }) {
+export function Under({
+  bot,
+  stream,
+  isOnlyMap = false,
+}: {
+  bot: Bot;
+  stream: Stream;
+  /** This PC can't draw what the bot sees, so the map has the room (D7-1). */
+  isOnlyMap?: boolean;
+}) {
   const scene = stream.refusal === null && stream.starting === null ? stream.scene() : null;
   return (
     <div
@@ -494,7 +534,13 @@ export function Under({ bot, stream }: { bot: Bot; stream: Stream }) {
         <WhoIsNear name={bot.name} scene={scene} reach={stream.asked * 16} />
       )}
       <p data-name="how-drawn" className="flex min-h-5 min-w-0 gap-x-4 text-muted-foreground">
-        <HowDrawn stream={stream} />
+        {isOnlyMap && scene !== null ? (
+          <span data-name="view-only-map">
+            This PC can't draw what {bot.name} sees, so the map has the whole room.
+          </span>
+        ) : (
+          <HowDrawn stream={stream} />
+        )}
       </p>
     </div>
   );

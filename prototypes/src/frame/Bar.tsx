@@ -29,7 +29,6 @@ import {
   PACES,
   type Pace,
   PCS,
-  PLAYING,
   PRESETS,
   peopleOf,
   ROLES,
@@ -100,20 +99,12 @@ export function Bar({
         Motion lab
       </BarButton>
       {choices.topic === "d7" ? (
-        <>
-          <Choice
-            name="Playing"
-            values={PLAYING}
-            value={choices.playing}
-            onChange={(playing) => onChange({ playing })}
-          />
-          <Choice
-            name="Your right"
-            values={VIEWERS}
-            value={viewerOf(choices)}
-            onChange={(viewer) => onChange(asViewer(viewer, choices.view))}
-          />
-        </>
+        <Choice
+          name="Your right"
+          values={VIEWERS}
+          value={viewerOf(choices)}
+          onChange={(viewer) => onChange(asViewer(viewer, choices.view))}
+        />
       ) : (
         <Choice
           // In the chat it's about what the person may do, with the same bots.
