@@ -28,7 +28,7 @@ final class GateTests {
     static void add() {
         test("the gate hears the question and the offer of the protocol's files, and nothing else", () -> {
             try (Server server = new Server(); Gate gate = new Gate()) {
-                gate.offers = server::answer;
+                server.behind(gate);
                 final Hand hand = gate.hand();
                 final CompletableFuture<String> bot = joins(hand);
                 server.login();
@@ -54,7 +54,7 @@ final class GateTests {
                 final Server server = new Server();
                 servers.add(server);
                 final Gate gate = new Gate().reaches(scheme);
-                gate.offers = server::answer;
+                server.behind(gate);
                 gates.add(gate);
                 final Hand hand = gate.hand();
                 hand.host = scheme.equals("http") ? "2001:db8::20".getBytes(StandardCharsets.US_ASCII) : hand.host;

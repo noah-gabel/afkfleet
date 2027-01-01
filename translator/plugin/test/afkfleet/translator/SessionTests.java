@@ -75,7 +75,7 @@ final class SessionTests {
         });
         test("a server that asks for the login a second time gets none", () -> {
             try (Server server = new Server(); Gate gate = new Gate()) {
-                gate.offers = server::answer;
+                server.behind(gate);
                 final CompletableFuture<String> bot = GateTests.joins(gate.hand());
                 server.login();
                 server.settings();
@@ -98,7 +98,7 @@ final class SessionTests {
         });
         test("encryption is still the transport's own", () -> {
             try (Server server = new Server(); Gate gate = new Gate()) {
-                gate.offers = server::answer;
+                server.behind(gate);
                 GateTests.joins(gate.hand());
                 server.login();
                 server.send(ClientboundBedrockPackets.SERVER_TO_CLIENT_HANDSHAKE, packet -> Game.string(packet, "a large token"));
@@ -117,7 +117,7 @@ final class SessionTests {
     /** A bot that's about to send its login. Of what it was handed only this is left: the token, and the private number from either end, all masked. */
     private static List<byte[]> begun(final Server server) throws Exception {
         try (Gate gate = new Gate()) {
-            gate.offers = server::answer;
+            server.behind(gate);
             final Hand hand = gate.hand();
             GateTests.joins(hand);
             server.begins();

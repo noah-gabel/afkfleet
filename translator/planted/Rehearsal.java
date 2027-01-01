@@ -66,7 +66,7 @@ public final class Rehearsal {
 
         try (Server server = new Server(); Gate gate = new Gate()) {
             final Hand hand = planted(gate.hand());
-            gate.offers = server::answer;
+            server.behind(gate);
             same(0, hand.over(Game.logins));
             final CompletableFuture<String> bot = CompletableFuture.supplyAsync(() -> {
                 try {

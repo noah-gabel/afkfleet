@@ -57,7 +57,7 @@ final class BatchTests {
         test("a refused batch says so, in fixed words", () -> same(true, Tests.printed(() -> unpacked(new byte[] {0, 1})).contains(REFUSED)));
         test("a batch over the bound ends a bot's connection with a fault", () -> {
             try (Server server = new Server(); Gate gate = new Gate()) {
-                gate.offers = server::answer;
+                server.behind(gate);
                 final CompletableFuture<String> bot = GateTests.joins(gate.hand());
                 server.login();
                 server.raw(packed(PacketCompressionAlgorithm.ZLib, new byte[Batches.LONGEST + 1]));

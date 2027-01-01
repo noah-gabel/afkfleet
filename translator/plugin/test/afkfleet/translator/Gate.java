@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 /** The gate's side (../protocol/README.md, B): what it answers is the protocol's own files, but for the scheme and an answer's body. */
@@ -41,6 +42,8 @@ final class Gate implements AutoCloseable {
     String refusal = refusal(403);
     /** What becomes of an offer: the answer's body, or null where the gate refuses it. */
     UnaryOperator<String> offers = offer -> null;
+    /** Hears each thing the gate has done. */
+    Consumer<String> tells = step -> { };
 
     Gate() throws IOException {
         final Thread thread = new Thread(() -> {
@@ -100,10 +103,13 @@ final class Gate implements AutoCloseable {
             final OutputStream out = one.getOutputStream();
             if (request.first().startsWith("GET ")) {
                 out.write(this.question.getBytes(StandardCharsets.UTF_8));
+                this.tells.accept("the gate answered the question");
             } else {
+                this.tells.accept("the gate heard the offer");
                 final String answer = this.offers.apply(request.body);
                 out.write((answer == null ? this.refusal : text("offer-answered.http").split("\r\n\r\n")[0]
                     .replaceFirst("Content-Length: \\d+", "Content-Length: " + answer.getBytes(StandardCharsets.UTF_8).length) + "\r\n\r\n" + answer).getBytes(StandardCharsets.UTF_8));
+                this.tells.accept("the gate " + (answer == null ? "refused" : "answered") + " the offer");
             }
         } catch (final IOException gone) {
             // It shows in what was heard.
