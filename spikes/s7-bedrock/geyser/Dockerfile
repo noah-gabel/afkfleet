@@ -8,6 +8,7 @@ ADD --chmod=644 --checksum=sha256:e31ecf7deb866a053c68accb1a9cd8cf6609e0c1b01dd7
     https://download.geysermc.org/v2/projects/geyser/versions/2.12.2/builds/1338/downloads/standalone \
     /Geyser.jar
 COPY Discovery.java /discovery/Discovery.java
+COPY transfers /transfers
 # A certificate for the stand-in, and a trust store with it alone.
 RUN --network=none set -eu; \
     javac -d /discovery /discovery/Discovery.java; \
@@ -18,7 +19,10 @@ RUN --network=none set -eu; \
     keytool -importcert -noprompt -alias rig -file /discovery/rig.crt \
         -storetype PKCS12 -keystore /discovery/trust.p12 -storepass s7-rig; \
     chmod 644 /discovery/*; \
-    mkdir /geyser; chown 1000:1000 /geyser
+    mkdir -p /geyser/extensions; \
+    javac -encoding UTF-8 -cp /Geyser.jar -d /transfers /transfers/Transfers.java; \
+    jar --create --file /geyser/extensions/s7-transfers.jar -C /transfers s7 -C /transfers extension.yml; \
+    chown -R 1000:1000 /geyser
 COPY --chown=1000:1000 config.yml /geyser/config.yml
 # Geyser puts chat lines together itself, by the language file it downloads with Minecraft's own
 # client. The rig has no way out, so it gets the few formats its lines need.

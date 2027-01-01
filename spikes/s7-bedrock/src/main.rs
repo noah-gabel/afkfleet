@@ -12,6 +12,7 @@ mod crossing;
 mod farm;
 mod inside;
 mod measure;
+mod play;
 mod stay;
 
 use std::collections::VecDeque;
@@ -32,7 +33,8 @@ use azalea::packet::game::{ReceiveGamePacketEvent, SendGamePacketEvent};
 use azalea::protocol::packets::Packet as _;
 use azalea::protocol::packets::game::s_client_command::{Action as ClientCommand, ServerboundClientCommand};
 use azalea::protocol::packets::game::s_container_click::{HashedStack, ServerboundContainerClick};
-use azalea::protocol::packets::game::ClientboundGamePacket;
+use azalea::protocol::packets::common::s_custom_payload::ServerboundCustomPayload;
+use azalea::protocol::packets::game::{ClientboundGamePacket, ServerboundGamePacket};
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
 use fleet_core::mc::{
@@ -71,6 +73,8 @@ struct Raw {
     clicks: VecDeque<usize>,
     /// One click beside the menu, by its mouse button.
     beside: Option<u8>,
+    /// The clicks a tick the translator is to be told.
+    tick: Option<u8>,
     sent: Vec<Instant>,
     /// The state the server last gave each window, which every click names.
     states: std::collections::HashMap<i32, u32>,
@@ -85,6 +89,10 @@ fn send_raw(raw: Res<RawClicks>, mut me: Query<(Entity, &mut Inventory), With<Lo
     let Ok((bot, mut inventory)) = me.single_mut() else { return };
     if inventory.id == 0 {
         raw.clicks.clear(); // the menu is gone
+    }
+    if let Some(clicks) = raw.tick.take() {
+        let told: ServerboundGamePacket = ServerboundCustomPayload { identifier: "afkfleet:translator".into(), data: vec![1, clicks].into() }.into_variant();
+        commands.trigger(SendGamePacketEvent::new(bot, told));
     }
     if let Some(button) = raw.beside.take() {
         let count = if button == 0 { inventory.carried.count() } else { 1 };
@@ -1040,7 +1048,7 @@ impl Bot {
         }
         // Velocity takes a command each 50 ms, and hands a quicker one on to the server.
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let (mark, asked) = (self.mark(), Instant::now());
+        let (mark, wire, asked) = (self.mark(), self.wire.len(), Instant::now());
         self.chat(&format!("/server {onto}")).await;
         // From here on the rig asks the other server.
         ON_SECOND.fetch_xor(true, Relaxed);
@@ -1055,6 +1063,7 @@ impl Bot {
                 other => println!("    {:?} after the command: {other:?}", at - asked),
             }
         }
+        self.say(&format!("move {how}: on the wire: {}", self.wire.words(wire).join(", ")));
         let see = || async {
             let Ok(seen) = self.session.observe().await else { return "nothing".to_owned() };
             let bot = seen.facts.bot();
@@ -1658,6 +1667,9 @@ async fn main() {
             "drops" => bot.drops().await,
             "cart" => bot.cart(&connector, &address).await,
             "press" => bot.press(number).await,
+            "tick" => bot.tick(number.parse().unwrap()).await,
+            "noise" => bot.noise(number).await,
+            "transfer" => bot.transfer(number).await,
             other => println!("no step {other}"),
         }
         if !bot.alive() {

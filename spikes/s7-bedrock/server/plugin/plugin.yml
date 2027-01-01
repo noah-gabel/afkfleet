@@ -11,6 +11,9 @@ commands:
   hand:
     description: Logs the slot and the item it was run with.
     usage: /hand <id>
+  tpa:
+    description: Moves the player to the other server behind the proxy, after so many milliseconds.
+    usage: /tpa <ms> [<ms the server stands still in the next click>]
   # Any player's own, so that the bot drives it without an operator: a test server only.
   s7:
     description: The tests' controls, from RCON.

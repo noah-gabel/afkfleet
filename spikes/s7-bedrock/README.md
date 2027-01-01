@@ -74,6 +74,17 @@ The variants:
 - **The product's translator** (`afkfleet-translator:dev`, from `just images`) in the place of the
   rig's: the same with `compose.product.yaml`, alone or over `compose.proxy.yaml`. It has the
   product's bounds and stands on the servers' network; the address check is the agent's, so there's none here.
+  What only it does, over `compose.proxy.yaml` with `--profile second` (P18.52):
+  ```sh
+  bash moves.sh chain                    # a script goes on while the proxy moves its bot: six ways, ten times each
+  $bot chain 127.0.0.1:25581 .AfkBot1 tick:10 quick:cancel noise:5/60   # a batch's pace; packets dropped unread
+  $bot chain 127.0.0.1:25581 .AfkBot1 transfer:mc.example.com           # ends its session, as the next one does
+  $bot chain 127.0.0.1:25581 .AfkBot1 transfer:plain.example.com        # the same without an add-on: Geyser kicks
+  ```
+  With the server far away: `S7_COMPOSE="-f compose.product.yaml -f compose.productfar.yaml" bash far.sh product quick:cancel`.
+  The rig's Geyser has an add-on of its own for the transfer (`geyser/transfers/`). The servers' `/tpa <ms>`
+  asks the proxy for a move as a network's own does, `s7 gives` and the lines `s7-join`, `s7-closed` and
+  `s7-quit` say where a player's stacks are.
 - **The address check outside the translator:** the same with `compose.gate.yaml`. `S7_HOSTILE=1`
   plays a server that names addresses of its choice, `S7_ALLOW=` refuses the server itself.
 - **Behind a proxy:** the same with `compose.proxy.yaml`. The bots' direct way in is Velocity then,
