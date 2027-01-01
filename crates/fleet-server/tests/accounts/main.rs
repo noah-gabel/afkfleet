@@ -5,6 +5,8 @@
 //!   and the session-token service's setup.
 //! - [`msauth_fake`]: the fake's own behavior.
 //! - [`bedrock_fake`]: the same for a Bedrock account's sign-in (ADR-0072).
+//! - [`bedrock_player`]: who a Bedrock account's player is stays in its sealed
+//!   record (ADR-0072).
 //! - [`bedrock_rules`]: what a host allows a Bedrock account (ADR-0074).
 //! - [`session_tokens`]: the session-token service (P9.5).
 //! - [`pace_fake`]: the pacing fake's own behavior.
@@ -31,6 +33,7 @@ mod at_rest;
 mod authz_matrix;
 mod bedrock_check;
 mod bedrock_fake;
+mod bedrock_player;
 mod bedrock_rules;
 mod delete;
 mod grant_candidates;

@@ -93,6 +93,7 @@ describe("Home", () => {
     const stopped = await card("AfkBot1");
 
     expect(online.getByText("Online")).toBeDefined();
+    expect(fact(online, "Edition")).toBe("Java");
     expect(fact(online, "Server")).toBe("127.0.0.1:25565");
     expect(fact(online, "Mode")).toBe("afk (built in)");
     expect(fact(online, "Uptime")).toBe("2 h 5 min");

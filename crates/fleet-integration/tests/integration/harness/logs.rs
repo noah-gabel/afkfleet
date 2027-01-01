@@ -68,7 +68,20 @@ impl Logs {
     /// guard lives.
     pub(crate) fn capture() -> (Self, DefaultGuard) {
         let logs = Self::default();
-        let guard = tracing::subscriber::set_default(logs.subscriber());
+        let guard = tracing::subscriber::set_default(logs.subscriber("debug"));
+        (logs, guard)
+    }
+
+    /// [`Logs::capture`], and of every other thread the lines `filter` takes:
+    /// fleet-mc runs a bot's session on a host thread of its own, whose lines
+    /// this thread's subscriber never gets. `filter` is narrow, since a wait
+    /// reads the log again at every line and azalea logs there too.
+    ///
+    /// It sets the process's subscriber: nextest runs each case in a process
+    /// of its own.
+    pub(crate) fn capture_and_elsewhere(filter: &str) -> (Self, DefaultGuard) {
+        let (logs, guard) = Self::capture();
+        tracing::subscriber::set_global_default(logs.subscriber(filter)).unwrap();
         (logs, guard)
     }
 
@@ -77,15 +90,15 @@ impl Logs {
     /// its own.
     pub(crate) fn capture_everywhere() -> Self {
         let logs = Self::default();
-        tracing::subscriber::set_global_default(logs.subscriber()).unwrap();
+        tracing::subscriber::set_global_default(logs.subscriber("debug")).unwrap();
         logs
     }
 
-    /// A subscriber that writes JSON lines at `debug` into this log.
-    fn subscriber(&self) -> impl tracing::Subscriber + Send + Sync + use<> {
+    /// A subscriber that writes the JSON lines `filter` takes into this log.
+    fn subscriber(&self, filter: &str) -> impl tracing::Subscriber + Send + Sync + use<> {
         let config = LogConfig {
             format: LogFormat::Json,
-            filter: "debug".parse().unwrap(),
+            filter: filter.parse().unwrap(),
         };
         tracing_subscriber::registry().with(layer_with(
             &config,
@@ -174,5 +187,41 @@ impl<'a> MakeWriter<'a> for Waking {
 
     fn make_writer(&'a self) -> Self::Writer {
         self.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_threads_lines_come_where_the_filter_takes_them() {
+        let (logs, _guard) = Logs::capture_and_elsewhere("fleet_mc::menu=debug");
+
+        tracing::debug!(target: "azalea", "here");
+        std::thread::spawn(|| {
+            tracing::debug!(target: "fleet_mc::menu::send", packets = 36, "sent");
+            tracing::trace!(target: "fleet_mc::menu::send", "too fine");
+            tracing::error!(target: "azalea", "another's");
+        })
+        .join()
+        .unwrap();
+
+        let lines = logs.buffer().json_lines().unwrap();
+        let said: Vec<_> = lines.iter().map(|line| &line["message"]).collect();
+        assert_eq!(said, ["here", "sent"]);
+        assert_eq!(lines[1]["packets"], 36);
+    }
+
+    /// What [`Logs::capture_and_elsewhere`] is for.
+    #[test]
+    fn a_log_of_this_thread_has_no_other_threads_lines() {
+        let (logs, _guard) = Logs::capture();
+
+        std::thread::spawn(|| tracing::error!("there"))
+            .join()
+            .unwrap();
+
+        assert_eq!(logs.buffer().text(), "");
     }
 }

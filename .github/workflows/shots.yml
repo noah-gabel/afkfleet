@@ -12,6 +12,8 @@ on:
     paths:
       - "packages/**"
       - "apps/desktop/**"
+      - "crates/fleet-core/src/live_view/golden/**"
+      - "crates/fleet-textures/golden/**"
       - "deploy/docker/shots.Dockerfile"
       - "deploy/docker/shots.Dockerfile.dockerignore"
       - "scripts/shots.mjs"

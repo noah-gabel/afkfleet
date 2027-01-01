@@ -9,6 +9,7 @@ import type { BotResponse } from "../../generated/BotResponse";
 import type { BotStatus } from "../../generated/BotStatus";
 import type { ModeResponse } from "../../generated/ModeResponse";
 import { formatDuration } from "../../lib/duration";
+import { EDITION, editionLabel } from "../../lib/edition";
 import { formatTime } from "../../lib/time";
 import {
   AGENTS_LINK,
@@ -65,7 +66,7 @@ export function botFacts(
   inSettings: InSettings = NOT_IN_SETTINGS,
 ): Fact[] {
   const { status } = bot;
-  const facts: Fact[] = [];
+  const facts: Fact[] = [{ term: EDITION, value: editionLabel(bot.account.edition) }];
   if (bot.server_address !== undefined && !inSettings.server) {
     facts.push({ term: LABEL.server, value: bot.server_address });
   }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "../../components/Facts";
+import type { Edition } from "../../generated/Edition";
+import { account } from "../../test/accounts";
 import { bot } from "../../test/live";
 import { botFacts, uptimeNextChange } from "./facts";
 
@@ -45,7 +47,24 @@ function shown(
   return botFacts(shownBot, modes, NOW, place).map((one) => [one.term, one.value]);
 }
 
+/** Neither of the facts every bot has: why it doesn't run. */
+function isReason([term]: [string, string]): boolean {
+  return term !== "Edition" && term !== "Mode";
+}
+
 describe("a bot's facts", () => {
+  it.each(["card", "screen"] as const)(
+    "on a %s, start with its account's edition, Java and Bedrock alike",
+    (place) => {
+      const of = (edition: string) =>
+        shown(bot(1, { account: account(1, { edition: edition as Edition }) }), place)[0];
+
+      expect(of("java")).toEqual(["Edition", "Java"]);
+      expect(of("bedrock")).toEqual(["Edition", "Bedrock"]);
+      expect(of("console")).toEqual(["Edition", "console"]);
+    },
+  );
+
   it.each(["card", "screen"] as const)(
     "on a %s, give both reasons of a bot not placed and resting, the not-running one first",
     (place) => {
@@ -58,11 +77,11 @@ describe("a bot's facts", () => {
         status: { kind: "unplaced", why: "pending", state: "failed", reason: "crash_loop" },
       });
 
-      expect(shown(paused, place).filter(([term]) => term !== "Mode")).toEqual([
+      expect(shown(paused, place).filter(isReason)).toEqual([
         ["Not running", "No server set"],
         ["Paused", "Banned from this server"],
       ]);
-      expect(shown(failed, place).filter(([term]) => term !== "Mode")).toEqual([
+      expect(shown(failed, place).filter(isReason)).toEqual([
         ["Not running", "Account waits for approval"],
         ["Failed", "Crash loop"],
       ]);

@@ -14,5 +14,8 @@ export const STRETCHED_LINK = "after:absolute after:inset-0 after:content-['']";
 /** What sits above the stretched link. */
 export const ABOVE_LINK = "relative z-10";
 
-/** A card's name, in the mono font: at most 16 characters, and a clip would cut its focus outline. */
-export const CARD_NAME = "min-w-0 font-mono text-sm font-semibold break-all";
+/**
+ * A card's name, in the mono font, never clipped, which would cut its focus outline. A Bedrock name
+ * has up to 32 characters with spaces: it wraps between words, and inside one only when it must.
+ */
+export const CARD_NAME = "min-w-0 font-mono text-sm font-semibold wrap-anywhere";

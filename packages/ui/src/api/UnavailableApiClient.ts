@@ -35,6 +35,7 @@ export class UnavailableApiClient implements ApiClient {
   createInvite = unavailable;
   revokeInvite = unavailable;
   startLink = unavailable;
+  startBedrockLink = unavailable;
   linkStatus = unavailable;
   createOfflineAccount = unavailable;
   accounts = unavailable;

@@ -177,6 +177,28 @@ async fn a_session_is_reused_only_while_more_than_the_margin_is_left(
     assert_eq!(setup.refreshed_with(), ["refresh-0", "refresh-1"]);
 }
 
+/// A session counts for as long as it had when it was last looked at, also
+/// when the clock is set back.
+#[sqlx::test(migrations = false)]
+async fn a_clock_that_is_set_back_keeps_no_session_longer(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let setup = Setup::new(options).await;
+    let id = active(&setup).await;
+    script_session(&setup, 1);
+    bounded(setup.service.session(id, false)).await.unwrap();
+    setup.clock.set(at(T0 - DAY / 4));
+
+    let still = bounded(setup.service.session(id, false)).await.unwrap();
+    setup.clock.advance(Duration::from_hours(24));
+    script_session(&setup, 2);
+    let a_day_later = bounded(setup.service.session(id, false)).await.unwrap();
+
+    assert_eq!(token(&still), "minecraft-1");
+    assert_eq!(token(&a_day_later), "minecraft-2");
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_session_minted_inside_the_margin_is_handed_out_but_not_reused(
     _pool: SqlitePoolOptions,

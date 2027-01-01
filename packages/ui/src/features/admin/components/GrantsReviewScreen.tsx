@@ -178,7 +178,7 @@ function HeldRow({
     <Fragment>
       <TableRow>
         <TableCell>
-          <span className="font-mono break-all">{grant.account.name}</span>
+          <span className="font-mono wrap-anywhere">{grant.account.name}</span>
           {grant.dormant ? (
             <span className="block text-xs text-muted-foreground">{DORMANT}</span>
           ) : null}
@@ -397,7 +397,7 @@ function SharedAccount({ account, revoking }: { account: AccountResponse; revoki
   return (
     <li className="flex flex-col gap-2 border-t py-2 first:border-t-0 first:pt-0">
       <div className="flex items-center justify-between gap-2 text-sm">
-        <span className="min-w-0 font-mono break-all">{account.name}</span>
+        <span className="min-w-0 font-mono wrap-anywhere">{account.name}</span>
         <Button
           type="button"
           size="sm"

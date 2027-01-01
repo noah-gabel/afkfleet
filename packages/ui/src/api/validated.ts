@@ -48,6 +48,7 @@ export function validated(client: ApiClient): ApiClient {
       client.createInvite(check(schemas.createInviteRequest, request)),
     revokeInvite: async (id) => client.revokeInvite(check(schemas.id, id, "id")),
     startLink: () => client.startLink(),
+    startBedrockLink: () => client.startBedrockLink(),
     linkStatus: async (id) => client.linkStatus(check(schemas.id, id, "id")),
     createOfflineAccount: async (request) =>
       client.createOfflineAccount(check(schemas.createOfflineAccountRequest, request)),

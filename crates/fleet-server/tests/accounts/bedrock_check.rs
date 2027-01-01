@@ -350,6 +350,9 @@ async fn check(
             report.saw(again.header.expose_secret());
             if again.new_player == Some(true) {
                 report.fail(step, Says::PlayerMade, made);
+            } else if again.player != session.player {
+                // The server would refuse the account over it.
+                report.fail(step, Says::RunAgain, "PlayFab named another player");
             } else {
                 report.say(format!("{step}: pass"));
             }
@@ -791,6 +794,7 @@ fn session() -> BedrockSession {
         header: SessionHeader::try_from(secret(&format!("MCToken {SESSION}"))).unwrap(),
         expires_at: after(23 * 60 + 10),
         new_player: Some(false),
+        player: Some([1; 32].into()),
     }
 }
 
@@ -808,6 +812,7 @@ fn ended(endpoint: Endpoint, error: impl Into<BedrockSessionError>) -> BedrockSe
         endpoint,
         error: error.into(),
         new_player: (endpoint == Endpoint::BedrockSession).then_some(false),
+        player: (endpoint == Endpoint::BedrockSession).then(|| [1; 32].into()),
     }
 }
 
@@ -1424,6 +1429,29 @@ async fn a_player_made_the_second_time_hides_nothing_else() {
             "the same device once more: FAIL (bedrock session: status 403)",
         ]
     );
+}
+
+/// A bot plays only as the player its account was linked with, so the check
+/// says whether `PlayFab` names the same one twice.
+#[tokio::test(start_paused = true)]
+async fn another_player_the_second_time_is_no_pass() {
+    let scripted = Scripted {
+        session: Box::new(|before| {
+            Ok(BedrockSession {
+                player: Some([[1; 32], [2; 32]][before].into()),
+                ..session()
+            })
+        }),
+        ..Scripted::default()
+    };
+
+    let report = run_whole(&scripted, BedrockClient::Android).await;
+
+    assert_eq!(
+        lines(&report)[4],
+        "the same device once more: FAIL (PlayFab named another player)"
+    );
+    assert!(!is_pass(&report, BedrockClient::Android));
 }
 
 /// "No player was made" is measured, or it isn't said.

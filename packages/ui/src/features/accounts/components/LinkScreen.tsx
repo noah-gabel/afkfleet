@@ -1,6 +1,8 @@
 // Linking a Microsoft account, or an account again (Plan.md P9.8, ADR-0018), on a route of
 // its own (the user's U9 at group F's plan review), in two steps:
-// 1. the warning, in the user's words, and "Get a code": nothing starts before that click;
+// 1. the warning, in the user's words, and "Get a code": nothing starts before that click. Who may
+//    link a Bedrock account (`/me`, ADR-0074) chooses the edition here, Java first; nobody else
+//    learns that there is such a thing;
 // 2. the code with "Copy code", Microsoft's page, which opens by itself once (U10) and again
 //    on "Open Microsoft's page", and the flow's live status (useLinkFlowStatus).
 //
@@ -9,26 +11,34 @@
 // user leaves (CLAUDE.md). The page opens through the Rust side, which opens only the link it
 // checked when the answer arrived; the webview never names a URL. A start's 429 and 503 each
 // get one text naming every cause, with the server's wait counting down (S7).
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { toApiError } from "../../../api/ApiError";
 import { useApiClient } from "../../../api/context";
 import { describeError } from "../../../api/describeError";
-import { accountQuery } from "../../../api/queries";
+import { accountQuery, meQuery, useMe } from "../../../api/queries";
 import { RetryWaitMessage } from "../../../components/RetryWaitMessage";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import type { AccountResponse } from "../../../generated/AccountResponse";
 import type { CommandError } from "../../../generated/CommandError";
+import type { Edition } from "../../../generated/Edition";
 import { retryRequest, useRetryWait } from "../../../hooks/useRetryWait";
 import { useAlive } from "../../../hooks/useStepGuard";
 import { copyWithToast } from "../../../lib/clipboard";
+import { BEDROCK_NOT_YET, BEDROCK_SERVERS, EDITION, editionLabel } from "../../../lib/edition";
 import { formatClock } from "../../../lib/time";
 import { AuthCard } from "../../auth/components/AuthCard";
 import { useLinkFlowStatus } from "../hooks/useLinkFlowStatus";
+import { bedrockOutOfReach } from "../permissions";
 import {
+  BEDROCK_ADMINS,
+  BEDROCK_INTRO,
+  BEDROCK_OFF,
+  BEDROCK_SAME_PLAYER,
+  bedrockRefused,
   CODE_COPIED,
   COPY_FAILED,
   couldntOpen,
@@ -55,17 +65,30 @@ export interface StartRefusal {
 
 /**
  * A refused start's text (S7 in ADR-0018's group F): one per status, whatever its cause;
- * `again` is the account being linked again, which tells its 409 apart.
+ * `again` is the account being linked again, which tells its 409 apart. A Bedrock link has refusals
+ * of its own (ADR-0074): a 404 for a new one, and a 403 or a 409 for one again.
  */
 export function startRefusal(
   error: CommandError,
   again: Pick<AccountResponse, "kind" | "status"> | undefined,
+  edition: Edition,
 ): StartRefusal {
   const api = error.api;
   const seconds = api?.retry_after_secs;
   const wait = seconds !== undefined && seconds > 0 ? { seconds } : {};
   if (error.code === "invalid_verification_link") {
     return { message: LINK_NOT_MICROSOFTS };
+  }
+  if (edition === "bedrock") {
+    if (again === undefined && api?.status === 404) {
+      return { message: BEDROCK_OFF };
+    }
+    if (again !== undefined && api?.status === 403) {
+      return { message: BEDROCK_ADMINS };
+    }
+    if (again !== undefined && api?.status === 409 && again.status !== "pending") {
+      return { message: BEDROCK_OFF };
+    }
   }
   switch (api?.status) {
     case 409:
@@ -89,6 +112,7 @@ export function startRefusal(
 /** A running flow, as the screen holds it: the code only until the flow ends. */
 interface Started {
   readonly flowId: string;
+  readonly edition: Edition;
   readonly code: string | null;
   readonly link: string;
 }
@@ -99,15 +123,26 @@ const RETRYABLE: ReadonlySet<string> = new Set(["declined", "expired", "failed",
 /** The link screen: a new link, or account `again` linked again. */
 export function LinkScreen({ again }: { again?: string }) {
   const relinked = useAccountIfAgain(again);
+  const { data: user } = useMe();
+  const queryClient = useQueryClient();
   const api = useApiClient();
   const alive = useAlive();
   const wait = useRetryWait();
+  const [chosen, setChosen] = useState<Edition>("java");
   const [started, setStarted] = useState<Started | null>(null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string>();
   const [openError, setOpenError] = useState<string>();
   const status = useLinkFlowStatus(started?.flowId ?? null);
   const name = relinked?.name;
+  const choice = again === undefined && user?.may_link_bedrock === true;
+  // What "Get a code" starts is what the screen shows: Java wherever there's no choice.
+  const offered = again === undefined ? (choice ? chosen : "java") : (relinked?.edition ?? "java");
+  const edition = started?.edition ?? offered;
+  const refused =
+    relinked !== undefined && user !== undefined && bedrockOutOfReach(relinked, user)
+      ? bedrockRefused(user.role)
+      : undefined;
 
   // The code is a secret: it goes as soon as the flow ends.
   useEffect(() => {
@@ -137,7 +172,8 @@ export function LinkScreen({ again }: { again?: string }) {
     }
   }
 
-  async function getCode(): Promise<void> {
+  /** Starts a flow for `of`; a new code for a flow that ended keeps that flow's edition. */
+  async function getCode(of: Edition): Promise<void> {
     if (starting || wait.waiting !== null) {
       return;
     }
@@ -146,17 +182,32 @@ export function LinkScreen({ again }: { again?: string }) {
     wait.reset();
     setStarting(true);
     try {
-      const answer = again === undefined ? await api.startLink() : await api.relinkAccount(again);
+      const answer =
+        again !== undefined
+          ? await api.relinkAccount(again)
+          : of === "bedrock"
+            ? await api.startBedrockLink()
+            : await api.startLink();
       if (!alive.current) {
         return;
       }
-      setStarted({ flowId: answer.flow_id, code: answer.user_code, link: answer.verification_uri });
+      setStarted({
+        flowId: answer.flow_id,
+        edition: of,
+        code: answer.user_code,
+        link: answer.verification_uri,
+      });
       await open(answer.verification_uri);
     } catch (rejection) {
       if (!alive.current) {
         return;
       }
-      const refusal = startRefusal(toApiError(rejection).error, relinked);
+      const error = toApiError(rejection).error;
+      const refusal = startRefusal(error, relinked, of);
+      if (refusal.message === BEDROCK_OFF || refusal.message === BEDROCK_ADMINS) {
+        // What `/me` said of it no longer holds: read again, the screen offers it no more.
+        void queryClient.invalidateQueries({ queryKey: meQuery(api).queryKey });
+      }
       if (refusal.seconds === undefined) {
         setStartError(refusal.message);
       } else {
@@ -171,7 +222,12 @@ export function LinkScreen({ again }: { again?: string }) {
 
   const title =
     again === undefined ? "Link a Microsoft account" : `Link ${name ?? "the account"} again`;
-  const intro = again === undefined ? LINK_INTRO : linkAgainIntro(name ?? "the account");
+  const intro =
+    again !== undefined
+      ? linkAgainIntro(name ?? "the account")
+      : edition === "bedrock"
+        ? BEDROCK_INTRO
+        : LINK_INTRO;
   const data = status.data;
   const ended = status.ended;
   const canRetry = status.gone || (data !== undefined && ended && RETRYABLE.has(data.status));
@@ -184,20 +240,26 @@ export function LinkScreen({ again }: { again?: string }) {
       </Alert>
       {started === null ? (
         <>
-          {startError === undefined ? null : (
+          {choice ? (
+            <EditionChoice chosen={offered} disabled={starting} onChoose={setChosen} />
+          ) : null}
+          {startError === undefined || startError === refused ? null : (
             <p role="alert" className="text-sm text-destructive">
               {startError}
             </p>
           )}
+          {refused === undefined ? null : <p className="text-sm">{refused}</p>}
           <RetryWaitMessage wait={wait} />
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              disabled={starting || wait.waiting !== null}
-              onClick={() => void getCode()}
-            >
-              Get a code
-            </Button>
+            {refused === undefined ? (
+              <Button
+                type="button"
+                disabled={starting || wait.waiting !== null}
+                onClick={() => void getCode(offered)}
+              >
+                Get a code
+              </Button>
+            ) : null}
             <Button asChild variant="outline">
               <Link to="/accounts" replace>
                 Back to accounts
@@ -238,6 +300,7 @@ export function LinkScreen({ again }: { again?: string }) {
           )}
           <FlowLine
             again={again !== undefined}
+            edition={started.edition}
             name={name}
             status={status}
             onTryAgain={status.refetch}
@@ -249,7 +312,7 @@ export function LinkScreen({ again }: { again?: string }) {
                 disabled={starting}
                 onClick={() => {
                   setStarted(null);
-                  void getCode();
+                  void getCode(started.edition);
                 }}
               >
                 Get a new code
@@ -274,6 +337,44 @@ export function LinkScreen({ again }: { again?: string }) {
   );
 }
 
+/** Which edition a new link is for: Java first, and what a Bedrock account is under it. */
+function EditionChoice({
+  chosen,
+  disabled,
+  onChoose,
+}: {
+  chosen: Edition;
+  disabled: boolean;
+  onChoose: (edition: Edition) => void;
+}) {
+  const hintId = useId();
+  return (
+    <fieldset className="flex flex-col gap-2" disabled={disabled}>
+      <legend className="text-sm font-semibold">{EDITION}</legend>
+      {EDITIONS.map((edition) => (
+        <label key={edition} className="flex items-start gap-2 text-sm">
+          <input
+            type="radio"
+            name="edition"
+            value={edition}
+            checked={chosen === edition}
+            aria-describedby={edition === "bedrock" ? hintId : undefined}
+            onChange={() => onChoose(edition)}
+            className="mt-1 accent-primary"
+          />
+          {editionLabel(edition)}
+        </label>
+      ))}
+      <p id={hintId} className="ml-5 text-xs text-muted-foreground">
+        {BEDROCK_NOT_YET} {BEDROCK_SERVERS} {BEDROCK_SAME_PLAYER}
+      </p>
+    </fieldset>
+  );
+}
+
+/** The editions a new link may be for, the usual one first. */
+const EDITIONS: readonly Edition[] = ["java", "bedrock"];
+
 /** The account being linked again, once read; nothing, and no read, for a new link. */
 function useAccountIfAgain(id: string | undefined): AccountResponse | undefined {
   const api = useApiClient();
@@ -284,11 +385,13 @@ function useAccountIfAgain(id: string | undefined): AccountResponse | undefined 
 /** The flow's line: its state, the 404, or a failed read with "Try again". */
 function FlowLine({
   again,
+  edition,
   name,
   status,
   onTryAgain,
 }: {
   again: boolean;
+  edition: Edition;
   name: string | undefined;
   status: ReturnType<typeof useLinkFlowStatus>;
   onTryAgain: () => void;
@@ -316,6 +419,7 @@ function FlowLine({
     <p role="status">
       {flowText(data.status, {
         again,
+        edition,
         name: data.name ?? name,
         accountStatus: data.account_status,
         reason: data.reason,
