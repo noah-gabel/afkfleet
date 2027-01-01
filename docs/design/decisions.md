@@ -866,3 +866,56 @@ Said with T-10, among the user's decisions for D5. It replaces D5-5's first sent
 Said after the user had tried the mended build, with the list above in hand.
 - **Chosen, in the user's words:** "D5: perfect the way it is. Done."
 - **What it binds:** the mended build is D5's design, and the list above is decided as written. What's decided and not built in the prototype (its last line) is built with the app.
+
+## D7: the live view, and playing as a bot
+
+### D7-1. Option C, with the bot's eyes large and the map small (2027-01-01)
+Asked after the user had tried the mended build's pictures and both ways of playing.
+- **Chosen, in the user's words:** "option C, with one change: the bot's eyes are the big picture and the map is the small one, by default. A click on the small one swaps them, and the app remembers my choice. If a PC can't draw the eyes view, the map is big."
+- **Not chosen:** A, the bot's eyes alone; B, from outside, which the design track and the architecture review recommended; C as it was built, with the map large.
+- **What it binds:** the room always has two pictures: what the bot sees, and a map from straight above. The large one is moved by hand (looking around; moving and zooming the map). The small one is one button that makes it the large one. Which one is large is the person's choice and is kept. A PC that can't draw in 3D has the map large.
+- **It closes D4-2:** nothing of the game's own screen (hearts, hotbar, chat) lies over either picture. The band above the rooms has them.
+- **The design track's readings, not asked:** the choice is kept on this PC and counts for every bot, as the column's fold does (D1-9), since it's the PC that draws well or doesn't. On a PC that can't draw in 3D the map has the whole room, one line says why, and the kept choice isn't touched. A PC that draws slowly keeps the eyes large and shows less of them, as built.
+
+### D7-2. The map shows only what's open to the sky or to the bot (2027-01-01)
+- **Chosen, in the user's words:** "The map shows only what's open to the sky or to the bot, never ores or caves inside rock, because servers send fake blocks there."
+- **What it binds:** in each place the map draws the highest block that has open sky over it. Where the bot stands under a roof or underground, it also draws the space the bot stands in, inside the roof's outline. It draws nothing else that the server sent: no block closed in by rock, and no cave the bot isn't in.
+- **Reason (the user's):** servers that guard against x-ray send made-up blocks where no player can see. A map that drew them would show ores that aren't there, and where they are there it would be an x-ray tool.
+- **The design track's readings, not asked:** "open to the bot" is the space that air joins to where the bot stands, within the view's reach. The picture through the bot's eyes needs no rule of its own: it never leaves the bot's head, so it shows what a player standing there would see. The rule is about blocks; which players and mobs are shown is in the list below.
+
+### D7: settled by the design track's own recommendation (2027-01-01)
+"For D7's other questions, take your own recommendation and list them, so I can object." The recommendations were given to the user with the mended build on 2026-12-31; this is the list, brought in line with D7-1. An objection changes the line here.
+
+**The view**
+- **Who's near stands in words under the pictures,** for Manage alone: "Fieldmouse, 6 blocks behind it", or "BerryBot sees nobody within 32 blocks."
+- **Players the game hides by invisibility are left out** of both pictures and of the words, and no setting shows them. The app shouldn't see more than the game does.
+- **When there are too many names:** players first, then the nearest others, twelve at most, each cut at 32 characters. A name from the server never looks like the app's own words.
+- **The machine already sends as many views as it can:** "BerryBot's machine can't send another live view right now. Try again in a moment." No waiting line.
+- **The app's window in the background:** the view pauses after a minute.
+- **A view nobody touches** asks "Are you still watching?" after 10 minutes, and ends 30 seconds later.
+- **At 800×600 the room opens as it is.** "Fill the window" is one press.
+- **While somebody plays as the bot, nobody watches its live view,** its owner included. The page says who plays and since when.
+
+**Playing**
+- **Playing is a state of the bot's page,** not a screen of its own. Things go wrong afterwards, and only the page shows where the bot stands.
+- **"Give it back" stands in the page's head,** where "Play as this bot" was.
+- **After a hand-back away from its spot the job waits,** and the page offers "Play again" and "Use where it stands now". The bot doesn't walk back by itself (D3-10).
+- **"Use where it stands now"** is one press, with "Undo" for 2 minutes. Undo gives the job its old spot back, and the page says again that the bot is away from it. It isn't offered after a death or in another world.
+- **A bot left away from its spot** counts among the bots that need somebody until it's brought back. Nothing reminds later.
+- **A payout that falls due during a game waits for the game's end.** It's then paid if the bot is in its world, also away from its spot, and waits while the bot is in another world.
+- **The person's own game ends by itself:** they come back to a notice on the page.
+- **After somebody else played as a person's bot,** one line says what changed in its balance and its items.
+- **The sentence about the game's notice on chat messages** stands there every time, as the game's own notice does.
+- **The notice about a game keeps one height** while a game is on its way, is played and is ended by somebody else (D2-8). At 800×600 it covers most of the pictures then, which are off anyway.
+- **"Play as this bot" on a bot that waits for a free place** is offered, and says why it can't be played now.
+- **No Minecraft: Java Edition on this PC:** the button stays and says what's missing.
+- **"Choose an instance"** stays on the card about the person's Minecraft version. It's the launchers' own word.
+
+**Who may do what while somebody plays**
+- **Stop needs Control** and says whose game it ends (D6-27). **"Take it back" needs Manage** (D6-4).
+- **Restart needs Manage then.** It ends the game and lets the bot go on, which is "Take it back" by another name. This replaces D6-27's reading that Restart is the same as Stop.
+- **Others with Manage keep "Show where it stands".**
+- **Below Manage, the chat of a time somebody played** is one line: "sam played from 14:02 to 14:20". What a person types and reads in their own game isn't the bot's chat.
+- **Somebody whose right to play was just taken away** still reads how the bot is doing if they still see it, and nothing about where it stands.
+
+**Not in the first version:** all of this topic on a Bedrock bot (T-9). Its room and the button's place say so in one sentence each.

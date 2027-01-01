@@ -400,7 +400,7 @@ Decided on 2026-12-28 (D4-1 to D4-13): option C, a band that never scrolls away 
 | What | Needs | Today |
 |---|---|---|
 | Who may open it | Manage on the bot, the same right as for where it stands | **New:** no right is named for the view yet. Below Manage the room says who can give it |
-| When it runs | It starts when the room is opened and stops when it's left; changing bots in the room starts the next bot's view. One view a person from this page | P18.9. What the room holds, and what it says when a view is refused, are D7's (D4-2) |
+| When it runs | It starts when the room is opened and stops when it's left; changing bots in the room starts the next bot's view. One view a person from this page | P18.9. What the room holds, and what it says when a view is refused: "D7: the live view, and playing as a bot", below |
 
 ### What the screens show
 - **A bot that isn't online** (D4-11): "It isn't online. Its health and what it carries show once it's back." Nothing it had is shown, so the server stores no last snapshot. **Needed:** whether a bot was ever online, so "Not started yet" and "Stopped" can be told apart.
@@ -457,3 +457,59 @@ Decided from 2026-12-30 to 2027-01-01 (D5-1 to D5-18): one stream under a row of
 - The chosen chip and the open folds, kept while the app is open (D5-14).
 - The sentence about filled chips until it's closed once; which chips fit the row and which are under "More"; the folds and their counts.
 - One line's number for each bot, for "new since you looked", kept on the PC.
+
+## D7: the live view, and playing as a bot
+Decided on 2027-01-01 (D7-1, D7-2, and the list the design track settled by its own recommendation): the room has two pictures, what the bot sees and a map, and playing as a bot is a state of its page. The stream's form is the build track's [ADR-0076](../adr/0076-the-live-views-form.md), the textures [ADR-0077](../adr/0077-the-live-views-textures.md). What the reviews found is in [D7](D7-view-and-takeover.md). **Three things come first:**
+
+- **Watching and playing need Manage** (D4-10, D6-3), judged again while a view is open or a game runs.
+- **None of it exists for a Bedrock bot in the first version** (T-9). The room and the button's place each say so in one sentence.
+- **The map's rule (D7-2) is part of drawing it,** and wants a test with a made-up world that has a closed cave with ores beside the bot's own.
+
+### The two pictures (D7-1, D7-2)
+| What | Needs | Today |
+|---|---|---|
+| What the bot sees, large at first | The view's stream, with the bot's own entity and where it looks. The camera stays in the bot's head; the person looks around from there | The form: ADR-0076 (the bot's own entity is always sent, and its head turns apart from its body). The reader, the way to the app and the renderer: P18.9 |
+| The map, small at first | The same stream, read from above. In each place the highest block with open sky over it; where the bot stands under a roof or underground, also the space that air joins to the bot, inside the roof's outline. Nothing else that was sent. The bot as an arrow, players, mobs that hurt, animals and armour stands as dots, the job's spot as a frame | **New,** in the app: the rule. The job's spot under the same right as the bot's place |
+| Which one is large | The person's choice, kept on the PC, for every bot | App only |
+| A PC that can't draw in 3D | Found out once by the app. The map then has the whole room and one line says why. A slow PC gets fewer pictures a second and a smaller reach | App only |
+| The textures | From the person's own Minecraft; without them plain colours and one line with the way to "This PC" | ADR-0077 (the crate); the desktop's part to come |
+| Who's near, in words | From the stream's entities: what each is, how far, and on which side of where the bot looks. "BerryBot sees nobody within 32 blocks" is the reach | App only |
+| Names | At most twelve in a picture, players first, each cut at 32 characters, in a look of their own. Every reader cleans a name itself (ADR-0076, F9) | ADR-0076 |
+| Players the game hides by invisibility | Left out where the stream is made, so that no app can show them | **New,** in the reader |
+
+### The view's states
+Each needs a reason the app can tell from the others.
+
+| State | Needs |
+|---|---|
+| Starting, live, behind | The first whole picture; a sign of life (ADR-0076 tells the bot's place at least every 5 s, so "Live" goes when nothing came for longer); that the viewer is behind (F1) |
+| The bot isn't online; it's changing worlds | The bot's state; the form's own message for another world |
+| Somebody plays as it | The view is refused for everybody then, its owner included, with who plays and since when |
+| Its machine can't send another view | A refusal of its own. No waiting line, and no count of who watches |
+| The person's view is open on another PC | One view a person, known to the server, with "Use it here instead" |
+| Its machine is too old | The agent's level |
+| The right was lowered while watching | The stream ends, and the room says who can give the right. Nothing about the place |
+| Paused in the background after a minute; "Are you still watching?" after 10 minutes, ended 30 seconds later | App only; the view's place on the machine is given back |
+
+### Playing as a bot
+| What | Needs |
+|---|---|
+| Who plays, and since when | For everyone who sees the bot (D6-28) |
+| "Give it back", "Take it back", Stop, Restart | "Take it back" and Restart need Manage while somebody plays; Stop needs Control and says whose game it ends (D6-4, D6-27 and D7's list). Each has its audit entry, limit class and rows in the matrix (already in D6's part) |
+| A game begins at the job's safe point | "Waiting for the sale to finish…", with an upper limit, so a stuck sale never holds a game for ever. A payout is never cut |
+| The game's end, as an event with its reason | Left; given back; taken back or stopped, and by whom; the connection stalled; the bot was kicked, with the server's text and what the bot does next as `transition()` decides it (joins again, waits for somebody, refused); the right was lowered or taken; the person was disabled; the fleet's server or the agent restarted; the app closed |
+| The hand-back's result, one answer with the end | Where the bot is against its job's spot: on it, so many blocks away (height counts), in another world, or the job has no spot; whether the job's item is where the job needs it; and whether the job goes on. Nothing about the place for somebody who lost Manage meanwhile |
+| "Use where it stands now" | Takes the place at the press and makes it the job's spot; the old spot is kept for 2 minutes for "Undo". Not offered after a death or in another world. The spot is Control's to change (D3-11) |
+| A payout that falls due during a game | Held until the game's end; then paid if the bot is in its world, and held while it's in another: "A payout is waiting" |
+| What changed while somebody else played | The balance and the items at a game's start and end, for Manage |
+| The chat of a time somebody played | Each line knows that it was sent or read during a game. Below Manage that time is one line with who played, from when to when |
+| What's locked meanwhile | Quick actions, moving items and chat from the app are refused while somebody plays, each with that reason |
+| "Your Minecraft joined as …", "That wasn't me" | The name the game gave at its login, and an action that ends that game |
+| A death | The agent respawns the bot once the person has left the game at the death screen |
+| The fleet's server is away | The agent gives the bot back by a rule of its own and keeps the result until the server is back |
+| A bot that waits for a free place; no Minecraft: Java Edition on this PC | The reason, told at the button |
+
+### In the app alone
+- Which picture is large; "Fill the window"; the notice about a game, which keeps one height while a game is on its way, is played and is ended by somebody else.
+- A button that changed under the finger takes no press for 0.7 seconds, so a press meant for "Give it back" never starts a new game.
+- Asking before the app's window closes while the person plays. Task Manager or a crash asks nothing.
