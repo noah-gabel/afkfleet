@@ -36,13 +36,12 @@ On the evening of 2027-01-01, each on a branch of its own:
 
 **azalea's released 0.18.0 in place of our pinned commit:** a pull request of its own, not before 2027-01-07.
 
-**Before the next release,** small ones: the licence notices of the npm packages and crates that the app ships (ADR-0020, S110); the runbook's two digests of 0.5.1's images (ADR-0074), and the notes say that going back to 0.5.1 needs the backup.
+**Before the next release,** small ones: the runbook's two digests of 0.5.1's images (ADR-0074), and the notes say that going back to 0.5.1 needs the backup.
 
 ## Waiting for the maintainer
 - **Before the first release that carries the translator:** make its new package on GitHub's registry public; decide on the library inside ViaProxy's jar that states no licence (#215's description).
 - **After G1:** their one bot through the product onto a server that allows it: join, stand AFK, the sell menu; cross a quadrant once, and once by `/tpa`. Until they say so, nothing logs in to a real server (2026-12-29).
 - **At their next link of a Java account:** which app Microsoft's page names. Until then the app names none (ADR-0018).
-- **Before the next release, a question:** may the README and the installed licence notes expressly allow combining afkfleet with Microsoft's WebView2 loader, which comes without its source?
 
 ## Later
 - **Before any friend gets Bedrock** (ADR-0067): C2 (a bound over all of an agent's gates; a relay's replies checked with the passwords the gate holds), F (the kicks), E2, G2 (**a must:** the agent remembers which server a bot had just joined when the translator died, and stops that server's bots after the second time; and the keeper ends a translator that hangs at its memory limit), H2. No takeover and no live view for a Bedrock bot in the first version.
