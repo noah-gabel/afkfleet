@@ -15,6 +15,7 @@
 - [First login and inviting friends](#first-login-and-inviting-friends)
 - [Settings](#settings)
   - [The translator to Bedrock Edition](#the-translator-to-bedrock-edition)
+  - [Bedrock accounts](#bedrock-accounts)
 - [Updating](#updating)
 - [Backups](#backups)
 - [Keeping backups off the host](#keeping-backups-off-the-host)
@@ -300,6 +301,20 @@ docker network rm afkfleet_bedrock
 
 **What it says** is counts and fixed texts, never a name, an address or chat: its log tells that something failed and how often, not for whom. It writes no log file, and its one folder is in memory and empty again at every start.
 
+**If it runs out of its 1 GiB,** nobody else is touched: the agent, its bots on Java Edition, the server and the rest of the host go on. Mostly the kernel then ends the translator, its log says `ERROR the translator was ended by signal 9`, and Docker starts it again within seconds. It can also stand still at its limit instead: compose then lists it as `unhealthy`, and Docker does nothing about that by itself. Start it anew by hand; nothing else restarts:
+
+```sh
+docker compose restart translator
+```
+
+**If a Minecraft server ever breaks into it,** its log still holds our own lines alone: a small program of ours writes it, and nothing else in the container can. What isn't promised then:
+
+- **That its lines are true.** Code in there can make our program say one of its own sentences, or count what never happened, and so often that the older lines are gone. Docker keeps 50 MB of the log at most.
+- **That Linux and Docker have no hole** through which it gets further.
+- **The same on a host with `fs.suid_dumpable` set to 1,** a setting for debugging: there such code can write what it likes into the log.
+
+Every line of ours starts with `INFO`, `WARN` or `ERROR`, behind compose's `translator-1  |`. If you find others, don't act on what they say: turn the translator off, and report it.
+
 ### Bedrock accounts
 
 Whether an account of Minecraft's Bedrock Edition may be linked here ([ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)). It's off by default, and then nobody sees that there is such a thing. **No bot can play on one yet,** so turning it on gives you accounts that wait.
@@ -317,20 +332,6 @@ AFKFLEET_SERVER__BEDROCK__SERVERS=["play.example.com"]
 - **Turning it off, or taking a server off the list,** stops the bots it's about at the server's next start. The accounts stay, and can be deleted; they can't be linked again meanwhile.
 - **Two warnings at the start:** "[bedrock] is on, but servers is empty" means that no Bedrock bot has anywhere to play, and "Bedrock accounts are kept while [bedrock] enabled is off" says how many wait.
 - **An Admin you make a Member** keeps their Bedrock account, but its bot stops at once.
-
-**If it runs out of its 1 GiB,** nobody else is touched: the agent, its bots on Java Edition, the server and the rest of the host go on. Mostly the kernel then ends the translator, its log says `ERROR the translator was ended by signal 9`, and Docker starts it again within seconds. It can also stand still at its limit instead: compose then lists it as `unhealthy`, and Docker does nothing about that by itself. Start it anew by hand; nothing else restarts:
-
-```sh
-docker compose restart translator
-```
-
-**If a Minecraft server ever breaks into it,** its log still holds our own lines alone: a small program of ours writes it, and nothing else in the container can. What isn't promised then:
-
-- **That its lines are true.** Code in there can make our program say one of its own sentences, or count what never happened, and so often that the older lines are gone. Docker keeps 50 MB of the log at most.
-- **That Linux and Docker have no hole** through which it gets further.
-- **The same on a host with `fs.suid_dumpable` set to 1,** a setting for debugging: there such code can write what it likes into the log.
-
-Every line of ours starts with `INFO`, `WARN` or `ERROR`, behind compose's `translator-1  |`. If you find others, don't act on what they say: turn the translator off, and report it.
 
 ## Updating
 
