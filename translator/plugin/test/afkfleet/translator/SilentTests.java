@@ -94,6 +94,49 @@ final class SilentTests {
             same(List.of("-1: take 64 own 9 > cursor 0", "-3: take 63 own 10 > cursor 0", "-5: take 62 own 11 > cursor 0"), play.sent());
             same("answer", last(play.told()));
         });
+        test("what Geyser refuses is answered at once, and what it repeats of the cursor then is no answer, in the next menu neither", () -> {
+            final Play play = Play.silent();
+            final Stack old = play.diamonds(64);
+            final Stack next = play.gold(5);
+            play.opens(Map.of(0, old));
+            play.late = true;
+            play.takes(0, old);
+            play.asks();
+            play.told();
+            play.refuses(-1);
+            play.passes(10);
+            same("answer", last(play.told()));
+            play.closes(); // and so the cursor doesn't come any more
+            play.menu++;
+            play.opens(Map.of(0, next));
+            play.takes(0, next);
+            play.asks();
+            play.accepts(-3);
+            play.told();
+            play.cursor(null); // the server's own word
+            play.passes(10);
+            same("answer", last(play.told()));
+        });
+        test("what Geyser repeats of the menu behind a refusal is no answer to the click before", () -> {
+            final Play play = Play.silent();
+            final Stack one = play.diamonds(64);
+            final Stack two = play.gold(5);
+            play.opens(Map.of(0, one, 4, two));
+            play.late = true;
+            play.clicks(0, 0, 4, Map.of(0, one.with(63)), NOTHING); // Q
+            play.asks();
+            play.accepts(-1);
+            play.clicks(4, 0, 4, Map.of(4, two.with(4)), NOTHING);
+            play.asks();
+            play.refuses(-3);
+            play.cursor(null);
+            play.shows(Map.of(0, play.diamonds(63), 4, play.gold(5)));
+            play.passes(10);
+            same(0, play.answers());
+            play.menuSlot(0, play.diamonds(64)); // the server's own word
+            play.passes(10);
+            same(1, play.answers());
+        });
         test("a click that Geyser reads after its menu had closed lies on no slot of the next one, and its refusal hits no other click", () -> {
             for (final boolean silent : new boolean[] {true, false}) {
                 final Play play = silent ? Play.silent() : Play.answering();

@@ -358,6 +358,33 @@ final class AnswersTests {
             play.takes(0, one);
             same(List.of("-3: take 64 menu 0 > cursor 0"), play.sent());
         });
+        test("a batch ends at a move, and the next server's menu takes clicks at once", () -> {
+            final Play play = Play.answering();
+            final Stack one = play.diamonds(64);
+            final Stack two = play.diamonds(63);
+            final Stack gold = play.gold(1);
+            play.gives(Map.of(9, one, 10, two));
+            play.opens(Map.of());
+            play.shifts(27, 0, one);
+            play.shifts(28, 1, two);
+            play.asks();
+            play.passes(10);
+            play.moves(1);
+            play.menu++;
+            play.opens(Map.of(4, gold));
+            play.takes(4, gold);
+            play.passes(10);
+            same(true, play.sent().contains("-3: take 1 menu 4 > cursor 0"));
+        });
+        test("right after a move the bot knows what it has", () -> {
+            final Play play = Play.answering();
+            play.opens(Map.of());
+            play.ownSlot(0, play.diamonds(5));
+            play.moves(1);
+            play.sent();
+            play.drops(PlayerActionAction.DROP_ALL_ITEMS);
+            same(List.of("drops"), play.sent());
+        });
         test("each question that was out still gets its answer", () -> {
             final Play play = Play.answering();
             final Stack stack = play.diamonds(64);

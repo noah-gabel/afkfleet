@@ -61,8 +61,6 @@ final class Answers {
     private int sent;
     private int through;
     private final Deque<Waiting> waiting = new ArrayDeque<>();
-    /** The last act that only a question answers: a close or a word. What the server does by itself says nothing of it. */
-    private int sure;
 
     private final Question question = new Question();
     /** A distance is asked for, behind so many acts. */
@@ -125,7 +123,7 @@ final class Answers {
 
     /** A word goes out now, in front of every click that's still to go. */
     void said() {
-        this.sure = ++this.sent;
+        this.sent++;
     }
 
     /** The bot's question, which gets its answer once the server has read everything before it. */
@@ -177,7 +175,7 @@ final class Answers {
 
     /** The bot's own close goes out. Its question follows right behind, as behind a click. */
     void closed() {
-        this.sure = ++this.sent;
+        this.sent++;
     }
 
     /** The server has answered for the first `count` acts. What waits for more needs another question. */
@@ -220,7 +218,7 @@ final class Answers {
         if (refused) {
             this.echoedCursor = true;
             this.echoedMenu = true;
-            if (request != null && this.byItself() && this.corrected() == request.first() - 1) {
+            if (request != null && !this.byDistance() && this.corrected() == request.first() - 1) {
                 this.later(request.last());
             }
         }
@@ -249,7 +247,7 @@ final class Answers {
     }
 
     private void oneCorrected() {
-        if (this.byItself() && this.corrected() < this.handed && this.session.menu() != null) {
+        if (!this.byDistance() && this.corrected() < this.handed && this.session.menu() != null) {
             this.later(this.corrected() + 1);
         }
     }
@@ -261,11 +259,6 @@ final class Answers {
         this.echoedCursor = false;
         this.echoedMenu = false;
         this.ask();
-    }
-
-    /** Whether what the server does by itself is an answer: never to a close or a word, nor to what went out behind one. */
-    private boolean byItself() {
-        return !this.byDistance() && this.sure <= this.through;
     }
 
     private int corrected() {
@@ -396,9 +389,6 @@ final class Answers {
         if (!Objects.equals(this.answers, answers)) {
             this.answers = answers;
             Talk.answers(this.session.user, answers);
-            if (answers == Boolean.FALSE) {
-                Screens.owed(this.session); // what was kept back for an answer that won't come
-            }
         }
     }
 
