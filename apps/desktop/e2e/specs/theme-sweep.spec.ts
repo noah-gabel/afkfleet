@@ -1102,12 +1102,12 @@ test("a card's Start, its refusal and its wait", async ({ page, context }) => {
   await expect(card("AfkBot2").getByRole("button", { name: "Stop AfkBot2" })).toBeVisible();
   await bothThemes(page, "Home, Start and Stop");
 
-  backend.refuseNext("start_bot", 409, "conflict");
+  backend.refuseNext("set_bot_running start", 409, "conflict");
   await card("AfkBot1").getByRole("button", { name: "Start AfkBot1" }).click();
   await expect(card("AfkBot1").getByRole("alert")).toBeVisible();
   await bothThemes(page, "Home, a card's refusal");
 
-  backend.refuseNext("start_bot", 429, "rate_limited", 300);
+  backend.refuseNext("set_bot_running start", 429, "rate_limited", 300);
   await card("AfkBot1").getByRole("button", { name: "Start AfkBot1" }).click();
   await expect(
     card("AfkBot1")

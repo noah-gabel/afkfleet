@@ -3,8 +3,8 @@ import type { BotCommandEffect } from "./BotCommandEffect";
 import type { BotResponse } from "./BotResponse";
 
 /**
- * The `restart_bot`, `reset_bot` and `resume_bot` commands' answer: the
- * bot as it reads after the call, and what the call did (ADR-0020, S73).
+ * The `send_bot_lifecycle` command's answer: the bot as it reads after the
+ * call, and what the call did (ADR-0020, S73).
  */
 export type BotCommandResponse = { 
 /**

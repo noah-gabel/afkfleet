@@ -8,9 +8,12 @@ import path from "node:path";
 import { afterEach, describe, it } from "node:test";
 
 import {
+  BESIDE_THE_EXE,
   CLI_ARGS,
+  CONFIG,
   installerName,
   main,
+  notInstalled,
   SIGNING_VARIABLES,
   signingVariable,
   workspaceVersion,
@@ -38,8 +41,20 @@ function repo(version = "0.1.0") {
   writeFileSync(path.join(root, "Cargo.toml"), cargoToml(version));
   const bundle = path.join(root, "target", "release", "bundle", "nsis");
   mkdirSync(bundle, { recursive: true });
+  const script = path.join(root, "target", "release", "nsis", "x64");
+  mkdirSync(script, { recursive: true });
+  writeFileSync(path.join(script, "installer.nsi"), NSI);
   return { root, bundle };
 }
+
+/** The lines of Tauri's NSIS script that install the exe and what lies beside it. */
+const NSI = `Section Install
+  SetOutPath $INSTDIR
+  File "\${MAINBINARYSRCPATH}"
+    File /a "/oname=LICENSE.txt" "C:\\path\\to\\afkfleet\\LICENSE"
+    File /a "/oname=THIRD-PARTY-NOTICES.md" "C:\\path\\to\\afkfleet\\target\\notices\\THIRD-PARTY-NOTICES.md"
+SectionEnd
+`;
 
 /** A sink for stdout or stderr. */
 function sink() {
@@ -77,8 +92,55 @@ describe("app-installer", () => {
     assert.equal(installerName("12.3.45"), "afkfleet_12.3.45_x64-setup.exe");
   });
 
-  it("builds the NSIS bundle alone, skipping every signature", () => {
-    assert.deepEqual(CLI_ARGS, ["build", "--bundles", "nsis", "--no-sign"]);
+  it("builds the NSIS bundle alone, skipping every signature, with the two files beside the exe", () => {
+    assert.deepEqual(CLI_ARGS, [
+      "build",
+      "--bundles",
+      "nsis",
+      "--no-sign",
+      "--config",
+      JSON.stringify(CONFIG),
+    ]);
+    assert.deepEqual(CONFIG, {
+      build: { beforeBuildCommand: "node ../../scripts/notices.mjs" },
+      bundle: {
+        resources: {
+          "../../../target/notices/THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md",
+          "../../../LICENSE": "LICENSE.txt",
+        },
+      },
+    });
+  });
+
+  it("knows which of the two an installer lacks", () => {
+    assert.deepEqual(Object.keys(BESIDE_THE_EXE), ["THIRD-PARTY-NOTICES.md", "LICENSE.txt"]);
+    assert.deepEqual(notInstalled(NSI), []);
+    assert.deepEqual(notInstalled(NSI.replace(/^.*oname=THIRD.*$/m, "")), [
+      "THIRD-PARTY-NOTICES.md",
+    ]);
+    assert.deepEqual(
+      notInstalled('  Delete "$INSTDIR\\LICENSE.txt"\n'),
+      Object.keys(BESIDE_THE_EXE),
+    );
+  });
+
+  it("refuses an installer without the notices, or whose script is gone", () => {
+    for (const [change, message] of [
+      [(nsi) => writeFileSync(nsi, NSI.replace(/^.*oname=THIRD.*$/m, "")), /lacks THIRD-PARTY/],
+      [(nsi) => rmSync(nsi), /nobody knows what's in it/],
+    ]) {
+      const where = repo();
+      const result = run(where, {
+        build: (bundle) => {
+          writeInstaller(bundle);
+          change(path.join(where.root, "target", "release", "nsis", "x64", "installer.nsi"));
+        },
+      });
+
+      assert.equal(result.code, 1);
+      assert.match(result.err, message);
+      assert.equal(result.out, "");
+    }
   });
 
   it("is what its recipe runs", () => {
