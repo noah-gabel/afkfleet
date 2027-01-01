@@ -117,6 +117,8 @@ export interface ApiClient {
   revokeInvite(id: string): Promise<void>;
   /** Starts linking a Microsoft account; its answer carries the user code, shown this once. */
   startLink(): Promise<LinkStartedResponse>;
+  /** The same for a Bedrock account, for who `me` says may link one; its answer carries the code too. */
+  startBedrockLink(): Promise<LinkStartedResponse>;
   /** The state of the caller's link flow; it never carries the code. */
   linkStatus(id: string): Promise<LinkFlowResponse>;
   /** A new offline account, while the server allows them (test servers). */
@@ -331,6 +333,7 @@ export const API_METHODS = [
   "createInvite",
   "revokeInvite",
   "startLink",
+  "startBedrockLink",
   "linkStatus",
   "createOfflineAccount",
   "accounts",

@@ -106,6 +106,7 @@ export function watched(client: ApiClient, stores: AppStores, events: WatchEvent
     createInvite: watch((request) => client.createInvite(request)),
     revokeInvite: watch((id) => client.revokeInvite(id)),
     startLink: watch(() => client.startLink()),
+    startBedrockLink: watch(() => client.startBedrockLink()),
     linkStatus: watch((id) => client.linkStatus(id)),
     createOfflineAccount: watch((request) => client.createOfflineAccount(request)),
     accounts: watch((before, limit) => client.accounts(before, limit)),

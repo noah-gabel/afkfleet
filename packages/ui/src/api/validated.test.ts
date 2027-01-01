@@ -70,6 +70,7 @@ function client() {
     createInvite: ok,
     revokeInvite: ok,
     startLink: ok,
+    startBedrockLink: ok,
     linkStatus: ok,
     createOfflineAccount: ok,
     accounts: ok,
@@ -529,6 +530,7 @@ describe("validated", () => {
     const { fake, api } = client();
 
     await api.startLink();
+    await api.startBedrockLink();
     await api.linkStatus(ID);
     await api.createOfflineAccount({ name: "AfkBot_1" });
     await api.accounts(ID, PAGE_MAX);
@@ -547,8 +549,8 @@ describe("validated", () => {
     await api.openVerificationLink();
     await api.watchEvents(() => undefined);
 
-    expect(fake.calls).toHaveLength(18);
-    expect(fake.calls[13]?.args).toEqual([ID, { username: "afkbot2", level: "control" }]);
+    expect(fake.calls).toHaveLength(19);
+    expect(fake.calls[14]?.args).toEqual([ID, { username: "afkbot2", level: "control" }]);
   });
 
   it("refuses an offline name that isn't a Minecraft name, before the call", async () => {

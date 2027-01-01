@@ -164,6 +164,13 @@
       "expect": { "error": "no_server" }
     },
     {
+      "command": "start_bedrock_link",
+      "method": "startBedrockLink",
+      "inputs": [],
+      "args": {},
+      "expect": { "error": "no_server" }
+    },
+    {
       "command": "link_status",
       "method": "linkStatus",
       "inputs": ["01900000-0000-7000-8000-00000000000b"],

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-bedrock-link"
+description = "Enables the start_bedrock_link command without any pre-configured scope."
+commands.allow = ["start_bedrock_link"]
+
+[[permission]]
+identifier = "deny-start-bedrock-link"
+description = "Denies the start_bedrock_link command without any pre-configured scope."
+commands.deny = ["start_bedrock_link"]
