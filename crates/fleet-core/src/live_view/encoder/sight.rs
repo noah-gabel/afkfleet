@@ -12,7 +12,7 @@ use super::is_due;
 pub(super) struct Sight {
     /// The cells whose blocks they may have. Every other one is hidden to them.
     shown: Mask,
-    /// The blocks that changed since.
+    /// The blocks that changed since, hidden ones too.
     changed: Mask,
     /// Since when some of `shown` isn't to be seen any more.
     dark: Option<DateTime<Utc>>,
@@ -75,13 +75,7 @@ impl Sight {
             return Some(due);
         }
         self.stirred = false;
-        self.keep();
         None
-    }
-
-    /// Forgets the changes of blocks the viewers don't have: they're told once they're seen.
-    fn keep(&mut self) {
-        self.changed = Mask::from_words(|index| self.changed.word(index) & self.shown.word(index));
     }
 
     /// The viewers were told the cells `due`, or all of them where it's `None`.
@@ -95,8 +89,8 @@ impl Sight {
             let (due, seen) = (due.word(index), seen.word(index));
             (self.shown.word(index) | due & seen) & !(due & !seen)
         });
+        // What changed in the dark is still to tell, should it come to light again.
         self.changed = Mask::from_words(|index| self.changed.word(index) & !seen.word(index));
-        self.keep();
         self.stirred = false;
         if Mask::from_words(|index| self.shown.word(index) & !seen.word(index)).is_none() {
             self.dark = None;
@@ -187,6 +181,20 @@ mod tests {
         assert_eq!(told(&mut sight, &first(2), 2 * hide), [2, 3]);
         assert!(!sight.is_stirred(now(3 * hide)));
         assert_eq!(told(&mut sight, &first(4), 2 * hide), [2, 3]);
+    }
+
+    /// What changed in the dark isn't forgotten when something else of the section is told.
+    #[test]
+    fn what_changed_in_the_dark_is_told_when_light_is_back_in_time() {
+        let mut sight = Sight::whole(first(4));
+        sight.mark(cell(3));
+        sight.mark(cell(0));
+        assert_eq!(told(&mut sight, &first(2), 0), [0]);
+
+        sight.stir();
+        assert_eq!(told(&mut sight, &first(4), 1000), [3]);
+        sight.stir();
+        assert_eq!(told(&mut sight, &first(4), 2000), [0; 0]);
     }
 
     /// Whatever a lost message told, the viewers may have what was there before, or nothing.

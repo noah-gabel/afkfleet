@@ -9,10 +9,10 @@ use rstest::rstest;
 
 use super::super::caps::{
     BURST, BYTES_A_SECOND, MAX_BLOCK_ENTITIES, MAX_DETAIL_BYTES, MAX_ENTITIES, MAX_INFLATED,
-    MAX_NAMES, MAX_NAMES_A_MESSAGE,
+    MAX_NAMES, MAX_NAMES_A_MESSAGE, WORK_A_LOOK, WORK_AT_ONCE, WORK_IN_DEBT,
 };
 use super::super::*;
-use super::world::{Rig, World, block, chunk, cow, kind, sign, start, state};
+use super::world::{Rig, World, assert_true, block, chunk, cow, kind, sign, start, state};
 use crate::script::Identifier;
 
 /// A world in which every block differs from the next, and changes with `turn`.
@@ -138,6 +138,93 @@ fn changes_without_end_stay_within_every_bound(
     assert!(jumps || largest > 190_000, "{largest}");
     let bound = u64::from(BURST) + 60 * u64::from(BYTES_A_SECOND);
     assert!(sent as u64 <= bound + MAX_INFLATED as u64, "{sent}");
+}
+
+/// All of these chunks is another block now, and the encoder hears of a layer of each section:
+/// enough to tell it whole.
+fn change_all(rig: &mut Rig, chunks: &[ChunkPos], to: Block) {
+    for at in chunks {
+        rig.world.load(*at, to);
+        for y in (-4..20).map(|section| section * 16 + 5) {
+            for (x, z) in (0..256).map(|column| (column % 16, column / 16)) {
+                let at = block(at.x() * 16 + x, y, at.z() * 16 + z);
+                rig.encoder.mark_block(at);
+            }
+        }
+    }
+    rig.encoder.settle();
+}
+
+/// A line that loses all it's handed has the same made again and again, without anything new to
+/// look at. That's work too, and it ends at the bound: nothing more is made until there's time.
+#[rstest]
+#[case::of_chunks(false)]
+#[case::of_changes_and_their_names(true)]
+fn what_is_lost_again_and_again_ends_at_the_bound(#[case] changes: bool) {
+    let mut rig = Rig::told(World::of_air(1), Radius::One);
+    if changes {
+        change_all(&mut rig, &[chunk(0, 0)], state(7));
+    } else {
+        rig.encoder.mark_chunk(chunk(0, 0));
+        rig.encoder.settle();
+    }
+    rig.world.read.borrow_mut().clear();
+
+    let mut lost = 0;
+    while let Some(packet) = rig.make() {
+        match packet.message {
+            Message::Moves(_) | Message::BlockEntities(_) => rig.send(),
+            _ => {
+                rig.lose();
+                lost += 1;
+            }
+        }
+        assert!(lost < 200, "it never ends");
+    }
+
+    assert!(lost > 10, "{lost}");
+    // The cheapest section costs 8 units.
+    let may = (WORK_AT_ONCE + WORK_IN_DEBT + 2 * WORK_A_LOOK) / 8;
+    let read = rig.world.read.borrow().len();
+    assert!(read <= usize::try_from(may).unwrap(), "{read} of {may}");
+
+    rig.pass(5000);
+    rig.tell_all();
+    let places = [block(3, 5, 3), block(3, 6, 3), block(20, 5, 3)];
+    assert_true(&rig.viewer, &rig.world, places);
+}
+
+/// Everything changes at once, into what takes a few bytes a section. No message looks at all of
+/// it all the same: what waits comes with the next.
+#[test]
+fn one_message_of_changes_looks_at_so_much_and_no_more() {
+    let mut rig = Rig::told(World::of_air(2), Radius::Two);
+    let chunks: Vec<_> = (-2..=2)
+        .flat_map(|x| (-2..=2).map(move |z| chunk(x, z)))
+        .collect();
+    change_all(&mut rig, &chunks, state(7));
+
+    let mut told = 0;
+    for _ in 0..100 {
+        rig.world.read.borrow_mut().clear();
+        while let Some(packet) = rig.make() {
+            rig.send();
+            if let Message::Changes(changes) = packet.message {
+                told += changes.len();
+            }
+            // What one look reads, at 10 units a section, what one message tells, at 8, and the
+            // rest of the chunk that ended in.
+            let read = rig.world.read.take().len();
+            let most = usize::try_from(WORK_A_LOOK / 10 + WORK_A_LOOK / 8 + 24).unwrap();
+            assert!(read <= most, "{read} of {most}");
+        }
+        rig.pass(50);
+    }
+
+    // A few are told twice: what one sees of them from a section nobody looked at yet comes later.
+    assert!((25 * 24..25 * 26).contains(&told), "{told}");
+    let places = [block(3, 5, 3), block(-30, -59, 40), block(40, 309, -30)];
+    assert_true(&rig.viewer, &rig.world, places);
 }
 
 /// The largest chunk there can be: every block its own state, with the highest codes.
