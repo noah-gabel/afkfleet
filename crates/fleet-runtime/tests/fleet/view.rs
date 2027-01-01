@@ -14,7 +14,7 @@ use fleet_testkit::mc::{FakeWorld, SessionController, fake_state_name};
 use tokio::time::Instant;
 
 use crate::harness::{
-    BOT, Harness, OTHER, Setup, advance, emit, id, ms, running, secs, settle, stopped,
+    BOT, Harness, OTHER, Setup, advance, bedrock, emit, id, ms, running, secs, settle, stopped,
 };
 
 /// Long enough for a picture of a small world, and for a change.
@@ -550,6 +550,25 @@ async fn a_bot_the_fleet_doesnt_hold_has_no_view() {
     let answer = harness.fleet.watch_view(id(OTHER), radius()).await;
 
     assert_eq!(answer.unwrap_err(), FleetError::UnknownBot);
+}
+
+/// The server asks for none, and the runtime gives none either (ADR-0067).
+#[tokio::test(start_paused = true)]
+async fn a_bedrock_bot_has_no_view_and_its_session_is_never_asked() {
+    let harness = Setup::new().start().await;
+    let login = crate::bedrock::login(Some("AfkBot1"));
+    harness.credentials.push_answer(Ok(login.into()));
+    harness.apply(bedrock(running(BOT, "AfkBot1"))).await;
+    let controller = harness.session(0).await;
+    controller.show_world(world(2));
+    emit(&controller, SessionEvent::Joined);
+    settle().await;
+
+    let answer = harness.fleet.watch_view(id(BOT), radius()).await;
+    advance(FORGOTTEN).await;
+
+    assert_eq!(answer.unwrap_err(), FleetError::NoLiveView);
+    assert_eq!(controller.asks().len(), 0);
 }
 
 #[tokio::test(start_paused = true)]

@@ -43,7 +43,7 @@
 //! #     ConnectParams {
 //! #         bot_id: "018bcfe5-6800-7bab-abab-abababababab".parse().unwrap(),
 //! #         server: "localhost".try_into().unwrap(),
-//! #         credentials: SessionCredentials::Offline { username: "AfkBot1".try_into().unwrap() },
+//! #         credentials: SessionCredentials::Offline { username: "AfkBot1".try_into().unwrap() }.into(),
 //! #         connect_timeout: Duration::from_secs(30),
 //! #     }
 //! # }

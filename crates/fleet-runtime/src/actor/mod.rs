@@ -47,7 +47,7 @@ use fleet_core::bot::{BotEvent, BotRules, BotSpec, BotState, DesiredRunState, Tr
 use fleet_core::chat::ChatFormats;
 use fleet_core::disconnect::DisconnectReason;
 use fleet_core::mc::{
-    CredentialError, MenuView, MinecraftConnector, SessionCredentialProvider, SessionCredentials,
+    CredentialError, GrantedSession, MenuView, MinecraftConnector, SessionCredentialProvider,
     SessionError, SessionEvent, SessionHandle as _,
 };
 use fleet_core::mode::ModeDefinition;
@@ -172,7 +172,7 @@ pub enum CrashedTask {
 type Slot<T> = Option<Pin<Box<dyn Future<Output = T> + Send>>>;
 
 /// The answer to a session request, or its timeout.
-type SessionAnswer = Result<Result<SessionCredentials, CredentialError>, Elapsed>;
+type SessionAnswer = Result<Result<GrantedSession, CredentialError>, Elapsed>;
 
 /// One input to the actor's loop.
 enum Input {
@@ -240,7 +240,7 @@ pub struct BotActor<C: MinecraftConnector, P> {
     last_disconnect: Option<DisconnectReason>,
     /// Events that effects produced, applied after the current one.
     pending: VecDeque<BotEvent>,
-    held_credentials: Option<SessionCredentials>,
+    held_credentials: Option<GrantedSession>,
     session_request: Slot<SessionAnswer>,
     retry: Option<Pin<Box<Sleep>>>,
     respawn: Slot<RespawnOutcome>,
@@ -310,8 +310,11 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             (last.state, last.last_disconnect.clone())
         };
         let breaker_start = breaker.borrow().clone();
+        // A bot's account never changes, and its edition neither.
+        let edition = spec.account.edition();
+        let config = config.of_edition(edition);
         let actor = Self {
-            rules: BotRules::new(spec.account.edition(), retry, spec.conflict_texts.clone()),
+            rules: BotRules::new(edition, retry, spec.conflict_texts.clone()),
             connector,
             credentials,
             config,

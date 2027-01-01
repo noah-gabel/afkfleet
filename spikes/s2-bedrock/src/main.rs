@@ -65,7 +65,7 @@ async fn connect(connector: &AzaleaConnector, address: &str, account: &str, n: u
     let params = ConnectParams {
         bot_id: format!("018bcfe5-6800-7bab-abab-{n:012x}").parse::<BotId>().unwrap(),
         server: address.parse().unwrap(),
-        credentials: SessionCredentials::Offline { username: account.parse().unwrap() },
+        credentials: SessionCredentials::Offline { username: account.parse().unwrap() }.into(),
         connect_timeout: Duration::from_secs(45),
     };
     let started = Instant::now();

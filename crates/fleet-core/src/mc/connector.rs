@@ -3,7 +3,7 @@
 use core::future::Future;
 use core::time::Duration;
 
-use super::{SessionCredentials, SessionEvents, SessionHandle};
+use super::{GrantedSession, SessionEvents, SessionHandle};
 use crate::id::BotId;
 use crate::value::ServerAddress;
 
@@ -15,8 +15,9 @@ pub struct ConnectParams {
     pub bot_id: BotId,
     /// The server to join.
     pub server: ServerAddress,
-    /// The credentials to log in with.
-    pub credentials: SessionCredentials,
+    /// What to log in with: a Java session or a Bedrock login, by the bot's
+    /// edition. A connector refuses the one it can't run.
+    pub credentials: GrantedSession,
     /// How long connecting may take before it fails with
     /// [`ConnectFailure::TimedOut`](crate::disconnect::ConnectFailure::TimedOut).
     /// azalea has no connect timeout of its own (ADR-0008 §5).
@@ -31,6 +32,11 @@ pub enum ConnectError {
     /// [`ConnectFailure::HostUnavailable`](crate::disconnect::ConnectFailure::HostUnavailable).
     #[error("no host thread is available for a new session")]
     HostUnavailable,
+    /// The login is a Bedrock one, and this connector has no translator to
+    /// bring it to (ADR-0067). The actor reports it as
+    /// [`ConnectFailure::Other`](crate::disconnect::ConnectFailure::Other).
+    #[error("there is no translator for a Bedrock login")]
+    NoTranslator,
 }
 
 /// Starts Minecraft sessions (Plan.md P2.10; ADR-0008, ADR-0010).
@@ -53,7 +59,8 @@ pub trait MinecraftConnector: Send + Sync + 'static {
     /// [`Disconnected`](super::SessionEvent::Disconnected).
     ///
     /// # Errors
-    /// [`ConnectError::HostUnavailable`] if no session can be started at all.
+    /// [`ConnectError`] if no session can be started at all. Then nothing was
+    /// dialled.
     fn connect(
         &self,
         params: ConnectParams,
@@ -65,10 +72,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn error_has_a_fixed_message() {
+    fn errors_have_fixed_messages() {
         assert_eq!(
             ConnectError::HostUnavailable.to_string(),
             "no host thread is available for a new session"
+        );
+        assert_eq!(
+            ConnectError::NoTranslator.to_string(),
+            "there is no translator for a Bedrock login"
         );
     }
 }

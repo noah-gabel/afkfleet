@@ -44,7 +44,8 @@ async fn refused() {
         server: format!("127.0.0.1:{}", closed_port()).parse().unwrap(),
         credentials: SessionCredentials::Offline {
             username: "AfkBot1".parse().unwrap(),
-        },
+        }
+        .into(),
         // Being refused takes about 2 s on Windows.
         connect_timeout: Duration::from_secs(15),
     };

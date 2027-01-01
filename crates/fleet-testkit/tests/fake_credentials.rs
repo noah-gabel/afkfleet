@@ -9,7 +9,7 @@ use core::time::Duration;
 
 use fleet_core::bot::BotAccount;
 use fleet_core::mc::{
-    CredentialError, SessionCredentialProvider, SessionCredentials, SessionRequest,
+    CredentialError, GrantedSession, SessionCredentialProvider, SessionCredentials, SessionRequest,
 };
 use fleet_testkit::mc::FakeCredentials;
 
@@ -30,17 +30,16 @@ fn online_request() -> SessionRequest {
 }
 
 /// Scripted credentials that the default would never give: another name.
-fn scripted_credentials() -> SessionCredentials {
+fn scripted_credentials() -> GrantedSession {
     SessionCredentials::Offline {
         username: "AfkBot2".parse().unwrap(),
     }
+    .into()
 }
 
 /// The login name of `credentials`, or the error.
-fn username(
-    result: Result<SessionCredentials, CredentialError>,
-) -> Result<String, CredentialError> {
-    result.map(|credentials| credentials.username().as_str().to_owned())
+fn username(result: Result<GrantedSession, CredentialError>) -> Result<String, CredentialError> {
+    result.map(|credentials| credentials.player_name().unwrap().to_owned())
 }
 
 #[tokio::test(start_paused = true)]
@@ -49,7 +48,7 @@ async fn without_a_script_an_offline_account_gets_offline_credentials() {
 
     let result = fake.session(offline_request(false)).await;
 
-    let Ok(SessionCredentials::Offline { username }) = result else {
+    let Ok(GrantedSession::Java(SessionCredentials::Offline { username })) = result else {
         panic!("expected offline credentials, got {result:?}");
     };
     assert_eq!(username.as_str(), "AfkBot1");

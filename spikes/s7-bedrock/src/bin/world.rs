@@ -118,7 +118,7 @@ async fn dump(address: &str, player: &str, file: &str) {
     let params = ConnectParams {
         bot_id: "018bcfe5-6800-7bab-abab-000000000001".parse().unwrap(),
         server: address.parse().unwrap(),
-        credentials: SessionCredentials::Offline { username: "AfkBot1".parse().unwrap() },
+        credentials: SessionCredentials::Offline { username: "AfkBot1".parse().unwrap() }.into(),
         connect_timeout: Duration::from_secs(60),
     };
     let (session, mut events) = connector.connect(params).await.unwrap();

@@ -33,7 +33,9 @@ use std::time::Instant;
 use azalea::app::App;
 #[cfg(feature = "fault-injection")]
 use fleet_core::id::BotId;
-use fleet_core::mc::{ConnectError, ConnectParams, MinecraftConnector, SessionCredentials};
+use fleet_core::mc::{
+    ConnectError, ConnectParams, GrantedSession, MinecraftConnector, SessionCredentials,
+};
 use fleet_core::net::TargetPolicy;
 use tokio::sync::{oneshot, watch};
 use tracing::warn;
@@ -166,6 +168,12 @@ impl AzaleaConnector {
             credentials,
             connect_timeout,
         } = params;
+        // A Bedrock bot's login is never used as a Java one: without a
+        // translator it joins nothing.
+        let credentials = match credentials {
+            GrantedSession::Java(credentials) => credentials,
+            GrantedSession::Bedrock(_) => return Err(ConnectError::NoTranslator),
+        };
         let host = self.pool.spawn(bot_id)?;
         let stamps = Arc::new(LivenessStamps::new(started));
         let (sink, events) = bridge(

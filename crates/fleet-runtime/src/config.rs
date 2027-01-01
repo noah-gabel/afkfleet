@@ -3,6 +3,8 @@
 use core::num::{NonZeroU32, NonZeroUsize};
 use core::time::Duration;
 
+use fleet_core::account::Edition;
+
 /// The runtime's settings. [`Default`] gives the ones ADR-0013 decided.
 ///
 /// `connect_timeout`, `watchdog_timeout`, `packet_liveness_timeout`,
@@ -25,7 +27,8 @@ pub struct RuntimeConfig {
     /// How long a session may take from `connect()` until the bot has
     /// joined (Appendix A, ADR-0011). The actor also bounds `connect()`
     /// itself with it, and gives a session that hasn't ended itself by
-    /// `watchdog_timeout` later up as hung.
+    /// `watchdog_timeout` later up as hung. A Bedrock bot has
+    /// [`BEDROCK_CONNECT`](Self::BEDROCK_CONNECT) at least.
     pub connect_timeout: Duration,
     /// How many commands a bot actor's inbox holds. A command beyond that is
     /// refused instead of waiting.
@@ -107,6 +110,24 @@ pub struct RuntimeConfig {
     pub restart_limit: NonZeroUsize,
     /// The window that `restart_limit` counts crashes in.
     pub restart_window: Duration,
+}
+
+impl RuntimeConfig {
+    /// The least time a Bedrock bot has to join (ADR-0082): its way leads
+    /// through the translator, which asks the server for its login on the way.
+    pub const BEDROCK_CONNECT: Duration = Duration::from_secs(30);
+
+    /// The settings of a bot of `edition`.
+    #[must_use]
+    pub(crate) fn of_edition(self, edition: Edition) -> Self {
+        match edition {
+            Edition::Java => self,
+            Edition::Bedrock => Self {
+                connect_timeout: self.connect_timeout.max(Self::BEDROCK_CONNECT),
+                ..self
+            },
+        }
+    }
 }
 
 impl Default for RuntimeConfig {

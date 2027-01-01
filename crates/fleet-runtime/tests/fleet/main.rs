@@ -21,6 +21,8 @@
 // helper functions would count as library code.
 #![cfg(test)]
 
+#[path = "../common/bedrock.rs"]
+mod bedrock;
 mod chaos;
 #[path = "../common/mod.rs"]
 mod common;

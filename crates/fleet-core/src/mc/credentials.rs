@@ -12,7 +12,7 @@ use super::BedrockLogin;
 use crate::account::Edition;
 use crate::bot::BotAccount;
 use crate::id::BotId;
-use crate::value::McUsername;
+use crate::value::{Gamertag, McUsername};
 
 /// The credentials a session logs in with (ADR-0008 §9, ADR-0010): a Java
 /// session's. A Bedrock account's is a [`BedrockLogin`], a type of its own, so
@@ -76,6 +76,17 @@ impl GrantedSession {
             Self::Bedrock(_) => Edition::Bedrock,
         }
     }
+
+    /// The account's own name, which a script reads as `bot.name`: a Java
+    /// name, or the gamertag. `None` for a login whose gamertag nobody could
+    /// read.
+    #[must_use]
+    pub fn player_name(&self) -> Option<&str> {
+        match self {
+            Self::Java(credentials) => Some(credentials.username().as_str()),
+            Self::Bedrock(login) => login.gamertag.as_ref().map(Gamertag::as_str),
+        }
+    }
 }
 
 impl From<SessionCredentials> for GrantedSession {
@@ -130,7 +141,8 @@ const fn credential_error_message(retryable: bool) -> &'static str {
 /// retryable error. The standalone agent serves offline accounts itself
 /// (fleet-runtime's `OfflineCredentials`); a managed agent asks the server,
 /// which issues a short-lived Minecraft session for an online account
-/// (P10.6). fleet-testkit has a scriptable fake.
+/// (P10.6), and a login for one connection for a Bedrock one (ADR-0067).
+/// fleet-testkit has a scriptable fake.
 pub trait SessionCredentialProvider: Send + Sync + 'static {
     /// Returns the credentials for `request`.
     ///
@@ -143,7 +155,7 @@ pub trait SessionCredentialProvider: Send + Sync + 'static {
     fn session(
         &self,
         request: SessionRequest,
-    ) -> impl Future<Output = Result<SessionCredentials, CredentialError>> + Send;
+    ) -> impl Future<Output = Result<GrantedSession, CredentialError>> + Send;
 }
 
 #[cfg(test)]
@@ -197,6 +209,28 @@ mod tests {
         #[case] edition: Edition,
     ) {
         assert_eq!(granted.edition(), edition);
+    }
+
+    #[test]
+    fn a_granted_session_knows_the_accounts_own_name() {
+        let login = crate::mc::bedrock::tests::login();
+        let unnamed = BedrockLogin {
+            gamertag: None,
+            ..login.clone()
+        };
+        let named = BedrockLogin {
+            gamertag: Some("Cool Afk Bot".parse().unwrap()),
+            ..login
+        };
+
+        for (granted, name) in [
+            (GrantedSession::from(offline()), Some("AfkBot1")),
+            (online().into(), Some("AfkBot1")),
+            (named.into(), Some("Cool Afk Bot")),
+            (unnamed.into(), None),
+        ] {
+            assert_eq!(granted.player_name(), name);
+        }
     }
 
     #[rstest]

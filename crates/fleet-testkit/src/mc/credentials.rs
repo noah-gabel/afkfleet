@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use fleet_core::bot::BotAccount;
 use fleet_core::mc::{
-    CredentialError, SessionCredentialProvider, SessionCredentials, SessionRequest,
+    CredentialError, GrantedSession, SessionCredentialProvider, SessionCredentials, SessionRequest,
 };
 
 /// A fake [`SessionCredentialProvider`] (Plan.md P4.3, ADR-0013). Clones
@@ -15,7 +15,7 @@ use fleet_core::mc::{
 /// Every request is recorded. It gets the next scripted answer; with nothing
 /// scripted, an offline account gets offline credentials and an online one is
 /// refused as not retryable, as fleet-runtime's `OfflineCredentials` does. A
-/// test that needs online credentials scripts them.
+/// test that needs online credentials or a Bedrock login scripts them.
 #[derive(Debug, Clone, Default)]
 pub struct FakeCredentials {
     state: Arc<Mutex<State>>,
@@ -30,7 +30,7 @@ struct State {
 /// What the fake does with one request.
 #[derive(Debug)]
 enum Scripted {
-    Answer(Result<SessionCredentials, CredentialError>),
+    Answer(Result<GrantedSession, CredentialError>),
     NeverAnswer,
 }
 
@@ -43,7 +43,7 @@ impl FakeCredentials {
 
     /// Scripts the answer to a later request. Scripted answers are used in
     /// the order they were pushed.
-    pub fn push_answer(&self, answer: Result<SessionCredentials, CredentialError>) {
+    pub fn push_answer(&self, answer: Result<GrantedSession, CredentialError>) {
         self.lock().script.push_back(Scripted::Answer(answer));
     }
 
@@ -81,7 +81,7 @@ impl SessionCredentialProvider for FakeCredentials {
     fn session(
         &self,
         request: SessionRequest,
-    ) -> impl Future<Output = Result<SessionCredentials, CredentialError>> + Send {
+    ) -> impl Future<Output = Result<GrantedSession, CredentialError>> + Send {
         let scripted = self.take(request);
         async move {
             match scripted {
@@ -94,11 +94,12 @@ impl SessionCredentialProvider for FakeCredentials {
 
 /// The answer without a script: offline credentials for an offline account,
 /// and a refusal for good for an online or a Bedrock one.
-fn default_answer(account: &BotAccount) -> Result<SessionCredentials, CredentialError> {
+fn default_answer(account: &BotAccount) -> Result<GrantedSession, CredentialError> {
     match account {
         BotAccount::Offline(username) => Ok(SessionCredentials::Offline {
             username: username.clone(),
-        }),
+        }
+        .into()),
         BotAccount::Online(_) | BotAccount::Bedrock(_) => Err(CredentialError { retryable: false }),
     }
 }

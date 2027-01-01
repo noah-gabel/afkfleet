@@ -79,6 +79,14 @@ pub(crate) fn stopped(bot: &str, name: &str) -> BotSpec {
     spec(bot, name, DesiredRunState::Stopped)
 }
 
+/// The bot of `spec` with a Bedrock account. A test pushes its login.
+pub(crate) fn bedrock(spec: BotSpec) -> BotSpec {
+    BotSpec {
+        account: BotAccount::Bedrock("018bcfe5-6800-7ddd-8ddd-dddddddddddd".parse().unwrap()),
+        ..spec
+    }
+}
+
 /// A bot that should run, with a mode that jumps when it joins, so a
 /// session that panics on a jump crashes the mode runner.
 pub(crate) fn jumping(bot: &str, name: &str) -> BotSpec {

@@ -22,8 +22,8 @@ pub(crate) const fn failed(failure: ChatFailure) -> ChatFailedReason {
     }
 }
 
-/// A refusal to queue a chat message. The three apply errors `send_chat`
-/// never returns become `AgentBusy`.
+/// A refusal to queue a chat message. The errors `send_chat` never returns
+/// become `AgentBusy`.
 pub(crate) const fn refused(error: SendChatError) -> ChatFailedReason {
     match error {
         SendChatError::Chat(ChatError::NotOnline) => ChatFailedReason::NotOnline,
@@ -36,7 +36,8 @@ pub(crate) const fn refused(error: SendChatError) -> ChatFailedReason {
             | FleetError::TimedOut
             | FleetError::AtCapacity
             | FleetError::AccountChanged
-            | FleetError::AccountInUse,
+            | FleetError::AccountInUse
+            | FleetError::NoLiveView,
         ) => ChatFailedReason::AgentBusy,
     }
 }
@@ -65,8 +66,10 @@ pub(crate) const fn unapplied(error: FleetError) -> Unapplied {
         FleetError::TimedOut => Unapplied::Retry { ends_batch: true },
         FleetError::AtCapacity | FleetError::AccountInUse => Unapplied::AwaitRemoved,
         FleetError::AccountChanged => Unapplied::Rejected,
-        // `apply` never answers `UnknownBot`.
-        FleetError::ShuttingDown | FleetError::UnknownBot => Unapplied::Dropped,
+        // `apply` never answers the last two.
+        FleetError::ShuttingDown | FleetError::UnknownBot | FleetError::NoLiveView => {
+            Unapplied::Dropped
+        }
     }
 }
 
@@ -90,11 +93,12 @@ pub(crate) const fn unwatched(error: FleetError) -> Unwatched {
         // The bot waits to be applied, or for its own removal before it.
         FleetError::UnknownBot | FleetError::Busy => Unwatched::Retry { ends_batch: false },
         FleetError::TimedOut => Unwatched::Retry { ends_batch: true },
-        // `watch_facts` never answers the last three.
+        // `watch_facts` never answers the last four.
         FleetError::ShuttingDown
         | FleetError::AtCapacity
         | FleetError::AccountChanged
-        | FleetError::AccountInUse => Unwatched::Dropped,
+        | FleetError::AccountInUse
+        | FleetError::NoLiveView => Unwatched::Dropped,
     }
 }
 
@@ -166,6 +170,7 @@ mod tests {
     #[case(FleetError::AtCapacity, Unwatched::Dropped)]
     #[case(FleetError::AccountChanged, Unwatched::Dropped)]
     #[case(FleetError::AccountInUse, Unwatched::Dropped)]
+    #[case(FleetError::NoLiveView, Unwatched::Dropped)]
     fn every_watch_error_has_its_outcome(#[case] error: FleetError, #[case] outcome: Unwatched) {
         assert_eq!(unwatched(error), outcome);
     }
@@ -175,6 +180,7 @@ mod tests {
     #[case(FleetError::TimedOut, Unapplied::Retry { ends_batch: true })]
     #[case(FleetError::AtCapacity, Unapplied::AwaitRemoved)]
     #[case(FleetError::AccountInUse, Unapplied::AwaitRemoved)]
+    #[case(FleetError::NoLiveView, Unapplied::Dropped)]
     #[case(FleetError::AccountChanged, Unapplied::Rejected)]
     #[case(FleetError::ShuttingDown, Unapplied::Dropped)]
     #[case(FleetError::UnknownBot, Unapplied::Dropped)]

@@ -247,8 +247,9 @@ impl Fleet {
     /// over sessions and restarts, or until the bot is removed: see [`ViewWatch`].
     ///
     /// # Errors
-    /// [`FleetError::UnknownBot`], [`FleetError::Busy`],
-    /// [`FleetError::ShuttingDown`] or [`FleetError::TimedOut`].
+    /// [`FleetError::NoLiveView`] for a Bedrock bot; [`FleetError::UnknownBot`],
+    /// [`FleetError::Busy`], [`FleetError::ShuttingDown`] or
+    /// [`FleetError::TimedOut`].
     pub async fn watch_view(&self, id: BotId, radius: Radius) -> Result<ViewWatch, FleetError> {
         self.call(self.reply_timeout, |reply| Command::WatchView {
             id,

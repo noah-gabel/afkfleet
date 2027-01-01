@@ -27,7 +27,8 @@ use tracing::Level;
 
 use crate::common::Levels;
 use crate::harness::{
-    BOT, Harness, OTHER, Setup, emit, id, kick, message, mode, n, policy, running, secs, settle,
+    BOT, Harness, OTHER, Setup, bedrock, emit, id, kick, message, mode, n, policy, running, secs,
+    settle,
 };
 use crate::recorder::{
     Recorder, SCRIPT_CHAT_DROPPED, SCRIPT_HOOKS, SCRIPT_LOG_DROPPED, SCRIPT_REFUSED,
@@ -2659,6 +2660,29 @@ mod menus {
             online(level_2("fn on_join(first) { log.info(bot.name); }")).await;
 
         assert_eq!(lines(&mut harness), ["AfkBot1"]);
+    }
+
+    /// Its gamertag, which may have spaces, and nothing where nobody could
+    /// read one: never another name in its place (ADR-0071).
+    #[rstest::rstest]
+    #[case::a_gamertag(Some("Cool Afk Bot"), "[Cool Afk Bot]")]
+    #[case::none_to_read(None, "[]")]
+    #[tokio::test(start_paused = true)]
+    async fn a_bedrock_bots_name_is_its_gamertag(
+        #[case] gamertag: Option<&str>,
+        #[case] logged: &str,
+    ) {
+        let mut harness = Setup::new().start().await;
+        let login = crate::bedrock::login(gamertag);
+        harness.credentials.push_answer(Ok(login.into()));
+        let names_itself = r#"fn on_join(first) { log.info("[" + bot.name + "]"); }"#;
+        harness
+            .apply(bedrock(scripted(level_2(names_itself))))
+            .await;
+
+        let _controller = join(&harness, 0).await;
+
+        assert_eq!(lines(&mut harness), [logged]);
     }
 
     // --- A script's end leaves no screen open (Plan.md P16.17, the user's

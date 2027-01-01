@@ -5,6 +5,8 @@
 // helper functions below would count as library code.
 #![cfg(test)]
 
+#[path = "common/bedrock.rs"]
+mod bedrock;
 mod common;
 
 use core::future::Future;
@@ -24,8 +26,8 @@ use fleet_core::disconnect::{
 };
 use fleet_core::id::BotId;
 use fleet_core::mc::{
-    ConnectError, ConnectParams, CredentialError, Liveness, MinecraftConnector, SessionCredentials,
-    SessionError, SessionEvent, SessionHandle,
+    ConnectError, ConnectParams, CredentialError, GrantedSession, Liveness, MinecraftConnector,
+    SessionCredentials, SessionError, SessionEvent, SessionHandle,
 };
 use fleet_core::mode::{Action, GameAction, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
 use fleet_core::resilience::{CircuitBreaker, CircuitPolicy, RetryPolicy};
@@ -267,6 +269,16 @@ impl Setup {
         }
     }
 
+    /// A Bedrock bot that should run, with `logins` logins waiting for it.
+    fn bedrock(logins: usize) -> Self {
+        let setup = Self::new(bedrock());
+        for _ in 0..logins {
+            let login = bedrock::login(Some("AfkBot1"));
+            setup.credentials.push_answer(Ok(login.into()));
+        }
+        setup
+    }
+
     async fn start(self) -> Bot {
         let connector = self.connector.clone();
         self.start_with(connector).await
@@ -443,7 +455,7 @@ async fn the_happy_path_asks_for_a_session_connects_and_goes_online() {
     assert_eq!(connects.len(), 1);
     assert_eq!(connects[0].bot_id, bot_id());
     assert_eq!(connects[0].server, running().server);
-    assert_eq!(connects[0].credentials.username().as_str(), "AfkBot1");
+    assert_eq!(connects[0].credentials.player_name(), Some("AfkBot1"));
     assert_eq!(connects[0].connect_timeout, secs(30));
     assert_eq!(*bot.breaker.borrow(), CircuitBreaker::new(bot.circuit));
 }
@@ -544,14 +556,7 @@ async fn a_kick_text_on_the_conflict_list_pauses_the_bot() {
 /// The same policy has a Java bot back within 10 s.
 #[tokio::test(start_paused = true)]
 async fn a_bedrock_bot_waits_45_seconds_after_a_lost_connection() {
-    let setup = Setup::new(bedrock());
-    for _ in 0..2 {
-        setup
-            .credentials
-            .push_answer(Ok(SessionCredentials::Offline {
-                username: "AfkBot1".parse().unwrap(),
-            }));
-    }
+    let setup = Setup::bedrock(2);
     let (bot, controller) = Bot::online(setup).await;
 
     emit(
@@ -571,14 +576,7 @@ async fn a_bedrock_bot_waits_45_seconds_after_a_lost_connection() {
 /// millisecond, and a server that's still away uses one up. There's no fourth.
 #[tokio::test(start_paused = true)]
 async fn a_bedrock_bot_tries_a_server_that_restarts_three_times_five_minutes_apart() {
-    let setup = Setup::new(bedrock());
-    for _ in 0..4 {
-        setup
-            .credentials
-            .push_answer(Ok(SessionCredentials::Offline {
-                username: "AfkBot1".parse().unwrap(),
-            }));
-    }
+    let setup = Setup::bedrock(4);
     let (mut bot, controller) = Bot::online(setup).await;
 
     emit(&controller, kick("multiplayer.disconnect.server_shutdown"));
@@ -618,12 +616,7 @@ async fn a_bedrock_bot_tries_a_server_that_restarts_three_times_five_minutes_apa
 /// Any other kick stops it at the first.
 #[tokio::test(start_paused = true)]
 async fn a_kicked_bedrock_bot_stays_off() {
-    let setup = Setup::new(bedrock());
-    setup
-        .credentials
-        .push_answer(Ok(SessionCredentials::Offline {
-            username: "AfkBot1".parse().unwrap(),
-        }));
+    let setup = Setup::bedrock(1);
     let (bot, controller) = Bot::online(setup).await;
 
     emit(&controller, kick("multiplayer.disconnect.idling"));
@@ -634,6 +627,86 @@ async fn a_kicked_bedrock_bot_stays_off() {
     assert_eq!(bot.state(), BotState::Failed { reason });
     assert_eq!(bot.connects(), 1);
     assert_eq!(bot.credentials.requests().len(), 1);
+}
+
+/// 30 s at least, since its way leads through the translator. A Java bot keeps
+/// what the config says.
+#[rstest]
+#[case::java_keeps_a_short_time(Edition::Java, 5, 5)]
+#[case::java_keeps_a_long_time(Edition::Java, 60, 60)]
+#[case::bedrock_gets_30_seconds(Edition::Bedrock, 5, 30)]
+#[case::bedrock_keeps_a_long_time(Edition::Bedrock, 60, 60)]
+#[tokio::test(start_paused = true)]
+async fn only_a_bedrock_bots_time_to_join_grows(
+    #[case] edition: Edition,
+    #[case] config: u64,
+    #[case] expected: u64,
+) {
+    let mut setup = match edition {
+        Edition::Java => Setup::new(running()),
+        Edition::Bedrock => Setup::bedrock(1),
+    };
+    setup.config.connect_timeout = secs(config);
+
+    let bot = setup.start().await;
+
+    let connects = bot.connector.connects();
+    assert_eq!(connects[0].connect_timeout, secs(expected));
+    // A session that doesn't end itself by then has 30 s more.
+    bot.session(0).await.hang();
+    tick_seconds(expected + 29).await;
+    assert_eq!(bot.state(), connecting(n(1)));
+    tick_seconds(1).await;
+    assert_eq!(hangs(bot.state()), [bot.clock.now()]);
+}
+
+/// Whoever mixed them up, no bot joins as a player of the other edition.
+#[rstest]
+#[case::a_java_session_for_a_bedrock_bot(
+    bedrock(),
+    SessionCredentials::Offline { username: "AfkBot1".parse().unwrap() }.into()
+)]
+#[case::a_bedrock_login_for_a_java_bot(running(), bedrock::login(Some("AfkBot1")).into())]
+#[tokio::test(start_paused = true)]
+async fn a_login_of_the_other_edition_starts_no_session(
+    #[case] spec: BotSpec,
+    #[case] granted: GrantedSession,
+) {
+    let setup = Setup::new(spec);
+    setup.credentials.push_answer(Ok(granted));
+
+    let bot = setup.start().await;
+
+    assert_eq!(bot.connects(), 0);
+    assert_eq!(bot.state(), backoff(n(1)));
+    assert_eq!(
+        bot.last_disconnect(),
+        Some(DisconnectReason::ConnectFailed {
+            failure: ConnectFailure::Other
+        })
+    );
+}
+
+/// An agent that has none yet: the bot asks again, as after any attempt that
+/// didn't get it there.
+#[tokio::test(start_paused = true)]
+async fn without_a_translator_a_bedrock_bot_tries_again_later() {
+    let setup = Setup::bedrock(2);
+    setup
+        .connector
+        .push_connect_result(Err(ConnectError::NoTranslator));
+
+    let bot = setup.start().await;
+
+    assert_eq!(bot.state(), backoff(n(1)));
+    assert_eq!(
+        bot.last_disconnect(),
+        Some(DisconnectReason::ConnectFailed {
+            failure: ConnectFailure::Other
+        })
+    );
+    advance(secs(90)).await;
+    assert_eq!(bot.state(), connecting(n(2)));
 }
 
 // --- Kicks that couldn't be read (ADR-0062) ---

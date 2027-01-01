@@ -299,7 +299,7 @@ pub(crate) async fn connect_to(
     let params = ConnectParams {
         bot_id,
         server,
-        credentials,
+        credentials: credentials.into(),
         connect_timeout: CONNECT_TIMEOUT,
     };
     within("connect", connector.connect(params))

@@ -490,10 +490,7 @@ impl<L> fmt::Debug for ManagedCredentials<L> {
 }
 
 impl<L: SessionLink> SessionCredentialProvider for ManagedCredentials<L> {
-    fn session(
-        &self,
-        request: SessionRequest,
-    ) -> impl Future<Output = Result<SessionCredentials, CredentialError>> + Send {
-        self.ask(request)
+    async fn session(&self, request: SessionRequest) -> Result<GrantedSession, CredentialError> {
+        self.ask(request).await.map(GrantedSession::from)
     }
 }

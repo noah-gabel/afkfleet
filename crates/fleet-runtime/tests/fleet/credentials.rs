@@ -9,9 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use fleet_core::id::BotId;
-use fleet_core::mc::{
-    CredentialError, SessionCredentialProvider, SessionCredentials, SessionRequest,
-};
+use fleet_core::mc::{CredentialError, GrantedSession, SessionCredentialProvider, SessionRequest};
 use fleet_testkit::mc::FakeCredentials;
 use tokio::time::Instant;
 
@@ -88,7 +86,7 @@ impl SessionCredentialProvider for ScriptedCredentials {
     fn session(
         &self,
         request: SessionRequest,
-    ) -> impl Future<Output = Result<SessionCredentials, CredentialError>> + Send {
+    ) -> impl Future<Output = Result<GrantedSession, CredentialError>> + Send {
         let scripted = {
             let mut shared = self.shared.lock().unwrap();
             let answer = shared.scripts.get_mut(&request.bot_id).and_then(|script| {

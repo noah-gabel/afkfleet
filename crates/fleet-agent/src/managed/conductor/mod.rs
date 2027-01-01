@@ -458,7 +458,8 @@ impl Conductor {
                 error @ (FleetError::ShuttingDown
                 | FleetError::AtCapacity
                 | FleetError::AccountChanged
-                | FleetError::AccountInUse),
+                | FleetError::AccountInUse
+                | FleetError::NoLiveView),
             ) => {
                 debug!(bot_id = %bot, %error, "a removal was dropped");
             }

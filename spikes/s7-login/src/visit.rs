@@ -623,7 +623,8 @@ async fn join(shared: &Arc<Shared>, open: &Open) -> Result<Bot, String> {
         // The name on this PC's side alone: the server sees the account's.
         credentials: SessionCredentials::Offline {
             username: "AfkBot1".parse().map_err(|_| broken(()))?,
-        },
+        }
+        .into(),
         connect_timeout: Duration::from_secs(60),
     };
     shared.state().connecting = Some(Instant::now());

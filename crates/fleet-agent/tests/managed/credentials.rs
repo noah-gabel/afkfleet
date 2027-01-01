@@ -15,8 +15,8 @@ use fleet_agent::telemetry::layer;
 use fleet_core::bot::BotAccount;
 use fleet_core::id::{AccountId, BotId};
 use fleet_core::mc::{
-    BedrockLogin, CredentialError, DeviceId, LoginKey, SessionCredentialProvider as _,
-    SessionCredentials, SessionRequest,
+    BedrockLogin, CredentialError, DeviceId, GrantedSession, LoginKey,
+    SessionCredentialProvider as _, SessionCredentials, SessionRequest,
 };
 use fleet_core::value::McUuid;
 use fleet_proto::control::{SessionDenied, SessionGrant, SessionRequestId};
@@ -70,7 +70,15 @@ fn ask(
     request: SessionRequest,
 ) -> JoinHandle<Result<SessionCredentials, CredentialError>> {
     let provider = Arc::clone(provider);
-    tokio::spawn(async move { provider.session(request).await })
+    tokio::spawn(async move {
+        provider
+            .session(request)
+            .await
+            .map(|granted| match granted {
+                GrantedSession::Java(credentials) => credentials,
+                GrantedSession::Bedrock(_) => panic!("a Java session"),
+            })
+    })
 }
 
 fn online(token: &str, expires_at: DateTime<Utc>) -> SessionCredentials {

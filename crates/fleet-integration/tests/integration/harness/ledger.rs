@@ -15,9 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use fleet_core::disconnect::DisconnectReason;
 use fleet_core::id::BotId;
-use fleet_core::mc::{
-    ConnectError, ConnectParams, MinecraftConnector, SessionCredentials, SessionEvent,
-};
+use fleet_core::mc::{ConnectError, ConnectParams, MinecraftConnector, SessionEvent};
 use fleet_testkit::mc::{EmitOutcome, FakeConnector, FakeEvents, FakeSession, SessionController};
 
 /// How long a session that hangs ticks on after its server's last packet: a
@@ -270,10 +268,7 @@ impl MinecraftConnector for Connector {
         let this = self.clone();
         async move {
             let bot = params.bot_id;
-            let account = match &params.credentials {
-                SessionCredentials::Offline { username }
-                | SessionCredentials::Online { username, .. } => username.to_string(),
-            };
+            let account = params.credentials.player_name().unwrap().to_owned();
             let started = this.fake.connect(params).await;
             if started.is_ok() {
                 // The fake starts its session before it answers, on this

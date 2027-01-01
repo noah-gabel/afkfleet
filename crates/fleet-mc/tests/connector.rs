@@ -24,8 +24,8 @@ use fleet_core::hud::Sidebar;
 use fleet_core::id::BotId;
 use fleet_core::live::{LiveFacts, LiveParts};
 use fleet_core::mc::{
-    ConnectError, ConnectParams, MinecraftConnector, SessionCredentials, SessionError,
-    SessionEvent, SessionEvents, SessionHandle,
+    BedrockLogin, ConnectError, ConnectParams, DeviceId, LoginKey, MinecraftConnector,
+    SessionCredentials, SessionError, SessionEvent, SessionEvents, SessionHandle,
 };
 use fleet_core::mode::GameAction;
 use fleet_core::net::{PrivateTargets, TargetPolicy};
@@ -58,7 +58,8 @@ fn params(port: u16, connect_timeout: Duration) -> ConnectParams {
         server: format!("127.0.0.1:{port}").parse().unwrap(),
         credentials: SessionCredentials::Offline {
             username: "AfkBot1".parse().unwrap(),
-        },
+        }
+        .into(),
         connect_timeout,
     }
 }
@@ -100,6 +101,35 @@ async fn connect(connector: &AzaleaConnector, params: ConnectParams) -> (McSessi
 }
 
 // --- Connect failures ---
+
+/// A Bedrock login never passes for a Java one: no thread starts for it, and
+/// its server hears nothing (ADR-0082).
+#[tokio::test]
+async fn a_bedrock_login_starts_no_session_and_dials_nothing() {
+    let connector = connector();
+    let (server, port) = silent_server();
+    server.set_nonblocking(true).unwrap();
+    let login = BedrockLogin {
+        token: "not-a-real.multiplayer.token".parse().unwrap(),
+        key: LoginKey::try_from([0x5A; LoginKey::LEN].as_slice()).unwrap(),
+        device_id: DeviceId::try_from(*bot().as_uuid()).unwrap(),
+        gamertag: Some("AfkBot1".parse().unwrap()),
+        expires_at: chrono::DateTime::from_timestamp(1_900_000_000, 0).unwrap(),
+    };
+    let params = ConnectParams {
+        credentials: login.into(),
+        ..params(port, LONG_CONNECT)
+    };
+
+    let refused = within(connector.connect(params)).await;
+
+    assert_eq!(refused.unwrap_err(), ConnectError::NoTranslator);
+    assert_eq!(connector.pool().live_threads(), 0);
+    assert_eq!(
+        server.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
 
 #[tokio::test]
 async fn a_server_that_never_answers_fails_at_the_connect_timeout() {

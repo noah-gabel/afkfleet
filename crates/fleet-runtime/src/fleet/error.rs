@@ -27,6 +27,9 @@ pub enum FleetError {
     /// Another bot in the fleet already plays as this account.
     #[error("another bot already uses this account")]
     AccountInUse,
+    /// A Bedrock bot has no live view in this version (ADR-0067).
+    #[error("a Bedrock bot has no live view")]
+    NoLiveView,
     /// The fleet is shutting down, or has shut down.
     #[error("the fleet is shutting down")]
     ShuttingDown,
@@ -108,6 +111,7 @@ mod tests {
     #[case::at_capacity(FleetError::AtCapacity, "the fleet holds as many bots as it may")]
     #[case::account_changed(FleetError::AccountChanged, "a bot's account can't change")]
     #[case::account_in_use(FleetError::AccountInUse, "another bot already uses this account")]
+    #[case::no_live_view(FleetError::NoLiveView, "a Bedrock bot has no live view")]
     #[case::shutting_down(FleetError::ShuttingDown, "the fleet is shutting down")]
     #[case::timed_out(FleetError::TimedOut, "the fleet didn't answer in time")]
     fn fleet_errors_have_fixed_messages(#[case] error: FleetError, #[case] message: &str) {

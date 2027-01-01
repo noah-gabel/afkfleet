@@ -4,7 +4,7 @@ use core::future::Future;
 
 use fleet_core::bot::BotAccount;
 use fleet_core::mc::{
-    CredentialError, SessionCredentialProvider, SessionCredentials, SessionRequest,
+    CredentialError, GrantedSession, SessionCredentialProvider, SessionCredentials, SessionRequest,
 };
 
 /// The standalone agent's [`SessionCredentialProvider`] (Plan.md P4.3;
@@ -23,9 +23,9 @@ impl SessionCredentialProvider for OfflineCredentials {
     fn session(
         &self,
         request: SessionRequest,
-    ) -> impl Future<Output = Result<SessionCredentials, CredentialError>> + Send {
+    ) -> impl Future<Output = Result<GrantedSession, CredentialError>> + Send {
         core::future::ready(match request.account {
-            BotAccount::Offline(username) => Ok(SessionCredentials::Offline { username }),
+            BotAccount::Offline(username) => Ok(SessionCredentials::Offline { username }.into()),
             BotAccount::Online(_) | BotAccount::Bedrock(_) => {
                 Err(CredentialError { retryable: false })
             }
@@ -67,7 +67,7 @@ mod tests {
             .session(request(offline_account(), fresh))
             .await;
 
-        let Ok(SessionCredentials::Offline { username }) = result else {
+        let Ok(GrantedSession::Java(SessionCredentials::Offline { username })) = result else {
             panic!("expected offline credentials, got {result:?}");
         };
         assert_eq!(username.as_str(), "AfkBot1");

@@ -27,6 +27,9 @@
 //!   server under a timeout and reports a refused join to the session, since
 //!   azalea raises no event for it. Offline sessions use azalea's offline
 //!   account.
+//! - A Bedrock bot's session goes through a translator (ADR-0067). What an
+//!   agent hands over for one is [`HandOver`] and [`Entrance`]; nothing here
+//!   joins through one yet, and a Bedrock login starts no session.
 //! - A scripted mode's inputs are translated here and held to fleet-core's
 //!   rules on the host thread: which keys and buttons are down, the leash
 //!   and the two guards of mining each game tick before azalea's own
@@ -58,6 +61,7 @@ mod script;
 mod signing;
 #[cfg(test)]
 mod testing;
+mod translator;
 mod unread;
 mod view;
 
@@ -65,5 +69,6 @@ pub use config::McConfig;
 pub use connector::{AzaleaConnector, McSession};
 pub use events::McEvents;
 pub use host::{HostThread, JobError, McHostPool, ShutdownOutcome, SpawnError};
+pub use translator::{Entrance, HandOver};
 #[cfg(feature = "fault-injection")]
 pub use view::NothingHides;

@@ -15,7 +15,7 @@ use core::time::Duration;
 
 use fleet_core::audit::AuditAction;
 use fleet_core::disconnect::DisconnectReason;
-use fleet_core::mc::SessionCredentials;
+use fleet_core::mc::{GrantedSession, SessionCredentials};
 use fleet_core::resilience::RetryPolicy;
 use fleet_testkit::log_buffer::LogBuffer;
 use rstest::rstest;
@@ -164,7 +164,7 @@ async fn a_bot_kicked_while_the_server_is_down_rejoins_with_its_kept_grant_and_a
     world.online(&agent, bot, 0).await;
 
     assert!(
-        matches!(&rejoined, SessionCredentials::Offline { username } if username.as_str() == "AfkBot1"),
+        matches!(&rejoined, GrantedSession::Java(SessionCredentials::Offline { username }) if username.as_str() == "AfkBot1"),
         "{rejoined:?}"
     );
     stayed_fresh_until_granted(world.logs.buffer(), before, &id);

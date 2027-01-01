@@ -34,7 +34,9 @@ pub(super) struct Session<S> {
     /// through (Plan.md P15.17).
     pub(super) held: Arc<AtomicBool>,
     /// The bot's own player name, from the credentials it connected with:
-    /// `bot.name` (ADR-0036, M12).
+    /// `bot.name` (ADR-0036, M12). Empty for a Bedrock bot whose gamertag
+    /// nobody could read: a script never reads a name that isn't the
+    /// account's.
     pub(super) name: String,
 }
 

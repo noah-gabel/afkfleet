@@ -93,7 +93,8 @@ fn params() -> ConnectParams {
         server: "localhost".try_into().unwrap(),
         credentials: SessionCredentials::Offline {
             username: "AfkBot1".try_into().unwrap(),
-        },
+        }
+        .into(),
         connect_timeout: Duration::from_secs(30),
     }
 }

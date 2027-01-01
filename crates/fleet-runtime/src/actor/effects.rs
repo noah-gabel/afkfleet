@@ -222,7 +222,14 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             self.connect_failed(ConnectFailure::Other);
             return;
         };
-        let name = credentials.username().as_str().to_owned();
+        // The provider answers by the account the bot asked with, so this is a
+        // bug too. A bot never joins as a player of the other edition.
+        if credentials.edition() != self.spec.account.edition() {
+            error!("the session is for an account of the other edition");
+            self.connect_failed(ConnectFailure::Other);
+            return;
+        }
+        let name = credentials.player_name().unwrap_or_default().to_owned();
         let params = ConnectParams {
             bot_id: self.spec.id,
             server: self.spec.server.clone(),
@@ -280,6 +287,10 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             }
             Ok(Err(ConnectError::HostUnavailable)) => {
                 self.connect_failed(ConnectFailure::HostUnavailable);
+            }
+            Ok(Err(ConnectError::NoTranslator)) => {
+                warn!("the bot can't join: this agent has no translator");
+                self.connect_failed(ConnectFailure::Other);
             }
             Err(_) => self.connect_failed(ConnectFailure::TimedOut),
         }

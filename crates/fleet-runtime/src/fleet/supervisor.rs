@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
+use fleet_core::account::Edition;
 use fleet_core::bot::{
     BotEvent, BotNotification, BotRules, BotSnapshot, BotSpec, BotState, FailReason, StickyState,
     Transition, restore, transition,
@@ -416,11 +417,15 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
 
     /// Watches what's around a bot, in place of its view's watch before.
     fn watch_view(&self, id: BotId, radius: Radius) -> Result<ViewWatch, FleetError> {
-        self.bots
+        let entry = self
+            .bots
             .get(&id)
             .filter(|entry| !entry.removing)
-            .map(|entry| entry.view.watch(radius))
-            .ok_or(FleetError::UnknownBot)
+            .ok_or(FleetError::UnknownBot)?;
+        match entry.spec.account.edition() {
+            Edition::Java => Ok(entry.view.watch(radius)),
+            Edition::Bedrock => Err(FleetError::NoLiveView),
+        }
     }
 
     fn snapshot(&self, id: BotId) -> Result<BotSnapshot, FleetError> {
