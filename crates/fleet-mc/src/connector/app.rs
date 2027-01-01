@@ -82,6 +82,10 @@ fn build_app_on<E: SystemExecutor + 'static>(
         control: respawns.0.clone(),
         span: Span::current(),
     };
+    let view = ViewPlugin {
+        bot_id: respawns.0.bot_id(),
+        span: Span::current(),
+    };
     let mut app = App::new();
     app.add_plugins((
         DefaultPlugins,
@@ -106,7 +110,7 @@ fn build_app_on<E: SystemExecutor + 'static>(
         // The server's sidebar, as a player sees it (Plan.md P18.11).
         HudPlugin,
         // Its world as pictures, while someone watches (ADR-0076).
-        ViewPlugin,
+        view,
     ));
     give_events_to_the_bot(&mut app, events);
     extra(&mut app);

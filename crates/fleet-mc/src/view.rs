@@ -49,11 +49,12 @@ use azalea::packet::game::ReceiveGamePacketEvent;
 use azalea::protocol::packets::game::ClientboundGamePacket;
 use azalea::world::WorldName;
 use chrono::{DateTime, Utc};
+use fleet_core::id::BotId;
 use fleet_core::live_view::{ChunkPos, Dimension, Draft, Encoder, ViewAsk};
 use fleet_core::script::{BlockPosition, Stopwatch};
 use rand::SeedableRng as _;
 use rand::rngs::StdRng;
-use tracing::trace;
+use tracing::{Span, trace};
 
 use self::doubts::LostBlocks;
 use self::guesses::Guesses;
@@ -259,7 +260,11 @@ fn dimension(name: &WorldName, holder: &WorldHolder) -> Option<Dimension> {
 }
 
 /// Keeps a watched bot's view up to date; see the [module docs](self).
-pub(crate) struct ViewPlugin;
+pub(crate) struct ViewPlugin {
+    pub(crate) bot_id: BotId,
+    /// The session's span, for the log.
+    pub(crate) span: Span,
+}
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
@@ -279,6 +284,7 @@ impl Plugin for ViewPlugin {
                     .after(handle_receive_chunk_event)
                     .before(handle_block_update_event),
             )
+            .add_systems(Update, doubts::warn_once(self.bot_id, self.span.clone()))
             .add_systems(GameTick, tick.run_if(any_with_component::<Watch>));
     }
 }

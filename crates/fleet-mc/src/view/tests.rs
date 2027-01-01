@@ -36,8 +36,10 @@ use azalea::world::{Section, Worlds};
 use azalea::{BlockPos, ClientInformation, JoinedClientBundle, Vec3};
 use fleet_core::live_view::caps::{MAX_BLOCK_ENTITIES, MAX_IN_FLIGHT};
 use fleet_core::live_view::{Angle, Fate, Radius, Seen, Spot, Ticket, Viewer};
+use fleet_testkit::log_capture;
 use fleet_testkit::stopwatch::ManualStopwatch;
 use rstest::rstest;
+use tracing::Level;
 
 use super::doubts::{FLAGS, LostLooks};
 use super::*;
@@ -813,6 +815,44 @@ fn whoever_comes_with_looks_nobody_can_read_isnt_told(
 
     assert!(stage.viewer.is_whole());
     assert_eq!(stage.entities(), []);
+}
+
+/// A bot that stands still gets no chunk again, so its view lacks them until it reconnects, and
+/// only the log can say why. One line a connection, whether or not anybody watches, and nothing
+/// of what the packet held.
+#[rstest]
+#[case::which_one(Lost::Nameless, "unnamed")]
+#[case::a_block(Lost::Block, "block_update")]
+#[case::some(Lost::Blocks, "section_blocks_update")]
+fn what_the_view_lacks_from_then_on_is_warned_of_once_a_connection(
+    #[case] lost: Lost,
+    #[case] packet: &str,
+    #[values(false, true)] is_watched: bool,
+) {
+    const TARGET: &str = "fleet_mc::view::doubts";
+    log_capture::install().unwrap();
+    for connection in 1..=2 {
+        let mut stage = Stage::new(&[]);
+        if is_watched {
+            stage.passes(A_PICTURE);
+        }
+        stage.unread(Lost::Looks);
+        stage.passes(2);
+        assert_eq!(log_capture::count(TARGET, ""), connection - 1);
+
+        for _ in 0..3 {
+            stage.unread(lost);
+            stage.passes(2);
+        }
+        assert_eq!(log_capture::count(TARGET, ""), connection);
+        for part in [
+            "bot_id=018bcfe5-6800-7bab-abab-abababababab ",
+            &format!("packet={packet}"),
+        ] {
+            let said = log_capture::count_at(TARGET, Level::WARN, part);
+            assert_eq!(said, connection, "{part}");
+        }
+    }
 }
 
 /// Nobody watched when a block went and what the server said of the ore behind it couldn't be

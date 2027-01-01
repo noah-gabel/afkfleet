@@ -16,6 +16,9 @@
 //!
 //! A bot with no such packet has none of both, and a frame of it costs a look at whether one
 //! came.
+//!
+//! A bot that stands still gets no chunk again, so its view may lack them until it reconnects.
+//! Nothing in the view says so, but the log does ([`warn_once`]).
 
 use std::collections::BTreeSet;
 
@@ -24,14 +27,16 @@ use azalea::ecs::component::Component;
 use azalea::ecs::entity::Entity;
 use azalea::ecs::message::MessageReader;
 use azalea::ecs::query::{With, Without};
-use azalea::ecs::system::{Commands, Query, Res};
+use azalea::ecs::system::{Commands, Local, Query, Res};
 use azalea::local_player::WorldHolder;
 use azalea::packet::game::ReceiveGamePacketEvent;
 use azalea::protocol::packets::game::{ClientboundGamePacket, ClientboundSetEntityData};
+use fleet_core::id::BotId;
 use fleet_core::live_view::ChunkPos;
+use tracing::{Span, warn};
 
 use super::Watch;
-use crate::unread::Unread;
+use crate::unread::{UNNAMED, Unread};
 
 /// The place of an entity's flags among what a server says of it, its invisibility's too.
 pub(super) const FLAGS: u8 = 0;
@@ -148,6 +153,30 @@ pub(super) fn tells_blocks(name: Option<&str>) -> bool {
 /// Whether one may have told that an entity is invisible.
 fn tells_looks(name: Option<&str>) -> bool {
     matches!(name, None | Some("set_entity_data"))
+}
+
+/// Warns of the first packet that leaves blocks in doubt: one line for each App, which is one
+/// connection. It says the packet's name and nothing of what it held. A human can act on it,
+/// unlike on the counts of every packet nobody could read, which are `info` (ADR-0062).
+///
+/// `span` is the session's: nothing that runs in the App is in it by itself.
+pub(super) fn warn_once(bot_id: BotId, span: Span) -> impl FnMut(Res<Unread>, Local<bool>) {
+    move |unread, mut is_said| {
+        if *is_said {
+            return;
+        }
+        let mut names = unread.counts().map(|(name, _)| name);
+        if let Some(name) = names.find(|name| tells_blocks(*name)) {
+            *is_said = true;
+            warn!(
+                parent: &span,
+                %bot_id,
+                packet = name.unwrap_or(UNNAMED),
+                "azalea couldn't read a packet that may have told of blocks: the live view may \
+                 lack some until the bot reconnects"
+            );
+        }
+    }
 }
 
 /// Follows what's in doubt of the blocks around a bot nobody watches.

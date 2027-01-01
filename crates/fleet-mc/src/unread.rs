@@ -59,7 +59,7 @@ use tracing::level_filters::LevelFilter;
 use tracing::subscriber::Interest;
 use tracing::{Event, Level, Metadata, Subscriber, span};
 
-pub(crate) use self::log::{UnreadLog, UnreadLogPlugin};
+pub(crate) use self::log::{UNNAMED, UnreadLog, UnreadLogPlugin};
 
 /// The target of the lines of azalea's packet reader, which writes one at
 /// `error` for every packet it couldn't read.
