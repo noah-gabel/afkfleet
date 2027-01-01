@@ -17,6 +17,7 @@ import net.raphimc.viabedrock.api.util.ServerBlacklist;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.AuthenticationType;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.PlayerActionAction;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
+import afkfleet.translator.Play.Stack;
 
 /** The plugin's tests, run while the image is built, without a network. ViaProxy itself runs beside them ({@link Game}). */
 public final class Tests {
@@ -35,6 +36,7 @@ public final class Tests {
         System.setErr(System.out);
         claims();
         drops();
+        hands();
         test("Java's shared pool has one thread here, so nothing can wait on it unseen", () -> same(1, ForkJoinPool.getCommonPoolParallelism()));
         QuestionTests.add();
         AnswersTests.add();
@@ -187,6 +189,55 @@ public final class Tests {
                     Drops.action(wrapper -> calls.add("the old handler")).handle(wrapper(calls, action.ordinal()));
                     same(List.of("passthrough", "resetReader", "the old handler"), calls);
                 }
+            }
+        });
+    }
+
+    private static void hands() {
+        test("an empty hand drops nothing and says so", () -> {
+            final Play play = Play.answering();
+            play.gives(Map.of(3, play.diamonds(5)));
+            play.told();
+            play.drops(PlayerActionAction.DROP_ITEM);
+            same(List.of(), play.sent());
+            same(List.of("slot 36:0"), play.told());
+            play.selects(3);
+            play.drops(PlayerActionAction.DROP_ITEM);
+            same(List.of("MOB_EQUIPMENT", "drops"), play.sent());
+            same(List.of(), play.told());
+            play.drops(PlayerActionAction.DROP_ALL_ITEMS);
+            play.drops(PlayerActionAction.DROP_ALL_ITEMS);
+            same(List.of("drops"), play.sent());
+            same(List.of("slot 39:0"), play.told());
+        });
+        test("with a menu open the bot hears of its hand in the menu's own numbers", () -> {
+            final Play play = Play.answering();
+            play.opens(Map.of());
+            play.told();
+            play.selects(2);
+            play.drops(PlayerActionAction.DROP_ALL_ITEMS);
+            same(List.of("slot 56:0"), play.told());
+        });
+        test("a drop that waited for the bot's clicks is no drop of another item", () -> {
+            for (final String what : List.of("another item", "another count", "another slot", "the same")) {
+                final Play play = Play.answering();
+                final Stack stack = play.diamonds(64);
+                play.gives(Map.of(0, play.diamonds(5), 1, play.gold(5), 9, stack));
+                play.opens(Map.of());
+                play.shifts(27, 0, stack);
+                play.drops(PlayerActionAction.DROP_ITEM);
+                play.passes(10);
+                same(List.of("-1: take 64 own 9 > cursor 0"), play.sent().stream().filter(line -> !line.startsWith("asks")).toList());
+                switch (what) {
+                    case "another item" -> play.ownSlot(0, play.gold(5));
+                    case "another count" -> play.ownSlot(0, play.diamonds(4));
+                    case "another slot" -> play.selects(1);
+                    default -> play.ownSlot(0, play.diamonds(5));
+                }
+                play.closes();
+                play.follows();
+                play.passes(10);
+                same(what + " " + what.equals("the same"), what + " " + play.sent().contains("drops"));
             }
         });
     }

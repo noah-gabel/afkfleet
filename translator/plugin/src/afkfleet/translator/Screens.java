@@ -246,12 +246,7 @@ final class Screens {
                     session.answers.menuCame();
                     return;
                 }
-                final PacketWrapper out = PacketWrapper.create(ClientboundPackets26_4.CONTAINER_SET_SLOT, session.user);
-                out.write(Types.VAR_INT, (int) menu.javaContainerId());
-                out.write(Types.VAR_INT, session.revision);
-                out.write(Types.SHORT, (short) shown);
-                out.write(VersionedTypes.V26_4.item, item(session.user, container, slot));
-                out.send(BedrockProtocol.class);
+                one(session, menu.javaContainerId(), shown, container, slot);
                 session.answers.menuCame();
                 return;
             }
@@ -272,6 +267,26 @@ final class Screens {
             wrapper.resetReader();
             before.handle(wrapper);
         };
+    }
+
+    /** One slot of the hotbar as it is, with a menu open or without. */
+    static void hand(final Session session, final int slot) {
+        final Container own = session.inventory().getInventoryContainer();
+        final Menu menu = session.menu();
+        if (menu != null && menu.rows > 0) {
+            one(session, menu.javaContainerId(), own(menu, slot), own, slot);
+        } else {
+            one(session, 0, OWN + slot, own, slot); // Java's hotbar is behind the armour, the crafting and the rest
+        }
+    }
+
+    private static void one(final Session session, final int id, final int shown, final Container container, final int slot) {
+        final PacketWrapper out = PacketWrapper.create(ClientboundPackets26_4.CONTAINER_SET_SLOT, session.user);
+        out.write(Types.VAR_INT, id);
+        out.write(Types.VAR_INT, session.revision);
+        out.write(Types.SHORT, (short) shown);
+        out.write(VersionedTypes.V26_4.item, item(session.user, container, slot));
+        out.send(BedrockProtocol.class);
     }
 
     /** A menu's own slots, the bot's 36 behind them and the cursor, as a Java server sends them. */
