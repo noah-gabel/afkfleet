@@ -193,9 +193,13 @@ function page(): string {
   return document.documentElement.outerHTML;
 }
 
-/** The line the screen tells how a link stands (`status`), or why it can't start (`alert`). */
+/**
+ * What the screen tells how a link stands (`status`), or why it can't start (`alert`): that line alone,
+ * never the notice about Microsoft's page, an alert too, which stands there before any press.
+ */
 function told(role: "status" | "alert"): string {
-  return document.querySelector(`main [role=${role}]`)?.textContent ?? "";
+  const line = role === "status" ? "main [role=status]" : "main p[role=alert]";
+  return document.querySelector(line)?.textContent ?? "";
 }
 
 /** Goes to `url`, as a link there would. */
