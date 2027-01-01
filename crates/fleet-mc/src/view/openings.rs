@@ -573,10 +573,16 @@ mod tests {
             openings.open(at(16 * x, 16 * y, 0), stone(), arrivals.now());
         }
         openings.doubt();
+        // In each of them something else opens, which the server says all of.
+        for (x, y) in (0..CHUNKS).flat_map(|x| (0..20).map(move |y| (x, y))) {
+            openings.open(at(16 * x, 16 * y, 1), stone(), arrivals.now());
+        }
+        let mut told = 0;
         for _ in 0..100 {
             pass(&mut arrivals, &[true]);
-            assert_eq!(openings.tell(&arrivals), Told::default());
+            told += openings.tell(&arrivals).blocks.len();
         }
+        assert_eq!(told, SECTIONS);
         for x in 0..CHUNKS {
             let chunk = ChunkPos::new(x, 0).unwrap();
             assert!(openings.doubted(Some(chunk)).contains(&chunk));
@@ -585,7 +591,7 @@ mod tests {
 
         assert_eq!((openings.cells, openings.sections.len()), (0, 0));
         let looked_at = LOOKS.get();
-        assert!(looked_at <= 4 * SECTIONS, "{looked_at}");
+        assert!(looked_at <= 12 * SECTIONS, "{looked_at}");
     }
 
     /// A server that opens everything costs so much and no more, and what there's no room for
@@ -662,6 +668,28 @@ mod tests {
         assert_eq!(openings.of(section), Some(Before::Unknown));
         openings.forget(section.chunk);
         assert_eq!(openings.of(section), None);
+    }
+
+    /// A section that's missing already, and then something about its blocks is lost: it stays
+    /// so, whatever else opens there and is whole.
+    #[test]
+    fn a_missing_section_that_gets_into_doubt_stays_missing() {
+        let (mut arrivals, mut openings) = (Arrivals::default(), Openings::default());
+        let missing = at(0, 16 * 4, 0);
+        for index in 0..MOST_CELLS {
+            let place = SectionPos::holding(at(0, i32::try_from(index / 4096).unwrap() * 16, 0));
+            let cell = Cell::new(u16::try_from(index % 4096).unwrap()).unwrap();
+            openings.open(place.block(cell), stone(), arrivals.now());
+        }
+        assert!(openings.open(missing, stone(), arrivals.now()));
+
+        openings.doubt();
+        assert!(!openings.open(at(1, 16 * 4, 0), stone(), arrivals.now()));
+        pass(&mut arrivals, &[true; 100]);
+
+        assert_eq!(openings.tell(&arrivals).chunks, []);
+        let section = SectionPos::holding(missing);
+        assert_eq!(openings.of(section), Some(Before::Unknown));
     }
 
     #[test]

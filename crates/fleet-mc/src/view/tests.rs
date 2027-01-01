@@ -35,7 +35,7 @@ use azalea::world::palette::Palette;
 use azalea::world::{Section, Worlds};
 use azalea::{BlockPos, ClientInformation, JoinedClientBundle, Vec3};
 use fleet_core::live_view::caps::{MAX_BLOCK_ENTITIES, MAX_IN_FLIGHT};
-use fleet_core::live_view::{Angle, Fate, Radius, Seen, Spot, Ticket, Viewer};
+use fleet_core::live_view::{Angle, Block, Fate, Radius, Scene as _, Seen, Spot, Ticket, Viewer};
 use fleet_testkit::log_capture;
 use fleet_testkit::stopwatch::ManualStopwatch;
 use rstest::rstest;
@@ -965,6 +965,54 @@ fn a_doubt_about_what_was_said_right_before_the_watch_holds() {
 
     assert!(stage.viewer.is_whole());
     assert_eq!(stage.followed(UNDER), ["missing"]);
+}
+
+/// What came again behind a loss is known only until the next one.
+#[test]
+fn a_chunk_that_came_between_two_losses_is_in_doubt_again() {
+    let mut stage = Stage::new(&[]);
+    stage.follow(UNDER);
+    stage.unread(Lost::Blocks);
+    stage.frame([chunk(0, 0, &[(UNDER, BlockKind::DiamondOre)])]);
+    stage.frame([update(TOP, BlockKind::Air)]);
+    stage.unread(Lost::Blocks);
+
+    stage.passes(A_PICTURE);
+
+    assert!(stage.viewer.is_whole());
+    assert_eq!(stage.followed(UNDER), ["missing"]);
+}
+
+/// Also block by block, as the search for the sky reads it.
+#[rstest]
+fn a_chunk_in_doubt_is_missing_block_by_block_too(#[values(false, true)] is_lost: bool) {
+    let stage = Stage::new(&[(TOP, BlockKind::GoldBlock)]);
+    let world = stage.app.world();
+    let holder = world.get::<WorldHolder>(stage.bot).unwrap();
+    let at = block(BlockPos::new(TOP.0, TOP.1, TOP.2));
+    let mut lost = LostBlocks::default();
+    if is_lost {
+        lost.lose(ChunkPos::holding(at));
+    }
+    let scene = Surroundings {
+        world,
+        bot: stage.bot,
+        blocks: &holder.shared.read(),
+        said: std::collections::HashMap::new(),
+        openings: &Openings::default(),
+        newcomers: &Newcomers::default(),
+        lost: &lost,
+        #[cfg(feature = "fault-injection")]
+        nothing_hides: false,
+    };
+    let gold = BlockState::from(BlockKind::GoldBlock);
+    let seen = if is_lost {
+        Block::Missing
+    } else {
+        scene::block_of(gold)
+    };
+    assert_eq!(scene.has_chunk(ChunkPos::holding(at)), !is_lost);
+    assert_eq!(scene.block(at), seen);
 }
 
 /// A chunk that came before something was lost isn't taken for one that came behind it, whoever
