@@ -74,6 +74,12 @@ export class UnavailableApiClient implements ApiClient {
   appVersion = unavailable;
   checkScript = unavailable;
   convertToScript = unavailable;
+  textures = unavailable;
+  answerTextures = unavailable;
+  downloadTextures = unavailable;
+  cancelTexturesDownload = unavailable;
+  chooseTexturesFile = unavailable;
+  texturePack = unavailable;
   installUpdate = unavailable;
   accountsAwaitingApproval = unavailable;
   account = unavailable;

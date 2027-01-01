@@ -60,6 +60,8 @@ import type { ServerSettingsResponse } from "../generated/ServerSettingsResponse
 import type { SessionPage } from "../generated/SessionPage";
 import type { SetupStepResponse } from "../generated/SetupStepResponse";
 import type { StepUpRequest } from "../generated/StepUpRequest";
+import type { TexturePackRequest } from "../generated/TexturePackRequest";
+import type { TexturesStatus } from "../generated/TexturesStatus";
 import type { UpdateCheck } from "../generated/UpdateCheck";
 import type { UpdateModeRequest } from "../generated/UpdateModeRequest";
 import type { UpdateServerSettingsRequest } from "../generated/UpdateServerSettingsRequest";
@@ -279,6 +281,38 @@ export interface ApiClient {
    * rule reject with `invalid_input` at their fields.
    */
   convertToScript(request: ScriptConvertRequest): Promise<ScriptConversion>;
+  /**
+   * How things stand with the live view's textures on this PC, a download's progress among it:
+   * ask again while it's `looking` or `downloading` (P18.9; ADR-0079). The app answers it
+   * without the server, as the five below; none of them rejects because of a jar: a failure is a
+   * state. No path and no file's name ever comes along.
+   */
+  textures(): Promise<TexturesStatus>;
+  /**
+   * The person's answer to whether the app may use their own Minecraft's textures. Yes looks at
+   * the launchers' known places, and looks again after a failure; no ends a download and removes
+   * what's kept.
+   */
+  answerTextures(wanted: boolean): Promise<TexturesStatus>;
+  /**
+   * Downloads the jar from Mojang, only ever on the person's click, and answers once it's done.
+   * It does nothing but after a yes that gave none.
+   */
+  downloadTextures(): Promise<TexturesStatus>;
+  /** Ends the download; everything is as it was before it. */
+  cancelTexturesDownload(): Promise<TexturesStatus>;
+  /**
+   * Opens Windows' dialog for the jar, and answers once the file was read or the dialog closed.
+   * It does nothing but after a yes that gave none. The page never learns which file it was.
+   */
+  chooseTexturesFile(): Promise<TexturesStatus>;
+  /**
+   * One record for each block state, with their faces and pictures, as raw bytes whose layout is
+   * at the top of crates/fleet-textures/src/pack.rs; in plain colours while the textures aren't
+   * `ready`. It can be megabytes, so it's always a direct call: never a query, which would keep
+   * it in its cache.
+   */
+  texturePack(request: TexturePackRequest): Promise<ArrayBuffer>;
 }
 
 /** A method of the API. */
@@ -361,4 +395,10 @@ export const API_METHODS = [
   "appVersion",
   "checkScript",
   "convertToScript",
+  "textures",
+  "answerTextures",
+  "downloadTextures",
+  "cancelTexturesDownload",
+  "chooseTexturesFile",
+  "texturePack",
 ] as const satisfies readonly ApiMethod[];

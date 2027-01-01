@@ -170,6 +170,14 @@ export function watched(client: ApiClient, stores: AppStores, events: WatchEvent
     checkScript: (request) => client.checkScript(request),
     // Not watched either: the app's Rust side writes the script, with no network call (ADR-0046).
     convertToScript: (request) => client.convertToScript(request),
+    // Not watched: the textures on this PC, which the app's Rust side answers without the fleet's
+    // server; the download asks Mojang's (ADR-0079).
+    textures: () => client.textures(),
+    answerTextures: (wanted) => client.answerTextures(wanted),
+    downloadTextures: () => client.downloadTextures(),
+    cancelTexturesDownload: () => client.cancelTexturesDownload(),
+    chooseTexturesFile: () => client.chooseTexturesFile(),
+    texturePack: (request) => client.texturePack(request),
   };
 }
 

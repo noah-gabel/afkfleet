@@ -17,6 +17,8 @@
 //   `custom-protocol` are named as never allowed
 // - fleet-client's resolved features in the app: exactly `CLIENT_FEATURES`, none (ADR-0020,
 //   S57)
+// - fleet-textures' resolved features in the app: none. Its one feature reads jars that aren't
+//   Mojang's, for tests and the fuzz target (ADR-0079)
 // - `plugins`: the updater alone, its public key, endpoint, `requireSignedVersion` and passive
 //   install exactly, nothing `dangerous*`; the check build's config exactly its identifier and
 //   the updater's endpoints emptied; tauri-plugin-updater's resolved features exactly none
@@ -121,6 +123,12 @@ export const COMMANDS = [
   "app_version",
   "check_script",
   "convert_to_script",
+  "textures",
+  "answer_textures",
+  "download_textures",
+  "cancel_textures_download",
+  "choose_textures_file",
+  "texture_pack",
 ];
 
 /** The whole of `app.security`. */
@@ -241,6 +249,11 @@ export const CLIENT_TREE_ARGS = CARGO_TREE_ARGS.map((arg) =>
  * only with an ADR, so a new one fails the check until it's decided (ADR-0020, S57).
  */
 const CLIENT_FEATURES = [];
+
+/** The same for fleet-textures' line. */
+export const TEXTURES_TREE_ARGS = CARGO_TREE_ARGS.map((arg) =>
+  arg === "tauri" ? "fleet-textures" : arg,
+);
 
 /** Each capability permission that grants one of the app's own commands. */
 function commandGrants() {
@@ -557,6 +570,22 @@ export function checkClientFeatures(output, expected = CLIENT_FEATURES) {
 }
 
 /**
+ * Checks `cargo tree`'s output for fleet-textures' features: none at all. With `fuzzing` the app
+ * would hold the way to have any file taken for Minecraft's jar (ADR-0079). Returns one message
+ * per problem.
+ */
+export function checkTexturesFeatures(output) {
+  const line = output.trim();
+  const match = /^fleet-textures v\S+ \([^\n]*\)\|(.*)$/.exec(line);
+  if (match === null) {
+    return [`cargo tree's output for fleet-textures can't be read: \`${line}\``];
+  }
+  return match[1] === ""
+    ? []
+    : [`fleet-textures has features in the desktop app, which must have none: ${match[1]}`];
+}
+
+/**
  * The entries of `dir`: `{ name, text }` for a file, `{ name, entries }` for a folder, read
  * the same way; none if it doesn't exist. A folder is never read as a file.
  */
@@ -668,6 +697,15 @@ function main() {
     problems.push(`cargo tree failed: ${client.error?.message ?? `exit code ${client.status}`}`);
   } else {
     problems.push(...checkClientFeatures(client.stdout));
+  }
+  const textures = spawnSync("cargo", TEXTURES_TREE_ARGS, { cwd: root, encoding: "utf8" });
+  if (textures.error !== undefined || textures.status !== 0) {
+    console.error(textures.stderr ?? "");
+    problems.push(
+      `cargo tree failed: ${textures.error?.message ?? `exit code ${textures.status}`}`,
+    );
+  } else {
+    problems.push(...checkTexturesFeatures(textures.stdout));
   }
   for (const problem of problems) {
     console.error(problem);

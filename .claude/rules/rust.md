@@ -171,6 +171,13 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **No untagged serde enum that can hold itself:** serde copies all that's inside at every level.
 - **The pack's layout is the text at the top of `src/pack.rs`.** A change to it raises `VERSION`, changes the page and both golden files; `src/tests/read.rs` reads a pack from that text alone, never with the writer's constants.
 
+## The textures on the person's PC (ADR-0079)
+- **Only `textures` in the desktop crate opens a jar, a launcher's folder or a connection to Mojang,** and nothing of it happens before the person's yes. A new place for a jar is a whole file name in `textures/places.rs`, never a folder that's listed, and needs the user's word.
+- **Every jar goes through `places::read` or `places::unpacked`,** which check it before anything is read from it.
+- **No path, no file's name and no address** in an argument, an answer, an error, a `Debug` or a log line of it. A failure is a word in `TexturesFailure`.
+- **What's under way is a `Phase`.** A new piece of work begins with `begin`, from the states it may begin in, and ends in a settled one on every way out. Work on a jar or a pack goes through `off_the_runtime`.
+- **No test reaches Mojang:** `download.rs`'s tests have a server on loopback, and a test that only needs a failing download gives an address nobody listens at.
+
 ## Crate-local `clippy.toml` files
 **Crate-local `clippy.toml` files** (`fleet-core`, `fleet-mc`, …) must repeat every setting of the root `clippy.toml`: the test allowances and the `disallowed-methods` bans. Clippy reads only the nearest file and doesn't merge them. `just scripts-test` fails when one is missing (`scripts/clippy-config.mjs`, ADR-0011).
 

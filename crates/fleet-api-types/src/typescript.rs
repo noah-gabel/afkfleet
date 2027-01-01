@@ -39,7 +39,7 @@ use crate::app::{
     AppVersion, BotCommandResponse, ConversionNote, ConversionNoteKind, LiveUpdateMessage,
     LoginStepResponse, LogoutResponse, ScriptCheck, ScriptCheckRequest, ScriptConversion,
     ScriptConvertRequest, ServerProfileRequest, ServerProfileResponse, ServerProfileState,
-    SetupStepResponse, UpdateCheck, WindowTheme,
+    SetupStepResponse, TexturePackRequest, TexturesStatus, UpdateCheck, WindowTheme,
 };
 use crate::audit::AuditPage;
 use crate::auth::{
@@ -273,6 +273,8 @@ fn write_app(config: &Config) -> Result<(), TypeScriptError> {
     ScriptCheckRequest::export_all(config).map_err(TypeScriptError::Export)?;
     ScriptCheck::export_all(config).map_err(TypeScriptError::Export)?;
     ScriptConvertRequest::export_all(config).map_err(TypeScriptError::Export)?;
+    TexturesStatus::export_all(config).map_err(TypeScriptError::Export)?;
+    TexturePackRequest::export_all(config).map_err(TypeScriptError::Export)?;
     ScriptConversion::export_all(config).map_err(TypeScriptError::Export)?;
     ConversionNote::export_all(config).map_err(TypeScriptError::Export)?;
     ConversionNoteKind::export_all(config).map_err(TypeScriptError::Export)?;

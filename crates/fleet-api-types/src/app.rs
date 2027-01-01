@@ -17,7 +17,11 @@
 //!   `watch_events` command's channel: the server's frames, why to fetch
 //!   again, and why the socket went down with its wait; never the ticket or
 //!   the token the socket spent.
+//! - The live view's textures have a state of a few words and two numbers
+//!   ([`TexturesStatus`]). No type has a place for a path, a file's name or
+//!   an address, so neither side can name one to the other (ADR-0079).
 
+use fleet_core::live_view::caps;
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -41,6 +45,12 @@ pub const CA_PEM_MAX_BYTES: usize = 65_536;
 /// own limit, so a text past that limit is still checked and told so by
 /// fleet-core's rule, and the work a check does stays bounded.
 pub const SCRIPT_CHECK_MAX_BYTES: usize = 4 * SCRIPT_SOURCE_MAX_BYTES;
+/// The most names in [`TexturePackRequest::states`]: as many as one picture
+/// of the live view can have.
+pub const TEXTURE_STATES_MAX: usize = caps::MAX_NAMES;
+/// The most bytes of each name in [`TexturePackRequest::states`]: the live
+/// view's own bound on a block state's name.
+pub const TEXTURE_STATE_MAX_BYTES: usize = caps::MAX_NAME;
 
 /// What went wrong with a command. The app's Rust side and its UI ship
 /// together, so the UI knows every code; the server's code, which can grow,
@@ -417,6 +427,80 @@ pub struct ScriptConversion {
     pub problem: Option<FieldError>,
 }
 
+/// The textures of the person's own Minecraft, as the app has them on this PC
+/// (P18.9; ADR-0079): what each of the commands about them answers. Nothing in
+/// it says where a file is or was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct TexturesStatus {
+    /// The one Minecraft version whose client jar the app reads. The page's
+    /// type takes a version's numbers alone, so that no text fits in here.
+    #[ts(type = "`${number}.${number}`")]
+    pub minecraft: BoundedText<VERSION_MAX_CHARS>,
+    /// How many bytes the jar has, which is what a download takes.
+    pub download_bytes: u32,
+    /// How things stand.
+    pub now: TexturesState,
+}
+
+/// How things stand with the textures. The live view draws with them only in
+/// `ready`, and in plain colours otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum TexturesState {
+    /// The app hasn't asked yet, and has looked at nothing.
+    NotAsked,
+    /// The person doesn't want them; nothing of them is kept.
+    Declined,
+    /// A jar is being looked for, checked or unpacked: seconds at most.
+    Looking,
+    /// The jar is being downloaded from Mojang, which can be cancelled.
+    Downloading {
+        /// How many of `download_bytes` have come.
+        done_bytes: u32,
+    },
+    /// The textures are there.
+    Ready,
+    /// The person wants them, and there are none.
+    Failed {
+        /// Why the last try gave none.
+        why: TexturesFailure,
+    },
+}
+
+/// Why there are no textures. Each is about the last thing that was tried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TexturesFailure {
+    /// No launcher the app knows has the jar on this PC.
+    NotFound,
+    /// What's there isn't the client jar of this version, or was changed.
+    NotTheJar,
+    /// The file couldn't be read.
+    Unreadable,
+    /// Mojang's server couldn't be reached, sent something else than the jar,
+    /// or took too long.
+    Unreachable,
+    /// What Mojang's server sent isn't the jar the app knows.
+    WrongDownload,
+    /// The app couldn't write to its own folder.
+    NotSaved,
+}
+
+/// The `texture_pack` command's input: the block states the live view needs
+/// pictures for, as the agent named them. They come from a Minecraft server,
+/// so they're untrusted: each is looked up by name and never opened.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate, TS)]
+#[serde(deny_unknown_fields)]
+pub struct TexturePackRequest {
+    /// The names, such as `minecraft:oak_log[axis=y]`. The pack has one record
+    /// for each, in this order.
+    #[garde(
+        length(max = TEXTURE_STATES_MAX),
+        inner(length(bytes, max = TEXTURE_STATE_MAX_BYTES))
+    )]
+    pub states: Vec<String>,
+}
+
 /// Something a converted step does differently in a script (ADR-0046).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct ConversionNote {
@@ -720,6 +804,59 @@ mod tests {
             serde_json::from_value::<ScriptCheckRequest>(json!({ "source": "", "api": 1 }))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn a_texture_pack_request_takes_the_live_views_own_bounds_and_nothing_else() {
+        let request = |count: usize, bytes: usize| TexturePackRequest {
+            states: vec!["x".repeat(bytes); count],
+        };
+
+        assert_eq!((TEXTURE_STATES_MAX, TEXTURE_STATE_MAX_BYTES), (49_152, 256));
+        assert!(request(TEXTURE_STATES_MAX, 1).validate().is_ok());
+        assert!(request(TEXTURE_STATES_MAX + 1, 1).validate().is_err());
+        assert!(request(1, TEXTURE_STATE_MAX_BYTES).validate().is_ok());
+        let long = request(2, TEXTURE_STATE_MAX_BYTES + 1).validate();
+        assert!(long.unwrap_err().to_string().contains("states[1]"));
+        let with_a_path = json!({ "states": [], "path": "x" });
+        assert!(serde_json::from_value::<TexturePackRequest>(with_a_path).is_err());
+    }
+
+    /// A number or a word in every place, and nothing that could hold a path,
+    /// an address or a file's name.
+    #[test]
+    fn what_the_textures_commands_answer_is_words_of_ours_and_numbers() {
+        let status = |now| TexturesStatus {
+            minecraft: BoundedText::new("26.4.1"),
+            download_bytes: 42,
+            now,
+        };
+        let now = |state| serde_json::to_value(status(state)).unwrap()["now"].clone();
+
+        assert_eq!(
+            serde_json::to_value(status(TexturesState::NotAsked)).unwrap(),
+            json!({ "minecraft": "26.4.1", "download_bytes": 42, "now": { "state": "not_asked" } })
+        );
+        assert_eq!(now(TexturesState::Declined), json!({ "state": "declined" }));
+        assert_eq!(now(TexturesState::Looking), json!({ "state": "looking" }));
+        assert_eq!(
+            now(TexturesState::Downloading { done_bytes: 7 }),
+            json!({ "state": "downloading", "done_bytes": 7 })
+        );
+        assert_eq!(now(TexturesState::Ready), json!({ "state": "ready" }));
+        for (why, word) in [
+            (TexturesFailure::NotFound, "not_found"),
+            (TexturesFailure::NotTheJar, "not_the_jar"),
+            (TexturesFailure::Unreadable, "unreadable"),
+            (TexturesFailure::Unreachable, "unreachable"),
+            (TexturesFailure::WrongDownload, "wrong_download"),
+            (TexturesFailure::NotSaved, "not_saved"),
+        ] {
+            assert_eq!(
+                now(TexturesState::Failed { why }),
+                json!({ "state": "failed", "why": word })
+            );
+        }
     }
 
     #[test]

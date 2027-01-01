@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ACTION_KINDS } from "../features/modes/modeForm";
 import type { FactsPart } from "../generated/FactsPart";
+import type { TexturesStatus } from "../generated/TexturesStatus";
 import type { WatchBotRequest } from "../generated/WatchBotRequest";
 import type { WatchRequest } from "../generated/WatchRequest";
 import type { ApiClient } from "./ApiClient";
@@ -23,6 +24,8 @@ import {
   SERVER_ADDRESS_MAX_CHARS,
   SERVER_SETTINGS_PAGE_MAX,
   SERVER_URL_MAX_BYTES,
+  TEXTURE_STATE_MAX_BYTES,
+  TEXTURE_STATES_MAX,
   TOKEN_MAX_CHARS,
   USERNAME_MAX_CHARS,
   WATCH_MAX_BOTS,
@@ -42,6 +45,12 @@ function client() {
     appVersion: ok,
     checkScript: ok,
     convertToScript: ok,
+    textures: ok,
+    answerTextures: ok,
+    downloadTextures: ok,
+    cancelTexturesDownload: ok,
+    chooseTexturesFile: ok,
+    texturePack: ok,
     serverProfile: ok,
     setServerProfile: ok,
     checkServer: ok,
@@ -219,6 +228,80 @@ describe("validated, a script's check (ADR-0045)", () => {
     ).toEqual(["source"]);
     expect(
       await refusedFields(api.checkScript({ source: "", api: 1 } as unknown as { source: string })),
+    ).toEqual([""]);
+    expect(fake.calls).toEqual([]);
+  });
+});
+
+/** Whether a text of any kind fits somewhere in `T`: `true`, or `boolean` for some of a union. */
+type HoldsText<T> = string extends T
+  ? true
+  : T extends object
+    ? { [Key in keyof T]: HoldsText<T[Key]> }[keyof T]
+    : false;
+
+/** Compiles only for `false`, so the type check fails where `T` can be true. */
+type Never<T extends false> = T;
+
+describe("validated, the live view's textures (ADR-0079)", () => {
+  it("passes each call on, with nothing of a file or an address in it", async () => {
+    const { fake, api } = client();
+
+    await api.textures();
+    await api.answerTextures(true);
+    await api.answerTextures(false);
+    await api.downloadTextures();
+    await api.cancelTexturesDownload();
+    await api.chooseTexturesFile();
+
+    expect(fake.calls).toEqual([
+      { method: "textures", args: [] },
+      { method: "answerTextures", args: [true] },
+      { method: "answerTextures", args: [false] },
+      { method: "downloadTextures", args: [] },
+      { method: "cancelTexturesDownload", args: [] },
+      { method: "chooseTexturesFile", args: [] },
+    ]);
+  });
+
+  it("answers with a type no path and no file's name fits in", () => {
+    const status: Never<HoldsText<TexturesStatus>> = false;
+    // The check itself: one text in one of several states is found.
+    const text: HoldsText<{ now: { state: "ready" } | { state: "failed"; path: string } }> = true;
+
+    expect([status, text]).toEqual([false, true]);
+  });
+
+  it("refuses an answer that is neither yes nor no", async () => {
+    const { fake, api } = client();
+
+    expect(await refusedFields(api.answerTextures("yes" as unknown as boolean))).toEqual([
+      "wanted",
+    ]);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("passes as many names as a picture has, each up to its bytes", async () => {
+    const { fake, api } = client();
+    const states = Array.from({ length: TEXTURE_STATES_MAX }, () => "minecraft:stone");
+    states[1] = "é".repeat(TEXTURE_STATE_MAX_BYTES / 2);
+
+    await api.texturePack({ states });
+
+    expect(fake.calls).toEqual([{ method: "texturePack", args: [{ states }] }]);
+  });
+
+  it("refuses one name more, a longer one and any other field", async () => {
+    const { fake, api } = client();
+    const long = `${"é".repeat(TEXTURE_STATE_MAX_BYTES / 2)}x`;
+    const many = Array.from({ length: TEXTURE_STATES_MAX + 1 }, () => "");
+
+    expect(await refusedFields(api.texturePack({ states: many }))).toEqual(["states"]);
+    expect(await refusedFields(api.texturePack({ states: ["", long] }))).toEqual(["states[1]"]);
+    expect(
+      await refusedFields(
+        api.texturePack({ states: [], path: "x" } as unknown as { states: string[] }),
+      ),
     ).toEqual([""]);
     expect(fake.calls).toEqual([]);
   });

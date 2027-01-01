@@ -5,6 +5,7 @@ import { FakeApiClient, fakeApiError, fakeWatch } from "../api/FakeApiClient";
 import type { CommandErrorCode } from "../generated/CommandErrorCode";
 import type { LiveUpdateMessage } from "../generated/LiveUpdateMessage";
 import type { MeResponse } from "../generated/MeResponse";
+import type { TexturesStatus } from "../generated/TexturesStatus";
 import { notOpened } from "../test/live";
 import { createAppStores } from "./stores";
 import { watched } from "./watched";
@@ -198,6 +199,50 @@ describe("watched", () => {
     answer = "no_session";
     await expect(client.checkScript({ source: "" })).rejects.toBeInstanceOf(ApiError);
 
+    expect(stores.connection.getState().status).toBe("down");
+    expect(events.recovered).not.toHaveBeenCalled();
+    expect(events.sessionEnded).not.toHaveBeenCalled();
+  });
+
+  it("leaves the banner and the session alone for the textures: the app answers them (ADR-0079)", async () => {
+    let answer: "ok" | "no_session" = "ok";
+    const answered = async <T>(value: T): Promise<T> => {
+      if (answer === "no_session") {
+        throw fakeApiError("no_session");
+      }
+      return value;
+    };
+    const status: TexturesStatus = {
+      minecraft: "26.4.1",
+      download_bytes: 42,
+      now: { state: "not_asked" },
+    };
+    const { client, stores, events } = setup({
+      textures: () => answered(status),
+      answerTextures: () => answered(status),
+      downloadTextures: () => answered(status),
+      cancelTexturesDownload: () => answered(status),
+      chooseTexturesFile: () => answered(status),
+      texturePack: () => answered(new ArrayBuffer(80)),
+    });
+    const all = () =>
+      Promise.allSettled([
+        client.textures(),
+        client.answerTextures(true),
+        client.downloadTextures(),
+        client.cancelTexturesDownload(),
+        client.chooseTexturesFile(),
+        client.texturePack({ states: ["minecraft:stone"] }),
+      ]);
+    stores.session.getState().signIn();
+    stores.connection.getState().fail("down");
+
+    const good = await all();
+    answer = "no_session";
+    const bad = await all();
+
+    expect(good.map((call) => call.status)).toEqual(Array(6).fill("fulfilled"));
+    expect(bad.map((call) => call.status)).toEqual(Array(6).fill("rejected"));
     expect(stores.connection.getState().status).toBe("down");
     expect(events.recovered).not.toHaveBeenCalled();
     expect(events.sessionEnded).not.toHaveBeenCalled();
