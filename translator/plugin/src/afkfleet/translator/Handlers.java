@@ -36,6 +36,7 @@ final class Handlers {
         wrap(down, ClientboundBedrockPackets.CHANGE_DIMENSION, Answers::world);
         wrap(down, ClientboundBedrockPackets.CHUNK_RADIUS_UPDATED, Answers::radius);
         wrap(down, ClientboundBedrockPackets.DISCONNECT, Kicks::kick);
+        wrap(down, ClientboundBedrockPackets.PLAY_STATUS, Kicks::status);
         wrap(down, ClientboundBedrockPackets.TRANSFER, Transfers::transfer);
         wrap(down, ClientboundBedrockPackets.NETWORK_SETTINGS, old -> Current::login);
         wrap(down, ClientboundBedrockPackets.SERVER_TO_CLIENT_HANDSHAKE, old -> Handshake::answer);

@@ -4,6 +4,7 @@ import java.util.Objects;
 
 import com.viaversion.nbt.tag.CompoundTag;
 import com.viaversion.nbt.tag.ListTag;
+import com.viaversion.nbt.tag.StringTag;
 import com.viaversion.nbt.tag.Tag;
 import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
@@ -16,6 +17,7 @@ import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
 import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
+import com.viaversion.viaversion.libs.mcstructs.text.TextComponent;
 import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import net.raphimc.viabedrock.api.model.container.Container;
 import net.raphimc.viabedrock.api.util.PacketFactory;
@@ -34,6 +36,8 @@ import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 final class Screens {
     static final int OWN = 36;
     static final int CURSOR = -1;
+    /** An item's lines, at most: a Java server sends no more. */
+    private static final int LINES = 256;
 
     /** Bedrock's number of each potion, in the order of Java's (Geyser's `Potion` lists the pairs). */
     private static final int[] POTIONS = {0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 42, 37, 38, 39,
@@ -93,15 +97,20 @@ final class Screens {
                 return;
             }
             final var block = session.user.get(ChunkTracker.class).getBlockEntity(position);
-            final var name = block == null ? null : block.tag().get("CustomName");
-            final boolean pair = block != null && block.tag().get("pairx") != null;
-            inventory.setCurrentContainer(new Menu(session.user, id,
-                    TextUtil.stringToTextComponent(name == null ? "" : String.valueOf(name.getValue())), position, pair ? 54 : 27));
+            final CompoundTag tag = block == null ? null : (CompoundTag) block.tag();
+            final boolean pair = tag != null && tag.get("pairx") != null;
+            inventory.setCurrentContainer(new Menu(session.user, id, title(tag), position, pair ? 54 : 27));
             session.expected.clear();
             session.changed.clear();
             session.refused = false;
             session.answers.screenChanged();
         };
+    }
+
+    /** What the server wrote on the chest. */
+    static TextComponent title(final CompoundTag chest) {
+        final Tag name = chest == null ? null : chest.get("CustomName");
+        return Words.coloured(name == null ? "" : String.valueOf(name.getValue()));
     }
 
     /** What Geyser sends back for the bot's own close isn't a close of the server's. */
@@ -326,11 +335,7 @@ final class Screens {
         if (bedrock.isEmpty()) {
             return item;
         }
-        final CompoundTag tag = bedrock.tag();
-        if (tag != null && tag.get("display") instanceof CompoundTag display && display.get("Lore") instanceof ListTag<?> lore) {
-            item.dataContainer().set(StructuredDataKey.LORE, lore.stream()
-                    .map(line -> TextUtil.stringToNbt(String.valueOf(line.getValue()))).toArray(Tag[]::new));
-        }
+        words(item, bedrock.tag());
         final String id = user.get(ItemRewriter.class).getItems().inverse().get(bedrock.identifier());
         if (id != null && id.endsWith("potion")) {
             final int potion = potion(bedrock.data());
@@ -339,6 +344,20 @@ final class Screens {
             }
         }
         return item;
+    }
+
+    /** The server's words on an item: its name, which ViaBedrock has whole, and the lore, which it leaves out. */
+    static void words(final Item item, final CompoundTag tag) {
+        if (tag == null || !(tag.get("display") instanceof CompoundTag display)) {
+            return;
+        }
+        if (display.get("Name") instanceof StringTag name) {
+            item.dataContainer().set(StructuredDataKey.CUSTOM_NAME, TextUtil.textComponentToNbt(Words.coloured(name.getValue())));
+        }
+        if (display.get("Lore") instanceof ListTag<?> lore) {
+            item.dataContainer().set(StructuredDataKey.LORE, lore.stream().limit(LINES)
+                    .map(line -> TextUtil.textComponentToNbt(Words.coloured(String.valueOf(line.getValue())))).toArray(Tag[]::new));
+        }
     }
 
     private static int potion(final int bedrock) {
