@@ -3,6 +3,8 @@
 // Playwright's pinned Linux image (deploy/docker/shots.Dockerfile), so a Windows run can never write
 // Windows-rendered ones: the config refuses to load anywhere else.
 
+import { relative } from "node:path";
+
 /** The Playwright project that shoots; every other run measures. */
 export const SHOTS_PROJECT = "shots";
 
@@ -53,8 +55,16 @@ export function slug(row: string): string {
     .replace(/^-|-$/g, "");
 }
 
-/** The annotation each shot leaves on its test: its file's name, for the orphans' check. */
+/** The annotation each shot leaves on its test: its file in the baselines, for the orphans' check. */
 export const SHOT_ANNOTATION = "shot";
+
+/**
+ * Where a spec's shots are in the baselines, with `/`: a folder named for the spec, from the specs'
+ * own (`theme-sweep.spec.ts`, `next/start.rows.spec.ts`), as playwright.shots.config.ts puts them.
+ */
+export function shotsFolder(specs: string, file: string): string {
+  return relative(specs, file).replaceAll("\\", "/");
+}
 
 /**
  * The baselines no row shot in a run that took `taken`, in order: each a file that compares

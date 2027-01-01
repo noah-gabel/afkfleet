@@ -6,8 +6,8 @@
 // `ApiError` of it; anything else (Tauri's own refusals are plain strings) becomes `ipc`, its
 // text dropped.
 
-import type { ApiClient } from "@afkfleet/ui";
-import { toApiError } from "@afkfleet/ui";
+import type { ApiClient } from "@afkfleet/ui/api";
+import { toApiError } from "@afkfleet/ui/api";
 import type { AccountPage } from "@afkfleet/ui/generated/AccountPage";
 import type { AccountResponse } from "@afkfleet/ui/generated/AccountResponse";
 import type { AgentPage } from "@afkfleet/ui/generated/AgentPage";

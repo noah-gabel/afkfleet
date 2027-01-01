@@ -13,11 +13,13 @@ import {
   CARGO_ABOUT,
   counts,
   crateParts,
+  FITTING,
   imports,
   linkedCrates,
   npmParts,
   otherParts,
   packageFolder,
+  permission,
   ROOT,
   render,
   usedUnder,
@@ -271,9 +273,17 @@ describe("the file", () => {
       part("b", ["same", "with ```text\nin it"], { licence: "Apache-2.0 OR MIT", note: "a note" }),
     ];
 
-    const file = render({ version: "0.1.0", sections: [{ title: "In the page", parts }] });
+    const file = render({
+      version: "0.1.0",
+      sections: [{ title: "In the page", parts }],
+      granted: "Go on.",
+    });
 
     assert.match(file, /^afkfleet 0\.1\.0, the desktop app/m);
+    assert.match(
+      file,
+      /\n\n## Additional permission under GNU GPL version 3 section 7\n\nGo on\.\n\n## The work of others\n\n/,
+    );
     assert.match(file, /^- a 1\.0\.0: MIT, <https:\/\/example\.com\/a>$/m);
     assert.match(
       file,
@@ -332,6 +342,40 @@ describe("the repository", () => {
       used.add(`${crate}.txt`);
     }
     assert.deepEqual(readdirSync(path.join(ROOT, "apps/desktop/notices")).sort(), [...used].sort());
+  });
+
+  it("permits combining it with Microsoft's loader, and with nothing else, in the README's words", () => {
+    // The wording of the GNU GPL's FAQ (#GPLIncompatibleLibs), without its sentence on the library's
+    // source, which Microsoft doesn't give, and without modified versions of the library: the
+    // maintainer's limits (ADR-0020, S110). A change to it is theirs to make.
+    const words =
+      "If you modify this Program, or any covered work, by linking or combining it with the Microsoft Edge WebView2 Loader, as Microsoft publishes it in its WebView2 SDK, containing parts covered by the terms of that SDK's license (BSD-3-Clause), the licensors of this Program grant you additional permission to convey the resulting work. This permission covers that loader and nothing else.";
+
+    const problems = [];
+    const granted = permission(read("README.md"), (one) => problems.push(one));
+
+    assert.deepEqual(problems, []);
+    assert.equal(granted, words);
+  });
+
+  it("makes no file without the permission, or with a longer one than it reads", () => {
+    const heading = "### Additional permission under GNU GPL version 3 section 7";
+    for (const readme of ["", `${heading}\n`, `${heading}\nOne.\n\nTwo.\n`]) {
+      const problems = problemsOf((problem) => permission(readme, problem));
+      assert.equal(problems.length, 1, JSON.stringify(readme));
+      assert.match(problems[0], /README\.md has no section/);
+    }
+    assert.deepEqual(
+      problemsOf((problem) => permission(`${heading}\nOne.\n\n## Next\n`, problem)),
+      [],
+    );
+  });
+
+  it("takes nobody else's GPL code into the exe, which no permission of ours could cover", () => {
+    const toml = read("apps/desktop/src-tauri/about.toml");
+
+    assert.doesNotMatch(toml.replace(/^\s*#.*$/gm, ""), /GPL/);
+    assert.ok(!FITTING.some((id) => id.includes("GPL")));
   });
 
   it("wants the WebView2 loader's notice read again when its crate moves", () => {

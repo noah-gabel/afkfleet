@@ -1,4 +1,4 @@
-// The three Vite configs never inline an asset (Plan.md P11.11; ADR-0020, S111). The smallest font
+// The Vite configs never inline an asset (Plan.md P11.11; ADR-0020, S111). The smallest font
 // face is 5,620 B, over Vite's default limit, so nothing else fails if a config loses this until a
 // smaller face goes in as `data:`, which `default-src 'self'` refuses. It's read through the guard's
 // lexer, so a comment can't satisfy it.
@@ -12,6 +12,8 @@ import { lex } from "./theme-guard.mjs";
 const CONFIGS = [
   "apps/desktop/vite.config.ts",
   "apps/desktop/vite.e2e.config.ts",
+  "apps/desktop/vite.next.config.ts",
+  "apps/desktop/vite.e2e.next.config.ts",
   "packages/ui/vite.config.ts",
 ];
 
