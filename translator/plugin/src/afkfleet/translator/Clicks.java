@@ -38,6 +38,8 @@ final class Clicks {
     private static final int QUICK_MOVE = 1;
     private static final int NUMBER_KEY = 2;
     private static final int THROW = 4;
+    /** Java has no larger stack. */
+    static final int STACK = 99;
 
     /** So many of a slot's items to another slot: one action of a request. */
     record Move(int action, int count, Place from, Place to) {
@@ -123,14 +125,14 @@ final class Clicks {
             }
             // The bot knows how high the item stacks. A part of the stack is as many right-clicks.
             final int fits = held - (carried == null || carried.isEmpty() ? 0 : carried.amount());
-            return fits > 0 && move(session, PUT, fits, cursor, at);
+            return fits > 0 && here + fits <= STACK && move(session, PUT, fits, cursor, at);
         }
         if (mode == PICKUP && button == 1) {
             // Of a single item Geyser makes a left-click, which on a menu's button is another act.
             if (free) {
                 return here > 1 && move(session, TAKE, here - here / 2, at, cursor);
             }
-            return held > 1 && (empty || stacks(cursor.item(), at.item())) && move(session, PUT, 1, cursor, at);
+            return held > 1 && here < STACK && (empty || stacks(cursor.item(), at.item())) && move(session, PUT, 1, cursor, at);
         }
         if (mode == NUMBER_KEY && button >= 0 && button < 9) {
             final Place key = Screens.place(inventory, menu, menu.slots() + 27 + button);

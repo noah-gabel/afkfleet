@@ -33,8 +33,6 @@ import afkfleet.translator.Screens.Place;
 final class Shifts implements Consumer<Runnable> {
     /** How often a stack is put back that turns up on the cursor again. */
     private static final int TRIES = 3;
-    /** Java has no larger stack. */
-    private static final int STACK = 99;
 
     private record One(int slot, Map<Integer, HashedItem> expected) {
     }
@@ -277,7 +275,7 @@ final class Shifts implements Consumer<Runnable> {
         for (final var change : one.expected().entrySet()) {
             final HashedItem after = change.getValue();
             final int slot = change.getKey();
-            if (slot == one.slot() || slot < 0 || slot >= this.menu.slots() + Screens.OWN || after == null || after.isEmpty() || after.amount() > STACK) {
+            if (slot == one.slot() || slot < 0 || slot >= this.menu.slots() + Screens.OWN || after == null || after.isEmpty() || after.amount() > Clicks.STACK) {
                 continue;
             }
             final Place to = Screens.place(this.session.inventory(), this.menu, slot);

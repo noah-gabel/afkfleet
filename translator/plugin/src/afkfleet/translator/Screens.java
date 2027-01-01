@@ -236,6 +236,9 @@ final class Screens {
             final boolean own = container == inventory.getInventoryContainer();
             if (menu != null && (container == menu || own)) {
                 wrapper.cancel();
+                if (slot < 0 || slot >= container.size()) {
+                    return;
+                }
                 final BedrockItem old = container.getItem(slot);
                 if (!(own ? container.setItem(slot, item) : menu.isNow(slot, item)) || menu.rows == 0 || (!own && slot >= menu.slots())) {
                     return;

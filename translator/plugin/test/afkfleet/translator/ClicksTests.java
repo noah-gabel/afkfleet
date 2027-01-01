@@ -130,6 +130,56 @@ final class ClicksTests {
             }
             same(Undo.KEPT, play.session.undo.kept());
         });
+        bounds();
+    }
+
+    private static void bounds() {
+        test("a slot that a window doesn't have is passed over", () -> {
+            final Play play = with(true);
+            final String before = play.held();
+            for (final int slot : new int[] {-1, Integer.MIN_VALUE, Integer.MAX_VALUE, 255, 90, 54, 36}) {
+                play.menuSlot(slot, play.diamonds(1));
+                play.ownSlot(slot, play.diamonds(1));
+            }
+            play.menuSlot(27, play.diamonds(1));
+            same(before, play.held());
+            same(List.of(), play.told());
+        });
+        test("no stack grows past what Java has", () -> {
+            final Play play = with(true);
+            play.menuSlot(5, play.diamonds(36));
+            clicks(play, new Click("", true, 5, 0, 0, 0, ""));
+            same(List.of(), play.sent());
+            play.menuSlot(5, play.diamonds(99));
+            clicks(play, new Click("", true, 5, 1, 0, 63, ""));
+            same(List.of(), play.sent());
+            play.menuSlot(5, play.diamonds(35));
+            clicks(play, new Click("", true, 5, 0, 0, 0, ""));
+            same(List.of("-3: put 64 cursor 0 > menu 5"), play.sent());
+        });
+        test("after hours of clicks nothing is left over", () -> {
+            final Play play = with(false);
+            for (int round = 0; round < 3000; round++) {
+                final Stack stack = play.diamonds(64);
+                play.shows(Map.of(0, stack));
+                play.cursor(null);
+                play.takes(0, stack);
+                play.asks();
+                if (round % 3 == 0) {
+                    play.refuses(play.session.request);
+                } else {
+                    play.accepts(play.session.request);
+                }
+                play.passes(round % 7 * 10);
+                play.follows();
+                play.told();
+                play.sent();
+            }
+            same(0, play.session.undo.kept());
+            same(0, play.session.answers.waiting());
+            same(0, play.session.expected.size());
+            same(0, play.session.changed.size());
+        });
     }
 
     /** An open menu, and the stack of its first slot on the cursor if the click needs one. */
