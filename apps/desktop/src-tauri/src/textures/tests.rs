@@ -3,8 +3,8 @@
 
 use std::fs;
 use std::io::Write as _;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
 
 use fleet_api_types::app::{TEXTURE_STATE_MAX_BYTES, TEXTURE_STATES_MAX};
 use fleet_textures::made_up::{STATES, blocks};
@@ -353,7 +353,11 @@ fn halfway(pc: &Pc) -> (Mojang, usize) {
 async fn a_download_shows_its_progress_and_ends_when_its_told(#[case] decline: bool) {
     let pc = Pc::new();
     let (server, half) = halfway(&pc);
-    let textures = pc.started_with(server.source(PATIENT));
+    // It wouldn't end by itself while this test waits for it.
+    let textures = pc.started_with(server.source(Patience {
+        silence: PATIENT.whole,
+        ..PATIENT
+    }));
     textures.say(true).await;
     let done = TexturesState::Downloading {
         done_bytes: u32::try_from(half).unwrap(),
@@ -366,11 +370,15 @@ async fn a_download_shows_its_progress_and_ends_when_its_told(#[case] decline: b
         assert_eq!(textures.say(true).await.now, done);
         assert_eq!(textures.choose_file().await.now, done);
         assert_eq!(packed(&textures).await, plain());
-        if decline {
-            textures.say(false).await
-        } else {
-            textures.cancel_download().await
-        }
+        let told = async {
+            if decline {
+                textures.say(false).await
+            } else {
+                textures.cancel_download().await
+            }
+        };
+        let ended = tokio::time::timeout(PATIENT.silence, told).await;
+        ended.expect("the download goes on")
     });
 
     let after = if decline {
@@ -599,21 +607,23 @@ async fn work_runs_off_the_callers_thread_and_one_piece_at_a_time() {
     let pc = Pc::new();
     let textures = pc.started();
     let caller = std::thread::current().id();
-    let running = Arc::new(Mutex::new(()));
-    let work = || {
-        let running = Arc::clone(&running);
-        move || {
-            let alone = running.try_lock().is_ok();
-            (alone, std::thread::current().id() != caller)
-        }
-    };
+    let (begin, begun) = tokio::sync::oneshot::channel();
+    let (go_on, may_go_on) = mpsc::channel::<()>();
 
-    let (one, two) = tokio::join!(
-        textures.off_the_runtime(work()),
-        textures.off_the_runtime(work())
-    );
+    let work = textures.off_the_runtime(move || {
+        begin.send(()).unwrap();
+        let told = may_go_on.recv_timeout(PATIENT.whole).is_ok();
+        (told, std::thread::current().id() != caller)
+    });
+    let (worked, ()) = tokio::join!(work, async {
+        begun.await.unwrap();
+        // It's at work, and nothing else gets a turn.
+        assert_eq!(textures.turn.available_permits(), 0);
+        go_on.send(()).unwrap();
+    });
 
-    assert_eq!((one, two), (Some((true, true)), Some((true, true))));
+    assert_eq!(worked, Some((true, true)));
+    assert_eq!(textures.turn.available_permits(), 1);
 }
 
 /// Paused: the wait is the one thing that can move the clock.
