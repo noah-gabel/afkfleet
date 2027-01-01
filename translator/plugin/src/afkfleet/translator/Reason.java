@@ -60,16 +60,16 @@ enum Reason {
 
     /** Java's key for it. */
     final String key;
-    /** Whether fleet-core stops the bot at it at once, or lets it try again, be it only once. */
-    private final boolean stops;
+    /** Whether its number says enough beside words that nobody knows. If not, the owner has to see them. */
+    private final boolean clear;
     private final List<DisconnectFailReason> numbers;
     private final List<String> keys;
     /** Java's sentences. Where one ends in a star, more follows. */
     private final List<String> sentences;
 
-    Reason(final String key, final boolean stops, final List<DisconnectFailReason> numbers, final List<String> keys, final String... sentences) {
+    Reason(final String key, final boolean clear, final List<DisconnectFailReason> numbers, final List<String> keys, final String... sentences) {
         this.key = "multiplayer.disconnect." + key;
-        this.stops = stops;
+        this.clear = clear;
         this.numbers = numbers;
         this.keys = keys;
         this.sentences = List.of(sentences);
@@ -82,11 +82,12 @@ enum Reason {
      * <li><b>Somebody else's login</b> is one if either names it, and also in the middle of other words, as a proxy
      *     puts a sentence of its own around a server's. A bot that waits without need does no harm; one that joins
      *     again throws a human off.
-     * <li><b>Between the others</b> the harmless side is to stop: a bot that knocks again after a ban is the one thing
-     *     a server's team must not see, and a bot that stopped without need is off until its owner looks (the user's
-     *     decision, ADR-0067, F). So a reason that lets it try again gives way to one that doesn't.
-     * <li><b>Else the number counts.</b> But not one that lets the bot try again beside words of the server's own: they
-     *     may say anything, and the owner has to see them. Then it's null.
+     * <li><b>A shutdown</b> is the only reason after which the bot tries again (the user's decision, ADR-0067, F). A bot
+     *     that knocks again after a ban or an operator's kick is the one thing that a server's team must not see, and a
+     *     bot that stopped without need is off until its owner looks. So whatever else the words say wins over its number.
+     * <li><b>Between the others</b> a clear one wins over one that isn't, and else the number counts.
+     * <li><b>Beside words of the server's own</b> a number counts only if it's clear: they may say anything, and the
+     *     owner has to see them. Then it's null.
      * </ul>
      *
      * @param number `Unknown` for one that ViaBedrock doesn't know
@@ -99,9 +100,9 @@ enum Reason {
             return DUPLICATE_LOGIN; // where the number names it, nothing below goes past it
         }
         if (said == null) {
-            return named != null && (named.stops || words.isEmpty()) ? named : null;
+            return named != null && (named.clear || words.isEmpty()) ? named : null;
         }
-        return named == null || said.stops && !named.stops ? said : named;
+        return named == null || named == SERVER_SHUTDOWN || said.clear && !named.clear ? said : named;
     }
 
     private static Reason first(final Predicate<Reason> which) {

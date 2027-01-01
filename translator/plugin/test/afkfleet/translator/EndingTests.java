@@ -104,8 +104,10 @@ final class EndingTests {
         Map.entry("Server closed", "server_shutdown"),
         Map.entry("You have been idle for too long!", "idling"),
         Map.entry("Kicked by an operator", "kicked"));
-    /** The reasons after which fleet-core lets the bot try again, be it only once. */
-    private static final List<String> AGAIN = List.of("unverified_username", "server_full", "server_shutdown", "idling", "kicked");
+    /** The only reason after which fleet-core lets a Bedrock bot try again. */
+    private static final String AGAIN = "server_shutdown";
+    /** Those whose number doesn't say enough beside words that nobody knows. */
+    private static final List<String> UNCLEAR = List.of("unverified_username", "server_full", AGAIN, "idling", "kicked");
 
     private EndingTests() {
     }
@@ -147,7 +149,7 @@ final class EndingTests {
                 for (final State state : STATES) {
                     same(key == null ? "afkfleet.kick<>" : "multiplayer.disconnect." + key, kicked(state, number, null));
                 }
-                same(key == null || AGAIN.contains(key) ? "afkfleet.kick<Come back tomorrow>" : "multiplayer.disconnect." + key,
+                same(key == null || UNCLEAR.contains(key) ? "afkfleet.kick<Come back tomorrow>" : "multiplayer.disconnect." + key,
                     kicked(State.PLAY, number, "Come back tomorrow"));
             }
         });
@@ -193,11 +195,32 @@ final class EndingTests {
                 same("afkfleet.kick<The lobby put you off: " + words + ">", kicked(State.PLAY, "The lobby put you off: " + words));
             }
         });
-        test("where the number and the words disagree, the one that stops the bot counts", () -> {
+        test("a shutdown is one only if the words say nothing else", () -> {
+            for (final State state : STATES) {
+                for (final String closed : Stream.concat(Stream.of((String) null, ""), named(AGAIN).stream()).toList()) {
+                    same("multiplayer.disconnect.server_shutdown", kicked(state, 68, closed));
+                }
+                for (final Map<String, String> others : List.of(KEYS, SENTENCES)) {
+                    for (final Map.Entry<String, String> other : others.entrySet()) {
+                        same("multiplayer.disconnect." + other.getValue(), kicked(state, 68, other.getKey()));
+                    }
+                }
+                same("afkfleet.kick<You were too slow>", kicked(state, 68, "You were too slow"));
+                same("afkfleet.kick<Server closed for you>", kicked(state, 68, "Server closed for you"));
+            }
+        });
+        test("words that nobody knows are kept beside a full server, an idle bot and any kick", () -> {
+            for (final State state : STATES) {
+                for (final int number : List.of(25, 57, 0)) {
+                    same("afkfleet.kick<Come back tomorrow>", kicked(state, number, "Come back tomorrow"));
+                }
+            }
+        });
+        test("where the number and the words disagree, the clear one counts, and never a shutdown", () -> {
             for (final Map.Entry<Integer, String> number : NUMBERS.entrySet()) {
                 for (final String said : List.of("banned", "ip_banned", "not_whitelisted", "incompatible", "unverified_username", "server_full", "server_shutdown", "idling", "kicked")) {
                     final String is = number.getValue();
-                    final String right = AGAIN.contains(is) && !AGAIN.contains(said) ? said : is;
+                    final String right = AGAIN.equals(is) || UNCLEAR.contains(is) && !UNCLEAR.contains(said) ? said : is;
                     for (final String words : named(said)) {
                         same("multiplayer.disconnect." + right, kicked(State.PLAY, number.getKey(), words));
                     }

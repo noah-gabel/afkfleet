@@ -112,7 +112,8 @@ The gate checks the form, never today's numbers, and asks the server with the sa
 - **A server can't write one of ours:** its words always come inside `afkfleet.kick`. Nothing of them goes along with a key of Minecraft's, not even the reason behind a ban. The only other thing of a server's is the address in `afkfleet.moved`, which has to be one.
 - **Minecraft's keys** are `multiplayer.disconnect.` with `duplicate_login`, `banned`, `ip_banned`, `not_whitelisted`, `incompatible`, `unverified_username`, `server_full`, `server_shutdown`, `idling` or `kicked`. A Bedrock server names such a reason by a number, by a key of Bedrock's own or in words, and may contradict itself. `Reason` in the plugin has the table and where it comes from.
   - **`duplicate_login` comes if any of the three names it:** somebody else plays on the account, and the bot must not join again.
-  - **Between the others the one that stops the bot counts,** then the number. A number after which the bot may try again never hides words of the server's own.
+  - **`server_shutdown` is the only reason after which the bot may try again.** So it comes only if the server says nothing else: any other reason in the words, or words that are none of these, win over the number for it.
+  - **Between the others a clear one counts** (`banned`, `ip_banned`, `not_whitelisted`, `incompatible`), then the number. The number for one that isn't clear never hides words of the server's own.
 - **`afkfleet.moved` counts like a kick:** the bot stops with that reason and doesn't join again by itself. The address is a name, an IPv4 or an IPv6 address of at most 253 characters, and the port 1 to 65535. Both are a server's words: shown as text, never dialled.
 
 ## D. The times
