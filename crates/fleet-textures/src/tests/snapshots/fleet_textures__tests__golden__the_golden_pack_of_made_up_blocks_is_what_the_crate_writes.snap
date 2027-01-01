@@ -1,0 +1,90 @@
+---
+source: crates/fleet-textures/src/tests/golden.rs
+expression: "Seen::read(pack.bytes()).describe(&STATES)"
+---
+water 7 lava 8
+colours [[ff, ff, ff, ff], [66, b2, 33, ff], [4c, 80, 1a, ff], [33, 66, ff, ff], [cc, 1a, 1a, ff], [a0, 70, 40, ff], [e0, 80, 20, ff], [ff, ff, ff, ff]]
+minecraft:air: nothing, colour [80, 80, 80], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:stone: faces, colour [80, 80, 80], hides ["down", "up", "north", "south", "west", "east"], see-through 0, fluid (0, 0), group 0, from face 0
+  [[0, 0, 1024], [0, 0, 0], [1024, 0, 0], [1024, 0, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 0 opaque, lit down, hidden by down, plain
+  [[0, 1024, 0], [0, 1024, 1024], [1024, 1024, 1024], [1024, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 0 opaque, lit up, hidden by up, plain
+  [[1024, 1024, 0], [1024, 0, 0], [0, 0, 0], [0, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 0 opaque, lit north, hidden by north, plain
+  [[0, 1024, 1024], [0, 0, 1024], [1024, 0, 1024], [1024, 1024, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 0 opaque, lit south, hidden by south, plain
+  [[0, 1024, 0], [0, 0, 0], [0, 0, 1024], [0, 1024, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 0 opaque, lit west, hidden by west, plain
+  [[1024, 1024, 1024], [1024, 0, 1024], [1024, 0, 0], [1024, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 0 opaque, lit east, hidden by east, plain
+minecraft:oak_log[axis=x]: faces, colour [c0, a0, 60], hides ["down", "up", "north", "south", "west", "east"], see-through 0, fluid (0, 0), group 0, from face 6
+  [[0, 1024, 0], [0, 0, 0], [0, 0, 1024], [0, 1024, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 1 opaque, lit west, hidden by west, plain
+  [[1024, 0, 0], [1024, 1024, 0], [1024, 1024, 1024], [1024, 0, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 1 opaque, lit east, hidden by east
+  [[1024, 0, 1024], [0, 0, 1024], [0, 0, 0], [1024, 0, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 2 opaque, lit down, hidden by down
+  [[1024, 1024, 0], [0, 1024, 0], [0, 1024, 1024], [1024, 1024, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 2 opaque, lit up, hidden by up
+  [[1024, 0, 0], [0, 0, 0], [0, 1024, 0], [1024, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 2 opaque, lit north, hidden by north
+  [[1024, 1024, 1024], [0, 1024, 1024], [0, 0, 1024], [1024, 0, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 2 opaque, lit south, hidden by south
+minecraft:oak_log[axis=y]: faces, colour [c0, a0, 60], hides ["down", "up", "north", "south", "west", "east"], see-through 0, fluid (0, 0), group 0, from face 12
+  [[0, 0, 1024], [0, 0, 0], [1024, 0, 0], [1024, 0, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 1 opaque, lit down, hidden by down, plain
+  [[0, 1024, 0], [0, 1024, 1024], [1024, 1024, 1024], [1024, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 1 opaque, lit up, hidden by up, plain
+  [[1024, 1024, 0], [1024, 0, 0], [0, 0, 0], [0, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 2 opaque, lit north, hidden by north, plain
+  [[0, 1024, 1024], [0, 0, 1024], [1024, 0, 1024], [1024, 1024, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 2 opaque, lit south, hidden by south, plain
+  [[0, 1024, 0], [0, 0, 0], [0, 0, 1024], [0, 1024, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 2 opaque, lit west, hidden by west, plain
+  [[1024, 1024, 1024], [1024, 0, 1024], [1024, 0, 0], [1024, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 2 opaque, lit east, hidden by east, plain
+minecraft:grass_block[snowy=false]: faces, colour [40, 80, 20], hides ["down", "up", "north", "south", "west", "east"], see-through 0, fluid (0, 0), group 0, from face 18
+  [[0, 0, 1024], [0, 0, 0], [1024, 0, 0], [1024, 0, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 2 opaque, lit down, hidden by down, plain
+  [[0, 1024, 0], [0, 1024, 1024], [1024, 1024, 1024], [1024, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 3 opaque grass, lit up, hidden by up, plain
+  [[1024, 1024, 0], [1024, 0, 0], [0, 0, 0], [0, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 2 opaque, lit north, hidden by north, plain
+  [[0, 1024, 1024], [0, 0, 1024], [1024, 0, 1024], [1024, 1024, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 2 opaque, lit south, hidden by south, plain
+  [[0, 1024, 0], [0, 0, 0], [0, 0, 1024], [0, 1024, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 2 opaque, lit west, hidden by west, plain
+  [[1024, 1024, 1024], [1024, 0, 1024], [1024, 0, 0], [1024, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 2 opaque, lit east, hidden by east, plain
+  [[1024, 1024, 0], [1024, 0, 0], [0, 0, 0], [0, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 4 cut out grass, lit north, hidden by north, plain
+minecraft:oak_stairs[facing=east,half=bottom]: faces, colour [c0, a0, 60], hides ["down"], see-through 0, fluid (0, 0), group 0, from face 25
+  [[0, 0, 1024], [0, 0, 0], [1024, 0, 0], [1024, 0, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 1 opaque, lit down, hidden by down, plain
+  [[0, 384, 0], [0, 384, 1024], [1024, 384, 1024], [1024, 384, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 1 opaque, lit up, hidden by nothing
+  [[1024, 384, 1024], [1024, 0, 1024], [1024, 0, 0], [1024, 384, 0]] at [[0, 640], [0, 1024], [1024, 1024], [1024, 640]], picture 1 opaque, lit east, hidden by east
+  [[640, 1024, 0], [640, 1024, 1024], [1024, 1024, 1024], [1024, 1024, 0]] at [[640, 0], [640, 1024], [1024, 1024], [1024, 0]], picture 1 opaque, lit up, hidden by up
+  [[640, 1024, 0], [640, 384, 0], [640, 384, 1024], [640, 1024, 1024]] at [[0, 64], [0, 704], [1024, 704], [1024, 64]], picture 1 opaque, lit west, hidden by nothing
+minecraft:oak_stairs[facing=south,half=bottom]: faces, colour [c0, a0, 60], hides ["down"], see-through 0, fluid (0, 0), group 0, from face 30
+  [[0, 0, 0], [1024, 0, 0], [1024, 0, 1024], [0, 0, 1024]] at [[0, 1024], [1024, 1024], [1024, 0], [0, 0]], picture 1 opaque, lit down, hidden by down, plain
+  [[1024, 384, 0], [0, 384, 0], [0, 384, 1024], [1024, 384, 1024]] at [[1024, 0], [0, 0], [0, 1024], [1024, 1024]], picture 1 opaque, lit up, hidden by nothing
+  [[0, 384, 1024], [0, 0, 1024], [1024, 0, 1024], [1024, 384, 1024]] at [[0, 640], [0, 1024], [1024, 1024], [1024, 640]], picture 1 opaque, lit south, hidden by south
+  [[1024, 1024, 640], [0, 1024, 640], [0, 1024, 1024], [1024, 1024, 1024]] at [[1024, 640], [0, 640], [0, 1024], [1024, 1024]], picture 1 opaque, lit up, hidden by up
+  [[1024, 1024, 640], [1024, 384, 640], [0, 384, 640], [0, 1024, 640]] at [[0, 64], [0, 704], [1024, 704], [1024, 64]], picture 1 opaque, lit north, hidden by nothing
+minecraft:oak_fence[east=false,north=true,south=false,waterlogged=false,west=true]: faces, colour [c0, a0, 60], hides [], see-through 0, fluid (0, 0), group 0, from face 35
+  [[320, 1024, 320], [320, 1024, 704], [704, 1024, 704], [704, 1024, 320]] at [[320, 320], [320, 704], [704, 704], [704, 320]], picture 1 opaque, lit up, hidden by up
+  [[704, 1024, 320], [704, 0, 320], [320, 0, 320], [320, 1024, 320]] at [[320, 0], [320, 1024], [704, 1024], [704, 0]], picture 1 opaque, lit north, hidden by nothing
+  [[384, 896, 0], [384, 896, 320], [640, 896, 320], [640, 896, 0]] at [[384, 0], [384, 320], [640, 320], [640, 0]], picture 1 opaque, lit up, hidden by nothing
+  [[640, 896, 0], [640, 576, 0], [384, 576, 0], [384, 896, 0]] at [[384, 128], [384, 448], [640, 448], [640, 128]], picture 1 opaque, lit north, hidden by north
+  [[384, 896, 0], [384, 576, 0], [384, 576, 320], [384, 896, 320]] at [[0, 128], [0, 448], [320, 448], [320, 128]], picture 1 opaque, lit west, hidden by nothing
+  [[0, 896, 640], [320, 896, 640], [320, 896, 384], [0, 896, 384]] at [[0, 640], [320, 640], [320, 384], [0, 384]], picture 1 opaque, lit up, hidden by nothing
+  [[0, 896, 384], [0, 576, 384], [0, 576, 640], [0, 896, 640]] at [[384, 128], [384, 448], [640, 448], [640, 128]], picture 1 opaque, lit west, hidden by west
+  [[0, 896, 640], [0, 576, 640], [320, 576, 640], [320, 896, 640]] at [[0, 128], [0, 448], [320, 448], [320, 128]], picture 1 opaque, lit south, hidden by nothing
+minecraft:poppy: faces, colour [40, 80, 20], hides [], see-through 0, fluid (0, 0), group 0, from face 43
+  [[883, 832, 141], [883, 0, 141], [141, 0, 883], [141, 832, 883]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 5 cut out, lit up, hidden by nothing
+  [[141, 832, 883], [141, 0, 883], [883, 0, 141], [883, 832, 141]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 5 cut out, lit up, hidden by nothing
+minecraft:glass: faces, colour [a0, c0, e0], hides [], see-through 1, fluid (0, 0), group 1, from face 45
+  [[0, 0, 1024], [0, 0, 0], [1024, 0, 0], [1024, 0, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 6 translucent, lit down, hidden by down, plain
+  [[0, 1024, 0], [0, 1024, 1024], [1024, 1024, 1024], [1024, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 6 translucent, lit up, hidden by up, plain
+  [[1024, 1024, 0], [1024, 0, 0], [0, 0, 0], [0, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 6 translucent, lit north, hidden by north, plain
+  [[0, 1024, 1024], [0, 0, 1024], [1024, 0, 1024], [1024, 1024, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 6 translucent, lit south, hidden by south, plain
+  [[0, 1024, 0], [0, 0, 0], [0, 0, 1024], [0, 1024, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 6 translucent, lit west, hidden by west, plain
+  [[1024, 1024, 1024], [1024, 0, 1024], [1024, 0, 0], [1024, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 6 translucent, lit east, hidden by east, plain
+minecraft:oak_leaves[distance=1,persistent=false,waterlogged=false]: faces, colour [40, 80, 20], hides [], see-through 1, fluid (0, 0), group 2, from face 51
+  [[0, 1024, 0], [0, 1024, 1024], [1024, 1024, 1024], [1024, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 4 cut out leaves, lit up, hidden by up, plain
+minecraft:oak_leaves[distance=2,persistent=false,waterlogged=false]: faces, colour [40, 80, 20], hides [], see-through 1, fluid (0, 0), group 2, from face 51
+  [[0, 1024, 0], [0, 1024, 1024], [1024, 1024, 1024], [1024, 1024, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 4 cut out leaves, lit up, hidden by up, plain
+minecraft:oak_slab[type=bottom,waterlogged=true]: faces, colour [c0, a0, 60], hides ["down"], see-through 0, fluid (1, 8), group 0, from face 52
+  [[0, 0, 1024], [0, 0, 0], [1024, 0, 0], [1024, 0, 1024]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 1 opaque, lit down, hidden by down, plain
+  [[0, 448, 0], [0, 448, 1024], [1024, 448, 1024], [1024, 448, 0]] at [[0, 0], [0, 1024], [1024, 1024], [1024, 0]], picture 1 opaque, lit up, hidden by nothing
+minecraft:water[level=0]: nothing, colour [20, 60, e0], hides [], see-through 0, fluid (1, 8), group 0, from face 0
+minecraft:water[level=3]: nothing, colour [20, 60, e0], hides [], see-through 0, fluid (1, 5), group 0, from face 0
+minecraft:lava[level=0]: nothing, colour [e0, 80, 20], hides [], see-through 0, fluid (2, 8), group 0, from face 0
+minecraft:chest[facing=north]: outline: no shape in the jar, colour [a0, 80, 40], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:heavy_core: outline: not in the jar, colour [80, 80, 80], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+minecraft:bell: outline: unreadable, colour [e0, c0, 20], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+no name at all: outline: no name, colour [80, 80, 80], hides [], see-through 0, fluid (0, 0), group 0, from face 0
+picture 0: [65, 65, 65, 255] then [130, 130, 130, 255], the last [130, 130, 130, 255]
+picture 1: [90, 70, 45, 255] then [180, 140, 90, 255], the last [180, 140, 90, 255]
+picture 2: [45, 30, 15, 255] then [90, 60, 30, 255], the last [90, 60, 30, 255]
+picture 3: [100, 100, 100, 255] then [200, 200, 200, 255], the last [200, 200, 200, 255]
+picture 4: [200, 200, 200, 255] then [200, 200, 200, 255], the last [200, 200, 200, 0]
+picture 5: [220, 30, 30, 255] then [220, 30, 30, 255], the last [220, 30, 30, 0]
+picture 6: [200, 220, 255, 255] then [200, 220, 255, 0], the last [200, 220, 255, 0]
+picture 7: [170, 170, 170, 180] then [170, 170, 170, 180], the last [170, 170, 170, 180]
+picture 8: [220, 100, 0, 255] then [220, 100, 2, 255], the last [220, 100, 30, 255]

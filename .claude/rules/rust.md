@@ -161,6 +161,15 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **Only a hung session counts as a hang** (`WatchdogTimeout`); a silent server, a dead link and a bot kept in no world are `LivenessTimeout` and never do (the user's rule, 2026-12-30). Only a deliberate start begins a bot's hangs anew, never anything a server can cause.
 - **What of a bot's hangs outlives its agent is `HangNote`'s to say** (fleet-core): when they were, and never what became of the bot. An actor notes it before it reports or does anything about a new state (`HangNotes`), and whether it stops a bot is worked out where the bot starts. A new way for a bot's run to begin or end asks `HangNote` too.
 
+## fleet-textures (ADR-0077)
+- **It opens nothing:** no file, no connection, no tokio, no log line. Its callers hand it a reader, store what it returns, and call it off the async runtime.
+- **Nothing of Mojang's in the repository:** no jar, picture, model or golden file made from one. Tests make their jars up in `src/tests/made_up.rs`; a real jar is only for `examples/measure.rs`, by hand, from `target/`.
+- **Only `MINECRAFT` is a jar the app reads.** `JarIdentity::made_up` is for tests and the feature `fuzzing`, which no production crate enables.
+- **A new loop or buffer over what a file says takes a bound in `limits.rs`** and a case in `src/tests/bounds.rs` that breaks it by one. What grows with a file is bounded over the whole pack, never for each file alone, and the sum at the top of `limits.rs` is worked out again.
+- **What's parsed and kept is counted in memory** (`kept.rs`): a new list or text in `Model` or `Blockstate` joins its `size`, and the test `everything_…_is_counted` beside it.
+- **No untagged serde enum that can hold itself:** serde copies all that's inside at every level.
+- **The pack's layout is the text at the top of `src/pack.rs`.** A change to it raises `VERSION`, changes the page and both golden files; `src/tests/read.rs` reads a pack from that text alone, never with the writer's constants.
+
 ## Crate-local `clippy.toml` files
 **Crate-local `clippy.toml` files** (`fleet-core`, `fleet-mc`, …) must repeat every setting of the root `clippy.toml`: the test allowances and the `disallowed-methods` bans. Clippy reads only the nearest file and doesn't merge them. `just scripts-test` fails when one is missing (`scripts/clippy-config.mjs`, ADR-0011).
 

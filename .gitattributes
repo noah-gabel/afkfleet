@@ -20,6 +20,8 @@
 *.exe   binary
 *.dll   binary
 *.db    binary
+# The live view's made-up packs (crates/fleet-textures/golden).
+*.bin   binary
 
 # sqlx's offline query data, written by `just db-prepare`: collapsed in pull request diffs.
 **/.sqlx/*.json linguist-generated=true
