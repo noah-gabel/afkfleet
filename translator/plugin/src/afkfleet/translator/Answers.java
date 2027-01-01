@@ -34,6 +34,8 @@ import net.raphimc.viabedrock.protocol.types.BedrockTypes;
  *     Geyser shows a form when they come. But Geyser closes an open menu before it shows a form. So behind a click
  *     they're asked for only when the server has said nothing about it for a second, and until then its own correction
  *     is taken for the answer: the cursor, sent anew. The bot then reads that its menu is gone, never an "ok".
+ *     <b>With items of the bot's in the menu</b> closing it may sell them. So there the question is held until somebody
+ *     closes the menu, and goes out right behind.
  * </ul>
  *
  * Every act has a number, and every answer says for how many of them it stands. The bot counts one answer for each time
@@ -98,6 +100,7 @@ final class Answers {
     private Form form;
     /** The acts for which the server has a second to say something by itself. */
     private int silent;
+    private boolean watches;
 
     /** For the statistics alone: what Geyser has given its own word on, and how far the server's corrections count. */
     private int handed;
@@ -179,6 +182,17 @@ final class Answers {
         return this.sent;
     }
 
+    /** Whether what the server shows waits for an answer: one that is to come while the menu is open. */
+    boolean keepsBack() {
+        return this.open() && !this.held();
+    }
+
+    /** Whether the question is held until the menu is closed. */
+    boolean held() {
+        final Menu menu = this.session.menu();
+        return this.open() && !this.byDistance() && menu != null && menu.holds();
+    }
+
     /** Whether something went out that the server hasn't answered for. */
     boolean open() {
         return this.through < this.sent;
@@ -238,7 +252,7 @@ final class Answers {
     }
 
     /** Asks for what waits, if nothing is asked yet. */
-    private void ask() {
+    void ask() {
         if (this.waiting.isEmpty()) {
             return;
         }
@@ -252,6 +266,17 @@ final class Answers {
         }
         if (this.session.menu() == null) {
             this.askForStatistics();
+        } else if (this.held()) {
+            if (!this.session.changed.isEmpty()) {
+                Screens.whole(this.session, this.session.menu()); // kept back until now
+            }
+            if (!this.watches) {
+                this.watches = true;
+                this.session.later(SILENCE_MS, () -> {
+                    this.watches = false;
+                    this.ask(); // ViaBedrock closes a menu by itself when the bot is too far away
+                });
+            }
         } else if (this.silent != bots.behind()) {
             final int behind = bots.behind();
             this.silent = behind;
@@ -260,7 +285,7 @@ final class Answers {
                     return;
                 }
                 this.silent = 0;
-                if (!this.byDistance() && this.through < behind) {
+                if (!this.byDistance() && !this.held() && this.through < behind) {
                     this.askForStatistics();
                 } else {
                     this.ask();
@@ -311,6 +336,15 @@ final class Answers {
         }
     }
 
+    /** The menu is closed, and not by the bot. What was held for it is asked now. */
+    void menuClosed(final boolean held) {
+        if (held) {
+            this.ask();
+        } else {
+            this.screenChanged();
+        }
+    }
+
     /** Another screen, or none any more: the clicks in the old one are over. */
     void screenChanged() {
         if (this.byItself()) {
@@ -318,9 +352,9 @@ final class Answers {
         }
     }
 
-    /** Whether what the server does by itself is an answer: never to a close or a word. */
+    /** Whether what the server does by itself is an answer: never to a close or a word, and never to a click that's held. */
     private boolean byItself() {
-        return !this.byDistance() && this.sure <= this.through;
+        return !this.byDistance() && !this.held() && this.sure <= this.through;
     }
 
     private int corrected() {

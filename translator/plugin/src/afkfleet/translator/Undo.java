@@ -35,6 +35,8 @@ final class Undo {
         private final int slot;
         private BedrockItem before;
         private final BedrockItem now;
+        /** It was an item of the bot's in a menu. */
+        private boolean bots;
 
         private Touched(final Container container, final int slot, final BedrockItem before, final BedrockItem now) {
             this.container = container;
@@ -58,10 +60,15 @@ final class Undo {
         }
     }
 
-    /** The newest request puts this into a slot. */
-    void set(final Container container, final int slot, final BedrockItem item) {
-        this.newest.touched.add(new Touched(container, slot, container.getItem(slot), item));
+    /** The newest request leaves this in a slot, and `put` it there or only took some away. */
+    void set(final Container container, final int slot, final BedrockItem item, final boolean put) {
+        final Touched touched = new Touched(container, slot, container.getItem(slot), item);
+        this.newest.touched.add(touched);
         container.setItem(slot, item);
+        if (container instanceof Menu menu) {
+            touched.bots = menu.holds(slot);
+            menu.holds(slot, !item.isEmpty() && (put || touched.bots));
+        }
     }
 
     int kept() {
@@ -79,11 +86,15 @@ final class Undo {
             final Touched touched = refused.touched.get(i);
             if (touched.container.getItem(touched.slot) == touched.now) {
                 touched.container.setItem(touched.slot, touched.before);
+                if (touched.container instanceof Menu menu) {
+                    menu.holds(touched.slot, touched.bots);
+                }
             }
             for (final Request later : this.requests.values()) {
                 for (final Touched other : later.touched) {
                     if (other.container == touched.container && other.slot == touched.slot && other.before == touched.now) {
                         other.before = touched.before; // should that one be refused too
+                        other.bots = touched.bots;
                     }
                 }
             }

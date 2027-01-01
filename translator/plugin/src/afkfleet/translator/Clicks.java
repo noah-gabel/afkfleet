@@ -98,6 +98,7 @@ final class Clicks {
                     session.inventory().markPendingClose(container);
                     session.answers.closed();
                     PacketFactory.sendBedrockContainerClose(session.user, container.containerId(), ContainerType.NONE);
+                    session.answers.ask();
                 }
                 done.run();
             });
@@ -170,8 +171,8 @@ final class Clicks {
         for (final Move move : moves) {
             final BedrockItem source = move.from().item();
             final int before = move.to().item().isEmpty() ? 0 : move.to().item().amount();
-            session.undo.set(move.to().container(), move.to().slot(), with(source, before + move.count(), session.request));
-            session.undo.set(move.from().container(), move.from().slot(), with(source, source.amount() - move.count(), session.request));
+            session.undo.set(move.to().container(), move.to().slot(), with(source, before + move.count(), session.request), true);
+            session.undo.set(move.from().container(), move.from().slot(), with(source, source.amount() - move.count(), session.request), false);
         }
     }
 
@@ -182,8 +183,8 @@ final class Clicks {
         slot(out, other);
         send(session, out, 1, one.name() != ContainerEnumName.CursorContainer);
         final BedrockItem first = one.item();
-        session.undo.set(one.container(), one.slot(), with(other.item(), other.item().amount(), session.request));
-        session.undo.set(other.container(), other.slot(), with(first, first.amount(), session.request));
+        session.undo.set(one.container(), one.slot(), with(other.item(), other.item().amount(), session.request), true);
+        session.undo.set(other.container(), other.slot(), with(first, first.amount(), session.request), true);
         return true;
     }
 
@@ -194,7 +195,7 @@ final class Clicks {
         slot(out, from);
         out.write(Types.BOOLEAN, false); // randomly
         send(session, out, 1, from.name() != ContainerEnumName.CursorContainer);
-        session.undo.set(from.container(), from.slot(), with(from.item(), from.item().amount() - count, session.request));
+        session.undo.set(from.container(), from.slot(), with(from.item(), from.item().amount() - count, session.request), false);
         return true;
     }
 

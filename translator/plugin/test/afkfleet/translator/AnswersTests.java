@@ -21,6 +21,7 @@ final class AnswersTests {
         byDistance();
         words();
         byStatistics();
+        held();
         worlds();
     }
 
@@ -285,6 +286,90 @@ final class AnswersTests {
             play.passes(10);
             same(0, play.answers());
         });
+    }
+
+    private static void held() {
+        test("with items in a menu that keeps them no question goes out", () -> {
+            final Play play = keeps();
+            play.accepts(-1);
+            play.accepts(-3);
+            play.passes(3_600_000);
+            same(List.of(), play.sent());
+            same(List.of(), play.told());
+        });
+        test("closing the menu asks at once, and the answer counts for the click and the close", () -> {
+            final Play play = keeps();
+            play.leaves();
+            play.asks();
+            same(List.of("closes 5", STATISTICS), play.sent());
+            play.hasClosed();
+            play.passes(100);
+            same(0, play.answers());
+            play.statistics();
+            same(2, play.answers());
+        });
+        test("so it's asked whoever closes the menu", () -> {
+            final Play play = keeps();
+            play.closes();
+            same(List.of("closes 5", STATISTICS), play.sent());
+            same(0, play.answers());
+            play.statistics();
+            same(1, play.answers());
+            final Play far = keeps();
+            far.session.inventory().markPendingClose(far.session.menu()); // ViaBedrock does it, and tells nobody
+            far.passes(1000);
+            same(List.of(STATISTICS), far.sent());
+        });
+        test("a held click never reads ok", () -> {
+            final Play play = keeps();
+            play.accepts(-1);
+            play.accepts(-3);
+            play.menuSlot(0, play.diamonds(64)); // just as the bot expects it
+            for (int time = 0; time < 5; time++) {
+                play.cursor(null);
+            }
+            play.passes(10_000);
+            same(List.of("slot 0:64", "cursor:0", "cursor:0", "cursor:0", "cursor:0", "cursor:0"), play.told());
+            play.closes();
+            play.statistics();
+            same(List.of("CONTAINER_CLOSE", "answer"), play.told());
+        });
+        test("once the menu holds nothing of the bot's the question goes out", () -> {
+            for (final boolean taken : new boolean[] {true, false}) {
+                final Play play = keeps();
+                if (taken) {
+                    play.menuSlot(0, null); // the server took it
+                } else {
+                    play.refuses(-3);
+                }
+                play.passes(2000);
+                same(List.of(STATISTICS), play.sent());
+            }
+        });
+        test("a server that answers is asked, whatever lies in the menu", () -> {
+            final Play play = Play.answering();
+            final Stack stack = play.diamonds(64);
+            play.gives(Map.of(9, stack));
+            play.opens(Map.of());
+            play.takes(27, stack);
+            play.puts(0, stack);
+            play.asks();
+            same(true, play.sent().contains("asks for 10"));
+        });
+    }
+
+    /** At a silent server: a stack of the bot's lies in the open menu, and the click that put it there has no answer yet. */
+    private static Play keeps() throws Exception {
+        final Play play = Play.silent();
+        final Stack stack = play.diamonds(64);
+        play.gives(Map.of(9, stack));
+        play.opens(Map.of());
+        play.shifts(27, 0, stack);
+        play.asks();
+        play.passes(2500);
+        same(List.of("-1: take 64 own 9 > cursor 0", "-3: put 64 cursor 0 > menu 0"), play.sent());
+        play.told();
+        return play;
     }
 
     private static void worlds() {

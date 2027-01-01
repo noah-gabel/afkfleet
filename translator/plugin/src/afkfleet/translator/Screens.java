@@ -119,13 +119,14 @@ final class Screens {
             final boolean servers = wrapper.passthrough(Types.BOOLEAN);
             final Menu menu = Session.of(wrapper.user()).menu();
             final boolean unseen = menu != null && menu.rows == 0;
+            final boolean held = Session.of(wrapper.user()).answers.held();
             wrapper.resetReader();
             before.handle(wrapper);
             if (!servers || unseen) {
                 wrapper.cancel();
             }
             if (menu != null && Session.of(wrapper.user()).menu() != menu) {
-                Session.of(wrapper.user()).answers.screenChanged();
+                Session.of(wrapper.user()).answers.menuClosed(held);
             }
         };
     }
@@ -148,14 +149,17 @@ final class Screens {
                 // Geyser sends the menu's own content next; if it doesn't, the bot gets both now.
                 session.ownDirty = true;
                 session.later(20, () -> {
-                    if (session.ownDirty && session.menu() == menu && menu.rows > 0 && !session.answers.open()) {
+                    if (session.ownDirty && session.menu() == menu && menu.rows > 0 && !session.answers.keepsBack()) {
                         whole(session, menu);
                     }
                 });
             } else if (menu != null && (byte) id == menu.containerId()) {
                 wrapper.cancel();
                 final BedrockItem[] old = menu.getItems();
-                if (menu.setItems(items)) {
+                if (items.length == menu.size()) {
+                    for (int slot = 0; slot < items.length; slot++) {
+                        menu.isNow(slot, items[slot]);
+                    }
                     for (int slot = 0; slot < menu.slots(); slot++) {
                         changed(session, menu, old[slot], items[slot], slot);
                     }
@@ -179,7 +183,7 @@ final class Screens {
      * ({@link #settle}): only then is it known whether it's what the bot expects, or a "no".
      */
     private static void changed(final Session session, final Menu menu, final BedrockItem old, final BedrockItem now, final int slot) {
-        if (menu.rows > 0 && session.answers.open() && (old.identifier() != now.identifier() || old.data() != now.data()
+        if (menu.rows > 0 && session.answers.keepsBack() && (old.identifier() != now.identifier() || old.data() != now.data()
                 || old.amount() != now.amount() || !Objects.equals(old.tag(), now.tag()))) {
             session.changed.add(slot);
         }
@@ -198,7 +202,7 @@ final class Screens {
             open.write(Types.VAR_INT, menu.rows - 1); // Java's first six menu types: one to six rows
             open.write(Types.TAG, TextUtil.textComponentToNbt(menu.title()));
             open.send(BedrockProtocol.class);
-        } else if (session.answers.open()) {
+        } else if (session.answers.keepsBack()) {
             return;
         }
         whole(session, menu);
@@ -233,11 +237,11 @@ final class Screens {
             if (menu != null && (container == menu || own)) {
                 wrapper.cancel();
                 final BedrockItem old = container.getItem(slot);
-                if (!container.setItem(slot, item) || menu.rows == 0 || (!own && slot >= menu.slots())) {
+                if (!(own ? container.setItem(slot, item) : menu.isNow(slot, item)) || menu.rows == 0 || (!own && slot >= menu.slots())) {
                     return;
                 }
                 final int shown = own ? own(menu, slot) : slot;
-                if (session.answers.open()) {
+                if (session.answers.keepsBack()) {
                     changed(session, menu, old, item, shown);
                     session.answers.menuCame();
                     return;
@@ -254,7 +258,7 @@ final class Screens {
             if (menu != null && container == inventory.getHudContainer() && slot == 0) {
                 wrapper.cancel();
                 menu.cursor.setItem(0, item);
-                if (menu.rows > 0 && !session.answers.open()) {
+                if (menu.rows > 0 && !session.answers.keepsBack()) {
                     final PacketWrapper out = PacketWrapper.create(ClientboundPackets26_4.SET_CURSOR_ITEM, session.user);
                     out.write(VersionedTypes.V26_4.item, item(session.user, menu.cursor, 0));
                     out.send(BedrockProtocol.class);
