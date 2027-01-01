@@ -136,10 +136,13 @@ fn a_roof_of_slabs_is_a_roof() {
     rig.change(block(5, 900, 5), Block::Air);
     rig.tell();
     assert_eq!(lit(&rig, 5, 5), [HIDDEN, Block::Air, Block::Air]);
+    rig.change(block(5, 800, 5), state(SLAB));
+    rig.tell_all();
+    assert_eq!(lit(&rig, 5, 5), [HIDDEN; 3]);
 }
 
-/// A roof over everything that opens and closes all the time costs its own blocks alone. Once it
-/// stays closed, all that's under it is hidden.
+/// A roof over everything that opens and closes all the time costs its own blocks alone, and
+/// what goes on beside it is told as ever. Once it stays closed, all that's under it is hidden.
 #[test]
 fn a_roof_that_never_rests_never_tells_what_is_under_it_again() {
     // One row fewer than a layer, which would be told as a whole section.
@@ -152,9 +155,14 @@ fn a_roof_that_never_rests_never_tells_what_is_under_it_again() {
         let now = if turn % 2 == 0 { rock(5) } else { Block::Air };
         roof().for_each(|at| rig.change(at, now));
         rig.world.set(block(5, 23, 5), rock(10 + turn % 2));
+        let walks = cow_at(5, 20.0 + f64::from(turn) / 20.0, 24.0);
+        rig.world.entities.insert(5, walks);
         told.extend(rig.tell());
         rig.pass(50);
     }
+    // The cow beside the roof, as it was a moment ago.
+    let cow = rig.viewer.entities().next().unwrap().spot().at[0];
+    assert!((1664 - 20..=1664).contains(&cow), "{cow}");
     // 6 seconds, four messages a second, 240 blocks each.
     assert!(blocks_told(&told) <= 25 * 240, "{}", blocks_told(&told));
     assert_eq!(rig.sees(under), rock(1));
