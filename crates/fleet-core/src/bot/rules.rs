@@ -24,8 +24,14 @@ pub struct BotRules {
 impl BotRules {
     /// The shortest wait before a Bedrock bot connects again (ADR-0082). Its
     /// server may still hold the session that was lost, and would take the
-    /// bot's next login for somebody else's: the bot would stop, as if a human
+    /// bot's next login for somebody else's: the bot would pause, as if a human
     /// played on its account.
+    ///
+    /// **Two cases are open.** The wait is one between two attempts of one
+    /// run, so nothing waits yet when the agent itself died and starts again,
+    /// nor when a person stops the bot in its wait and starts it. The bot then
+    /// connects at once, and may pause as above. fleet-agent's part of P18.57
+    /// closes both, before any release carries a Bedrock bot.
     pub const BEDROCK_WAIT: Duration = Duration::from_secs(45);
 
     /// The rules of a bot of this `edition`. A Java bot backs off as `retry`
@@ -243,6 +249,11 @@ mod tests {
     )]
     #[case::idling(
         kick("multiplayer.disconnect.idling"),
+        DisconnectClass::Transient,
+        DisconnectClass::Kicked
+    )]
+    #[case::kicked_by_an_operator(
+        kick("multiplayer.disconnect.kicked"),
         DisconnectClass::Transient,
         DisconnectClass::Kicked
     )]

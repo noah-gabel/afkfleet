@@ -1823,23 +1823,28 @@ async fn an_old_sessions_slow_teardown_never_ends_a_newer_session() {
 
 // --- A server that sends the bot elsewhere (ADR-0082) ---
 
-/// The address is the server's word: the agent's log holds it at `debug`
-/// alone, and the bot connects to no address but its own.
+/// Only the Owner and Admins may read the address, and an agent may run on
+/// anybody's PC: no line of its log and no span holds a part of it, at any
+/// level, only that there was one. The bot connects to no address but its own.
 #[tokio::test(start_paused = true)]
-async fn where_a_server_sent_the_bot_is_logged_at_debug_and_never_dialled() {
+async fn where_a_server_sent_the_bot_is_in_no_log_and_never_dialled() {
     let levels = Levels::default();
     let _guard = tracing::subscriber::set_default(levels.clone());
     let (bot, controller) = Bot::online(Setup::new(running())).await;
-    let sent = DisconnectReason::Transferred(Transfer::read("elsewhere.example.com", "19133"));
+    let sent = DisconnectReason::Transferred(Transfer::read("lobby.example.net", "19133"));
 
     emit(&controller, SessionEvent::Disconnected(sent.clone()));
     settle().await;
     assert_eq!(bot.last_disconnect(), Some(sent));
     advance(secs(3_600)).await;
 
-    assert_eq!(levels.of("elsewhere.example.com"), [Level::DEBUG]);
+    let everything = format!("{levels:?}");
+    for part in ["lobby", "example.net", "19133"] {
+        assert!(!everything.contains(part), "{part} in {everything}");
+    }
+    assert_eq!(levels.of("names_an_address=true"), [Level::DEBUG]);
     for connect in bot.connector.connects() {
-        assert!(!connect.server.to_string().contains("elsewhere"));
+        assert!(!connect.server.to_string().contains("lobby"));
     }
 }
 
