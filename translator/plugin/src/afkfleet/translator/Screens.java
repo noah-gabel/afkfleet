@@ -478,8 +478,11 @@ final class Screens {
 
     /** The bot doesn't wait for the answer to this question any more, and looks at what there is now. */
     static void late(final Session session, final int ask) {
-        session.answers(ask, true);
-        judge(session, ask);
+        final Menu menu = session.menu();
+        final boolean refused = session.answers(ask, true);
+        if (!(judge(session, ask) && !refused) && menu != null && menu.rows > 0) {
+            whole(session, menu);
+        }
         owed(session);
     }
 

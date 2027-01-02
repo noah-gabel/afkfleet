@@ -83,6 +83,8 @@ final class ViewTests {
                 });
             }
         }
+        // The only one of 1,500 that found it: only with the whole content does the bot see what lies there.
+        test("a bot that stops waiting for a refused click is told the whole menu", () -> new World(Ways.DOES_IT, false, false, true, 282).plays(15));
         for (final Ways ways : List.of(Ways.DOES_IT, Ways.MOVES_IT_ITSELF)) {
             test("in one that " + ways.what + " and does nothing by itself, no click is refused", () -> {
                 for (int seed = 0; seed < SEEDS; seed++) {
@@ -622,6 +624,31 @@ final class ViewTests {
             play.clicks(4, 0, 2, Map.of(4, NOTHING, 54, gold), NOTHING);
             play.clicks(8, 0, 2, Map.of(8, gold, 54, stack), NOTHING);
             same(1L, play.sent().stream().filter(line -> line.startsWith("-")).count());
+        });
+        test("a click that Geyser passes over, as it answers a later one, isn't done, and is a no", () -> {
+            final Play silent = Play.silent();
+            final Stack gold = silent.gold(5);
+            final Stack stack = silent.diamonds(64);
+            silent.opens(Map.of(4, stack, 5, gold));
+            silent.late = true;
+            silent.clicks(4, 0, 2, Map.of(4, NOTHING, 54, stack), NOTHING);
+            silent.clicks(5, 1, 2, Map.of(5, NOTHING, 55, gold), NOTHING);
+            silent.accepts(-3);
+            same("4:64 55:5", silent.held().replaceAll("#-?[0-9]+", ""));
+            final Play play = Play.answering();
+            final Stack mine = play.gold(5);
+            final Stack theirs = play.gold(5);
+            final Stack other = play.diamonds(3);
+            play.gives(Map.of(0, mine));
+            play.opens(Map.of(4, theirs, 5, other));
+            play.told();
+            play.late = true;
+            play.clicks(4, 0, 2, Map.of(4, mine, 54, theirs), NOTHING); // both look the same
+            play.clicks(5, 1, 2, Map.of(5, NOTHING, 55, other), NOTHING);
+            play.asks();
+            play.accepts(-3);
+            play.follows();
+            same(List.of("all 4:5 54:5 55:3", "answer"), play.told());
         });
         test("what Geyser refuses is a no, also where both stacks look the same", () -> {
             final Play play = Play.answering();

@@ -348,6 +348,77 @@ final class ShiftsTests {
             play.takes(20, button);
             same(true, play.sent().stream().anyMatch(line -> line.contains("menu 20")));
         });
+        test("where Geyser refuses a batch's last putting down, no stack that is clicked later goes before the question", () -> {
+            final Play play = Play.answering();
+            final Map<Integer, Stack> own = Map.of(9, play.diamonds(64), 10, play.diamonds(63));
+            play.gives(own);
+            play.opens(Map.of());
+            play.shifts(27, 0, own.get(9));
+            play.passes(10);
+            play.follows();
+            play.late = true;
+            play.passes(10);
+            play.refuses(-3);
+            play.late = false;
+            for (int answer = 0; answer < 3; answer++) {
+                play.follows();
+                play.passes(60);
+            }
+            play.shifts(28, 1, own.get(10));
+            play.asks();
+            play.passes(60);
+            play.follows();
+            play.passes(60);
+            same(List.of(), requests(play).stream().filter(request -> request.contains("own 10")).toList());
+            same("answer", last(play.told()));
+        });
+        test("a batch that has stopped by its clock takes no later stack before the question", () -> {
+            final Play play = Play.answering();
+            final Map<Integer, Stack> own = Map.of(9, play.diamonds(64), 10, play.diamonds(63), 11, play.diamonds(62));
+            play.gives(own);
+            play.opens(Map.of());
+            play.shifts(27, 0, own.get(9));
+            play.shifts(28, 1, own.get(10));
+            play.passes(4050);
+            play.shifts(29, 2, own.get(11));
+            play.asks();
+            for (int answer = 0; answer < 4; answer++) {
+                play.follows();
+                play.passes(60);
+            }
+            same(List.of(), requests(play).stream().filter(request -> request.contains("own 11")).toList());
+            same("answer", last(play.told()));
+        });
+        test("what has no room of a batch's first stack goes back at once, and the next stack goes", () -> {
+            final Play play = Play.answering();
+            final Stack some = play.diamonds(50);
+            final Stack gold = play.gold(5);
+            play.gives(Map.of(9, some, 10, gold));
+            play.opens(Map.of(0, play.diamonds(44)));
+            play.clicks(27, 0, 1, new TreeMap<>(Map.of(0, new Stack(7, 64, 0), 27, some.with(30))), Play.NOTHING);
+            play.shifts(28, 1, gold);
+            play.asks();
+            for (int answer = 0; answer < 3; answer++) {
+                play.passes(60);
+                play.follows();
+            }
+            same(true, requests(play).stream().anyMatch(request -> request.contains("own 10")));
+            same("0:64 1:5 27:30", play.held().replaceAll("#-?[0-9]+", ""));
+        });
+        test("a batch's time starts anew with each click, as the bot's does", () -> {
+            final Play play = Play.answering();
+            final Map<Integer, Stack> own = Map.of(9, play.diamonds(64), 10, play.diamonds(63));
+            play.gives(own);
+            play.opens(Map.of());
+            play.shifts(27, 0, own.get(9));
+            play.passes(3000);
+            play.shifts(28, 1, own.get(10));
+            play.asks();
+            play.passes(1500);
+            play.follows();
+            play.passes(200);
+            same(true, requests(play).stream().anyMatch(request -> request.contains("own 10")));
+        });
         test("where the server doesn't answer, a stack goes down by its word alone, and the next one waits for another", () -> {
             final Play play = batch(Play.silent(), 5);
             play.passes(1000);

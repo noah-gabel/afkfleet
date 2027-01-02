@@ -93,14 +93,10 @@ final class Unread {
         };
     }
 
-    /** Whether it names the bot: by its number in this world, or what's new by the bot's unique one. A player's unique one comes too late in the packet to be looked at here. */
+    /** Whether it names the bot by its number in this world. What's new by the bot's unique one, ViaBedrock refuses itself. */
     private static boolean names(final ClientboundBedrockPackets kind, final PacketWrapper wrapper, final Entity bot) {
         switch (kind) {
-            case ADD_ENTITY, ADD_ITEM_ENTITY -> {
-                if (wrapper.passthrough(BedrockTypes.VAR_LONG) == bot.uniqueId()) {
-                    return true;
-                }
-            }
+            case ADD_ENTITY, ADD_ITEM_ENTITY -> wrapper.passthrough(BedrockTypes.VAR_LONG);
             case ADD_PLAYER -> {
                 wrapper.passthrough(BedrockTypes.UUID);
                 wrapper.passthrough(BedrockTypes.STRING);

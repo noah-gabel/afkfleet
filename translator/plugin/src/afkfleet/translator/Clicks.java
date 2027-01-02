@@ -96,7 +96,7 @@ final class Clicks {
                 final Place cursor = Screens.cursor(menu);
                 final int beside = Drops.beside(slot, mode, button, cursor.item().isEmpty() ? 0 : cursor.item().amount());
                 // Nor does one go out if the bot saw something else there.
-                final boolean sees = !session.hasStopped(ask) && held.still(session) && (beside > 0 || slot >= 0 && at.still(session) && other.still(session));
+                final boolean sees = held.still(session) && (beside > 0 || slot >= 0 && at.still(session) && other.still(session));
                 final boolean sent = sees && (beside > 0 ? !session.requests.touches(cursor) && drop(session, ask, beside, cursor) : plain(session, menu, ask, slot, mode, button, carried));
                 if (!sent) {
                     session.refuse(ask);
@@ -115,7 +115,7 @@ final class Clicks {
                 // What the bot was told of a menu after it had closed it, it never took in.
                 session.own |= session.revision > session.heard;
                 final Container container = session.inventory().getContainerServerbound(id);
-                if (container != null && session.inventory().getPendingCloseContainer() == null) {
+                if (container != null) {
                     session.inventory().markPendingClose(container);
                     session.answers.closed();
                     PacketFactory.sendBedrockContainerClose(session.user, container.containerId(), ContainerType.NONE);
