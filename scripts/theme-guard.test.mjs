@@ -8,13 +8,14 @@ import {
   checkRepository,
   checkSelects,
   checkStylesheet,
+  INTERFACES,
   isColourLiteral,
   isScanned,
   lex,
-  NATIVE_SELECT,
-  STYLESHEETS,
+  NEXT,
   scanSource,
   sourceFiles,
+  TODAY,
 } from "./theme-guard.mjs";
 
 /** What opens a template's expression, in a test's source text. */
@@ -581,7 +582,7 @@ describe("native selects", () => {
   const shared = (
     source = `${LOOK}\nexport const S = (p) => <select {...p} className={LOOK} />;`,
   ) => ({
-    path: NATIVE_SELECT,
+    path: TODAY.select.file,
     source,
   });
   const other = (source) => ({ path: "packages/ui/src/features/a/A.tsx", source });
@@ -649,6 +650,83 @@ describe("native selects", () => {
   }
 });
 
+// The new interface's own steps and select (ADR-0083, D2-1), under the same rules as today's above.
+describe("the new interface", () => {
+  const styles = (changes = (css) => css) =>
+    stylesheet((css) =>
+      changes(
+        css.replace(
+          "--radius-xl: calc(var(--radius) * 1.5);",
+          "--radius-xl: calc(var(--radius) * 1.5);\n  --radius-2xl: calc(var(--radius) * 2);\n  --radius-pill: calc(var(--radius) * 99);",
+        ),
+      ),
+    );
+  const stylesRules = (changes) =>
+    checkStylesheet(styles(changes), NEXT).map((problem) => problem.rule);
+
+  it("has a step for sheets and one for round ends, which today's refuses", () => {
+    const source = '<p className="rounded-2xl rounded-pill rounded-t-2xl" />';
+    assert.deepEqual(scanSource(source, NEXT), []);
+    assert.deepEqual(rulesOf(source), Array(3).fill("corner off the scale"));
+    assert.deepEqual(stylesRules(), []);
+    assert.deepEqual(
+      checkStylesheet(styles()).map((problem) => problem.match),
+      ["--radius-2xl is off the scale", "--radius-pill is off the scale"],
+    );
+  });
+
+  for (const corner of ["rounded-3xl", "rounded-[9px]", "rounded", "rounded-sheet"]) {
+    it(`refuses ${corner}, which is none of its steps`, () => {
+      assert.deepEqual(
+        scanSource(`<p className="${corner}" />`, NEXT).map((finding) => finding.rule),
+        ["corner off the scale"],
+      );
+    });
+  }
+
+  it("refuses a step that's fixed, gone, or more than its own", () => {
+    for (const [from, to] of [
+      ["--radius-pill: calc(var(--radius) * 99);", "--radius-pill: 999px;"],
+      ["--radius-pill: calc(var(--radius) * 99);", ""],
+      ["--radius-pill:", "--radius-3xl: var(--radius);\n  --radius-pill:"],
+    ]) {
+      assert.deepEqual(
+        stylesRules((css) => css.replace(from, to)),
+        ["radius scale"],
+        to,
+      );
+    }
+  });
+
+  it("writes its select in a file of its own, with its own tokens", () => {
+    const source = `const LOOK = "${NEXT.select.look.join(" ")}";\nconst S = () => <select className={LOOK} />;`;
+    const own = { path: NEXT.select.file, source };
+    assert.deepEqual(checkSelects([own], NEXT), []);
+    assert.deepEqual(
+      checkSelects(
+        [own, { path: "packages/ui/src/next/places/a/A.tsx", source: "<select />" }],
+        NEXT,
+      ),
+      [
+        {
+          file: "packages/ui/src/next/places/a/A.tsx",
+          line: 1,
+          rule: "native select",
+          match: "<select: use Select",
+        },
+      ],
+    );
+    for (const token of NEXT.select.look) {
+      assert.deepEqual(
+        checkSelects([{ ...own, source: source.replace(`${token}`, "") }], NEXT).map(
+          (problem) => problem.match,
+        ),
+        [`it must hold ${token}`],
+      );
+    }
+  });
+});
+
 describe("the real tree", () => {
   const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -662,11 +740,11 @@ describe("the real tree", () => {
   });
 
   it("finds all of the token blocks, in both interfaces' stylesheets", () => {
-    assert.deepEqual(STYLESHEETS, [
-      "packages/ui/src/styles.css",
-      "packages/ui/src/next/styles.css",
-    ]);
-    for (const styles of STYLESHEETS) {
+    assert.deepEqual(
+      INTERFACES.map((one) => one.styles),
+      ["packages/ui/src/styles.css", "packages/ui/src/next/styles.css"],
+    );
+    for (const { styles } of INTERFACES) {
       const css = readFileSync(`${root}${styles}`, "utf8");
       for (const block of [":root {", ".dark {", "@theme inline {", "--color-*: initial"]) {
         assert.ok(css.includes(block), `${styles}: ${block}`);

@@ -1,12 +1,15 @@
 /*
  * The new interface's stylesheet (ADR-0083): Tailwind CSS 4 over this folder alone, so nothing of
- * today's interface gets in, and today's stylesheet leaves this folder out. The look comes with
- * number 2 of docs/design/build-plan.md; until then it has the few colours that the empty window
- * needs, from today's theme.
+ * today's interface gets in, and today's stylesheet leaves this folder out.
+ *
+ * **The look is "Soft depth" with the user's values** (docs/design/decisions.md, D2-1): cards on a
+ * ground with a short soft shadow and no line, 8 px corners as the base, type at 1.07, an accent of hue
+ * 262 on cool greys. A screen says what a part is (`surface-card`, `type-section`, `tone-warning`) and
+ * never which shadow, corner or grey that has: that stands here, once.
  *
  * The rules are today's (../styles.css), and scripts/theme-guard.mjs holds them here too: every
  * colour is a token in both `:root` and `.dark`, every corner comes from `--radius`, Tailwind's own
- * palette and corners are reset, and a font is a file of its own.
+ * palette, corners and text sizes are reset, and a font is a file of its own.
  */
 @import "tailwindcss" source(".");
 @import "@fontsource-variable/geist/wght.css";
@@ -19,19 +22,62 @@
   --color-*: initial;
   --radius-*: initial;
   --font-*: initial;
+  --text-*: initial;
   --font-sans: "Geist Variable", "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", Consolas, monospace;
+  /* How wide a screen grows: settings and short lists, and the overview with a bot's page (T-12). */
+  --container-list: 54rem;
+  --container-wide: 98rem;
+  /* A window of the app, and one with two columns in it. */
+  --container-sheet: max(24rem, calc(var(--spacing) * 96));
+  --container-sheet-wide: max(32rem, calc(var(--spacing) * 128));
 }
 
 @theme inline {
-  --radius-sm: calc(var(--radius) * 0.5);
+  /* A mark, what lies inside a control, a control, a card, a sheet, and a label with round ends. */
+  --radius-sm: calc(var(--radius) * 0.375);
   --radius-md: calc(var(--radius) * 0.75);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2);
+  --radius-pill: calc(var(--radius) * 99);
+  /* The text's sizes, each times the density's factor. `sm` is the app's plain text, `note` what
+     explains it. */
+  --text-tiny: calc(0.625rem * var(--type));
+  --text-mark: calc(0.6875rem * var(--type));
+  --text-xs: calc(0.75rem * var(--type));
+  --text-xs--line-height: calc(1 / 0.75);
+  --text-note: calc(0.8rem * var(--type));
+  --text-sm: calc(0.875rem * var(--type));
+  --text-sm--line-height: calc(1.25 / 0.875);
+  --text-base: calc(1rem * var(--type));
+  --text-base--line-height: 1.5;
+  --text-lg: calc(1.125rem * var(--type));
+  --text-lg--line-height: calc(1.75 / 1.125);
+  --text-xl: calc(1.25rem * var(--type));
+  --text-xl--line-height: calc(1.75 / 1.25);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-border: var(--border);
+  --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-field: var(--field);
+  --color-control: var(--control);
+  --color-control-hover: var(--control-hover);
+  --color-badge: var(--badge);
+  --color-segment-on: var(--segment-on);
 }
 
 :root {
@@ -39,20 +85,77 @@
   /* The new interface's mark again, for a stylesheet that imports this one (scripts/next-guard.mjs). */
   --afkfleet-next-interface: 1;
   --radius: 0.5rem;
-  --background: #f4f5f6;
-  --foreground: #16191c;
-  --muted-foreground: #4e545b;
-  --ring: #2f6291;
+  --background: #edf0f3;
+  --foreground: #1e2124;
+  --card: #fefeff;
+  --popover: #fefeff;
+  --popover-foreground: #1e2124;
+  --primary: #2c59b0;
+  --primary-foreground: #ffffff;
+  /* The accent of what's switched off, in both themes: a grey with a little blue left. */
+  --primary-off: color-mix(in oklab, var(--primary) 40%, var(--muted-foreground));
+  --muted: #eceff1;
+  --muted-foreground: #575d64;
+  /* Under the pointer, on a card. */
+  --accent: #e6e8eb;
+  --destructive: #ae261c;
+  --success: #1c6843;
+  --warning: #814d00;
+  --info: #405a8a;
+  --border: #dee0e3;
+  --input: #828890;
+  --ring: #2c59b0;
+  /* A field is the lightest thing on its ground: in the page's grey it looks like one that's off. */
+  --field: #ffffff;
+  /* A button that isn't the one thing to do, a row of choices, a label: see-through, so that each
+     stands out on a card, on the page and on a tint. */
+  --control: #393f4514;
+  --control-hover: #393f4524;
+  --badge: #393f4512;
+  --segment-on: #fefeff;
+  /* One light from above: a card's shadow is short. */
+  --card-lift: 0 1px 2px rgb(47 50 53 / 7%), 0 3px 10px -4px rgb(47 50 53 / 14%);
+  /* What floats over the page has a long one. */
+  --float-lift: 0 1px 3px rgb(47 50 53 / 10%), 0 10px 30px -8px rgb(47 50 53 / 28%);
+  --sheet: #f4f7f9;
+  --sheet-lift: 0 2px 6px rgb(47 50 53 / 8%), 0 20px 56px -12px rgb(47 50 53 / 34%);
+  /* The shade behind a sheet. Without the blur it's darker, so the sheet still stands on top (D2-2). */
+  --scrim: #31343733;
+  --scrim-plain: #31343766;
   /* The same in both themes: a QR code scans on its own light. */
   --qr-background: #fff;
 }
 
 .dark {
   color-scheme: dark;
-  --background: #0f1113;
-  --foreground: #e9ebee;
-  --muted-foreground: #a8aeb5;
-  --ring: #8fbde3;
+  --background: #121517;
+  --foreground: #eceef1;
+  --card: #1d2023;
+  --popover: #282a2d;
+  --popover-foreground: #eceef1;
+  --primary: #a2c0f5;
+  --primary-foreground: #13223f;
+  --muted: #26282b;
+  --muted-foreground: #adb0b3;
+  --accent: #333639;
+  --destructive: #ff968a;
+  --success: #6fd3a2;
+  --warning: #edb463;
+  --info: #a3beee;
+  --border: #323437;
+  --input: #70767e;
+  --ring: #a2c0f5;
+  --field: #121517;
+  --control: #f3f5f817;
+  --control-hover: #f3f5f826;
+  --badge: #f3f5f814;
+  --segment-on: #3f454c;
+  --card-lift: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 12px -4px rgb(0 0 0 / 38%);
+  --float-lift: 0 1px 3px rgb(0 0 0 / 34%), 0 12px 32px -8px rgb(0 0 0 / 44%);
+  --sheet: #212427;
+  --sheet-lift: 0 2px 8px rgb(0 0 0 / 30%), 0 24px 60px -12px rgb(0 0 0 / 48%);
+  --scrim: #07090b80;
+  --scrim-plain: #07090bbf;
   --qr-background: #fff;
 }
 
@@ -60,18 +163,308 @@
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
     color-scheme: dark;
-    --background: #0f1113;
+    --background: #121517;
+  }
+}
+
+/*
+ * The density (D2-4): the room around things, the room inside a control, which shrinks less, the
+ * text's size, and that of titles and large numbers. A window under 60rem is compact by itself, and so
+ * is a part that's read as a table in any window (parts/Dense.tsx). Nobody chooses it, and nothing is
+ * stored for it.
+ */
+:root {
+  --spacing: 0.3rem;
+  --control-spacing: 0.27rem;
+  --type: 1.07;
+  --figure: 1.07;
+}
+[data-density="compact"] {
+  --spacing: 0.252rem;
+  --control-spacing: 0.251rem;
+  --type: 0.9987;
+  --figure: 0.8589;
+}
+@media (width < 60rem) {
+  :root {
+    --spacing: 0.252rem;
+    --control-spacing: 0.251rem;
+    --type: 0.9987;
+    --figure: 0.8589;
   }
 }
 
 @layer base {
+  * {
+    @apply border-border;
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-sm text-foreground;
+  }
+  /* WebView2 is Edge, which adds its own reveal and clear buttons to inputs: PasswordInput has its
+     own. */
+  input::-ms-reveal,
+  input::-ms-clear {
+    display: none;
+  }
+  /* What the Tab key brings into view comes with its outline, not up to the very edge. */
+  :is(a, button, input, select, textarea, [tabindex]) {
+    scroll-margin: 0.5rem;
+  }
+  /* The hand over every enabled control that acts on a click (ADR-0020, U114). */
+  :is(
+    button,
+    [role="button"],
+    select,
+    summary,
+    input:is([type="checkbox"], [type="radio"]),
+    label:has(> input:is([type="checkbox"], [type="radio"]))
+  ):not(:disabled, [aria-disabled="true"], :has(> input:disabled)) {
+    cursor: pointer;
+  }
+  /* A control's colours change in a short fade, never at a jump. */
+  :is(a, button, input, select, textarea, [data-slot="track"]) {
+    transition: var(--fade);
   }
 }
 
-/* Every focus stop's indicator, outside every layer so that nothing beats it (ADR-0020, S107). */
+/*
+ * The motion (D2-1). What opens, closes and goes somewhere is moved by motion/, on the user's spring; here
+ * is the little that the stylesheet moves by itself. `--ease-settle` is that same spring, worked out by
+ * motion/spring.ts for a motion of 120 ms; motion/motion.test.ts holds the two together.
+ */
+:root {
+  --fade:
+    color 140ms cubic-bezier(0.4, 0, 0.2, 1), background-color 140ms cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 140ms cubic-bezier(0.4, 0, 0.2, 1);
+  --time-settle: 393ms;
+  --ease-settle: linear(
+    0,
+    0.027,
+    0.097,
+    0.194,
+    0.305,
+    0.422,
+    0.537,
+    0.644,
+    0.74,
+    0.823,
+    0.893,
+    0.949,
+    0.992,
+    1.024,
+    1.046,
+    1.06,
+    1.066,
+    1.068,
+    1.066,
+    1.061,
+    1.054,
+    1.046,
+    1.038,
+    1.03,
+    1.023,
+    1.017,
+    1.011,
+    1.007,
+    1.003,
+    1,
+    0.998,
+    0.997,
+    0.996,
+    0.995,
+    0.995,
+    0.996,
+    0.996,
+    0.996,
+    0.997,
+    0.997,
+    1
+  );
+}
+/* A switch's knob, which goes from one side to the other. */
+@utility motion-knob {
+  transition:
+    var(--fade),
+    translate var(--time-settle) var(--ease-settle);
+}
+/* Who asks Windows for less motion gets the fades alone. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --time-settle: 0s;
+  }
+}
+/* For tests and pictures alone (motion/manner.ts). */
+[data-motion="off"] *,
+[data-motion="off"] *::before,
+[data-motion="off"] *::after {
+  transition: none;
+  animation: none;
+}
+
+/*
+ * Every focus stop's indicator, outside every layer so that nothing beats it (ADR-0020, S107). What
+ * fills a list whose corners are cut, a row, sets `--focus-offset` and shows it inside itself.
+ */
 :focus-visible:not([tabindex="-1"], [data-focus-indicator="cells"]) {
   outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline-offset: var(--focus-offset, 2px);
+}
+
+/* --- The grounds: what a part of a screen is. --- */
+
+/* A card, and a list that stands by itself. */
+@utility surface-card {
+  background-color: var(--card);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--card-lift);
+}
+@utility pad-card {
+  padding: calc(var(--spacing) * 4);
+}
+/* Between cards, and between a screen's title and its cards. */
+@utility gap-cards {
+  gap: calc(var(--spacing) * 4);
+}
+/* A quiet ground inside a card: a list in it, or what's said beside the rest. */
+@utility surface-quiet {
+  background-color: var(--muted);
+  border-radius: var(--radius-lg);
+  /* On this tint a field's line needs a little more to reach 3:1. */
+  & .border-input {
+    border-color: color-mix(in oklab, var(--input) 90%, var(--foreground));
+  }
+}
+/* What's urgent, in a box of its own. */
+@utility surface-alert {
+  background-color: color-mix(in oklab, var(--warning) 13%, var(--card));
+  border-radius: var(--radius-xl);
+  padding: 0.75rem 1rem;
+}
+/* A box to press, one of a few; the chosen one has the accent around it. */
+@utility surface-choice {
+  background-color: var(--card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--card-lift);
+  &:hover:not(:disabled) {
+    background-color: var(--accent);
+  }
+  &[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 2px var(--primary);
+  }
+}
+/* A menu's list, the words of a "?": small, and over the page. */
+@utility surface-float {
+  background-color: var(--popover);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--float-lift);
+}
+@utility surface-sheet {
+  background-color: var(--sheet);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--sheet-lift);
+}
+/* In the dark the higher a thing lies the lighter it is: in the cards' own colour, what stands on a sheet
+   would melt into it. Its lines need the same. */
+.dark .surface-sheet {
+  --card: color-mix(in oklab, var(--sheet) 92%, var(--foreground));
+  --accent: color-mix(in oklab, var(--sheet) 84%, var(--foreground));
+  --border: color-mix(in oklab, var(--sheet) 84%, var(--foreground));
+  & .border-input {
+    border-color: color-mix(in oklab, var(--input) 90%, var(--foreground));
+  }
+}
+@utility surface-behind {
+  background-color: var(--scrim);
+  backdrop-filter: blur(5px);
+  [data-blur="off"] & {
+    background-color: var(--scrim-plain);
+    backdrop-filter: none;
+  }
+}
+
+/* A hairline between the rows of a list, a little in from its edges. */
+@utility rule-y {
+  & > :not(:first-child) {
+    background-image: linear-gradient(var(--border), var(--border));
+    background-position: top;
+    background-repeat: no-repeat;
+    background-size: calc(100% - var(--spacing) * 6) 1px;
+  }
+}
+
+/*
+ * Whatever can be switched off. Then it's at this one strength, its accent is nearly grey and a field lies in
+ * the page's grey, and nothing of it answers the pointer: no hover, no press, no hand over it (the user's,
+ * ADR-0083, I7). A press goes to what's around it. What isn't a control itself, as a tick's label, says
+ * `data-disabled`.
+ */
+@utility can-be-off {
+  &:is(:disabled, [data-disabled]) {
+    --primary: var(--primary-off);
+    --field: var(--background);
+    opacity: 65%;
+    pointer-events: none;
+  }
+}
+
+/* A control and what's drawn in it grow less than the room around them. */
+@utility control-size {
+  --spacing: var(--control-spacing);
+}
+
+/* --- A state's colour (`--tone`), which its mark, its words and its ground are made of. --- */
+
+@utility tone-success {
+  --tone: var(--success);
+}
+@utility tone-info {
+  --tone: var(--info);
+}
+@utility tone-warning {
+  --tone: var(--warning);
+}
+@utility tone-destructive {
+  --tone: var(--destructive);
+}
+@utility tone-neutral {
+  --tone: var(--muted-foreground);
+}
+@utility tone-ground {
+  background-color: color-mix(in oklab, var(--tone) 13%, var(--card));
+}
+
+/* --- The type's roles beside plain text. --- */
+
+@utility type-title {
+  font-size: calc(1.4375rem * var(--figure));
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+@utility type-hero {
+  font-size: calc(1.75rem * var(--figure));
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+@utility type-section {
+  font-size: calc(1rem * var(--type));
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+/* The one number that matters most, and the smaller ones beside it. */
+@utility type-figure {
+  font-size: calc(1.5rem * var(--figure));
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+@utility type-value {
+  font-size: calc(1rem * var(--type));
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
 }

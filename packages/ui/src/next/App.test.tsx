@@ -28,7 +28,7 @@ it("says whose window it is, and that it's the new interface", async () => {
   renderNext();
 
   await screen.findByRole("heading", { name: "afkfleet" });
-  screen.getByText("This is the new interface. Nothing is in it yet.");
+  screen.getByText("This is the new interface. So far you can look at its parts.");
 });
 
 it("tells the window its theme, as today's interface does: that's what shows the window", async () => {

@@ -527,7 +527,7 @@ P8.7 is ticked in E. Where only the user can check something by hand on Windows 
 
 ### Group E: the admin screens (P8.8) *(the user's choices)*
 - **Only what the server would allow** *(the user's choice)*. `permissions.ts` mirrors `authorize()`. Its test reads fleet-core's authorization-matrix snapshot itself (a `?raw` import) and checks every cell of the Users, CreateInvite and RevokeInvite tables, with their headers and row counts, so a rule change on the server fails the UI's test, the way `ipc-contract.json` keeps the commands in step *(the user's change)*.
-- **Inline confirmations, no dialog** *(the user's choice)*. A role change, disabling and revoking an invite each ask first, naming what they end: all of a user's sessions, and with a demotion or a disabling their pending invites. Enabling runs at once.
+- **Inline confirmations, no dialog** *(the user's choice; it holds in the new interface too, which has windows for choosing and setting up, never for a yes: [D2-7](../design/decisions.md), ADR-0083, I8)*. A role change, disabling and revoking an invite each ask first, naming what they end: all of a user's sessions, and with a demotion or a disabling their pending invites. Enabling runs at once.
 - **The invite's code** is shown once in the screen's state. `createInvite` is a direct call; Done or leaving drops the code.
   - **"Copy invitation"** *(the user's choice)* copies the server, the code, its end with its time zone, and a custom CA's fingerprints with "Ask me for the CA file".
   - **"Copy code"** copies the code alone.

@@ -2,10 +2,10 @@
 // setting, and the `.dark` class on `<html>` they decide. The CSP allows none of it inline, so
 // the bundled script sets the class: themeStart.ts before React renders, `attachTheme` after.
 //
-// The choice is one of the two things the UI keeps in `localStorage` (the other is the live view's
-// large picture, features/live-view/kept.ts): it isn't a secret, and anything but the three
-// values, or a read that fails, counts as Windows. A write that fails still applies the choice for
-// this run.
+// The choice is one of the three things the UI keeps in `localStorage` (the others are the live view's
+// large picture, features/live-view/kept.ts, and the new interface's blur, next/frame/blur.ts): it isn't
+// a secret, and anything but the three values, or a read that fails, counts as Windows. A write that
+// fails still applies the choice for this run.
 //
 // The native window follows the choice too, for its title bar (U85, S94), one call at a time, the
 // latest choice after each answer; a refusal is dropped, as the page already shows the choice.

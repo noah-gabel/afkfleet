@@ -435,7 +435,12 @@ test("the check holds each focus stop's outline, and walks the whole page", asyn
     await atPlanted({ outline: "2px solid #fff", outlineOffset: "-4px", background: "#fff" }),
   ).toEqual([expect.stringContaining("at 1:1")]);
   expect(
-    await atPlanted({ outline: "2px solid #fff", outlineOffset: "-4px", background: "#000" }),
+    await atPlanted({
+      outline: "2px solid #fff",
+      outlineOffset: "-4px",
+      background: "#000",
+      color: "#fff",
+    }),
   ).toEqual([]);
 
   // A clipped outline fails, whatever lies beyond the clip: hit-testing can't see the cut.
@@ -521,6 +526,35 @@ test("the check holds each focus stop's outline, and walks the whole page", asyn
     expect.arrayContaining([expect.stringContaining("its cap")]),
   );
   await removePlants();
+
+  // Under the topmost window nothing has to be reached, a window below it neither; in it everything has.
+  /** Plants windows over the inert page, the lowest first, each with a button in it. */
+  const withWindows = async (...inert: readonly boolean[]) => {
+    await page.evaluate((each) => {
+      document.getElementById("root")?.setAttribute("inert", "");
+      each.forEach((isInert, at) => {
+        const dialog = document.createElement("div");
+        dialog.dataset.planted = "yes";
+        dialog.setAttribute("role", "dialog");
+        dialog.setAttribute("aria-modal", "true");
+        dialog.inert = isInert;
+        Object.assign(dialog.style, { position: "fixed", top: "0", left: "0", padding: "16px" });
+        const button = document.createElement("button");
+        button.textContent = `In window ${at + 1}`;
+        button.style.outlineOffset = "2px";
+        dialog.append(button);
+        document.body.append(dialog);
+      });
+    }, inert);
+    const found = await focusProblems(page);
+    await removePlants();
+    await page.evaluate(() => document.getElementById("root")?.removeAttribute("inert"));
+    return found;
+  };
+  expect(await withWindows(false)).toEqual([]);
+  expect(await withWindows(true, false)).toEqual([]);
+  expect(await withWindows(true)).toEqual(["Tab never reached <button> In window 1"]);
+  expect(await withWindows(true, true)).toEqual(["Tab never reached <button> In window 2"]);
 
   // Controls Tab can't reach fail, and a page with no controls is fine.
   await page.evaluate(() => {

@@ -8,7 +8,9 @@ nextTest(
     await page.goto("/");
 
     await expect(page.getByRole("heading", { name: "afkfleet" })).toBeVisible();
-    await expect(page.getByText("This is the new interface. Nothing is in it yet.")).toBeVisible();
+    await expect(
+      page.getByText("This is the new interface. So far you can look at its parts."),
+    ).toBeVisible();
     await expect(page.getByRole("heading", { name: "Log in" })).toHaveCount(0);
   },
 );

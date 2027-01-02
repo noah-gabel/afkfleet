@@ -3,6 +3,7 @@
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 
 import type { RouterContext } from "../../app/context";
+import { WindowsProvider } from "./windows";
 
 /** The root route; every place hangs below it (places/index.ts). */
 export const rootRoute = createRootRouteWithContext<RouterContext>()({ component: Around });
@@ -13,10 +14,13 @@ export const rootRoute = createRootRouteWithContext<RouterContext>()({ component
  */
 function Around() {
   return (
-    <div className="flex h-dvh flex-col bg-background text-foreground [--afkfleet-next-interface:1]">
-      <div data-slot="screen" className="flex min-h-0 flex-1 flex-col overflow-auto">
-        <Outlet />
-      </div>
+    <div className="relative flex h-dvh flex-col bg-background text-foreground [--afkfleet-next-interface:1]">
+      <WindowsProvider>
+        {/* Positioned, or what's for a screen reader alone would stand outside it and let the page scroll. */}
+        <div data-slot="screen" className="relative flex min-h-0 flex-1 flex-col overflow-auto">
+          <Outlet />
+        </div>
+      </WindowsProvider>
     </div>
   );
 }

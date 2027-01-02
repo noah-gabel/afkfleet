@@ -38,15 +38,51 @@
 // to a token that exists, what the media block sets equals `.dark`'s, and Tailwind's own palette
 // stays reset, so a class this scan misses gets no colour at all.
 //
-// The new interface (ADR-0083) has a stylesheet of its own, packages/ui/src/next/styles.css, which
-// is held to every one of these rules too.
+// The new interface (ADR-0083) has a stylesheet, a native select and corner steps of its own, and is
+// held to every one of these rules too: INTERFACES names what differs.
 //
 // `just scripts-test` runs the check on the real files through the tests, so CI runs it.
 // Tests: scripts/theme-guard.test.mjs.
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { isNext } from "./next-guard.mjs";
+
+/** Today's interface: its stylesheet, its corner steps (U101), and its one file with a native select. */
+export const TODAY = {
+  styles: "packages/ui/src/styles.css",
+  corners: ["sm", "md", "lg", "xl"],
+  select: {
+    file: "packages/ui/src/components/NativeSelect.tsx",
+    /** What its look must hold: the tokens, for the select and for its options. */
+    look: [
+      "bg-background",
+      "text-foreground",
+      "[&_option]:bg-background",
+      "[&_option]:text-foreground",
+    ],
+  },
+};
+
+/** The new interface: cards and sheets are rounder than controls, and labels have round ends (D2-1). */
+export const NEXT = {
+  styles: "packages/ui/src/next/styles.css",
+  corners: ["sm", "md", "lg", "xl", "2xl", "pill"],
+  select: {
+    file: "packages/ui/src/next/parts/Select.tsx",
+    look: [
+      "bg-field",
+      "text-foreground",
+      "[&_option]:bg-popover",
+      "[&_option]:text-popover-foreground",
+    ],
+  },
+};
+
+/** What the two interfaces are held to (ADR-0083). */
+export const INTERFACES = [TODAY, NEXT];
 
 /** Tailwind's colour scales. */
 const SCALES =
@@ -247,8 +283,11 @@ function lineOf(text, index) {
   return text.slice(0, index).split("\n").length;
 }
 
-/** Every hard-coded colour in the source `source`, as `{ line, rule, match }`. */
-export function scanSource(source) {
+/**
+ * Every hard-coded colour and every corner off the scale in the source `source`, as
+ * `{ line, rule, match }`; `corners` are the steps of its interface.
+ */
+export function scanSource(source, { corners } = TODAY) {
   const { code, strings } = lex(source);
   const found = [];
   const add = (rule, match, index) => found.push({ line: lineOf(source, index), rule, match });
@@ -311,7 +350,7 @@ export function scanSource(source) {
       }
     }
   }
-  found.push(...cornersOffScale(source, code, strings));
+  found.push(...cornersOffScale(source, code, strings, corners));
   return found.sort((a, b) => a.line - b.line);
 }
 
@@ -363,11 +402,12 @@ function tokens(body, offset) {
   return { values, spans };
 }
 
-/** The corner steps the theme defines, each a multiple of `--radius` (ADR-0020, U101). */
-const RADIUS_STEPS = ["--radius-sm", "--radius-md", "--radius-lg", "--radius-xl"];
-
-/** Every problem with the stylesheet `source`, as `{ line, rule, match }`. */
-export function checkStylesheet(source) {
+/**
+ * Every problem with the stylesheet `source`, as `{ line, rule, match }`. Its theme defines exactly the
+ * `corners` of its interface, each a multiple of `--radius` (ADR-0020, U101).
+ */
+export function checkStylesheet(source, { corners } = TODAY) {
+  const radiusSteps = corners.map((step) => `--radius-${step}`);
   const css = withoutComments(source);
   const found = [];
   const add = (rule, match, index) => found.push({ line: lineOf(source, index), rule, match });
@@ -445,13 +485,13 @@ export function checkStylesheet(source) {
       .map(([name, value]) => [name, value, rule.start]),
   );
   for (const [name, value, start] of steps) {
-    if (!RADIUS_STEPS.includes(name)) {
+    if (!radiusSteps.includes(name)) {
       add(scale, `${name} is off the scale`, start);
     } else if (!/^(?:var\(--radius\)|calc\(var\(--radius\) \* [\d.]+\))$/.test(value)) {
       add(scale, `${name}: ${value} isn't a multiple of --radius`, start);
     }
   }
-  for (const name of RADIUS_STEPS) {
+  for (const name of radiusSteps) {
     if (!steps.some(([step]) => step === name)) {
       add(scale, `${name} is missing`, inline.start);
     }
@@ -463,7 +503,7 @@ export function checkStylesheet(source) {
   }
   for (const match of remainder.matchAll(/@apply\s+([^;{}]+);/g)) {
     for (const token of (match[1] ?? "").split(/\s+/)) {
-      if (cornerOffScale(token)) {
+      if (cornerOffScale(token, corners)) {
         add(scale, `@apply ${token}`, match.index);
       }
     }
@@ -507,17 +547,6 @@ export function checkStylesheet(source) {
   return found.sort((a, b) => a.line - b.line);
 }
 
-/** The one file a native select may be written in. */
-export const NATIVE_SELECT = "packages/ui/src/components/NativeSelect.tsx";
-
-/** What the shared look must hold: the tokens, for the select and for its options. */
-const SELECT_LOOK = [
-  "bg-background",
-  "text-foreground",
-  "[&_option]:bg-background",
-  "[&_option]:text-foreground",
-];
-
 /** Where `source` writes a native select in code, as lines: never in a comment or a string. */
 function selectsIn(source) {
   const { code, strings } = lex(source);
@@ -541,43 +570,44 @@ function selectsIn(source) {
 }
 
 /**
- * Every problem with the native selects of `files`, each `{ path, source }`, as
- * `{ file, line, rule, match }`: a select outside NativeSelect.tsx, not exactly one inside it, or
- * a shared look that doesn't hold the tokens or makes the select see-through.
+ * Every problem with the native selects of one interface's `files`, each `{ path, source }`, as
+ * `{ file, line, rule, match }`: a select outside the one file it may be written in, not exactly one
+ * inside it, or a shared look that doesn't hold the tokens or makes the select see-through.
  */
-export function checkSelects(files) {
+export function checkSelects(files, { select } = TODAY) {
+  const { file: home, look } = select;
   const rule = "native select";
   const problems = [];
-  const shared = files.find((file) => file.path === NATIVE_SELECT);
+  const shared = files.find((file) => file.path === home);
   for (const { path, source } of files) {
-    if (path !== NATIVE_SELECT) {
+    if (path !== home) {
       for (const line of selectsIn(source)) {
-        problems.push({ file: path, line, rule, match: "<select: use NativeSelect" });
+        problems.push({ file: path, line, rule, match: `<select: use ${basename(home, ".tsx")}` });
       }
     }
   }
   if (shared === undefined) {
-    problems.push({ file: NATIVE_SELECT, line: 1, rule, match: "the file is missing" });
+    problems.push({ file: home, line: 1, rule, match: "the file is missing" });
     return problems;
   }
   const { code } = lex(shared.source);
   if (selectsIn(shared.source).length !== 1) {
     problems.push({
-      file: NATIVE_SELECT,
+      file: home,
       line: 1,
       rule,
       match: "it must render exactly one <select",
     });
   }
   const words = new Set(code.split(/[\s"'`]+/));
-  for (const token of SELECT_LOOK) {
+  for (const token of look) {
     if (!words.has(token)) {
-      problems.push({ file: NATIVE_SELECT, line: 1, rule, match: `it must hold ${token}` });
+      problems.push({ file: home, line: 1, rule, match: `it must hold ${token}` });
     }
   }
   for (const match of code.matchAll(/(?<![\w-])bg-(?:transparent\b|[a-z-]+\/\d+)/g)) {
     problems.push({
-      file: NATIVE_SELECT,
+      file: home,
       line: lineOf(shared.source, match.index),
       rule,
       match: `${match[0]}: see-through, so the open list is painted light`,
@@ -586,9 +616,8 @@ export function checkSelects(files) {
   return problems;
 }
 
-/** A corner utility on the `--radius` scale, or a fixed one: a real circle, or no corner. */
-const CORNER_ON_SCALE =
-  /^rounded(?:-(?:[trblse]|tl|tr|bl|br|ss|se|es|ee))?-(?:sm|md|lg|xl|full|none)$/;
+/** A corner utility, its step in group 1. */
+const CORNER = /^rounded(?:-(?:[trblse]|tl|tr|bl|br|ss|se|es|ee))?-([a-z0-9]+)$/;
 
 /** `token` without its variants or an important mark: what follows the last `:` outside `[...]`. */
 function withoutVariants(token) {
@@ -607,12 +636,16 @@ function withoutVariants(token) {
   return token.slice(from).replace(/^!|!$/g, "");
 }
 
-/** Whether the class `token` draws a corner off the `--radius` scale. */
-function cornerOffScale(token) {
+/**
+ * Whether the class `token` draws a corner that is none of `corners`, the steps of the `--radius`
+ * scale, nor a fixed one: a real circle, or no corner.
+ */
+function cornerOffScale(token, corners) {
   const utility = withoutVariants(token);
   return (
     /^\[(?:border(?:-[a-z]+)*-radius|--[\w-]*radius[\w-]*):/.test(utility) ||
-    (/^rounded(?:-|$)/.test(utility) && !CORNER_ON_SCALE.test(utility))
+    (/^rounded(?:-|$)/.test(utility) &&
+      ![...corners, "full", "none"].includes(CORNER.exec(utility)?.[1]))
   );
 }
 
@@ -642,13 +675,13 @@ function holdsFixedCorner(code, strings, quoted, from, end) {
   return false;
 }
 
-/** Every corner in `source` off the `--radius` scale, as `{ line, rule, match }` (U101). */
-function cornersOffScale(source, code, strings) {
+/** Every corner in `source` that is none of `corners`, as `{ line, rule, match }` (U101). */
+function cornersOffScale(source, code, strings, corners) {
   const found = [];
   const rule = "corner off the scale";
   for (const { text, index } of strings) {
     for (const token of text.split(/\s+/)) {
-      if (cornerOffScale(token)) {
+      if (cornerOffScale(token, corners)) {
         found.push({ line: lineOf(source, index), rule, match: token });
       }
     }
@@ -697,9 +730,6 @@ export function sourceFiles(root) {
   return found.sort();
 }
 
-/** The two interfaces' stylesheets (ADR-0083). */
-export const STYLESHEETS = ["packages/ui/src/styles.css", "packages/ui/src/next/styles.css"];
-
 /** Every problem in the repository at `root`, as `{ file, line, rule, match }`. */
 export function checkRepository(root) {
   const problems = [];
@@ -707,15 +737,16 @@ export function checkRepository(root) {
     path,
     source: readFileSync(join(root, path), "utf8"),
   }));
-  for (const { path, source } of files) {
-    for (const finding of scanSource(source)) {
-      problems.push({ file: path, ...finding });
+  for (const held of INTERFACES) {
+    const own = files.filter(({ path }) => isNext(path) === (held === NEXT));
+    for (const { path, source } of own) {
+      for (const finding of scanSource(source, held)) {
+        problems.push({ file: path, ...finding });
+      }
     }
-  }
-  problems.push(...checkSelects(files));
-  for (const styles of STYLESHEETS) {
-    for (const finding of checkStylesheet(readFileSync(join(root, styles), "utf8"))) {
-      problems.push({ file: styles, ...finding });
+    problems.push(...checkSelects(own, held));
+    for (const finding of checkStylesheet(readFileSync(join(root, held.styles), "utf8"), held)) {
+      problems.push({ file: held.styles, ...finding });
     }
   }
   return problems;
