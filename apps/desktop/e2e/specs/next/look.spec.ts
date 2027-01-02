@@ -267,6 +267,13 @@ test("what's switched off is at 65 % and answers neither the pointer, a press no
       );
     }
 
+    // A field lies in the page's grey, and the accent is the one of what's off.
+    const ground = (part: Locator) => computed(part, "background-color");
+    expect(await ground(off["a field"]), scheme).toBe(await ground(page.locator("body")));
+    const accent = await ground(off["a filled button"]);
+    expect(await ground(off["a switch that's on"].locator("[data-slot=track]"))).toBe(accent);
+    expect(await ground(page.getByRole("button", { name: "Start" })), scheme).not.toBe(accent);
+
     // The same look sees the difference on one that's on.
     const on = page.getByRole("button", { name: "Change" }).first();
     await on.scrollIntoViewIfNeeded();
