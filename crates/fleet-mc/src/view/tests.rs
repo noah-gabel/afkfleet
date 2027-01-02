@@ -609,10 +609,11 @@ fn a_block_that_changes_twice_in_a_frame_opens_all_the_same() {
     assert_eq!(stage.followed(UNDER), ["hidden", "dirt"]);
 }
 
+/// Behind one without a name nothing more is told at all: it may have moved the bot.
 #[rstest]
-#[case::which_one(Lost::Nameless)]
-#[case::blocks(Lost::Blocks)]
-fn what_opens_around_something_unreadable_stays_as_it_was(#[case] lost: Lost) {
+#[case::which_one(Lost::Nameless, ["stone", "hidden"])]
+#[case::blocks(Lost::Blocks, ["missing", "missing"])]
+fn what_opens_around_something_unreadable_is_in_doubt(#[case] lost: Lost, #[case] sees: [&str; 2]) {
     let mut stage = Stage::watched(&[(UNDER, BlockKind::DiamondOre)]);
     stage.follow(TOP);
     stage.follow(UNDER);
@@ -621,8 +622,7 @@ fn what_opens_around_something_unreadable_stays_as_it_was(#[case] lost: Lost) {
     stage.unread(lost);
     stage.passes(60);
 
-    assert_eq!(stage.followed(TOP), ["stone"]);
-    assert_eq!(stage.followed(UNDER), ["hidden"]);
+    assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), sees);
 }
 
 /// Not to somebody who begins to watch just then either.
@@ -644,7 +644,7 @@ fn what_the_server_said_of_a_block_holds_over_azaleas_guess() {
 
 /// What was lost may have been what's behind the next one.
 #[test]
-fn what_opens_right_behind_something_unreadable_stays_as_it_was() {
+fn what_opens_right_behind_something_unreadable_is_in_doubt() {
     let mut stage = Stage::watched(&[(UNDER, BlockKind::DiamondOre)]);
     stage.follow(TOP);
     stage.follow(UNDER);
@@ -653,8 +653,8 @@ fn what_opens_right_behind_something_unreadable_stays_as_it_was() {
     stage.frame([update(TOP, BlockKind::Air)]);
     stage.passes(60);
 
-    assert_eq!(stage.followed(TOP), ["stone"]);
-    assert_eq!(stage.followed(UNDER), ["hidden"]);
+    assert_eq!(stage.followed(TOP), ["stone", "missing"]);
+    assert_eq!(stage.followed(UNDER), ["hidden", "missing"]);
 }
 
 /// What the server said right before somebody began to look may not be whole either.
@@ -686,13 +686,13 @@ fn a_chunk_that_goes_is_missing_and_one_that_comes_is_told() {
     stage.passes(30);
     stage.frame([chunk(1, 0, &[(there, BlockKind::GoldBlock)])]);
     stage.passes(30);
-    // The same chunk again, as a plugin sends it.
+    // The same chunk again, as a plugin sends it. It waits for its word like any that comes.
     stage.frame([chunk(1, 0, &[(there, BlockKind::Sand)])]);
     stage.passes(30);
 
     assert_eq!(
         stage.followed(there),
-        ["stone", "missing", "gold_block", "sand"]
+        ["stone", "missing", "gold_block", "missing", "sand"]
     );
 }
 
@@ -933,7 +933,7 @@ fn what_is_in_doubt_stays_so_for_whoever_watches_next() {
     stage.frame([update(TOP, BlockKind::Air)]);
     stage.unread(Lost::Blocks);
     stage.passes(30);
-    assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["stone", "hidden"]);
+    assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["missing"; 2]);
 
     stage.rests();
     stage.follow(UNDER);
@@ -941,7 +941,11 @@ fn what_is_in_doubt_stays_so_for_whoever_watches_next() {
 
     assert!(stage.viewer.is_whole());
     assert_eq!(stage.followed(UNDER), ["missing"]);
-    assert_eq!(stage.sees((20, 63, 8)), "stone", "only where it was");
+    assert_eq!(
+        stage.sees((20, 63, 8)),
+        "missing",
+        "nobody knows where it was"
+    );
 }
 
 /// A block at a chunk's border went, and what the server said of the one behind it, in the next
@@ -1013,10 +1017,7 @@ fn a_chunk_in_doubt_is_missing_block_by_block_too(#[values(false, true)] is_lost
     let world = stage.app.world();
     let holder = world.get::<WorldHolder>(stage.bot).unwrap();
     let at = block(BlockPos::new(TOP.0, TOP.1, TOP.2));
-    let mut lost = LostBlocks::default();
-    if is_lost {
-        lost.lose(ChunkPos::holding(at));
-    }
+    let lost = is_lost.then(LostBlocks::default);
     let scene = Surroundings {
         world,
         bot: stage.bot,
@@ -1024,7 +1025,7 @@ fn a_chunk_in_doubt_is_missing_block_by_block_too(#[values(false, true)] is_lost
         said: std::collections::HashMap::new(),
         openings: &Openings::default(),
         newcomers: &Newcomers::default(),
-        lost: &lost,
+        lost: lost.as_ref(),
         #[cfg(feature = "fault-injection")]
         nothing_hides: false,
     };

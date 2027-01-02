@@ -51,8 +51,8 @@ pub(super) struct Surroundings<'a> {
     pub(super) said: HashMap<BlockPos, BlockState>,
     pub(super) openings: &'a Openings,
     pub(super) newcomers: &'a Newcomers,
-    /// The chunks that may hold something made up.
-    pub(super) lost: &'a LostBlocks,
+    /// What nobody could read leaves in doubt.
+    pub(super) lost: Option<&'a LostBlocks>,
     #[cfg(feature = "fault-injection")]
     pub(super) nothing_hides: bool,
 }
@@ -111,10 +111,16 @@ impl Surroundings<'_> {
         (self.said.get(&at).copied()).or_else(|| self.blocks.get_block_state(at))
     }
 
-    /// A chunk the bot knows. One that may hold something made up it doesn't.
+    /// Whether the chunk `at` may hold something made up beside what's open, or open it there:
+    /// then it's missing.
+    fn is_doubted(&self, at: ChunkPos) -> bool {
+        self.openings.is_coming(at) || self.lost.is_some_and(|lost| lost.holds(at))
+    }
+
+    /// A chunk the bot knows, and in no doubt.
     fn chunk(&self, at: ChunkPos) -> Option<Arc<RwLock<Chunk>>> {
         let chunk = AzaleasChunkPos::new(at.x(), at.z());
-        (!self.lost.holds(at))
+        (!self.is_doubted(at))
             .then(|| self.blocks.chunks.get(&chunk))
             .flatten()
     }
@@ -132,10 +138,10 @@ impl Surroundings<'_> {
     }
 
     /// The blocks of a section that azalea is ahead of, as they're told: what the server said
-    /// where the bot only guesses, and what stood there where its word isn't whole. What comes
-    /// later counts.
-    fn not_yet(&self, at: SectionPos) -> impl Iterator<Item = (Cell, BlockState)> {
-        let said = self.said.iter().map(|(pos, state)| (block(*pos), *state));
+    /// where the bot only guesses, and what stood there where its word isn't whole, or `None`
+    /// where nobody can say. What comes later counts.
+    fn not_yet(&self, at: SectionPos) -> impl Iterator<Item = (Cell, Option<BlockState>)> {
+        let said = (self.said.iter()).map(|(pos, state)| (block(*pos), Some(*state)));
         let said = said.filter(move |(pos, _)| SectionPos::holding(*pos) == at);
         let before = match self.openings.of(at) {
             Some(Before::Cells(cells)) => Some(cells),
@@ -150,7 +156,7 @@ impl Surroundings<'_> {
     /// at once that there are none.
     fn with_block_entities(&self, at: SectionPos) -> Option<Vec<Cell>> {
         let now = self.in_section(at, with_block_entities)?;
-        let has = |state| states::block_entity(state).is_some();
+        let has = |state: Option<_>| state.and_then(states::block_entity).is_some();
         let before: HashMap<Cell, bool> = self
             .not_yet(at)
             .map(|(cell, state)| (cell, has(state)))
@@ -298,20 +304,20 @@ impl Scene for Surroundings<'_> {
             .is_some()
         {
             for (cell, state) in self.not_yet(at) {
-                blocks.set(cell, block_of(state));
+                blocks.set(cell, state.map_or(Block::Missing, block_of));
             }
         }
     }
 
     fn block(&self, at: BlockPosition) -> Block {
-        if self.lost.holds(ChunkPos::holding(at)) {
+        if self.is_doubted(ChunkPos::holding(at)) {
             return Block::Missing;
         }
         match self.openings.of(SectionPos::holding(at)) {
             Some(Before::Unknown) => return Block::Missing,
             Some(Before::Cells(cells)) => {
                 if let Some((state, _)) = cells.get(&Cell::holding(at)) {
-                    return block_of(*state);
+                    return state.map_or(Block::Missing, block_of);
                 }
             }
             None => {}

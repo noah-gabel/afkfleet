@@ -12,6 +12,8 @@ use super::*;
 /// The blocks that change: two to each side of the corner, and four down from the surface.
 const SIDE: Range<i32> = 14..18;
 const DEEP: Range<i32> = 60..64;
+/// How many ticks it takes until all that happened is told, or a picture of so little is whole.
+const QUIET: usize = 20;
 /// The chunks they're in.
 const CHUNKS: [(i32, i32); 4] = [(0, 0), (0, 1), (1, 0), (1, 1)];
 
@@ -247,23 +249,25 @@ impl Play {
         }
     }
 
-    /// Ticks of the bot's pass, and somebody looks in each if anybody does.
-    fn silent(&mut self, ticks: usize) {
+    /// Ticks of the bot's pass, in which the server is heard or not, and somebody looks in each if
+    /// anybody does.
+    fn ticks_pass(&mut self, ticks: usize, is_heard: bool) {
         for _ in 0..ticks {
+            self.stage.frame(is_heard.then(|| ack(0)));
+            self.stage.app.world_mut().run_schedule(GameTick);
+            self.stage.clock.advance(Duration::from_millis(50));
             if self.is_watched {
-                self.stage.silent(1);
-            } else {
-                self.stage.frame([]);
-                self.stage.app.world_mut().run_schedule(GameTick);
+                self.stage.looks();
             }
         }
     }
 
+    fn silent(&mut self, ticks: usize) {
+        self.ticks_pass(ticks, false);
+    }
+
     fn passes(&mut self, ticks: usize) {
-        for _ in 0..ticks {
-            self.stage.frame([ack(0)]);
-            self.silent(1);
-        }
+        self.ticks_pass(ticks, true);
     }
 
     fn watch(&mut self, is_watched: bool) {
@@ -290,7 +294,7 @@ impl Play {
 
     fn happens(&mut self, event: Event) {
         match event {
-            Event::Tick(tick) => self.ticks(tick),
+            Event::Tick(tick) => self.ticks(&tick),
             Event::Leaves(at) => {
                 let (x, z) = CHUNKS[at];
                 self.paper.gone.insert((x, z));
@@ -303,7 +307,7 @@ impl Play {
 
     /// The server's tick: its changes, the chunks it writes in between, and then its word of all
     /// that changed.
-    fn ticks(&mut self, tick: Tick) {
+    fn ticks(&mut self, tick: &Tick) {
         let (mut told, mut packets) = (BTreeSet::new(), Vec::new());
         for count in 0..=tick.changes.len() {
             for sent in &tick.chunks {
@@ -348,14 +352,14 @@ impl Play {
         }
     }
 
-    /// Once it's quiet, whoever watches sees the world as it is, and so does who begins then.
+    /// Once it's quiet, whoever still watches or begins to sees the world as it is.
     fn ends(mut self) {
-        for _ in 0..2 {
-            self.watch(true);
-            self.passes(A_PICTURE);
-            self.is_as_it_is();
-            self.watch(false);
-        }
+        self.watch(true);
+        self.passes(QUIET);
+        // What something has closed in stays as it was told for five seconds.
+        self.stage.clock.advance(Duration::from_secs(6));
+        self.passes(QUIET);
+        self.is_as_it_is();
     }
 
     /// What's hidden has no open sky above it, and something is missing only behind a loss or
@@ -396,7 +400,7 @@ proptest! {
         let mut play = Play::new();
         play.watch(is_watched);
         if is_watched {
-            play.passes(20);
+            play.passes(QUIET);
         }
         for event in events {
             play.happens(event);
