@@ -21,7 +21,9 @@ use fleet_core::mc::GrantedSession;
 use fleet_core::placement::{BedrockServers, PlacePolicy};
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
 use fleet_proto::PROTOCOL_VERSION;
-use fleet_proto::control::{AgentMessage, Assignment, Hello, ServerMessage, SessionGrant};
+use fleet_proto::control::{
+    AgentMessage, Assignment, Hello, ServerMessage, SessionGrant, ViewSupport,
+};
 use fleet_proto::generated as wire;
 use fleet_server::app::users::UserChange;
 use fleet_server::grpc::reconciler::ReconcileTimings;
@@ -67,6 +69,7 @@ async fn welcomed_translating(port: &Port, agent: &Agent, running: Vec<BotSnapsh
         script_api: 1,
         facts: 0,
         translator: true,
+        views: ViewSupport::NONE,
     });
     call.send(wire::AgentMessage::try_from(hello).unwrap())
         .await;

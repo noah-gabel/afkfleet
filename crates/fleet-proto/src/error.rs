@@ -90,6 +90,14 @@ pub enum Problem {
         /// The most it may have.
         max: usize,
     },
+    /// More bytes than the field may have.
+    #[error("{len} bytes; the limit is {max}")]
+    TooLong {
+        /// How many it has.
+        len: usize,
+        /// The most it may have.
+        max: usize,
+    },
     /// A bot that appears twice in a list.
     #[error("a bot that appears twice")]
     Duplicate,

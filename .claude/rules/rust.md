@@ -50,7 +50,7 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 
 ## The live view's form (ADR-0076)
 - **What the agent tells and the app draws is `fleet_core::live_view`,** pure. Its bytes are `message.rs`'s table and the files in `live_view/golden/`; both readers, Rust's `Viewer` and the app's own, are tested with those files. A form an older app would draw wrong raises the version byte.
-- **Nobody between the agent and the app reads a message.** The server carries the deflated bytes and knows a picture's number and a message's place alone: place 0 begins a picture. It checks the size, and who may watch.
+- **Nobody between the agent and the app reads a message.** The server carries the deflated bytes and knows what stands beside them alone: where a picture begins and where a message ends (ADR-0081). It checks the size, and who may watch.
 - **A value is read from the world when its message is made,** never kept from a packet. Whoever reads the world marks what changed, azalea's own guesses while mining too, and calls `settle` only once all of it is written there.
 - **Every draft's fate is told with its ticket, `sent` or `lost`,** however late. A place is used again behind a loss, a ticket never. Whoever sends keeps the drafts' order, and behind a lost one drops every draft until one has the lost one's place again or begins a picture.
 - **A reader refuses what breaks a bound or the form, never a text for its characters** (F9): it cleans an entity's name itself and takes what's left, and reads a state, a kind or a dimension it has no rule for as unknown. A new text in the form gets the same and an `odd-…` golden file.
@@ -61,6 +61,14 @@ Under CLAUDE.md's "Only `fleet-mc` may depend on `azalea`":
 - **fleet-mc's reader (`view.rs`, ADR-0080)** tells a block that goes only once the server's word about what's behind it is in, and reads the server's last word where azalea guessed. Whatever else keeps something of a bot for a viewer goes into its `Watch`, which a bot nobody watches doesn't have.
 - **Whatever a server can make large has a bound in `caps.rs`,** with its reason. Whoever inflates stops at `MAX_INFLATED`. New data goes into the open places (`Details`) or a kind from 128 on; a server's text is cleaned and bounded before it goes there.
 - **A decoded message is never logged:** its `Debug` shows where the bot stands (ADR-0063).
+
+## The live view on the wire (ADR-0081)
+- **A message is cut and joined by fleet-proto's `control/view.rs` alone** (`ViewMessage::parts`, `ViewParts`), and its module docs are the contract of both ends.
+- **Whoever sends a `WatchView` or a `ViewTaken` asks the hello's `views` level first;** an older agent ends its stream at one, with every bot's. Whoever sends a `ViewPart` or a `ViewStatus` waits for a `WatchView`: an older server drops what it can't read with a `debug` line, so the view would go nowhere and nothing of it would ever be named as taken.
+- **The first message of every watch is a `ViewStatus`,** also with nothing to say, and every `ViewPart` counts in `ViewTaken`, a dropped one too.
+- **"Still coming" and "couldn't be read" stay two facts** up to the app: never one word for both, and a new picture doesn't end the second.
+- **No `Debug`, error or log line has a byte of a view.** A wire message that carries some joins `REDACTED` in fleet-proto's `build.rs`.
+- **Who watches a bot is told to the owner of its account alone,** as usernames, never stored and never about themselves (W7).
 
 ## fleet-script and Rhai (ADR-0036, ADR-0040)
 - **Only `fleet-script` names a Rhai type.** Everything else uses its own: `Program`, `Instance`, `Action`, `CompileError`, `ScriptError`. fleet-core's `script` module holds what doesn't depend on the language.

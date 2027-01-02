@@ -66,6 +66,14 @@
 //! - **What isn't known is absent,** never a 0 or a 20 that looks real; a slot
 //!   that isn't known says so itself.
 //!
+//! # Who watches the live view
+//! For the owner of the bot's account, the answer to a watch with `place` or
+//! `inventory` also names who watches that bot's live view now
+//! ([`WatchedBot::watchers`]), and a `bot_watchers` event each change of it
+//! (ADR-0081; the [`events`](crate::events) module says who is named). Like the
+//! facts, the answer comes first and the events after it. For anybody else the
+//! answer leaves it out, and so it does while nobody watches.
+//!
 //! # The inventory
 //! A bot's own slots, numbered as its inventory screen numbers them:
 //! 5 to 8 the armor from the head down, 9 to 35 the main rows, 36 to 44 the
@@ -91,8 +99,10 @@ use utoipa::openapi::RefOr;
 use utoipa::openapi::schema::{ObjectBuilder, Schema, Type};
 use utoipa::{PartialSchema as _, ToSchema};
 
+use crate::auth::USERNAME_MAX_CHARS;
 use crate::ids::{BotId, id_schema};
 use crate::int::integer_schema;
+use crate::live_view::watchers_schema;
 use crate::open::{Open, OpenEnum};
 use crate::screen::{self, BotScreenItem, SCREEN_ID_MAX_CHARS};
 use crate::text::BoundedText;
@@ -286,6 +296,13 @@ pub struct WatchedBot {
     /// The watched parts as they're known now, whole: what it leaves out
     /// isn't known. `forgotten` may name such a part too.
     pub facts: BotFacts,
+    /// The usernames of who watches the bot's live view now, without the
+    /// caller's own: for the owner of the bot's account alone, and only while
+    /// they watch the bot with `place` or `inventory`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    #[schema(schema_with = watchers_schema, nullable = false, required = false)]
+    pub watchers: Vec<BoundedText<USERNAME_MAX_CHARS>>,
 }
 
 /// A bot's live facts: in a watch's answer whole, in a `bot_facts` event
@@ -480,6 +497,7 @@ mod tests {
 
     use super::*;
     use crate::events::EventMessage;
+    use crate::live_view::LIVE_VIEW_MAX_VIEWERS;
 
     fn id(n: u128) -> String {
         format!("0190a5b0-0000-7000-8000-{n:012x}")
@@ -845,11 +863,13 @@ mod tests {
                     facts: BotFacts::from(
                         &LiveFacts::new().with_place(place()).whole(LiveParts::ALL),
                     ),
+                    watchers: vec![BoundedText::new("sam"), BoundedText::new("kim")],
                 },
                 WatchedBot {
                     bot_id: bot(2),
                     status: WatchStatus::AgentTooOld.into(),
                     facts: BotFacts::default(),
+                    watchers: Vec::new(),
                 },
             ],
         };
@@ -868,9 +888,28 @@ mod tests {
         let read: WatchResponse = serde_json::from_value(newer).unwrap();
 
         assert_eq!(back, response);
+        assert_eq!(read.bots[0].watchers, [], "nobody, or not the caller's own");
         assert_eq!(read.bots[0].status.known(), None);
         assert_eq!(read.bots[0].status.as_str(), "waiting_for_a_slot");
         assert_eq!(read.bots[0].facts.forgotten[0].known(), None);
+    }
+
+    /// Only the owner of the bot's account gets the names, and the answer to
+    /// anybody else doesn't say that there are any.
+    #[test]
+    fn who_watches_the_live_view_is_left_out_where_nobody_is_named() {
+        let bot = |watchers| WatchedBot {
+            bot_id: bot(1),
+            status: WatchStatus::Watching.into(),
+            facts: BotFacts::default(),
+            watchers,
+        };
+
+        let named = serde_json::to_value(bot(vec![BoundedText::new("sam")])).unwrap();
+        let nobody = serde_json::to_value(bot(Vec::new())).unwrap();
+
+        assert_eq!(named["watchers"], json!(["sam"]));
+        assert_eq!(nobody.get("watchers"), None);
     }
 
     #[test]
@@ -928,11 +967,16 @@ mod tests {
             bot_id: bot(0),
             status: WatchStatus::Watching.into(),
             facts: BotFacts::from(&close.whole(LiveParts::ALL)),
+            watchers: vec![
+                BoundedText::new(&"\u{10FFFF}".repeat(USERNAME_MAX_CHARS));
+                LIVE_VIEW_MAX_VIEWERS
+            ],
         }];
         bots.extend((1..WATCH_MAX_BOTS).map(|n| WatchedBot {
             bot_id: bot(u128::try_from(n).unwrap()),
             status: WatchStatus::AgentTooOld.into(),
             facts: BotFacts::from(&far.whole(LiveParts::ALL)),
+            watchers: Vec::new(),
         }));
         let response = WatchResponse {
             expires_in: WATCH_LEASE_SECS,

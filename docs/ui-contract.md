@@ -105,7 +105,7 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 ### What it isn't for
 - **A server's exact numbers.** A balance on a server's sidebar is rounded by the server; anything that needs the exact amount asks the server by command (P18.11).
 - **What a bot sees in a container.** `GET /api/v1/bots/{id}/screen` reads an open chest or menu on demand.
-- **The world around the bot.** The live view has a stream of its own (P18.9).
+- **The world around the bot.** The live view has a stream of its own ("A bot's live view").
 
 ## An account's edition
 *Built: server (P18.53, [ADR-0071](adr/0071-the-wire-for-bedrock-accounts.md); P18.56, [ADR-0074](adr/0074-an-accounts-edition-in-the-database.md)) and today's app. An Admin or the Owner links a Bedrock account where the host allows it.*
@@ -138,6 +138,29 @@ While a session watches, its events socket gets `bot_facts` frames (`EventMessag
 
 - **No agent can run such a bot yet** ([ADR-0067](adr/0067-bedrock-accounts-through-a-translator.md), part G1), so none of these can be helped. Beside them the app says that no bot can play on a Bedrock account yet and that there's nothing to do; at linking and at approving one, too.
 
+## A bot's live view
+*Built: contract (P18.9, [ADR-0081](adr/0081-the-live-views-way-to-the-app.md)). The types are there and tested; no server answers, no agent sends and no command exists yet.*
+
+What a bot sees, and the map around it, as moving pictures. Watching needs Manage on the bot, as its coordinates do. The app holds one view at a time.
+
+**The command will be `live_view`,** with one `LiveViewAct` a call: `open` (a bot, and whether to `take_over` from elsewhere), `next`, `picture` and `close`. The page asks for the `next` message again and again, so nothing piles up behind a page that's busy. It answers a message's bytes (an `ArrayBuffer`, inflated, for the picture's decoder) or a `LiveViewNews`:
+
+| `news` | What it means |
+|---|---|
+| `opened` with `view` | The view's number, which every later act names |
+| `done`, `quiet` | The act is done; nothing came for a while, so ask again |
+| `status` with `status` | How the view stands (below) |
+| `refused` with `why` | There's no view: `agent_too_old`, `machine_full`, `elsewhere` (the person has one open already; `open` with `take_over` ends that one) or `bedrock`. Any other word reads as "not right now" |
+| `reconnecting` with `retry_in_secs` | The connection is down and comes back by itself. What's shown stays until the next picture |
+| `window` with `shown` | The app's window went out of sight, or came back |
+| `ended` with `why` | It's over and doesn't come back by itself: `closed`, `taken_over`, `not_allowed`, `too_slow`, `signed_out` or `failed` |
+
+- **Two reasons for an empty picture, and two sentences** (`LiveViewStatus`). `lacks: "nothing"`: what isn't there is still coming. `lacks: "unreadable"`: something the Minecraft server sent couldn't be read, and it comes back only when that server sends it again, for a bot that stands still when it connects the next time. The second can be true while a picture runs, and a new picture doesn't end it.
+- **`no_picture`** says that what was shown no longer holds. The next message begins a new picture.
+- **What the bot is doing** (connecting, paused, stopped) its status says, never this.
+
+**Who watches** is told to the owner of the bot's account alone, as usernames, and never themselves: `watchers` in the answer to a watch of the facts with `place` or `inventory` (left out while nobody does), and then each change as a `bot_watchers` event, whose `watchers` replace the ones before. `[]` says that nobody watches any more. It's for one quiet line on the bot's page ("sam is watching"), at most eight names, and it's stored nowhere.
+
 ## The textures on this PC
 *Built: app (P18.9, [ADR-0079](adr/0079-the-textures-on-the-persons-pc.md)). Three commands of the app's own; none asks the fleet's server, and none needs a login.*
 
@@ -167,7 +190,7 @@ Each area's routes, answers, rights and limits are described in [the developers'
 | Chat | Read a bot's chat (View); send a line or a command (Control; Manage for a command off the allowlist) | `ChatPage`, `ChatLine`, `ChatSendRequest`, `ChatCommandRequest`, `ChatSendResponse` | "Chat" |
 | What a bot sees | Read the open screen or the inventory once, on demand (View) | `BotScreenResponse` | "What a bot sees" |
 | Modes | List, create, edit, copy and delete modes, step modes and scripted ones | `ModePage`, `ModeResponse`, `CreateModeRequest`, `UpdateModeRequest` | "Modes" |
-| Live events | One socket per app with `bot`, `bot_removed`, `bot_died`, `bot_alert`, `chat`, `chat_sent`, `chat_failed`, `mode`, `mode_removed`, `bot_script`, `bot_script_log`, and now `bot_facts` | `EventMessage` | "Live events" |
+| Live events | One socket per app with `bot`, `bot_removed`, `bot_died`, `bot_alert`, `chat`, `chat_sent`, `chat_failed`, `mode`, `mode_removed`, `bot_script`, `bot_script_log`, `bot_facts`, and in the contract `bot_watchers` ("A bot's live view") | `EventMessage` | "Live events" |
 | Accounts and sharing | Link a Microsoft account, create an offline one, list, approve, refuse, delete, link again; share with a person at a level, change, revoke, leave | `AccountResponse`, `GrantResponse`, `GrantPage`, `ChangeGrantRequest`, `GrantCandidates` | "Linking a Microsoft account" to "Sharing" |
 | The person | Profile, password, sessions, 2FA | the types of `me`, `sessions` and `mfa` | "The user's own routes", "2FA" |
 | Admin | Users and roles, invites, the audit log, agents, Minecraft servers' settings | `AuditPage`, `AgentPage`, `ServerSettingsPage`, `HeldGrantPage` and the users' and invites' types | "The admins' routes", "Managing agents", "Servers' settings" |

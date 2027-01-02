@@ -20,6 +20,7 @@ mod hello;
 mod renew;
 mod screen;
 mod server;
+mod view;
 
 use core::num::NonZeroU64;
 use core::time::Duration;
@@ -41,6 +42,10 @@ pub use screen::{
 pub use server::{
     Assignment, LifecycleCommand, RejectReason, SendChat, ServerMessage, SessionDenied,
     SessionGrant, Welcome,
+};
+pub use view::{
+    VIEW_MESSAGE_MAX_BYTES, VIEW_PART_MAX_BYTES, VIEW_UNTAKEN_MAX_BYTES, VIEWS_LEVEL, ViewAsk,
+    ViewLacks, ViewMessage, ViewPart, ViewParts, ViewStatus, ViewSupport, ViewTaken, WatchView,
 };
 
 /// The most bots one message may carry: a hello's running bots, or a full

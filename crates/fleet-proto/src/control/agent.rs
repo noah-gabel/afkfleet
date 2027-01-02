@@ -9,7 +9,10 @@ use fleet_core::id::{BotId, ChatRequestId};
 use fleet_core::script::{ScriptLogLine, ScriptState};
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
 
-use super::{BotFacts, ScreenAnswer, bots_from_wire, bots_to_wire, request_number};
+use super::{
+    BotFacts, ScreenAnswer, ViewPart, ViewStatus, ViewSupport, bots_from_wire, bots_to_wire,
+    request_number,
+};
 use crate::convert::{
     chat_message_from_wire, enum_from_wire, id_from_wire, id_to_wire, log_from_wire, log_to_wire,
     required, status_from_wire, status_to_wire, time_from_wire, time_to_wire,
@@ -35,6 +38,12 @@ pub enum AgentMessage {
     /// What changed in a bot's facts, for a bot the server watches (Plan.md
     /// P18.7).
     Facts(BotFacts),
+    /// A part of a watched bot's live view (Plan.md P18.9). An agent sends it
+    /// only to a server that sent it a [`WatchView`](super::WatchView).
+    ViewPart(ViewPart),
+    /// How a watched bot's live view stands (Plan.md P18.9), sent as its parts
+    /// are.
+    ViewStatus(ViewStatus),
 }
 
 /// The first message on every stream: who the agent is, and what it runs.
@@ -71,6 +80,9 @@ pub struct Hello {
     /// second fence, in the registry's `needs` and `runs`, for a reconcile,
     /// an assignment and an update.
     pub translator: bool,
+    /// What the agent can send of the live view: [`ViewSupport::NONE`] for an
+    /// agent from before it, whose hello says nothing (ADR-0081).
+    pub views: ViewSupport,
 }
 
 /// Something that happened to one bot.
@@ -194,6 +206,8 @@ impl TryFrom<AgentMessage> for wire::AgentMessage {
                 script_api: hello.script_api,
                 facts: hello.facts,
                 translator: hello.translator,
+                views: hello.views.level,
+                views_at_once: hello.views.at_once,
             }),
             AgentMessage::Heartbeat => Msg::Heartbeat(wire::Heartbeat {}),
             AgentMessage::Status(snapshot) => Msg::Status(snapshot.try_into()?),
@@ -205,6 +219,8 @@ impl TryFrom<AgentMessage> for wire::AgentMessage {
             }),
             AgentMessage::Screen(answer) => Msg::Screen(answer.into()),
             AgentMessage::Facts(facts) => Msg::Facts(facts.into()),
+            AgentMessage::ViewPart(part) => Msg::ViewPart(part.into()),
+            AgentMessage::ViewStatus(status) => Msg::ViewStatus(status.into()),
         };
         Ok(Self { msg: Some(msg) })
     }
@@ -227,6 +243,8 @@ impl TryFrom<wire::AgentMessage> for AgentMessage {
             }),
             Msg::Screen(answer) => Self::Screen(answer.try_into()?),
             Msg::Facts(facts) => Self::Facts(facts.try_into()?),
+            Msg::ViewPart(part) => Self::ViewPart(part.try_into()?),
+            Msg::ViewStatus(status) => Self::ViewStatus(status.try_into()?),
         })
     }
 }
@@ -247,6 +265,10 @@ pub(super) fn hello_from_wire(hello: wire::Hello) -> Result<Hello, ConvertError>
         script_api: hello.script_api,
         facts: hello.facts,
         translator: hello.translator,
+        views: ViewSupport {
+            level: hello.views,
+            at_once: hello.views_at_once,
+        },
     })
 }
 

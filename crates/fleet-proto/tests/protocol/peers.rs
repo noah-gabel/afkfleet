@@ -10,7 +10,8 @@ use fleet_core::bot::{BotAccount, BotSpec, DesiredRunState};
 use fleet_core::mc::GrantedSession;
 use fleet_core::mode::ModeDefinition;
 use fleet_proto::control::{
-    AgentMessage, Hello, ServerMessage, SessionGrant, SessionRequestId, read_hello,
+    AgentMessage, Hello, ServerMessage, SessionGrant, SessionRequestId, VIEWS_LEVEL, ViewSupport,
+    read_hello,
 };
 use fleet_proto::generated as wire;
 use fleet_proto::{ConvertError, PROTOCOL_VERSION, Problem};
@@ -161,6 +162,10 @@ fn hello(translator: bool) -> Hello {
         script_api: 3,
         facts: 1,
         translator,
+        views: ViewSupport {
+            level: VIEWS_LEVEL,
+            at_once: 4,
+        },
     }
 }
 
@@ -215,6 +220,7 @@ fn an_older_agents_hello_has_no_translator() {
     .unwrap();
 
     assert!(!read.translator);
+    assert_eq!(read.views, ViewSupport::NONE, "nor does it send a view");
     assert_eq!(read.agent_version.as_str(), "0.5.1");
 }
 
@@ -230,6 +236,7 @@ fn an_older_server_reads_a_newer_agents_hello_as_before() {
     let read = before::Hello::decode(written.encode_to_vec().as_slice()).unwrap();
 
     assert!(written.translator, "what the older server skips");
+    assert_eq!((written.views, written.views_at_once), (1, 4), "and this");
     assert_eq!(
         read,
         before::Hello {

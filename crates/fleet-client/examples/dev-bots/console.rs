@@ -1283,6 +1283,7 @@ fn known_event_line(kind: EventMessageKind, event: &EventMessage) -> String {
         }
         // The console keeps no watch, so none comes; one that does is named.
         EventMessageKind::BotFacts => format!("bot {bot} facts"),
+        EventMessageKind::BotWatchers => format!("bot {bot} live view's watchers"),
         EventMessageKind::BotScriptLog => match &event.log {
             Some(line) => format!(
                 "bot {bot} script log {}: {} at {at}",

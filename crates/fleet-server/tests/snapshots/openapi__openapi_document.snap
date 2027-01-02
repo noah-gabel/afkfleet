@@ -1521,6 +1521,13 @@ expression: document
           "type": {
             "$ref": "#/components/schemas/EventMessageKind",
             "description": "What happened."
+          },
+          "watchers": {
+            "items": {
+              "maxLength": 32,
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1544,7 +1551,8 @@ expression: document
           "mode_removed",
           "bot_script",
           "bot_script_log",
-          "bot_facts"
+          "bot_facts",
+          "bot_watchers"
         ],
         "type": "string"
       },
@@ -1947,6 +1955,96 @@ expression: document
           "user_code",
           "verification_uri",
           "expires_at"
+        ],
+        "type": "object"
+      },
+      "LiveViewAsk": {
+        "additionalProperties": false,
+        "description": "The one thing a client may say on a live view's socket, as a text frame:\n`{\"ask\":\"picture\"}`.",
+        "properties": {
+          "ask": {
+            "$ref": "#/components/schemas/LiveViewAskKind",
+            "description": "What it asks for."
+          }
+        },
+        "required": [
+          "ask"
+        ],
+        "type": "object"
+      },
+      "LiveViewAskKind": {
+        "description": "What a client may ask for on a live view's socket.",
+        "enum": [
+          "picture"
+        ],
+        "type": "string"
+      },
+      "LiveViewLacks": {
+        "description": "What a live view lacks that no new picture brings back.\nThis union lists the values this version knows; a newer server may send\nothers, so code that branches on one always keeps a default branch.",
+        "enum": [
+          "nothing",
+          "unreadable"
+        ],
+        "type": "string"
+      },
+      "LiveViewRefusal": {
+        "description": "Why a bot's live view can't be opened now.\nThis union lists the values this version knows; a newer server may send\nothers, so code that branches on one always keeps a default branch.",
+        "enum": [
+          "agent_too_old",
+          "machine_full",
+          "elsewhere",
+          "bedrock"
+        ],
+        "type": "string"
+      },
+      "LiveViewRequest": {
+        "additionalProperties": false,
+        "description": "`POST /bots/{id}/view`: a ticket for a bot's live view.",
+        "properties": {
+          "take_over": {
+            "description": "Whether to end the view this person has open elsewhere, if any. Ask\nwithout it first: `elsewhere` says that there is one.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "take_over"
+        ],
+        "type": "object"
+      },
+      "LiveViewResponse": {
+        "description": "`POST /bots/{id}/view`'s answer: a ticket with its `expires_in`, or else\n`refused`.",
+        "properties": {
+          "expires_in": {
+            "maximum": 30,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "refused": {
+            "$ref": "#/components/schemas/LiveViewRefusal",
+            "description": "Why there's no ticket. A reason this version doesn't know means \"not\nnow\"."
+          },
+          "ticket": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "LiveViewStatus": {
+        "description": "How a live view stands: a text frame of its socket. The frame holds the\nwhole state, and the newest one counts.",
+        "properties": {
+          "lacks": {
+            "$ref": "#/components/schemas/LiveViewLacks",
+            "description": "What the picture lacks and no new one brings back."
+          },
+          "no_picture": {
+            "description": "What was shown before no longer holds, and nothing takes its place yet:\nthe bot isn't in a world, or its picture has still to begin. The next\nbinary frame ends it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "no_picture",
+          "lacks"
         ],
         "type": "object"
       },
@@ -3675,6 +3773,13 @@ expression: document
           "status": {
             "$ref": "#/components/schemas/WatchStatus",
             "description": "Whether its facts come."
+          },
+          "watchers": {
+            "items": {
+              "maxLength": 32,
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
