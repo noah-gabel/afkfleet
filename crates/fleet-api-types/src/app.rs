@@ -838,7 +838,9 @@ pub enum LiveViewAct {
     Open(LiveViewOpening),
     /// The view's next message as bytes, or what else happened. It waits a
     /// while for one, and the page asks again as soon as it has read the
-    /// answer.
+    /// answer: a view nobody asks for its messages ends as `idle`. So the
+    /// page goes on asking while its window is out of sight, until it closes
+    /// the view itself: a hidden window alone never ends one.
     Next(LiveViewNumber),
     /// Ask for a new picture from its beginning: what came couldn't be read or
     /// drawn. `done` answers it.
@@ -899,7 +901,9 @@ pub enum LiveViewNews {
         /// token's end asks for, which no one needs to see.
         retry_in_secs: u32,
     },
-    /// The app's window went out of sight, or came back.
+    /// The app's window went out of sight, or came back. The view goes on
+    /// either way, as long as the page goes on asking; whether and when a
+    /// hidden one is closed is the page's to decide.
     Window {
         /// Whether it can be seen.
         shown: bool,
@@ -923,6 +927,10 @@ pub enum LiveViewEnd {
     NotAllowed,
     /// The connection was too slow for the view.
     TooSlow,
+    /// Nobody asked for its messages for a while: the PC slept, or the page
+    /// hung. Nothing is wrong, and the page opens it again by itself. The
+    /// app's own word: no server sends it.
+    Idle,
     /// The session ended.
     SignedOut,
     /// The app and the server didn't understand each other.
@@ -1194,6 +1202,7 @@ mod tests {
             (LiveViewEnd::TakenOver, "taken_over"),
             (LiveViewEnd::NotAllowed, "not_allowed"),
             (LiveViewEnd::TooSlow, "too_slow"),
+            (LiveViewEnd::Idle, "idle"),
             (LiveViewEnd::SignedOut, "signed_out"),
             (LiveViewEnd::Failed, "failed"),
         ]

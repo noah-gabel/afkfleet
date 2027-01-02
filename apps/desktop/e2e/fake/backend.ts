@@ -73,6 +73,8 @@ import type { InviteResponse } from "@afkfleet/ui/generated/InviteResponse";
 import type { LinkFlowResponse } from "@afkfleet/ui/generated/LinkFlowResponse";
 import type { LinkStartedResponse } from "@afkfleet/ui/generated/LinkStartedResponse";
 import type { LiveUpdateMessage } from "@afkfleet/ui/generated/LiveUpdateMessage";
+import type { LiveViewAct } from "@afkfleet/ui/generated/LiveViewAct";
+import type { LiveViewNews } from "@afkfleet/ui/generated/LiveViewNews";
 import type { LoginStepResponse } from "@afkfleet/ui/generated/LoginStepResponse";
 import type { LogoutResponse } from "@afkfleet/ui/generated/LogoutResponse";
 import type { MeResponse } from "@afkfleet/ui/generated/MeResponse";
@@ -176,6 +178,7 @@ export const COMMANDS = [
   "open_verification_link",
   "watch_events",
   "watch_facts",
+  "live_view",
   "bots",
   "bot",
   "modes",
@@ -1225,6 +1228,10 @@ export class FakeBackend {
         return this.#signedIn((session) =>
           this.#watchFacts(session.user, (request as Partial<WatchRequest>).bots ?? []),
         );
+      // No agent here sends a view, until a screen's own specs need one: its messages are bytes,
+      // which this fake's JSON can't carry.
+      case "live_view":
+        return this.#liveView((args.act ?? {}) as Partial<LiveViewAct>);
       case "server_settings":
         return this.#admin(() =>
           value({ items: this.#settings.map(settingsResponse) } satisfies ServerSettingsPage),
@@ -2436,6 +2443,27 @@ export class FakeBackend {
     const { bot } = account;
     bot.live = { ...bot.live, facts: after(bot.live.facts, facts) };
     return { update: "event", event: { type: "bot_facts", bot_id: bot.id, facts } };
+  }
+
+  /** A bot's live view: nobody gets one, as from an agent older than it. */
+  #liveView(act: Partial<LiveViewAct>): Outcome {
+    switch (act.act) {
+      case "open":
+        return this.#signedIn(({ user }) => {
+          const account = this.#accounts.find((one) => one.bot.id === act.bot_id);
+          const level = account === undefined ? null : this.#level(user, account);
+          if (level === null) {
+            return api(404, "not_found");
+          }
+          return level === "manage"
+            ? value({ news: "refused", why: "agent_too_old" } satisfies LiveViewNews)
+            : api(403, "forbidden");
+        });
+      case "next":
+        return value({ news: "ended", why: "closed" } satisfies LiveViewNews);
+      default:
+        return value({ news: "done" } satisfies LiveViewNews);
+    }
   }
 
   /** What a watch of `bots` answers `user`, as the server judges it (ADR-0063, F6, F8). */

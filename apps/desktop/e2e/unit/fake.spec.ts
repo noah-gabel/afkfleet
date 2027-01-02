@@ -978,6 +978,33 @@ function inAWorld(username: string, level: "view" | "control" = "view") {
   };
 }
 
+test("answers a bot's live view as the app does without one, and its opening as the server does", async () => {
+  const owner = inAWorld(OWNER);
+  const member = inAWorld(MEMBER, "control");
+  const open = ({ backend, id }: { backend: FakeBackend; id: string }, bot = id) =>
+    backend.handle("live_view", { act: { act: "open", bot_id: bot, take_over: false } });
+
+  expect(await open(owner)).toEqual({
+    ok: true,
+    value: { news: "refused", why: "agent_too_old" },
+  });
+  expect(await open(member)).toMatchObject({ ok: false, error: { api: { status: 403 } } });
+  expect(await open(member, member.backend.bot("AfkBot2").id)).toMatchObject({
+    ok: false,
+    error: { api: { status: 404 } },
+  });
+  for (const [act, news] of [
+    ["next", { news: "ended", why: "closed" }],
+    ["picture", { news: "done" }],
+    ["close", { news: "done" }],
+  ]) {
+    expect(await owner.backend.handle("live_view", { act: { act, view: 1 } })).toEqual({
+      ok: true,
+      value: news,
+    });
+  }
+});
+
 test("answers a watch of live facts with each bot's asked parts, whole", async () => {
   const { id, backend, watch } = inAWorld(OWNER);
   const other = backend.bot("AfkBot2").id;

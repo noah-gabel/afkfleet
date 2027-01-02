@@ -23,7 +23,8 @@ use fleet_api_types::accounts::{
 use fleet_api_types::agents::{AgentPage, AgentResponse};
 use fleet_api_types::app::{
     BotCommandEffect, BotCommandResponse, BotLifecycleAct, BotRunAct, CommandError,
-    CommandErrorCode, LoginStepKind, LoginStepResponse, LogoutResponse, SetupStepResponse,
+    CommandErrorCode, LiveViewEnd, LoginStepKind, LoginStepResponse, LogoutResponse,
+    SetupStepResponse,
 };
 use fleet_api_types::audit::{AuditPage, AuditPageQuery};
 use fleet_api_types::auth::{LoginRequest, RegisterRequest, RegisterResponse, StepUpRequest};
@@ -103,6 +104,8 @@ impl<F: StoreFactory> AppState<F> {
     /// session, which is `ended`.
     pub async fn logout(&self) -> LogoutResponse {
         self.hold_link(None);
+        // At once, before the session's own end reaches it.
+        self.view.end(LiveViewEnd::SignedOut);
         let conn = self.conn.read().await;
         match conn.client() {
             Ok(client) => logout_response(client.logout().await),

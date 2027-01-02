@@ -43,6 +43,7 @@
     "allow-open-verification-link",
     "allow-watch-events",
     "allow-watch-facts",
+    "allow-live-view",
     "allow-bots",
     "allow-bot",
     "allow-modes",

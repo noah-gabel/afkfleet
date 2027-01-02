@@ -67,16 +67,23 @@ tauri-plugin-opener.workspace = true
 # the plugin's commands is granted (ADR-0022, S27).
 tauri-plugin-updater.workspace = true
 thiserror.workspace = true
-# Tauri's own runtime: the updater's outer timeouts (`time`), its one-at-a-time lock (`sync`)
-# and the download's race against its size cap (`macros`, for `select!`). The workspace's other
-# members enable `macros` too, so only a build of the app alone (`tauri build`) shows it missing.
-tokio = { workspace = true, features = ["macros", "sync", "time"] }
+# Tauri's own runtime: the updater's outer timeouts (`time`), its one-at-a-time lock (`sync`),
+# the download's race against its size cap (`macros`, for `select!`) and a live view's task
+# (`rt`, for `JoinSet`; P18.9, ADR-0081). The workspace's other members enable `macros` too, so
+# only a build of the app alone (`tauri build`) shows it missing.
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
 # ManualClock's times for the TOTP codes.
 chrono.workspace = true
 # The in-process server the bridge tests run against (ADR-0017).
 fleet-server.workspace = true
+# The small server before it that answers a live view, which the bridge tests share with
+# fleet-client's: an agent's messages, deflated, over the server's end of a WebSocket (P18.9,
+# ADR-0081). In the app itself all three are fleet-client's.
+flate2.workspace = true
+futures-util = { workspace = true, features = ["sink"] }
+tokio-tungstenite = { workspace = true, features = ["handshake"] }
 # The signal source that stops the in-process server.
 fleet-startup.workspace = true
 # ManualClock and SeededRandom for the server.
@@ -94,7 +101,7 @@ tauri = { workspace = true, features = ["test"] }
 tempfile.workspace = true
 # `test-util`: paused time for the install's bound on the main thread (ADR-0022, S30), as the
 # workspace's other members' tests enable it.
-tokio = { workspace = true, features = ["macros", "net", "rt", "test-util", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "test-util", "time"] }
 # The authenticator app: codes from the enroll answer's otpauth URI.
 totp-rs = { workspace = true, features = ["otpauth"] }
 

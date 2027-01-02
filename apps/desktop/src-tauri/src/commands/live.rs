@@ -1,12 +1,15 @@
 //! The live events (Plan.md P11.8; ADR-0020, U29, S59): one long-running
 //! command whose updates come over a `Channel`; and the watch of the bots'
-//! live facts, whose frames come among them (Plan.md P18.7; ADR-0063).
+//! live facts, whose frames come among them (Plan.md P18.7; ADR-0063). And a
+//! bot's live view, which the page asks for message by message (Plan.md P18.9;
+//! ADR-0081).
 
-use fleet_api_types::app::{CommandError, LiveUpdateMessage};
+use fleet_api_types::app::{CommandError, LiveUpdateMessage, LiveViewAct};
 use fleet_api_types::facts::{WatchRequest, WatchResponse};
 use tauri::ipc::Channel;
 
 use super::Managed;
+use crate::view::LiveViewAnswer;
 
 /// Forwards the session's live events to `updates` until the watch is
 /// stopped (by a newer one, a server switch, or `updates` refusing an update,
@@ -29,4 +32,16 @@ pub(crate) async fn watch_facts(
     request: WatchRequest,
 ) -> Result<WatchResponse, CommandError> {
     state.watch_facts(request).await
+}
+
+/// A bot's live view: opens it, answers its next message as raw bytes or what
+/// else happened as JSON, asks for a new picture, or ends it; see
+/// [`crate::view`]. It waits up to 10 s for a next message, so nothing is
+/// sent to the page that it didn't ask for.
+#[tauri::command]
+pub(crate) async fn live_view(
+    state: Managed<'_>,
+    act: LiveViewAct,
+) -> Result<LiveViewAnswer, CommandError> {
+    state.live_view(act).await
 }

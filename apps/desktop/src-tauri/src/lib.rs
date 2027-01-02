@@ -13,7 +13,9 @@
 //! ([`keychain`]); no token ever reaches the UI or the state.
 //! The session's live events reach the UI over a Tauri `Channel`, through one
 //! long-running command (P11.8, ADR-0020): fleet-client's socket in Rust, never its
-//! ticket or token in an update.
+//! ticket or token in an update. A bot's live view (P18.9, ADR-0081) is the
+//! other socket: the page asks for each of its messages ([`view`]), and the
+//! window tells it when it's out of sight or gone.
 //!
 //! Microsoft's sign-in page (P9.8, ADR-0018) opens through `ShellOpener`:
 //! tauri-plugin-opener's free `open_url`, on the one link the state holds
@@ -47,6 +49,7 @@ pub mod startup;
 pub mod state;
 pub mod textures;
 pub mod update;
+pub mod view;
 mod window_theme;
 
 use std::sync::Arc;
@@ -81,15 +84,7 @@ pub fn configure<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             }
             Ok(())
         })
-        // Windows' own change, under the `windows` choice, where the page follows it itself; and
-        // every `set_window_theme` that changes the window's theme, which paints it as well.
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::ThemeChanged(theme) = event
-                && let Some(webview) = window.get_webview_window(window.label())
-            {
-                window_theme::paint(&webview, *theme);
-            }
-        })
+        .on_window_event(window_event)
         .invoke_handler(tauri::generate_handler![
             commands::server::server_profile,
             commands::server::set_server_profile,
@@ -130,6 +125,7 @@ pub fn configure<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::links::open_verification_link,
             commands::live::watch_events,
             commands::live::watch_facts,
+            commands::live::live_view,
             commands::bots::bots,
             commands::bots::bot,
             commands::bots::modes,
@@ -168,6 +164,20 @@ pub fn configure<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
             commands::textures::change_textures,
             commands::textures::texture_pack,
         ])
+}
+
+/// What the app does at `event` of its `window`.
+fn window_event<R: Runtime>(window: &tauri::Window<R>, event: &tauri::WindowEvent) {
+    // Windows' own change, under the `windows` choice, where the page follows it itself; and
+    // every `set_window_theme` that changes the window's theme, which paints it as well.
+    if let tauri::WindowEvent::ThemeChanged(theme) = event
+        && let Some(webview) = window.get_webview_window(window.label())
+    {
+        window_theme::paint(&webview, *theme);
+    }
+    if let Some(state) = window.try_state::<AppState<KeychainFactory>>() {
+        view::on_window_event(&state.view, window, event);
+    }
 }
 
 /// Manages the [`Updater`] the update commands use on `app`, as [`configure`] built it:
@@ -240,11 +250,15 @@ impl LinkOpener for ShellOpener {
 mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
+    use std::sync::Arc;
 
     use tauri::test::mock_builder;
-    use tauri::{Manager as _, RunEvent};
+    use tauri::{Manager as _, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
-    use super::{MAIN_WINDOW, configure};
+    use super::{MAIN_WINDOW, ShellOpener, configure, window_event};
+    use crate::keychain::KeychainFactory;
+    use crate::profile::PROFILE_FILE;
+    use crate::state::AppState;
     use crate::window_theme::Revealed;
 
     #[test]
@@ -268,5 +282,34 @@ mod tests {
         });
 
         assert!(revealed.get());
+    }
+
+    /// The mock runtime calls no listener of its window, so the event comes from here.
+    #[test]
+    fn the_windows_end_reaches_the_live_view_of_the_managed_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = configure(mock_builder())
+            .build(tauri::generate_context!(test = true))
+            .unwrap();
+        let webview = WebviewWindowBuilder::new(&app, MAIN_WINDOW, WebviewUrl::default())
+            .build()
+            .unwrap();
+        let window = webview.as_ref().window();
+        // Before `run` has managed the state there's nothing to end.
+        window_event(&window, &WindowEvent::Destroyed);
+        app.manage(AppState::load(
+            dir.path().join(PROFILE_FILE),
+            KeychainFactory::new(keyring_core::mock::Store::new().unwrap(), "io.example.test"),
+            Arc::new(ShellOpener),
+        ));
+        let state = app.state::<AppState<KeychainFactory>>();
+        tauri::async_runtime::block_on(state.view.begin_for_test());
+
+        window_event(&window, &WindowEvent::Focused(false));
+        let before = state.view.newest_is_over();
+        window_event(&window, &WindowEvent::Destroyed);
+
+        assert_eq!(before, Some(false));
+        assert_eq!(state.view.newest_is_over(), Some(true));
     }
 }

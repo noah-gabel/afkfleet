@@ -1,6 +1,6 @@
 # 0081. The live view's way from the agent to the app, and who learns that somebody watches
 
-- **Status:** Accepted. The wire alone is built: the messages between agent and server, and the API's types. Every agent's hello still names level 0, and nothing sends any of it
+- **Status:** Accepted. The wire is built (the messages between agent and server, and the API's types), and the app's end (W8). Every agent's hello still names level 0, no server answers, and no screen asks
 - **Date:** 2027-01-01
 - **Related:** P18.9 in [Plan.md](../../Plan.md); [ADR-0076](0076-the-live-views-form.md) (the form, F2 and F7); [ADR-0080](0080-the-live-views-reader.md) (the reader, R3); [ADR-0063](0063-a-bots-live-facts.md) (who may see where a bot stands); [the threat model](../threat-model.md)
 
@@ -19,6 +19,12 @@ A picture of a bot's surroundings has up to 256 KiB deflated, and goes over the 
   - **They're told usernames as they are now** and nothing else: no time, no PC, no count of past looks. Nothing is stored, and there's no audit entry.
   - **It reaches their sessions that have the bot's page open:** in the answer to the page's own watch of the live facts, and as the event `bot_watchers` at each change. An empty list says that nobody does any more.
   - From the first picture sent until the view's place is free; a watcher whose socket only comes back stays named for 10 s.
+- **W8. In the app, fleet-client holds the socket and the page only asks.** One command, `live_view`, with four acts; it answers raw bytes or a word.
+  - **Nothing grows while the page doesn't ask.** At most 8 messages wait, then the socket isn't read, and the server finds the viewer too slow. 30 s without a question end the view as `idle`, the app's own word.
+  - **A message is a zlib stream of its own.** It's inflated up to 255 KiB and no further; one that lies about its size, is cut, or has bytes behind its end is thrown away whole and ends the view as `failed`, not the app.
+  - **Each of these ends a view, its socket and its task:** the page's `close`, another `open`, a sign-out, another server, and the window's end. A ticket that arrives after one of them opens nothing.
+  - **What comes back by itself,** with the live events' waits and a new ticket, and never with `take_over`: 1001, 1013, 4000, 4001 (at once), any close without a code of the server's own, a broken or silent connection, a ticket or a socket refused with 401, 429 or 5xx, and a ticket that came too late for its socket (404). **What ends it with a word:** 4002 to 4006, 1008, a ticket refused with 403 or 404, a certificate that isn't trusted, and what this version doesn't expect: any other refusal, an answer that doesn't read, and a code from 4000 to 4999 that it doesn't know. A server that was updated would say the same at every attempt.
+  - **A request by the session that holds the place is never `elsewhere`:** it ends its own older socket. Otherwise a broken connection would lock its own viewer out until the server notices.
 
 ## Consequences
 - **The field numbers, the close codes and the words are fixed** once an agent names level 1. Golden bytes hold them.

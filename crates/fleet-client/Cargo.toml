@@ -16,6 +16,9 @@ workspace = true
 base64 = { workspace = true, features = ["alloc"] }
 # The API's DTOs, the only internal crate the client depends on (Plan.md §4).
 fleet-api-types.workspace = true
+# Inflates a live view's messages, zlib streams of a few KiB each, up to a hard end
+# (P18.9, ADR-0081). The version fleet-textures reads a jar with.
+flate2.workspace = true
 # `StreamExt` and `SinkExt` over the live events socket (`sink`; P11.8, ADR-0020, U25).
 futures-util = { workspace = true, features = ["sink"] }
 # HTTP over rustls with aws-lc-rs and the platform verifier; nothing else enabled: bodies
