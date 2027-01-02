@@ -1035,7 +1035,7 @@ fn a_chunk_in_doubt_is_missing_block_by_block_too(#[values(false, true)] is_lost
     let world = stage.app.world();
     let holder = world.get::<WorldHolder>(stage.bot).unwrap();
     let at = block(BlockPos::new(TOP.0, TOP.1, TOP.2));
-    let lost = is_lost.then(LostBlocks::default);
+    let lost = is_lost.then(LostBlocks::all);
     let scene = Surroundings {
         world,
         bot: stage.bot,
@@ -1522,6 +1522,134 @@ fn what_an_older_chunk_showed_says_nothing_of_the_new_one() {
     stage.passes(20);
 
     assert_eq!([hole, behind].map(|at| stage.sees(at)), ["air", "air"]);
+}
+
+/// At the border of two chunks: a hole that ends in the bot's own, open from above, and the block
+/// beside it in the next.
+const SHAFT: At = (15, 63, 8);
+const HOLE: At = (15, 62, 8);
+const BEHIND: At = (16, 62, 8);
+
+/// What was seen beside a chunk that wasn't there says nothing of it, also if somebody looked
+/// while it was on its way.
+#[test]
+fn a_chunk_that_wasnt_there_showed_nothing() {
+    let mut stage = Stage::watched(&[(SHAFT, BlockKind::Air), (HOLE, BlockKind::Air)]);
+    stage.frame([forget(1, 0)]);
+    stage.passes(10);
+    assert_eq!([HOLE, BEHIND].map(|at| stage.sees(at)), ["air", "missing"]);
+
+    // For a moment the hole was closed, and then the server wrote the chunk.
+    stage.frame([chunk(1, 0, &[(BEHIND, BlockKind::DiamondOre)])]);
+    stage.looks();
+    // Changes are told every fifth tick.
+    for _ in 0..5 {
+        stage.app.world_mut().run_schedule(GameTick);
+    }
+    stage.frame([update(BEHIND, BlockKind::Air)]);
+    stage.passes(20);
+
+    assert_eq!([HOLE, BEHIND].map(|at| stage.sees(at)), ["air", "air"]);
+}
+
+/// Why a chunk that the server sends again isn't the one azalea has then.
+#[derive(Debug, Clone, Copy)]
+enum Kept {
+    Unread,
+    Broken,
+    /// It's out of azalea's range.
+    Far,
+}
+
+/// A chunk the bot has is sent again and the old one stays, with what the server made up. What
+/// opens beside it then was said with the new one.
+#[rstest]
+fn an_old_chunk_that_stays_is_in_doubt(
+    #[values(Kept::Unread, Kept::Broken, Kept::Far)] kept: Kept,
+    #[values(false, true)] is_watched: bool,
+) {
+    let mut stage = Stage::new(&[(SHAFT, BlockKind::Air), (BEHIND, BlockKind::DiamondOre)]);
+    if is_watched {
+        stage.passes(A_PICTURE);
+    }
+    let ClientboundGamePacket::LevelChunkWithLight(mut next) =
+        chunk(1, 0, &[(BEHIND, BlockKind::Dirt)])
+    else {
+        unreachable!("a chunk");
+    };
+    match kept {
+        Kept::Unread => stage.unread(Lost::Chunk),
+        Kept::Broken => {
+            next.chunk_data.buffer = Arc::new(Box::default());
+            stage.frame([ClientboundGamePacket::LevelChunkWithLight(next)]);
+        }
+        Kept::Far => {
+            let holder = stage.app.world().get::<WorldHolder>(stage.bot).unwrap();
+            let partial = Arc::clone(&holder.partial);
+            let far = (0..).map(|x| AzaleasChunkPos::new(-x, 0)).find(|center| {
+                let chunks = &mut partial.write().chunks;
+                chunks.update_view_center(*center);
+                !chunks.in_range(&AzaleasChunkPos::new(1, 0))
+            });
+            assert!(far.is_some());
+            stage.frame([ClientboundGamePacket::LevelChunkWithLight(next)]);
+        }
+    }
+
+    stage.frame([chunk(0, 0, &[SHAFT, HOLE].map(|at| (at, BlockKind::Air)))]);
+    stage.passes(A_PICTURE);
+
+    assert_eq!([HOLE, BEHIND].map(|at| stage.sees(at)), ["air", "missing"]);
+}
+
+/// azalea takes a frame's packets by their kind and not as they came. A chunk that's there though
+/// the server has taken it or its world away since is in doubt.
+#[rstest]
+#[case::it_was_taken(forget(1, 0))]
+#[case::another_world(respawn())]
+fn a_chunk_that_went_in_the_frame_it_came_in_is_in_doubt(
+    #[case] goes: ClientboundGamePacket,
+    #[values(false, true)] is_watched: bool,
+) {
+    let mut stage = Stage::new(&[]);
+    if is_watched {
+        stage.passes(A_PICTURE);
+    }
+    stage.frame([chunk(1, 0, &[(BEHIND, BlockKind::DiamondOre)]), goes]);
+    let open = [SHAFT, HOLE].map(|at| (at, BlockKind::Air));
+    stage.frame([teleport(FEET), chunk(0, 0, &open)]);
+    let bot = stage.bot;
+    let mut world = stage.app.world_mut().entity_mut(bot);
+    world.insert((InLoadedChunk, HasClientLoaded));
+    stage.passes(A_PICTURE);
+    assert_eq!([HOLE, BEHIND].map(|at| stage.sees(at)), ["air", "missing"]);
+
+    stage.frame([chunk(1, 0, &[(BEHIND, BlockKind::Dirt)])]);
+    stage.passes(20);
+
+    assert_eq!(stage.sees(BEHIND), "dirt");
+    assert!(!stage.doubts());
+}
+
+/// A block goes and its chunk comes in one frame: azalea opens the new chunk with the old word.
+#[rstest]
+fn a_chunk_behind_a_change_in_its_frame_is_in_doubt(#[values(false, true)] is_taken: bool) {
+    let made_up = [(UNDER, BlockKind::DiamondOre)];
+    let mut stage = Stage::watched(&made_up);
+
+    let mut frame = vec![update(TOP, BlockKind::Air)];
+    frame.extend(is_taken.then(|| forget(0, 0)));
+    frame.push(chunk(0, 0, &made_up));
+    stage.frame(frame);
+    stage.passes(20);
+    assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["missing"; 2]);
+
+    // The other way round the change is the newer word.
+    stage.frame([chunk(0, 0, &made_up), update(TOP, BlockKind::Air)]);
+    stage.frame([update(UNDER, BlockKind::Dirt)]);
+    stage.passes(20);
+
+    assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["air", "dirt"]);
 }
 
 /// A chunk comes with a hole at its border that's as old as itself. What's true behind it, in the

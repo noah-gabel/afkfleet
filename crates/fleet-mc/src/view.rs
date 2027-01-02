@@ -235,12 +235,15 @@ impl Plugin for ViewPlugin {
                 // The chunks are there, and the blocks are as they were before the frame.
                 (
                     hear,
-                    // Every frame, or they'd take an older frame's packets for this one's.
-                    doubts::hear_blocks,
+                    // Every frame, or it'd take an older frame's packets for this one's.
                     doubts::hear_looks,
                 )
                     .after(handle_receive_chunk_event)
                     .before(handle_block_update_event),
+            )
+            .add_systems(
+                Update,
+                doubts::hear_blocks.before(handle_receive_chunk_event),
             )
             .add_systems(Update, doubts::warn_once(self.bot_id, self.span.clone()))
             .add_systems(GameTick, tick.run_if(any_with_component::<Watch>));
