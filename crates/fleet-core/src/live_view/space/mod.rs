@@ -854,6 +854,16 @@ impl Space {
             })
     }
 
+    /// Whether the block `at` was in the open space or beside it when that was last looked for,
+    /// and its chunk hasn't come anew since.
+    pub(super) fn saw(&self, at: BlockPosition) -> bool {
+        let place = self.grid.map(|grid| grid.place(SectionPos::holding(at)));
+        let Some(Place::Room(index)) = place else {
+            return false;
+        };
+        self.rooms.get(index).is_some_and(|room| !room.anew) && self.sees(at)
+    }
+
     pub(super) fn holds_entity(&self, entity: &Entity) -> bool {
         let [_, height] = entity.size();
         self.holds(&entity.spot(), height)
