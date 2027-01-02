@@ -9,6 +9,7 @@ use core::time::Duration;
 use fleet_api_types::live_view::LiveViewClose;
 use fleet_core::authz::{GrantLevel, Role};
 use fleet_core::system::Clock as _;
+use fleet_proto::control::ViewLacks;
 use fleet_server::http::ws::SocketTimings;
 use fleet_server::ports::store::Store as _;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -359,6 +360,41 @@ async fn a_read_from_before_a_revoke_passes_nothing_sent_behind_it(
     options: SqliteConnectOptions,
 ) {
     a_read_from_before_the_revoke(options, PATIENCE).await;
+}
+
+/// The frame comes first, and then what it's judged on. A socket that read the
+/// rights when it woke, and only then looked what there is to send, would send
+/// here what came behind the answer.
+#[sqlx::test(migrations = false)]
+async fn a_wake_with_nothing_to_send_judges_nothing_that_comes_later(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    // The check beside the frames comes once, behind the first commit.
+    let setup = setup_with_gap(options, PATIENCE).await;
+    let watched = watched(&setup).await;
+    let (bot, by) = (watched.bot, &watched.manager);
+    let stream = setup.holding_views(1, VIEWS, &[bot]);
+    let served = Served::start(&setup).await;
+    let mut socket = watching(&setup, &served, by, bot).await;
+    setup.view_begins(&stream, bot, b"begins");
+    assert_eq!(next(&mut socket).await, message(b"begins"));
+    commit_anything(&setup).await;
+    setup.view_sends(&stream, bot, b"goes on", false);
+    assert_eq!(next(&mut socket).await, message(b"goes on"));
+
+    let held = setup.hooked.hold_next_rights_read();
+    commit_anything(&setup).await;
+    // It wakes the socket, and there's nothing new to say.
+    setup.view_stands(&stream, bot, false, ViewLacks::Unreadable);
+    setup.view_stands(&stream, bot, false, ViewLacks::Nothing);
+    sleep(Duration::from_millis(60)).await;
+    setup.revoke(watched.account, by.id).await;
+    setup.view_sends(&stream, bot, b"late", false);
+    sleep(Duration::from_millis(60)).await;
+    held.release();
+
+    assert_eq!(next(&mut socket).await, closed(LiveViewClose::NotAllowed));
 }
 
 /// What can't be judged isn't shown.
