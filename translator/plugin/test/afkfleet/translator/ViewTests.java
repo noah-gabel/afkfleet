@@ -84,7 +84,7 @@ final class ViewTests {
             }
         }
         // The only one of 1,500 that found it: only with the whole content does the bot see what lies there.
-        test("a bot that stops waiting for a refused click is told the whole menu", () -> new World(Ways.DOES_IT, false, false, true, 282).plays(15));
+        test("a bot that stops waiting for a click that came to something else is told the whole menu", () -> new World(Ways.DOES_IT, false, false, true, 282).plays(15));
         for (final Ways ways : List.of(Ways.DOES_IT, Ways.MOVES_IT_ITSELF)) {
             test("in one that " + ways.what + " and does nothing by itself, no click is refused", () -> {
                 for (int seed = 0; seed < SEEDS; seed++) {
