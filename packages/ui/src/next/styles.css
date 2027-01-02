@@ -92,6 +92,8 @@
   --popover-foreground: #1e2124;
   --primary: #2c59b0;
   --primary-foreground: #ffffff;
+  /* The accent of what's switched off, in both themes: a grey with a little blue left. */
+  --primary-off: color-mix(in oklab, var(--primary) 40%, var(--muted-foreground));
   --muted: #eceff1;
   --muted-foreground: #575d64;
   /* Under the pointer, on a card. */
@@ -392,12 +394,15 @@
 }
 
 /*
- * Whatever can be switched off. Then it's at this one strength, and nothing of it answers the pointer: no
- * hover, no press, no hand over it (the user's, ADR-0083, I7). A press goes to what's around it. What isn't
- * a control itself, as a tick's label, says `data-disabled`.
+ * Whatever can be switched off. Then it's at this one strength, its accent is nearly grey and a field lies in
+ * the page's grey, and nothing of it answers the pointer: no hover, no press, no hand over it (the user's,
+ * ADR-0083, I7). A press goes to what's around it. What isn't a control itself, as a tick's label, says
+ * `data-disabled`.
  */
 @utility can-be-off {
   &:is(:disabled, [data-disabled]) {
+    --primary: var(--primary-off);
+    --field: var(--background);
     opacity: 65%;
     pointer-events: none;
   }

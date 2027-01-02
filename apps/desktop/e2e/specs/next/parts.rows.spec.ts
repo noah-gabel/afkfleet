@@ -27,7 +27,7 @@ test("what's switched off is no fainter than at the 65 % the maintainer chose", 
 
   for (const [scheme, lowest] of [
     ["dark", { text: "Off, removing", ratio: 3.62 }],
-    ["light", { text: "Off, removing", ratio: 3.06 }],
+    ["light", { text: "Off", ratio: 3.01 }],
   ] as const) {
     await inScheme(page, scheme);
     const off = [...(await switchedOff(page))].sort((a, b) => a.ratio - b.ratio);
