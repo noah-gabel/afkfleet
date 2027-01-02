@@ -30,9 +30,20 @@ export function walked(page: Page, floors: Floors): Promise<Walked> {
   return asked<Walked>(page, { kind: "text", floors });
 }
 
+/** The texts on the page of what's switched off, each with its ratio: for a report, as WCAG exempts them. */
+export async function switchedOff(page: Page): Promise<Walked["low"]> {
+  const every = { normal: 22, large: 22 };
+  return (await asked<Walked>(page, { kind: "text", floors: every, off: true })).low;
+}
+
+/** The lines around the page's fields, ticks and switches against 3:1. */
+export function lines(page: Page): Promise<Walked> {
+  return asked<Walked>(page, { kind: "lines" });
+}
+
 /**
  * Tabs through every focusable control on the page, holding each stop's outline, or a marked stop's
- * cells, at 3:1, and leaves the page as it was. Answers what's wrong: a low or missing indicator, a
+ * cells, at 3:1 and its own texts at AA, and leaves the page as it was. Answers what's wrong: a low or missing indicator, a
  * trap, a tabbable it never reached, a cap it hit, or a change to the row.
  */
 export async function focusProblems(page: Page): Promise<readonly string[]> {
@@ -49,7 +60,7 @@ export async function focusProblems(page: Page): Promise<readonly string[]> {
       await page.keyboard.press("Escape");
     }
     await page.keyboard.press("Tab");
-    const step = await asked<TabStep>(page, { kind: "tabStep" });
+    const step = await asked<TabStep>(page, { kind: "tabStep", floors: AA });
     done = step.done;
     if (step.problem !== undefined) {
       problems.push(step.problem);

@@ -435,7 +435,12 @@ test("the check holds each focus stop's outline, and walks the whole page", asyn
     await atPlanted({ outline: "2px solid #fff", outlineOffset: "-4px", background: "#fff" }),
   ).toEqual([expect.stringContaining("at 1:1")]);
   expect(
-    await atPlanted({ outline: "2px solid #fff", outlineOffset: "-4px", background: "#000" }),
+    await atPlanted({
+      outline: "2px solid #fff",
+      outlineOffset: "-4px",
+      background: "#000",
+      color: "#fff",
+    }),
   ).toEqual([]);
 
   // A clipped outline fails, whatever lies beyond the clip: hit-testing can't see the cut.

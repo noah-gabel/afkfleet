@@ -35,7 +35,8 @@ describe("the new interface's places", () => {
     it(`${folder} brings its route and its rows for the sweep and the screenshots`, () => {
       assert.match(folder, /^[a-z]+(?:-[a-z]+)*$/);
       assert.equal(existsSync(path.join(PLACES, folder, "route.tsx")), true, "no route.tsx");
-      assert.equal(existsSync(path.join(ROWS, `${folder}.rows.spec.ts`)), true, "no rows");
+      const rows = readFileSync(path.join(ROWS, `${folder}.rows.spec.ts`), "utf8");
+      assert.match(rows, /^import \{ row \} from "\.\/row";$/m, "its rows don't go through row.ts");
     });
   }
 

@@ -4,20 +4,24 @@
 //   backgrounds behind it, composited, at WCAG AA: 4.5:1, or 3:1 for large text (24 px, or 18.66 px
 //   at weight 700 or more).
 // - Focus: a real Tab through the page, each stop's computed outline at 3:1 against what's behind
-//   it. Only the outline counts, so a stop whose indicator is a shadow or a border fails: one
-//   stylesheet rule draws them all (styles.css). `outline-style: auto` fails too, since its painted
-//   colour can't be read.
+//   it, and its own texts once more, while it has the focus. Only the outline counts, so a stop whose
+//   indicator is a shadow or a border fails: one stylesheet rule draws them all (styles.css).
+//   `outline-style: auto` fails too, since its painted colour can't be read.
 // - A stop marked `data-focus-indicator="cells"` (the six code boxes, U103, S121) has no outline and
 //   shows its focus in the cells beside it: every cell's border on `--ring` at 3:1, exactly one cell
 //   stronger, and neither once the focus has gone, which a plain ratio can't see: `--input` holds
 //   3:1 too. Cells without the marker fail, as they'd pass on the outline.
 //
+// - Lines: the line around each field, tick and switch at 3:1 against the ground it stands on. Asked of
+//   the new interface alone (docs/design/decisions.md, D2-5), which draws its controls anew.
+// - Switched off: WCAG exempts its texts, so they're measured apart, for a report.
+//
 // - **Shadow roots:** the walk enters every open one (the script editor's, ADR-0045), and a
 //   backdrop or an opacity climbs from a shadow root's top to its host.
 //
-// **Left out, on purpose:** WCAG 1.4.11's graphics (a status square, an icon, an input's border, a
-// radio's mark), hover and pressed colours, generated content, and a select's open list, which
-// isn't in the DOM.
+// **Left out, on purpose:** WCAG 1.4.11's other graphics (a status square, an icon, a radio's mark;
+// for today's interface an input's border too), hover and pressed colours, generated content, and a
+// select's open list, which isn't in the DOM.
 
 /** A text below its floor. */
 export interface LowContrast {
@@ -64,10 +68,12 @@ export interface LogoPart {
 
 /** What the page can be asked. */
 export type Probe =
-  | { readonly kind: "text"; readonly floors: Floors }
+  /** `off`: only the texts of what's switched off, which a walk leaves out otherwise. */
+  | { readonly kind: "text"; readonly floors: Floors; readonly off?: boolean }
+  | { readonly kind: "lines" }
   | { readonly kind: "logo" }
   | { readonly kind: "tabStart" }
-  | { readonly kind: "tabStep" }
+  | { readonly kind: "tabStep"; readonly floors: Floors }
   | { readonly kind: "tabEnd" };
 
 /** Answers `request` in the page; see the module comment. */
@@ -159,6 +165,24 @@ export function probe(
     }
     return total;
   };
+  /**
+   * What's painted where `element` is, with `ink` on top: each box over the one behind it, and a box's
+   * opacity over all that's in it, its ground too.
+   */
+  const pixel = (element: Element, ink: Rgba = [0, 0, 0, 0]): Rgba => {
+    let [r, g, b, a] = ink;
+    for (let at: Element | null = element; at !== null; at = up(at)) {
+      const style = getComputedStyle(at);
+      const ground = rgba(style.backgroundColor);
+      const all = a + ground[3] * (1 - a);
+      if (all > 0) {
+        const mixed = (top: number, under: number) => (top * a + under * ground[3] * (1 - a)) / all;
+        [r, g, b] = [mixed(r, ground[0]), mixed(g, ground[1]), mixed(b, ground[2])];
+      }
+      a = all * Number(style.opacity);
+    }
+    return over([r, g, b, a], [255, 255, 255, 1]);
+  };
   const shown = (element: Element) => {
     const box = element.getBoundingClientRect();
     return (
@@ -170,21 +194,22 @@ export function probe(
   const disabled = (element: Element) =>
     element.closest(":disabled, [aria-disabled='true'], [data-disabled]") !== null;
 
-  const walkTexts = (floors: Floors): Walked => {
+  const TYPED = "input, select, textarea";
+  /** The texts of the page, or of `only` and what's in it. */
+  const walkTexts = (floors: Floors, off = false, only?: Element): Walked => {
     let walked = 0;
     const low: LowContrast[] = [];
     const measure = (element: Element, text: string, pseudo?: string) => {
-      if (text === "" || !shown(element) || disabled(element)) {
+      if (text === "" || !shown(element) || disabled(element) !== off) {
         return;
       }
       walked += 1;
-      const background = backdrop(element);
+      const background = pixel(element);
       const style = getComputedStyle(element);
       const painted = pseudo === undefined ? style : getComputedStyle(element, pseudo);
       const [r, g, b, a] = rgba(painted.color);
       const faded = pseudo === undefined ? 1 : Number(painted.opacity);
-      const color = over([r, g, b, a * opacity(element) * faded], background);
-      const ratio = ratioOf(color, background);
+      const ratio = ratioOf(pixel(element, [r, g, b, a * faded]), background);
       const size = Number.parseFloat(style.fontSize);
       const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
       const floor = large ? floors.large : floors.normal;
@@ -199,7 +224,7 @@ export function probe(
       }
     };
 
-    for (const root of [document.body, ...shadowRoots()]) {
+    for (const root of only === undefined ? [document.body, ...shadowRoots()] : [only]) {
       const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let node = texts.nextNode(); node !== null; node = texts.nextNode()) {
         const parent = node.parentElement;
@@ -207,15 +232,46 @@ export function probe(
           measure(parent, (node.textContent ?? "").trim());
         }
       }
-      for (const control of root.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
-        "input, select, textarea",
-      )) {
+      const controls = [...root.querySelectorAll<HTMLInputElement | HTMLSelectElement>(TYPED)];
+      if (root instanceof HTMLInputElement || root instanceof HTMLSelectElement) {
+        controls.push(root);
+      }
+      for (const control of controls) {
         const type = control.getAttribute("type");
         if (type !== "radio" && type !== "checkbox" && type !== "hidden") {
           measure(control, control.value);
           if (control.value === "") {
             measure(control, control.getAttribute("placeholder") ?? "", "::placeholder");
           }
+        }
+      }
+    }
+    return { walked, low };
+  };
+
+  /** The line around each field, tick and switch against the ground it stands on. */
+  const walkLines = (): Walked => {
+    const LINED =
+      "input:not([type=hidden], [type=radio]), select, textarea, [role=switch] > [data-slot=track]";
+    let walked = 0;
+    const low: LowContrast[] = [];
+    for (const control of document.querySelectorAll(LINED)) {
+      if (shown(control) && !disabled(control)) {
+        walked += 1;
+        const style = getComputedStyle(control);
+        const isDrawn =
+          style.borderTopStyle !== "none" && Number.parseFloat(style.borderTopWidth) > 0;
+        const under = backdrop(control.parentElement ?? control);
+        const [r, g, b, a] = rgba(isDrawn ? style.borderTopColor : "transparent");
+        const ratio = ratioOf(over([r, g, b, a * opacity(control)], under), under);
+        if (ratio < 3) {
+          low.push({
+            text: nameOf(control),
+            color: isDrawn ? style.borderTopColor : "no line",
+            background: `rgb(${under.slice(0, 3).map(Math.round).join(" ")})`,
+            ratio: rounded(ratio),
+            floor: 3,
+          });
         }
       }
     }
@@ -413,7 +469,9 @@ export function probe(
 
   switch (request.kind) {
     case "text":
-      return walkTexts(request.floors);
+      return walkTexts(request.floors, request.off);
+    case "lines":
+      return walkLines();
     case "logo": {
       const logo = document.querySelector("[data-slot=logo]");
       if (logo === null) {
@@ -488,7 +546,10 @@ export function probe(
           ? { done: false, problem: `a stop that isn't shown: ${nameOf(active)}` }
           : { done: false };
       }
-      const problem = focusProblem(active, walk);
+      const faint = walkTexts(request.floors, false, active).low.map(
+        ({ text, ratio }) => `"${text}" at ${ratio}:1 while it has the focus`,
+      );
+      const problem = focusProblem(active, walk) ?? faint[0];
       return problem === undefined
         ? { done: false }
         : { done: false, problem: `${nameOf(active)}: ${problem}` };
