@@ -484,6 +484,184 @@ final class ViewTests {
                 }
             }
         });
+        test("what the server says of the bot's slots stays, also while Geyser hasn't read a click in the menu that it closes", () -> {
+            for (final boolean alone : new boolean[] {true, false}) {
+                final Play play = Play.answering();
+                final Stack stack = play.diamonds(64);
+                play.gives(Map.of(9, stack));
+                play.opens(Map.of());
+                play.late = true;
+                play.takes(27, stack);
+                play.asks();
+                play.leaves();
+                play.asks();
+                if (alone) {
+                    play.ownSlot(9, play.gold(3));
+                } else {
+                    play.gives(Map.of(9, play.gold(3)));
+                }
+                play.hasClosed();
+                play.passes(10);
+                same("3 gold", Play.what(Screens.own(play.session.inventory(), 0).item()));
+            }
+        });
+        test("a menu drawn anew is told whole, a few slots of it alone", () -> {
+            final Play play = Play.answering();
+            play.opens(Map.of());
+            play.told();
+            final Map<Integer, Stack> items = new HashMap<>();
+            for (int slot = 0; slot < 9; slot++) {
+                items.put(slot, play.gold(1));
+            }
+            play.shows(items);
+            same(9L, play.told().stream().filter(line -> line.startsWith("slot")).count());
+            for (int slot = 0; slot < 10; slot++) {
+                items.put(slot, play.gold(2));
+            }
+            play.shows(items);
+            same(1, play.told().size());
+        });
+        test("a click that waits doesn't go for a stack that came since, also of the same kind and as many", () -> {
+            final Play play = Play.answering();
+            final Stack gold = play.gold(5);
+            final Stack stack = play.diamonds(64);
+            play.gives(Map.of(9, stack));
+            play.opens(Map.of(4, gold));
+            play.takes(4, gold);
+            play.asks();
+            play.follows();
+            play.puts(0, gold);
+            play.shifts(27, 1, stack);
+            play.takes(0, gold);
+            play.asks();
+            play.passes(10);
+            play.menuSlot(0, play.diamonds(1));
+            play.menuSlot(0, play.gold(5));
+            for (int answer = 0; answer < 4; answer++) {
+                play.follows();
+                play.passes(60);
+            }
+            same(List.of(), play.sent().stream().filter(line -> line.endsWith("take 5 menu 0 > cursor 0")).toList());
+            same("0:5 1:64", play.held().replaceAll("#-?[0-9]+", ""));
+        });
+        test("right behind the bot's close a drop goes only for what the bot had heard of", () -> {
+            for (final boolean news : new boolean[] {true, false}) {
+                final Play play = Play.answering();
+                final Stack gold = play.gold(3);
+                play.gives(Map.of(0, play.diamonds(64)));
+                play.opens(Map.of(4, gold));
+                play.takes(4, gold);
+                play.asks();
+                if (news) {
+                    play.ownSlot(0, play.diamonds(1)); // kept back while the click has no answer
+                }
+                play.leaves();
+                play.sent();
+                play.told();
+                play.drops(PlayerActionAction.DROP_ALL_ITEMS);
+                same(news ? List.of() : List.of("drops"), play.sent());
+                same(news ? List.of("slot 36:1") : List.of(), play.told());
+            }
+        });
+        test("a close that the bot tries again goes out once", () -> {
+            final Play play = Play.answering();
+            play.opens(Map.of());
+            play.sent();
+            play.leaves();
+            play.asks();
+            play.leaves();
+            play.asks();
+            same(1L, play.sent().stream().filter(line -> line.startsWith("closes")).count());
+        });
+        test("a bot that closes the menu before its click's answer is told what it has", () -> {
+            final Play play = Play.answering();
+            final Stack stack = play.diamonds(64);
+            play.gives(Map.of(9, stack));
+            play.opens(Map.of());
+            play.takes(27, stack);
+            play.asks();
+            play.passes(10); // Geyser has done it
+            play.leaves();
+            play.asks();
+            play.told();
+            play.follows();
+            play.hasClosed();
+            play.follows();
+            play.passes(10);
+            same(true, play.told().stream().anyMatch(line -> line.startsWith("own")));
+        });
+        test("no click goes while the cursor or the key's slot holds something else than the bot has heard of", () -> {
+            for (final boolean key : new boolean[] {false, true}) {
+                final Play play = Play.answering();
+                final Stack gold = play.gold(5);
+                final Stack one = play.gold(1);
+                final Stack stack = play.diamonds(3);
+                play.gives(Map.of(0, gold));
+                play.opens(Map.of(4, one, 8, stack));
+                play.takes(4, one);
+                play.asks();
+                play.passes(10);
+                play.sent();
+                if (key) {
+                    play.ownSlot(0, play.diamonds(1));
+                    play.clicks(8, 0, 2, Map.of(8, gold, 54, stack), one);
+                } else {
+                    play.cursor(null);
+                    play.clicks(8, 0, 0, Map.of(8, one), stack);
+                }
+                play.passes(10);
+                same(List.of(), play.sent().stream().filter(line -> line.startsWith("-")).toList());
+            }
+        });
+        test("a second number key waits for no answer: it doesn't go", () -> {
+            final Play play = Play.answering();
+            final Stack gold = play.gold(5);
+            final Stack stack = play.diamonds(3);
+            play.opens(Map.of(4, gold, 8, stack));
+            play.late = true;
+            play.clicks(4, 0, 2, Map.of(4, NOTHING, 54, gold), NOTHING);
+            play.clicks(8, 0, 2, Map.of(8, gold, 54, stack), NOTHING);
+            same(1L, play.sent().stream().filter(line -> line.startsWith("-")).count());
+        });
+        test("what Geyser refuses is a no, also where both stacks look the same", () -> {
+            final Play play = Play.answering();
+            final Stack mine = play.gold(5);
+            final Stack theirs = play.gold(5);
+            play.gives(Map.of(0, mine));
+            play.opens(Map.of(4, theirs));
+            play.told();
+            play.late = true;
+            play.clicks(4, 0, 2, Map.of(4, mine, 54, theirs), NOTHING);
+            play.asks();
+            play.refuses(-1);
+            play.follows();
+            same(List.of("all 4:5 54:5", "answer"), play.told());
+        });
+        test("a click in the bot's own inventory is a no: all that it has comes in front of the answer", () -> {
+            final Play play = Play.answering();
+            final Stack stack = play.diamonds(64);
+            play.gives(Map.of(9, stack));
+            play.told();
+            play.clicks(0, 0, 9, 0, 0, Map.of(9, NOTHING), stack);
+            play.asks();
+            play.follows();
+            same(List.of("own 9:64", "answer"), play.told());
+        });
+        test("what comes into the bot's hand before the next menu is shown is no drop yet", () -> {
+            final Play play = Play.answering();
+            play.gives(Map.of(0, play.diamonds(64)));
+            play.opens(Map.of());
+            play.closes();
+            play.passes(10);
+            play.menu++;
+            play.window();
+            play.ownSlot(0, play.gold(1));
+            play.sent();
+            play.told();
+            play.drops(PlayerActionAction.DROP_ALL_ITEMS);
+            same(List.of(), play.sent());
+            same(List.of("slot 36:1"), play.told());
+        });
         test("what the bot was told of a menu that it had closed by then is told again", () -> {
             final Play play = Play.answering();
             play.opens(Map.of());

@@ -103,9 +103,7 @@ final class Answers {
             wrapper.cancel();
             final Session session = Session.of(wrapper.user());
             final int ask = ++session.asks;
-            if (session.isClick(ask)) {
-                session.later(Session.PATIENCE_MS, () -> Screens.late(session, ask));
-            }
+            session.later(Session.PATIENCE_MS, () -> Screens.late(session, ask));
             session.question(done -> {
                 session.answers.owe(ask);
                 done.run();

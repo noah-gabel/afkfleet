@@ -10,8 +10,6 @@ import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerTyp
 final class Menu extends Container {
     /** 0 until the first content tells: Geyser opens a chest of 27 or of 54 for every size. */
     int rows;
-    /** The number of the first content that the bot was told of it: a click by an older one was meant for another menu. */
-    int first;
     /**
      * What the cursor holds while the menu is open, by the server's word. ViaBedrock keeps it with
      * the bot's own inventory, and sends the bot all of that anew each time it's told.

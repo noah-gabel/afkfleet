@@ -328,6 +328,26 @@ final class ShiftsTests {
             play.passes(100);
             same(1, requests(play).size());
         });
+        test("behind a batch that has stopped the menu's button gets no click before the bot's question", () -> {
+            final Play play = Play.silent();
+            final Map<Integer, Stack> own = Map.of(9, play.diamonds(64), 10, play.diamonds(63));
+            final Stack button = play.gold(1);
+            play.gives(own);
+            play.opens(Map.of(20, button));
+            play.shifts(27, 0, own.get(9));
+            play.shifts(28, 1, own.get(10));
+            play.passes(10);
+            play.cursor(play.gold(9)); // no stack of the batch's
+            play.cursor(null);
+            play.passes(50); // all of which the bot hears
+            play.takes(20, button);
+            play.asks();
+            play.passes(50);
+            same(false, play.sent().stream().anyMatch(line -> line.contains("menu 20")));
+            same("answer", last(play.told()));
+            play.takes(20, button);
+            same(true, play.sent().stream().anyMatch(line -> line.contains("menu 20")));
+        });
         test("where the server doesn't answer, a stack goes down by its word alone, and the next one waits for another", () -> {
             final Play play = batch(Play.silent(), 5);
             play.passes(1000);

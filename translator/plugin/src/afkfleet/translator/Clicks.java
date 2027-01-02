@@ -72,7 +72,7 @@ final class Clicks {
             }
             final HashedItem carried = wrapper.read(Types.HASHED_ITEM);
             final Menu seen = session.menu();
-            if (seen == null || seen.javaContainerId() != id || seen.rows == 0 || heard < seen.first) {
+            if (seen == null || seen.javaContainerId() != id || seen.rows == 0) {
                 session.own = true; // that menu is gone: a Java server drops such a click too
                 session.refuse(ask);
                 return;
@@ -89,8 +89,7 @@ final class Clicks {
             session.expects(seen, expected, carried, ask, heard);
             session.act(done -> {
                 final Menu menu = session.menu();
-                if (menu != seen) {
-                    session.own = true; // gone meanwhile
+                if (menu != seen) { // gone meanwhile
                     done.run();
                     return;
                 }
@@ -272,9 +271,6 @@ final class Clicks {
                 session.refuseAny();
             }
             session.answers.taken(request, refused);
-            if (refused && session.batch != null) {
-                session.batch.look();
-            }
             Screens.owed(session);
         }
     }

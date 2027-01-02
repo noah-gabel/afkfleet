@@ -194,7 +194,7 @@ final class Shifts implements Consumer<Runnable> {
         });
     }
 
-    /** The server, or Geyser, said something of the cursor. */
+    /** The server said something of the cursor. */
     void look() {
         if (this.down && !this.menu.cursor.getItem(0).isEmpty()) {
             this.stop();

@@ -180,7 +180,6 @@ final class Screens {
             final CompoundTag tag = block == null ? null : (CompoundTag) block.tag();
             final boolean pair = tag != null && tag.get("pairx") != null;
             inventory.setCurrentContainer(new Menu(session.user, id, title(tag), position, pair ? 54 : 27));
-            session.requests.drop();
             session.newScreen();
             session.answers.opens();
         };
@@ -298,7 +297,6 @@ final class Screens {
             session.changed.add(menu.slots() + slot); // what it hadn't heard of them is news in here
         }
         whole(session, menu);
-        menu.first = session.revision;
         session.slots = menu.slots();
     }
 
@@ -480,11 +478,8 @@ final class Screens {
 
     /** The bot doesn't wait for the answer to this question any more, and looks at what there is now. */
     static void late(final Session session, final int ask) {
-        final Menu menu = session.menu();
-        final boolean refused = session.answers(ask, true);
-        if (!(judge(session, ask) && !refused) && menu != null && menu.rows > 0) {
-            whole(session, menu);
-        }
+        session.answers(ask, true);
+        judge(session, ask);
         owed(session);
     }
 

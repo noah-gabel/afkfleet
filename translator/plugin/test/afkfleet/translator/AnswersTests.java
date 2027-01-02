@@ -318,23 +318,27 @@ final class AnswersTests {
             same(1, play.answers());
         });
         test("a click for the old server changes nothing of what the new one shows", () -> {
-            final Play play = Play.answering();
-            final Stack stack = play.diamonds(64);
-            play.gives(Map.of(0, play.gold(2)));
-            play.opens(Map.of(4, stack));
-            play.late = true;
-            play.clicks(4, 0, 2, Map.of(4, play.gold(2), 54, stack), Play.NOTHING);
-            play.asks();
-            play.moves(1);
-            play.told();
-            play.gives(Map.of(0, play.gold(5)));
-            same("5 gold", Play.what(Screens.own(play.session.inventory(), 27).item()));
-            play.menu++;
-            play.opens(Map.of(4, play.gold(1)));
-            same("4:1 54:5", play.held().replaceAll("#-?[0-9]+", ""));
-            same("all 4:1 54:5", play.told().stream().filter(line -> line.startsWith("all")).findFirst().orElse("none"));
-            play.takes(4, play.gold(1)); // and that slot isn't blocked
-            same(true, play.sent().contains("-3: take 1 menu 4 > cursor 0"));
+            for (final boolean again : new boolean[] {false, true}) {
+                final Play play = Play.answering();
+                final Stack stack = play.diamonds(64);
+                final Stack gold = play.gold(2);
+                play.gives(Map.of(0, gold));
+                play.opens(Map.of(4, stack));
+                play.late = true;
+                play.clicks(4, 0, 2, Map.of(4, gold, 54, stack), Play.NOTHING);
+                play.asks();
+                play.moves(1);
+                play.told();
+                play.gives(Map.of(0, again ? gold.with(5) : play.gold(5))); // the new one may give a stack the same number
+                same("5 gold", Play.what(Screens.own(play.session.inventory(), 27).item()));
+                play.menu++;
+                final Stack one = play.gold(1);
+                play.opens(Map.of(4, one));
+                same("4:1 54:5", play.held().replaceAll("#-?[0-9]+", ""));
+                same("all 4:1 54:5", play.told().stream().filter(line -> line.startsWith("all")).findFirst().orElse("none"));
+                play.takes(4, one); // and that slot isn't blocked
+                same(true, play.sent().contains("-3: take 1 menu 4 > cursor 0"));
+            }
         });
         test("what waits in the queue is thrown away at a move", () -> {
             final Play play = Play.answering();
