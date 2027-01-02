@@ -60,7 +60,7 @@
 //!   of every bot placed, let go or lost with its stream, once the lock is
 //!   released.
 //! - **The live view** (P18.9; ADR-0081) follows the same rules with a level
-//!   of its own, in [`views`].
+//!   of its own, in `registry/views.rs`.
 //! - **Hints** (S37): a welcome, a `Settled` verdict and a live stream's end
 //!   tell the reconciler to look again, once the lock is released.
 //! - **Conflicts** (S26): a message on the live stream after a refused claim

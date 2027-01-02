@@ -5,7 +5,7 @@
 //! Nothing here is stored or read: a message goes out as it came in, still
 //! deflated. It all lives in memory, for as long as somebody watches.
 //!
-//! - **A place** ([`places`]) is what somebody needs to watch: one a person,
+//! - **A place** (`places.rs`) is what somebody needs to watch: one a person,
 //!   and no more of them than the bounds allow. [`LiveViewService::reserve`]
 //!   gives one with its ticket, and [`LiveViewService::open`] opens it once.
 //! - **A seat** ([`LiveViewSeat`]) is an open view, which its socket holds.
@@ -13,14 +13,14 @@
 //!   that nobody watches. The service can end a seat too: when its person
 //!   opens another view, or the bot moves to an agent that can't send one or
 //!   has no room. Its place is free then, whatever its socket still does.
-//! - **The agent** ([`bot`]) is asked for a view once somebody's socket is
+//! - **The agent** (`bot.rs`) is asked for a view once somebody's socket is
 //!   open, and for a new picture whenever a viewer can't go on without one:
 //!   at most every [`ASK_EVERY`], with a number that rises over all bots and
-//!   streams. What can't be asked now is asked by the [`sweep`].
-//! - **The messages** ([`ring`]) wait for nobody. A viewer who was overtaken
+//!   streams. What can't be asked now is asked by the sweep (`sweep.rs`).
+//! - **The messages** (`ring.rs`) wait for nobody. A viewer who was overtaken
 //!   goes on where a picture begins, and holds up neither another one nor the
 //!   agent's stream.
-//! - **The owner's line** ([`names`]) says who watches, and [`OwnersLine`]
+//! - **The owner's line** (`names.rs`) says who watches, and [`OwnersLine`]
 //!   tells it on the owner's own sockets.
 //!
 //! # Bounds
