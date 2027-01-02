@@ -79,7 +79,8 @@ pub(super) struct Ring {
     first: u64,
     /// What they weigh together.
     weighs: usize,
-    /// The number of the newest one that begins a picture, if it's still here.
+    /// The number of the newest one that began a picture, also once it's
+    /// forgotten for want of room: whoever waited for it was overtaken.
     begins: Option<u64>,
 }
 
@@ -109,7 +110,6 @@ impl Ring {
             self.weighs = self.weighs.saturating_sub(oldest.weighs());
             self.first = self.first.saturating_add(1);
         }
-        self.begins = self.begins.filter(|begins| *begins >= self.first);
     }
 
     /// Forgets every message. The numbers go on.
@@ -127,14 +127,14 @@ impl Ring {
                 Some(begins) => begins,
                 None => return Found::Nothing,
             },
-            Reader::At(at) if at < self.first => {
-                return Found::Overtaken(
-                    self.begins
-                        .map_or_else(|| Reader::Waiting(self.end()), Reader::At),
-                );
-            }
             Reader::At(at) => at,
         };
+        if at < self.first {
+            let begins = self.begins.filter(|begins| *begins >= self.first);
+            return Found::Overtaken(
+                begins.map_or_else(|| Reader::Waiting(self.end()), Reader::At),
+            );
+        }
         at.checked_sub(self.first)
             .and_then(|behind| usize::try_from(behind).ok())
             .and_then(|behind| self.messages.get(behind))

@@ -231,11 +231,12 @@ impl Inner {
         let Some(source) = source else {
             return;
         };
-        if let Some(why) = cant_send(&state.bots, bot, &source) {
-            end_all(state, news, bot, why);
-            return;
+        match room(&state.bots, bot, &source) {
+            Ok(Room::Now) => self.ask(state, bot, source, now),
+            // The sweep tells the agent first that it may let the other go.
+            Ok(Room::Soon) => {}
+            Err(why) => end_all(state, news, bot, why),
         }
-        self.ask(state, bot, source, now);
     }
 
     /// Asks `source` for a picture of `bot`, if one is needed and may be asked
@@ -321,23 +322,44 @@ impl Inner {
     }
 }
 
-/// Why `source` can't send `bot`'s view beside the other watched `bots`, if it
-/// can't: what a viewer's close says then.
-fn cant_send(
+/// When an agent has room for a bot's view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Room {
+    Now,
+    /// Once it heard that nobody watches another bot any more.
+    Soon,
+}
+
+/// Whether `source` has room for `bot`'s view beside the other `bots` it was
+/// asked for.
+///
+/// # Errors
+/// What a viewer's close says where it can't send one.
+fn room(
     bots: &HashMap<BotId, Watched>,
     bot: BotId,
     source: &ViewSource,
-) -> Option<LiveViewClose> {
+) -> Result<Room, LiveViewClose> {
     if source.support.level < VIEWS_LEVEL {
-        return Some(LiveViewClose::AgentTooOld);
+        return Err(LiveViewClose::AgentTooOld);
     }
-    let others = bots
-        .iter()
-        .filter(|(other, _)| **other != bot)
-        .filter_map(|(_, entry)| entry.source())
-        .filter(|other| other.shares_its_stream(source))
-        .count();
-    (others >= at_once(source)).then_some(LiveViewClose::MachineFull)
+    let asked = || {
+        bots.iter()
+            .filter(|(other, _)| **other != bot)
+            .filter(|(_, entry)| {
+                entry
+                    .source()
+                    .is_some_and(|other| other.shares_its_stream(source))
+            })
+    };
+    let watched = asked().filter(|(_, entry)| entry.is_watched()).count();
+    if watched >= at_once(source) {
+        Err(LiveViewClose::MachineFull)
+    } else if asked().count() >= at_once(source) {
+        Ok(Room::Soon)
+    } else {
+        Ok(Room::Now)
+    }
 }
 
 /// How many bots' views `source`'s agent sends at once.
@@ -618,8 +640,11 @@ impl LiveViewSeat {
     pub fn ask(&self) {
         let bot = self.holder.bot;
         self.inner.change(|state, news, now| {
-            if let Some(entry) = state.bots.get_mut(&bot) {
-                entry.ask(self.number, now);
+            let heard = state
+                .bots
+                .get_mut(&bot)
+                .is_some_and(|entry| entry.ask(self.number, now));
+            if heard {
                 self.inner.align(state, news, &[bot], now);
             }
         });

@@ -55,6 +55,8 @@ struct Streams {
     sources: HashMap<BotId, ViewSource>,
     told: Vec<(BotId, Option<u64>)>,
     busy: bool,
+    /// How often somebody looked where bots run.
+    looked: usize,
 }
 
 impl MadeUp {
@@ -65,7 +67,8 @@ impl MadeUp {
 
 impl ViewAgents for MadeUp {
     fn view_sources(&self, bots: &[BotId]) -> HashMap<BotId, ViewSource> {
-        let streams = self.lock();
+        let mut streams = self.lock();
+        streams.looked += 1;
         bots.iter()
             .filter_map(|bot| Some((*bot, *streams.sources.get(bot)?)))
             .collect()
@@ -318,6 +321,47 @@ fn a_stream_without_room_is_told_later() {
     assert_eq!(world.told(), [(bot(BOT), None)]);
     world.later(60);
     assert_eq!(world.told(), [], "once is enough");
+}
+
+/// An agent that had no room to hear that nobody watches one bot any more isn't
+/// full for good: the next bot's view waits until it has heard it.
+#[test]
+fn a_bot_waits_for_an_agent_that_has_still_to_let_another_one_go() {
+    let world = World::new();
+    world.runs(BOT, Some(stream(1, 1, 1)));
+    world.runs(ANOTHER, Some(stream(1, 1, 1)));
+    let first = world.watch(holder(1, 1, BOT));
+    world.told();
+    world.streams.lock().busy = true;
+    drop(first);
+
+    let mut seat = world.watch(holder(2, 2, ANOTHER));
+    assert!(seat.make().is_ok(), "it isn't over");
+    world.streams.lock().busy = false;
+    // The sweep looks the bots over in no order.
+    world.later(1);
+    world.later(1);
+
+    assert_eq!(world.told(), [(bot(BOT), None), (bot(ANOTHER), Some(2))]);
+    assert!(seat.make().is_ok());
+}
+
+/// Whoever asks without an end costs nobody else a look at the streams.
+#[test]
+fn an_ask_too_many_looks_nowhere() {
+    let world = World::new();
+    world.runs(BOT, Some(stream(1, 1, 4)));
+    let seat = world.watch(holder(1, 1, BOT));
+    for _ in 0..fleet_api_types::live_view::LIVE_VIEW_ASKS_A_MINUTE {
+        let before = world.streams.lock().looked;
+        seat.ask();
+        assert_eq!(world.streams.lock().looked, before + 1);
+    }
+
+    let before = world.streams.lock().looked;
+    seat.ask();
+
+    assert_eq!(world.streams.lock().looked, before);
 }
 
 #[test]

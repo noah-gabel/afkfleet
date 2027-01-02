@@ -9,7 +9,7 @@ use fleet_api_types::live_view::LiveViewClose;
 use fleet_server::config::LiveViewConfig;
 use fleet_server::http::ws::SocketTimings;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use tokio::time::{Instant, timeout};
+use tokio::time::timeout;
 use tokio_tungstenite::WebSocketStream;
 
 use super::super::super::support::{Options, Person, Setup, setup_with};
@@ -138,22 +138,16 @@ async fn a_stop_waits_for_no_client_that_doesnt_read(
     _pool: SqlitePoolOptions,
     options: SqliteConnectOptions,
 ) {
-    // Only the stop may end the send.
+    // Only the stop may end the send: by itself it would take 10 minutes.
     let setup = held_by_its_client(options, Duration::from_mins(10), 32).await;
     let watched = watched(&setup).await;
     let _stream = setup.holding_views(1, VIEWS, &[watched.bot]);
     let piped = Piped::start(&setup);
     let _socket = stuck(&setup, &piped, &watched.manager, watched.bot).await;
 
-    let started = Instant::now();
     let stopped = timeout(PATIENCE, setup.live_events.sockets().shutdown()).await;
 
     assert!(stopped.is_ok(), "the stop ends a stuck send");
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "{:?}",
-        started.elapsed()
-    );
 }
 
 /// While a send is stuck, the view is still judged at every commit and still

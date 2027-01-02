@@ -15,7 +15,7 @@ use fleet_core::value::Username;
 
 use super::LiveViewService;
 use crate::app::events::Rights;
-use crate::app::live_facts::LiveFactsService;
+use crate::app::live_facts::{LiveFactsService, Page};
 
 /// What one of the live events' sockets owes its viewer of this.
 #[derive(Debug)]
@@ -26,8 +26,8 @@ pub struct OwnersLine {
     session: SessionId,
     /// The watchers of the bot whose page is open changed, or may have.
     heard: bool,
-    /// What this socket told last, and about which bot.
-    told: Option<(BotId, Vec<Username>)>,
+    /// What this socket told last, and on which page.
+    told: Option<(Page, Vec<Username>)>,
     /// The commit count of the rights it was last judged on.
     judged: u64,
 }
@@ -54,7 +54,8 @@ impl OwnersLine {
 
     /// `bot`'s watchers changed.
     pub fn heard(&mut self, bot: BotId) {
-        self.heard |= self.facts.page_of(self.session) == Some(bot);
+        let page = self.facts.page_of(self.session);
+        self.heard |= page.is_some_and(|page| page.bot == bot);
     }
 
     /// Something may have been missed.
@@ -95,16 +96,19 @@ impl OwnersLine {
         let page = self.facts.page_of(self.session);
         let (before, told) = told.unzip();
         if let (Some(before), Some(names)) = (before, &told)
-            && page != Some(before)
+            && page.map(|page| page.bot) != Some(before.bot)
             && !names.is_empty()
         {
             // That page is closed, or its viewer lost the bot. What was told of
             // it ends there, and the page that's open now comes next.
             self.heard = heard;
-            return Some((before, Vec::new()));
+            return Some((before.bot, Vec::new()));
         }
-        let bot = page?;
-        let told = told.filter(|_| before == Some(bot));
+        let page = page?;
+        let bot = page.bot;
+        // A page that was opened again was answered anew who watches: what was
+        // told on the one before says nothing about it.
+        let told = told.filter(|_| before == Some(page));
         let names = self.views.named_to(&self.viewer, bot, rights);
         // Whoever doesn't own the bot is told nothing, not even that there's
         // nothing. One who did, and read a name, reads that it's gone.
@@ -115,7 +119,7 @@ impl OwnersLine {
         };
         let owns = names.is_some();
         let names = names.unwrap_or_default();
-        self.told = owns.then(|| (bot, names.clone()));
+        self.told = owns.then(|| (page, names.clone()));
         news.then_some((bot, names))
     }
 }

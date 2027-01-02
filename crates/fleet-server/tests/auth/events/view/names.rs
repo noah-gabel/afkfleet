@@ -127,6 +127,29 @@ async fn a_bots_owner_reads_who_watches_from_their_first_picture_until_they_leav
     assert_eq!(left, json!(["theowner"]));
 }
 
+/// What was told on a page that's closed says nothing about the next one.
+#[sqlx::test(migrations = false)]
+async fn a_page_opened_again_reads_a_watcher_who_left_and_came_back(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    let (setup, watched, stream, served) = began(options).await;
+    let bot = watched.bot;
+    let (mut owner, _) = page(&setup, &served, &watched.member, bot).await;
+    let mut manager = sees(&setup, &served, &stream, &watched.manager, bot).await;
+    assert_eq!(named(&mut owner, bot).await, json!(["manager"]));
+
+    setup.watch(&watched.member, &[]).await;
+    manager.close(None).await.unwrap();
+    super::until(async || setup.live_events.sockets().open() == 1).await;
+    let reopened = setup.watch(&watched.member, &[(bot, PAGE)]).await;
+    setup.clock.advance(ASK_EVERY);
+    let _again = sees(&setup, &served, &stream, &watched.manager, bot).await;
+
+    assert_eq!(watchers(&reopened), json!([]));
+    assert_eq!(named(&mut owner, bot).await, json!(["manager"]));
+}
+
 /// Not whoever manages it, nor the Owner or an Admin, nor the bot's owner
 /// without its page.
 #[sqlx::test(migrations = false)]

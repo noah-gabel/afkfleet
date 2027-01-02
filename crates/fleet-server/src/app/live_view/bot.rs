@@ -223,8 +223,8 @@ impl Watched {
     }
 
     /// Viewer `number` asks for a new picture, which counts a few times a
-    /// minute.
-    pub(super) fn ask(&mut self, number: u64, now: Moment) {
+    /// minute: whether it did.
+    pub(super) fn ask(&mut self, number: u64, now: Moment) -> bool {
         let heard = self
             .viewers
             .get_mut(&number)
@@ -232,6 +232,7 @@ impl Watched {
         if heard {
             self.need_picture();
         }
+        heard
     }
 
     /// `source` has a watch now, and was asked for a picture at `now`.
@@ -282,15 +283,17 @@ impl Watched {
     }
 
     /// Something is missing behind the last message: nobody can go on with
-    /// what follows. Costs nothing while that's so already, however often a
-    /// flood comes here.
+    /// what follows. While that's so already it costs next to nothing, however
+    /// often a flood comes here.
     fn tear(&mut self) -> Taken {
+        // The beginning that was asked for may be what was lost, and a message
+        // that lacks a part is none, each time.
+        self.picture = Picture::Needed;
+        self.parts.no_picture();
         if self.torn {
             return Taken::Fine;
         }
         self.torn = true;
-        // The beginning that was asked for may be what was lost.
-        self.picture = Picture::Needed;
         self.no_picture();
         Taken::Torn
     }
@@ -619,6 +622,48 @@ mod tests {
         assert!(watched.needs_picture());
     }
 
+    /// The same where the view was torn before: nothing else would ever ask.
+    #[test]
+    fn a_beginning_lost_in_a_torn_view_is_asked_for_again() {
+        let mut watched = watched(1);
+        flood(&mut watched, 1, at(0));
+        watched.sent(source(1), at(0));
+        assert!(!watched.needs_picture());
+
+        let begins = ViewPart {
+            data: vec![7; VIEW_PART_MAX_BYTES],
+            ..says("", true)
+        };
+        watched.part(source(1), begins, at(0));
+
+        assert!(watched.needs_picture());
+    }
+
+    /// A message whose middle came too fast would be no whole zlib stream.
+    #[test]
+    fn a_message_that_lacks_a_part_goes_nowhere_in_a_torn_view_either() {
+        let mut watched = watched(1);
+        flood(&mut watched, 1, at(0));
+        frames(&mut watched, 1, at(0));
+        watched.sent(source(1), at(0));
+        let part = |len, begins_picture, ends_message| ViewPart {
+            data: vec![b'x'; len],
+            ends_message,
+            ..says("", begins_picture)
+        };
+        // Room for one whole part and a small one.
+        let soon = at(0).after(Duration::from_millis(130));
+
+        watched.part(source(1), part(VIEW_PART_MAX_BYTES, true, false), soon);
+        watched.part(source(1), part(VIEW_PART_MAX_BYTES, false, false), soon);
+        watched.part(source(1), part(1, false, true), soon);
+
+        assert_eq!(frames(&mut watched, 1, soon), [""; 0]);
+        assert!(watched.needs_picture());
+        watched.part(source(1), says("whole", true), at(10));
+        assert_eq!(frames(&mut watched, 1, at(10)), ["whole"]);
+    }
+
     #[test]
     fn a_message_over_the_bound_is_lost_whole() {
         let mut watched = watched(1);
@@ -690,6 +735,22 @@ mod tests {
         assert!(!watched.needs_picture(), "nobody looked yet");
         assert_eq!(frames(&mut watched, 1, now), [format!("{WAITS:?}")]);
         assert!(watched.needs_picture());
+    }
+
+    /// A viewer who was so slow that the picture they waited for came and went.
+    #[test]
+    fn a_viewer_whose_beginning_was_overtaken_gets_a_new_one() {
+        let mut watched = watched(1);
+        let mut now = at(0);
+        watched.part(source(1), says("one", true), now);
+
+        overtake(&mut watched, false, &mut now);
+
+        assert_eq!(frames(&mut watched, 1, now), [format!("{WAITS:?}")]);
+        assert!(watched.needs_picture());
+        watched.sent(source(1), now);
+        watched.part(source(1), says("two", true), now);
+        assert_eq!(frames(&mut watched, 1, now), ["two"]);
     }
 
     #[test]
