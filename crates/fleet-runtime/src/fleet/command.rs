@@ -6,12 +6,14 @@ use fleet_core::bot::{BotSnapshot, BotSpec, StickyState};
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
 use fleet_core::live::LiveParts;
+use fleet_core::live_view::Radius;
 use tokio::sync::oneshot;
 
 use super::{FleetError, SendChatError, ShutdownReport};
 use crate::chat::{ChatError, ChatTicket};
 use crate::facts::FactsWatch;
 use crate::look::Look;
+use crate::view::ViewWatch;
 
 /// Where the supervisor answers a call.
 pub(super) type Reply<T> = oneshot::Sender<Result<T, FleetError>>;
@@ -56,6 +58,12 @@ pub(super) enum Command {
         parts: LiveParts,
         reply: Reply<FactsWatch>,
     },
+    /// As `WatchFacts`, for what's around the bot.
+    WatchView {
+        id: BotId,
+        radius: Radius,
+        reply: Reply<ViewWatch>,
+    },
     Snapshot {
         id: BotId,
         reply: Reply<BotSnapshot>,
@@ -94,6 +102,9 @@ impl Command {
                 let _ = reply.send(Err(error));
             }
             Self::WatchFacts { reply, .. } => {
+                let _ = reply.send(Err(error));
+            }
+            Self::WatchView { reply, .. } => {
                 let _ = reply.send(Err(error));
             }
             Self::Snapshot { reply, .. } => {

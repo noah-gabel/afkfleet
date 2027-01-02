@@ -15,6 +15,7 @@
 //! - `scripted` holds a scripted mode's: the script runner in the bot's own
 //!   actor (P15.16 to P15.18, P15.33), and `screens` those of a server's
 //!   screen and a script that has no hook for it (ADR-0061).
+//! - `view` holds those of a watch of a bot's live view (P18.9).
 // Integration tests are test code, but clippy only applies the test allowances
 // of clippy.toml (unwrap, panic, …) inside `#[cfg(test)]`; without this, the
 // helper functions would count as library code.
@@ -34,3 +35,4 @@ mod recorder;
 mod screens;
 mod scripted;
 mod supervisor;
+mod view;

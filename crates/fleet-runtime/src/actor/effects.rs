@@ -243,10 +243,16 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
                 let token = self.run_token.child_token();
                 let now = Instant::now().into_std();
                 let watch = Watch::new(now, handle.liveness(), &self.config);
-                // Reads nothing while nobody watches the bot's facts, and ends
-                // with the session (ADR-0063).
+                // Neither reads anything while nobody watches the bot, and both
+                // end with the session (ADR-0063, ADR-0076).
                 self.readers.spawn(
                     self.facts
+                        .reader()
+                        .run(handle.clone(), token.child_token())
+                        .instrument(self.span.clone()),
+                );
+                self.readers.spawn(
+                    self.view
                         .reader()
                         .run(handle.clone(), token.child_token())
                         .instrument(self.span.clone()),

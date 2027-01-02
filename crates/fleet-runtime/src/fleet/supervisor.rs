@@ -14,6 +14,7 @@ use fleet_core::bot::{
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
 use fleet_core::live::LiveParts;
+use fleet_core::live_view::Radius;
 use fleet_core::mc::{MinecraftConnector, SessionCredentialProvider};
 use fleet_core::resilience::{CircuitBreaker, CircuitPolicy, FailureWindow, RetryPolicy};
 use fleet_core::script::Stopwatch;
@@ -37,6 +38,7 @@ use crate::look::{Look, LookError};
 use crate::metrics;
 use crate::script::{ScriptPrograms, ScriptSlot, ScriptTurns};
 use crate::snapshot::SnapshotOwner;
+use crate::view::{ViewSlot, ViewWatch};
 
 /// What the supervisor keeps of one bot, across its actors.
 struct Entry {
@@ -56,6 +58,9 @@ struct Entry {
     /// The watch of the bot's live facts and what it's told: kept so a watch
     /// outlives a session and an actor (ADR-0063, F8).
     facts: FactsSlot,
+    /// The watch of the bot's live view and what the bot may still send of
+    /// it: kept as the facts' one (ADR-0076).
+    view: ViewSlot,
     /// The actor's recent crashes.
     crashes: FailureWindow,
     /// The running actor; none after a second crash loop.
@@ -215,6 +220,9 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             Command::WatchFacts { id, parts, reply } => {
                 let _ = reply.send(self.watch_facts(id, parts));
             }
+            Command::WatchView { id, radius, reply } => {
+                let _ = reply.send(self.watch_view(id, radius));
+            }
             Command::Snapshot { id, reply } => {
                 let _ = reply.send(self.snapshot(id));
             }
@@ -279,6 +287,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             bucket: ChatBucket::new(spec.chat_rate),
             script: ScriptSlot::new(),
             facts: FactsSlot::new(),
+            view: ViewSlot::new(self.rng.next_u64()),
             crashes: FailureWindow::new(self.config.restart_limit, self.config.restart_window),
             actor: None,
             crash_looped: false,
@@ -301,6 +310,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
         entry.removing = true;
         // Not when the bot has stopped: nobody is told how its removal goes.
         entry.facts.end();
+        entry.view.end();
         if let Some(live) = &entry.actor {
             live.token.cancel();
         } else {
@@ -401,6 +411,15 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             .get(&id)
             .filter(|entry| !entry.removing)
             .map(|entry| entry.facts.watch(parts))
+            .ok_or(FleetError::UnknownBot)
+    }
+
+    /// Watches what's around a bot, in place of its view's watch before.
+    fn watch_view(&self, id: BotId, radius: Radius) -> Result<ViewWatch, FleetError> {
+        self.bots
+            .get(&id)
+            .filter(|entry| !entry.removing)
+            .map(|entry| entry.view.watch(radius))
             .ok_or(FleetError::UnknownBot)
     }
 
@@ -559,6 +578,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
             tickets: self.tickets.clone(),
             script: entry.script.clone(),
             facts: entry.facts.clone(),
+            view: entry.view.clone(),
             programs: self.programs.clone(),
             turns: self.turns.clone(),
             stopwatch: Arc::clone(&self.stopwatch),
@@ -623,6 +643,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> Supervisor<C, P> {
         // Whoever holds a watch hears that nothing more comes.
         for entry in self.bots.values() {
             entry.facts.end();
+            entry.view.end();
         }
         info!(?report, "the fleet has shut down");
         if let Some(reply) = reply {
