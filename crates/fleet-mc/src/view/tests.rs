@@ -657,6 +657,24 @@ fn what_opens_right_behind_something_unreadable_is_in_doubt() {
     assert_eq!(stage.followed(UNDER), ["hidden", "missing"]);
 }
 
+/// Or a bot that walks far behind a loss came to the bound of them, and all would be in doubt
+/// again.
+#[test]
+fn a_chunk_that_went_isnt_kept_among_those_that_came_since() {
+    let mut stage = Stage::new(&[]);
+    stage.unread(Lost::Blocks);
+    let is_kept = |stage: &Stage| {
+        let lost = stage.app.world().get::<LostBlocks>(stage.bot).unwrap();
+        !lost.holds(ChunkPos::new(1, 0).unwrap())
+    };
+    stage.frame([chunk(1, 0, &[])]);
+    assert!(is_kept(&stage));
+
+    stage.frame([forget(1, 0)]);
+
+    assert!(!is_kept(&stage));
+}
+
 /// What the server said right before somebody began to look may not be whole either.
 #[test]
 fn a_first_picture_waits_for_what_belongs_to_the_last_word() {
@@ -1477,6 +1495,33 @@ fn a_made_up_block_that_goes_too_is_never_told(#[values(1, 2, 3)] later: usize) 
     stage.passes(20);
 
     assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["air", "air"]);
+}
+
+/// What was seen at a chunk's border before it came again says nothing of what's there now, also
+/// where nobody has looked since.
+#[test]
+fn what_an_older_chunk_showed_says_nothing_of_the_new_one() {
+    let (hole, behind) = ((16, 62, 8), (15, 62, 8));
+    let open = [
+        ((16, 63, 8), BlockKind::Air),
+        (hole, BlockKind::Air),
+        (behind, BlockKind::Dirt),
+    ];
+    let mut stage = Stage::watched(&open);
+    assert_eq!(stage.sees(behind), "dirt");
+
+    stage.frame([update(hole, BlockKind::Stone)]);
+    stage.frame([chunk(0, 0, &[(behind, BlockKind::DiamondOre)])]);
+    for at in [hole, behind] {
+        stage.frame([update(at, BlockKind::Air)]);
+        // Changes are told every fifth tick.
+        for _ in 0..5 {
+            stage.app.world_mut().run_schedule(GameTick);
+        }
+    }
+    stage.passes(20);
+
+    assert_eq!([hole, behind].map(|at| stage.sees(at)), ["air", "air"]);
 }
 
 /// A chunk comes with a hole at its border that's as old as itself. What's true behind it, in the
