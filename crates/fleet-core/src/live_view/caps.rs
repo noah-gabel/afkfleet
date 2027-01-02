@@ -144,6 +144,11 @@ pub const WORK_A_SECOND: u32 = 8_000;
 /// of a cave net up to twice as many, so that its last chunks come a second later.
 pub const WORK_AT_ONCE: u32 = 12_000;
 
+/// How much of a second's work looking at the entities may be. Five times a second a crowd with a
+/// text over everyone would take more than all of it, and nothing else ever got a turn. So such a
+/// crowd is looked at less often, every 0.4 to 0.8 s.
+pub const WORK_FOR_MOVES: u32 = WORK_A_SECOND / 2;
+
 /// How much work telling may take on in debt: what one message tells, and one of names before it.
 pub const WORK_IN_DEBT: u32 = 2 * WORK_A_LOOK;
 

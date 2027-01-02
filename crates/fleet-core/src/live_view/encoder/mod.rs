@@ -23,7 +23,7 @@ use super::bytes::Writer;
 use super::caps::{
     BLOCK_ENTITIES_EVERY, CHANGES_EVERY, FOUND_WITHIN, HEARTBEAT, MAX_BLOCK_ENTITIES, MAX_ENTITIES,
     MAX_IN_FLIGHT, MAX_INFLATED, MOVES_EVERY, PICTURE_EVERY, WHOLE_SECTION, WHOLE_WITHIN,
-    WORK_A_LOOK,
+    WORK_A_LOOK, WORK_FOR_MOVES,
 };
 use super::message::{BlockEntities, Change, Changed, Message, Moves, Packet};
 use super::name::{Code, Name};
@@ -326,6 +326,8 @@ pub struct Encoder {
     jumped: bool,
     /// When the entities were looked at last, and when a message of positions was made last.
     looked_at: Option<DateTime<Utc>>,
+    /// How long that one counts, by what it cost.
+    looks_every: Duration,
     moved_at: Option<DateTime<Utc>>,
 
     block_entities: Told<Place, BlockEntity>,
@@ -402,6 +404,7 @@ impl Encoder {
             entities: Told::new(),
             jumped: false,
             looked_at: None,
+            looks_every: MOVES_EVERY,
             moved_at: None,
             block_entities: Told::new(),
             block_entities_left_out: Some(0),
@@ -459,6 +462,14 @@ impl Encoder {
         if let Some(chunk) = self.chunks.get_mut(&at) {
             chunk.anew = true;
         }
+    }
+
+    /// Whether the block `at` could be seen when what's open was last looked for, and its chunk
+    /// wasn't marked since. **Then it was what the world said,** and not made up: a reader that
+    /// keeps a block as it was for a while may tell that one. Of any other nobody knows.
+    #[must_use]
+    pub fn showed(&self, at: BlockPosition) -> bool {
+        self.space.saw(at)
     }
 
     /// What the viewers have of a section they were told.
@@ -555,6 +566,11 @@ impl Encoder {
             return Some(self.draft(message, carried));
         }
         for _ in 0..Lane::COUNT {
+            // The turn stays with whatever there's no time for: a look at the entities may find
+            // nothing to tell and take all there was, and would be the first again every time.
+            if !self.effort.may_tell(now) {
+                return None;
+            }
             let made = match self.lane {
                 Lane::Moves => self.moves(now, scene, bot, found),
                 Lane::Chunks => self.chunks(now, scene, area, found),
@@ -742,7 +758,7 @@ impl Encoder {
         bot: Bot,
         found: Found,
     ) -> Option<(Message, Carried)> {
-        if !is_due(self.looked_at, now, MOVES_EVERY) || !self.effort.may_tell(now) {
+        if !is_due(self.looked_at, now, self.looks_every) {
             return None;
         }
         let space = &self.space;
@@ -761,7 +777,10 @@ impl Encoder {
                 square => square,
             },
         );
-        self.effort.spend(open.looks());
+        let looks = open.looks();
+        self.effort.spend(looks);
+        let paid_after = Duration::from_secs(looks.into()) / WORK_FOR_MOVES;
+        self.looks_every = MOVES_EVERY.max(paid_after);
         let gone = self.entities.gone(&near, MAX_ENTITIES, now, seen);
         let changed = self.entities.changed(&near);
         let mut chunks = self.chunks.iter();
@@ -851,9 +870,6 @@ impl Encoder {
         {
             return None;
         }
-        if !self.effort.may_tell(now) {
-            return None;
-        }
         let (at, _) = self
             .chunks
             .iter()
@@ -920,7 +936,7 @@ impl Encoder {
             .filter(|(at, chunk)| chunk.is_stirred(now) && scene.has_chunk(**at))
             .map(|(at, chunk)| (chunk.turn, *at))
             .collect();
-        if waiting.is_empty() || !self.effort.may_tell(now) {
+        if waiting.is_empty() {
             return None;
         }
         // Also where none of it turns out to be seen: then it isn't looked at all the time.
@@ -988,8 +1004,7 @@ impl Encoder {
         scene: &impl Scene,
         bot: Bot,
     ) -> Option<(Message, Carried)> {
-        if !is_due(self.block_entities_at, now, BLOCK_ENTITIES_EVERY) || !self.effort.may_look(now)
-        {
+        if !is_due(self.block_entities_at, now, BLOCK_ENTITIES_EVERY) {
             return None;
         }
         let space = &self.space;
