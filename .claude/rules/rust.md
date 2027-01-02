@@ -214,6 +214,8 @@ Moved from `CLAUDE.md` word for word (2026-12-31).
 **Bot lifecycle:**
 - Every lifecycle change goes through `fleet_core::bot::transition()`. Actors execute the effects it returns and never decide state themselves.
 - Disconnect handling follows the core classifier. Never reconnect against a duplicate login: that means a human is playing.
+- **What an end means for a bot is `BotRules::classify`'s to say, which knows the bot's edition** (ADR-0082). A Java bot's answer stays `ConflictTexts::classify`'s: a rule for a Bedrock bot never changes a Java bot's.
+- **A Bedrock bot's tries at a server that restarts have a count of their own,** `Restarts` in its running states: three, 5 minutes apart. `transition()` alone changes it, and it's never the unreadable kicks' count or the hangs'.
 - A scripted mode runs in its session's mode runner task, and its hooks take turns (ADR-0043). What outlives the session is in the bot's `ScriptSlot`, and every way out releases what the script held; the rules are in `.claude/rules/rust.md`.
 
 **Ports:**
