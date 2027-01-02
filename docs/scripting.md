@@ -267,6 +267,7 @@ The slots are numbered 1 to 9, as the number keys are.
 - **A line is meant for the slot the hook selected last before it, or else the one it saw.** If the bot has another one by the time the line can go out (a plugin took the selection back, or a later hook selected another slot), it isn't sent either: "the bot was on another hotbar slot than the message was meant for". **That holds once your script, or a mode before it, selected a slot since the bot joined.** A script that never calls `hotbar.select` loses no line, whatever slot the server puts the bot on. So if a command needs the slot you read in `hotbar.selected`, select it, even if the bot has it already. A line behind a selection the bot couldn't make isn't sent, for the same reason as the selection. A line that isn't sent still used its turn, so the next one waits for its limit.
 - **In a login lobby a line goes out all the same.** Such a server keeps no hotbar for the bot: it names no slot and answers nothing. The first line behind a selection waits its second there, also if the script selected the slot before a proxy moved the bot to the lobby, and later ones don't wait. So `/login` works, whatever a script or a mode like `farm` selected before.
 - **A server that does name a slot, and doesn't answer in time, gets the line only if the slots are empty:** the one it has by its last word, the one the bot selected, and any the bot selected in between, by what the bot knows of its inventory. Then no wrong item can be used. Where the bot isn't sure, the line isn't sent: after a click, a close, a drop or a swap the server hasn't read yet, or behind a command of the bot's own that it may still have to run, since `/kit` could fill the slot. If a lobby like that keeps back your `/login`, send it before the script selects a slot.
+- **A Bedrock bot's server may never say what it has read.** Nobody knows there which item a line would use, so once the bot has selected another slot than the server had given it, **no command and no chat line goes out any more in that world,** not even `/ah` or one a user types. Each is a line in the log, as above. Only where every slot in question is empty it goes out all the same. So put the item that a command needs into the slot the bot already has, or send the lines before the script selects a slot: selecting the slot the server has anyway holds nothing back. After the bot has joined again the server names its slot anew, as a rule the one selected last.
 - **After a death the server has to say again that it has the slot.** So a `/back` right after it isn't sent on a server that takes longer than a second to answer. **While the bot sleeps or is dead,** no answer counts, and a line whose slot isn't confirmed isn't sent, also one a user types.
 - **What a hook asked for on one server isn't done on the next, when a proxy moves the bot.** That holds for every line and every `hotbar.select`, and for every press, look, drop, use and mount, wherever it waited as the move began: for the server, in the bot's chat queue behind another line, or in a hook that was still running. The next server has other items in the same slots, and puts the bot somewhere else. So in `chat.send("sell"); hotbar.select(3); keys.drop.tap();` a move in the middle drops nothing.
   - **The script's log says "the bot wasn't in a world"** for the line, and for a line behind such a selection; `inventory.open()` gets its own line there, with `not_in_world`. The selection, a press and a look are named only in the agent's log. A key or a button whose `hold()` was refused isn't held: `held` is `false` in the next hook.
@@ -784,7 +785,7 @@ Every action a hook was given `ok` for gets exactly one `on_click(result)`: the 
 - **The cursor:** `menu.cursor` shows the stack that the click took, and it may really lie there, also a moment after the hook. When the menu closes, or the bot loses its connection with the menu open, the server puts that stack back into the inventory, **or throws it on the ground if the inventory is full.** That's Minecraft's own rule, for Java and Bedrock bots alike. So look for a free slot before you close, as the four examples that sell or list do: without one they leave the menu open and say so in the log.
 - **The balance:** a script can't read the sidebar. Ask for it with a declared command, and read the answer with a pattern, as [the balance example](#paying-out-a-balance) does.
 - **A purchase or a listing that none of this shows stays unclear.** Don't try it again: leave that listing or that item out, and say so in the log.
-- **Some servers never answer.** Count the rounds that had such a click, and stop after a few.
+- **Some servers never answer.** Count the rounds that had such a click, and stop after a few. At a Bedrock server of that kind a command behind `hotbar.select` [isn't sent either](#hotbar): the auction lister says that nothing came of it, and stops after three rounds.
 
 **Remember a purchase in `state`, not in a screen.** When the session is too busy to say what the bot sees, a screen's hook is skipped, so a script can miss `on_menu_close`. If that hook alone ends a purchase, the next confirm screen gets a second click. Set a mark as the click goes out, and take it away only after a look at the inventory:
 
@@ -995,13 +996,13 @@ fn step() {
     if !menu.open || menu.title != "Sell Items" {
         return;
     }
-    let sell = menu.slot(49);
-    if sell.id != "minecraft:emerald" || sell.name != "Sell" {
-        menu.close();
+    if carries() {
+        // The last click left its stack there.
+        leave();
         return;
     }
-    if carries() {
-        // The server put back a click and left its stack there.
+    let sell = menu.slot(49);
+    if sell.id != "minecraft:emerald" || sell.name != "Sell" {
         leave();
         return;
     }
@@ -1020,7 +1021,7 @@ fn step() {
         act(pressed);
         return;
     }
-    menu.close();
+    leave();
 }
 
 // A click the hook was refused for is tried again at the next step.
@@ -1482,13 +1483,13 @@ fn step() {
     if !menu.open || menu.title != "Sell Items" {
         return;
     }
-    let sell = menu.slot(49);
-    if sell.id != "minecraft:emerald" || sell.name != "Sell" {
-        menu.close();
+    if carries() {
+        // The last click left its stack there.
+        leave();
         return;
     }
-    if carries() {
-        // The server put back a click and left its stack there.
+    let sell = menu.slot(49);
+    if sell.id != "minecraft:emerald" || sell.name != "Sell" {
         leave();
         return;
     }
@@ -1509,7 +1510,7 @@ fn step() {
         act(pressed);
         return;
     }
-    menu.close();
+    leave();
 }
 
 // A click the hook was refused for is tried again at the next step.
@@ -1552,7 +1553,8 @@ The mode declares `auction`: `/ah`, `sell`: `/ah sell {price}` with `price` a wh
 // its screen, until it has looked whether the potion left the hotbar. When it
 // didn't, nobody knows whether it was listed, so that hotbar slot is left out
 // until the bot is started again. After three rounds in a row without an
-// answer ("unanswered") the script lists nothing more until then.
+// answer ("unanswered"), or in which nothing came of the sell command, the
+// script lists nothing more until then.
 //
 // The declared price's range starts at 100: that's the floor a bait listing
 // can't push the price below. A price under it is refused (bad_value), and
@@ -1593,13 +1595,18 @@ fn on_timer(name) {
         if menu.open {
             // The plugin left its confirm open.
             if state.confirmed {
-                menu.close();
+                leave();
             }
         } else if state.confirmed {
             look();
-        } else if state.task == "listing" && potions_at(state.key) < state.potions {
-            // No screen asked, and the potion is gone: the server listed it.
-            collect();
+        } else if state.task == "listing" {
+            if potions_at(state.key) < state.potions {
+                // No screen asked, and the potion is gone: the server listed it.
+                state.round = "answered";
+                collect();
+            } else {
+                nothing_came();
+            }
         }
     } else if name == "step" {
         step();
@@ -1676,9 +1683,19 @@ fn no_word() {
     }
 }
 
+// The server refused the sell command, or it was never sent: where the server
+// doesn't say that it has the potion's slot, the bot sends no line behind the
+// selection, and this log says so.
+fn nothing_came() {
+    log.info(`Nothing came of the sell command: no screen opened, and the potion is still in hotbar slot ${state.key}.`);
+    state.round = "silent";
+    no_word();
+}
+
 // Nobody knows whether the click counted: nothing more is clicked here. What
 // it left on the cursor may show only a moment later.
 fn no_answer() {
+    state.done = menu.screen;
     timer.after(1000, "leave");
     if state.round != "silent" {
         state.round = "silent";
@@ -1728,6 +1745,11 @@ fn step() {
     if !menu.open || state.done == menu.screen {
         return;
     }
+    if menu.cursor != () {
+        // The last click left its stack there.
+        leave();
+        return;
+    }
     let title = menu.title;
     if title == "Auction House" && state.task == "prices" {
         list();
@@ -1746,7 +1768,7 @@ fn step() {
                 later();
             }
         } else {
-            menu.close();
+            leave();
         }
     } else if title == "Expired Listings" && state.task == "expired" {
         for n in menu.slots {
@@ -1756,11 +1778,11 @@ fn step() {
                 return;
             }
         }
-        menu.close();
+        leave();
     } else {
         log.info(`Closed a screen it didn't expect: ${title}`);
         state.task = "";
-        menu.close();
+        leave();
     }
 }
 
@@ -1889,7 +1911,7 @@ fn on_timer(name) {
         if menu.open {
             // The plugin left its confirm open.
             if state.final {
-                menu.close();
+                leave();
             }
         } else {
             look();
@@ -1974,7 +1996,7 @@ fn on_menu_open() {
         later();
     } else {
         // It comes too late for the listing it was for.
-        menu.close();
+        leave();
     }
 }
 
@@ -2059,7 +2081,7 @@ fn step() {
     let title = menu.title;
     if state.final {
         // It was confirmed already, and once is all.
-        menu.close();
+        leave();
     } else if title == "Auction House" {
         create();
     } else if title == "Create Listing" {

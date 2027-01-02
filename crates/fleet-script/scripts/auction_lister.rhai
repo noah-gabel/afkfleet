@@ -10,7 +10,8 @@
 // its screen, until it has looked whether the potion left the hotbar. When it
 // didn't, nobody knows whether it was listed, so that hotbar slot is left out
 // until the bot is started again. After three rounds in a row without an
-// answer ("unanswered") the script lists nothing more until then.
+// answer ("unanswered"), or in which nothing came of the sell command, the
+// script lists nothing more until then.
 //
 // The declared price's range starts at 100: that's the floor a bait listing
 // can't push the price below. A price under it is refused (bad_value), and
@@ -51,13 +52,18 @@ fn on_timer(name) {
         if menu.open {
             // The plugin left its confirm open.
             if state.confirmed {
-                menu.close();
+                leave();
             }
         } else if state.confirmed {
             look();
-        } else if state.task == "listing" && potions_at(state.key) < state.potions {
-            // No screen asked, and the potion is gone: the server listed it.
-            collect();
+        } else if state.task == "listing" {
+            if potions_at(state.key) < state.potions {
+                // No screen asked, and the potion is gone: the server listed it.
+                state.round = "answered";
+                collect();
+            } else {
+                nothing_came();
+            }
         }
     } else if name == "step" {
         step();
@@ -134,9 +140,19 @@ fn no_word() {
     }
 }
 
+// The server refused the sell command, or it was never sent: where the server
+// doesn't say that it has the potion's slot, the bot sends no line behind the
+// selection, and this log says so.
+fn nothing_came() {
+    log.info(`Nothing came of the sell command: no screen opened, and the potion is still in hotbar slot ${state.key}.`);
+    state.round = "silent";
+    no_word();
+}
+
 // Nobody knows whether the click counted: nothing more is clicked here. What
 // it left on the cursor may show only a moment later.
 fn no_answer() {
+    state.done = menu.screen;
     timer.after(1000, "leave");
     if state.round != "silent" {
         state.round = "silent";
@@ -186,6 +202,11 @@ fn step() {
     if !menu.open || state.done == menu.screen {
         return;
     }
+    if menu.cursor != () {
+        // The last click left its stack there.
+        leave();
+        return;
+    }
     let title = menu.title;
     if title == "Auction House" && state.task == "prices" {
         list();
@@ -204,7 +225,7 @@ fn step() {
                 later();
             }
         } else {
-            menu.close();
+            leave();
         }
     } else if title == "Expired Listings" && state.task == "expired" {
         for n in menu.slots {
@@ -214,11 +235,11 @@ fn step() {
                 return;
             }
         }
-        menu.close();
+        leave();
     } else {
         log.info(`Closed a screen it didn't expect: ${title}`);
         state.task = "";
-        menu.close();
+        leave();
     }
 }
 

@@ -32,6 +32,7 @@ import net.raphimc.viabedrock.protocol.types.BedrockTypes;
  *
  * <p>Every act has a number, and every answer says for how many of them it stands. The bot counts one answer for each
  * time it asks, for as long as it's on, so each gets exactly one, and in their order.
+ * An answer that isn't the server's comes only after the agent was told so ({@link Talk#answers}): it proves nothing.
  */
 final class Answers {
     private static final int STATISTICS = 1;
@@ -207,6 +208,7 @@ final class Answers {
                 this.askForDistance();
             }
         } else if (over > this.through) {
+            this.know(false); // the agent knows first that this answer isn't the server's
             this.through(over);
         }
     }
@@ -283,7 +285,7 @@ final class Answers {
 
     /** Whether the server may still answer for a click: the distance does, as far as anybody knows. */
     boolean byDistance() {
-        return this.question.can() && this.answers != Boolean.FALSE;
+        return this.answers != Boolean.FALSE && (this.question.can() || !this.question.knows());
     }
 
     /** One question at a time; what goes out behind it gets one of its own when it's answered. */

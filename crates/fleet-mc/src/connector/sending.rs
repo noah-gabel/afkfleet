@@ -37,6 +37,7 @@ use azalea::login::IsAuthenticated;
 use azalea::packet::game::SendGamePacketEvent;
 use azalea::player::GameProfileComponent;
 use azalea::protocol::common::sign_text_slot::SignTextSlot;
+use azalea::protocol::packets::common::c_custom_payload::ClientboundCustomPayload;
 use azalea::protocol::packets::config::{ClientboundConfigPacket, ClientboundFinishConfiguration};
 use azalea::protocol::packets::game::s_client_command::Action as ClientCommand;
 use azalea::protocol::packets::game::{
@@ -498,6 +499,15 @@ impl Scene {
         // The host thread runs its jobs in order: this one after the text's.
         let _ = self.session.observe().await;
         Some(asked)
+    }
+
+    /// The hotbar slot the bot has selected, whether or not the server knows.
+    fn selected(&self) -> u8 {
+        let world = self.client.ecs.read();
+        world
+            .get::<Inventory>(self.bot)
+            .unwrap()
+            .selected_hotbar_slot
     }
 
     /// The window of the screen the bot has open.
@@ -3025,4 +3035,187 @@ async fn a_search_for_a_minecart_goes_on_over_a_respawn() {
     scene.frames(3);
 
     assert_eq!((mounted, scene.clicked()), (Ok(()), vec![CART]));
+}
+
+// --- A translator's server that doesn't answer (ADR-0075, L14) ---
+
+/// What a Bedrock bot's translator tells of its server, on its channel.
+fn servers_answers(told: u8) -> ClientboundGamePacket {
+    ClientboundGamePacket::CustomPayload(ClientboundCustomPayload {
+        identifier: "afkfleet:translator".into(),
+        data: vec![2, told].into(),
+    })
+}
+
+const ANSWERS: u8 = 1;
+const ANSWERS_NEVER: u8 = 2;
+
+/// At a server that never answers, the translator answers the bot's questions
+/// itself once no menu is open. Such a reply says nothing of a slot: a command
+/// behind a selection could overtake it, and the auction house would list the
+/// wrong item. So it isn't sent, not even the next one, and nothing is asked.
+#[rstest]
+#[tokio::test]
+async fn a_text_behind_a_selection_isnt_sent_where_the_translator_answers_for_the_server(
+    #[values(Way::Command, Way::ChatLine)] text: Way,
+) {
+    let mut scene = Scene::with_patience(Duration::from_millis(50));
+    scene.holds(0);
+    scene.receives(&servers_answers(ANSWERS_NEVER));
+    scene.selects().await;
+    // The question behind a close, and the translator's own reply.
+    scene.opens_an_anvil();
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    scene.answers_a_request();
+
+    let mut refused = Vec::new();
+    for _ in 0..2 {
+        refused.push(within(text.ask(&scene).of(&scene.session)).await);
+        scene.frames(1);
+    }
+    let handed = scene.handed();
+
+    assert_eq!(refused, [Err(SessionError::SlotUnconfirmed); 2]);
+    assert_eq!(count(&handed, text), 0, "{handed:?}");
+    assert_eq!(questions(&handed), 1, "the close's alone: {handed:?}");
+}
+
+/// A server that answers after all: from then on its word counts again, and a
+/// text that waits asks for it at once.
+#[tokio::test]
+async fn a_text_goes_out_once_the_translators_server_answers_after_all() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.receives(&servers_answers(ANSWERS_NEVER));
+    scene.selects().await;
+    scene.opens_an_anvil();
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    scene.answers_a_request();
+    scene.handed();
+    let asked = scene.starts(Way::Command).await;
+    let asked = asked.expect("the text waits");
+    let before = scene.handed();
+
+    scene.receives(&servers_answers(ANSWERS));
+    let asked = now(asked).await.expect("it waits for the server's word");
+    let _ = scene.session.observe().await;
+    let handed = scene.paper_answers();
+    let answer = within(asked).await;
+
+    assert_eq!(questions(&before), 0, "{before:?}");
+    assert_eq!(questions(&handed), 1, "{handed:?}");
+    assert_eq!(count(&handed, Way::Command), 0, "{handed:?}");
+    assert_eq!(answer, Ok(()));
+    assert_eq!(count(&scene.handed(), Way::Command), 1);
+}
+
+/// Nor does such a reply say that the server has read a line: a selection
+/// behind it waits its second, as where nobody answers, and isn't made at once.
+#[tokio::test]
+async fn a_selection_behind_a_text_waits_its_time_where_the_translator_answers_for_the_server() {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.receives(&servers_answers(ANSWERS_NEVER));
+    assert_eq!(Way::Command.ask(&scene).of(&scene.session).await, Ok(()));
+    // The question behind a close, and the translator's own reply.
+    scene.opens_an_anvil();
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+
+    let selection = scene.starts(Way::HotbarSlot).await;
+    scene.answers_a_request();
+    let selection = selection.expect("a selection is a job of the host's");
+    let waits = tokio::time::timeout(Duration::from_millis(200), selection).await;
+    scene.frames(3);
+
+    assert!(waits.is_err(), "{waits:?}");
+    assert_eq!(count(&scene.handed(), Way::HotbarSlot), 0);
+}
+
+/// Such a server is no lobby without a hotbar, whatever it leaves unsaid.
+#[tokio::test]
+async fn a_translators_server_that_never_answers_is_no_lobby() {
+    let mut scene = Scene::with_patience(Duration::from_millis(50));
+    scene.opens_an_anvil();
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    scene.receives(&servers_answers(ANSWERS_NEVER));
+    scene.selects().await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
+
+    let answer = within(Way::Command.ask(&scene).of(&scene.session)).await;
+
+    assert_eq!(answer, Err(SessionError::SlotUnconfirmed));
+    assert_eq!(count(&scene.handed(), Way::Command), 0);
+}
+
+/// Nor is a selection made ahead of a line there, as in a lobby that has no hand
+/// to change.
+#[tokio::test]
+async fn a_selection_behind_a_text_waits_where_a_translators_server_says_nothing() {
+    let mut scene = Scene::with_patience(Duration::from_millis(50));
+    scene.opens_an_anvil();
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    scene.receives(&servers_answers(ANSWERS_NEVER));
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    assert_eq!(Way::Command.ask(&scene).of(&scene.session).await, Ok(()));
+
+    let selection = scene.starts(Way::HotbarSlot).await;
+
+    assert!(selection.is_some_and(|_| count(&scene.handed(), Way::HotbarSlot) == 0));
+    assert_eq!(scene.selected(), 0);
+}
+
+/// Nor does such a reply say that the server has read a drop: the slot that's
+/// empty in the bot's copy may still hold the stack there.
+#[tokio::test]
+async fn a_slot_isnt_empty_for_sure_by_the_translators_own_reply() {
+    let mut scene = Scene::with_patience(Duration::from_millis(50));
+    let loaded = SendGamePacketEvent::new(scene.bot, ServerboundPlayerLoaded);
+    scene.client.ecs.write().trigger(loaded);
+    scene.has_stone_in(&[4]);
+    scene.holds(0);
+    scene.receives(&servers_answers(ANSWERS_NEVER));
+    scene.selects().await;
+    scene.frames(2);
+    let tap = GameAction::Tap(Input::Key(Key::DropStack));
+    assert_eq!(scene.session.perform(tap).await, Ok(()));
+    scene.frames(2);
+    scene.opens_an_anvil();
+    assert_eq!(Way::Close.ask(&scene).of(&scene.session).await, Ok(()));
+    scene.answers_a_request();
+    scene.has_stone_in(&[]);
+
+    let answer = within(command_for(&scene, 4).of(&scene.session)).await;
+
+    assert_eq!(answer, Err(SessionError::SlotUnconfirmed));
+}
+
+/// What is no such message changes nothing: another channel's, another
+/// message's, or one that's too short or too long.
+#[rstest]
+#[case::another_channel("afkfleet:other", &[2, 2])]
+#[case::another_message("afkfleet:translator", &[4])]
+#[case::too_short("afkfleet:translator", &[2])]
+#[case::too_long("afkfleet:translator", &[2, 2, 0])]
+#[case::no_such_word("afkfleet:translator", &[2, 3])]
+#[case::empty("afkfleet:translator", &[])]
+#[tokio::test]
+async fn what_isnt_the_translators_word_on_its_server_changes_nothing(
+    #[case] channel: &str,
+    #[case] data: &[u8],
+) {
+    let mut scene = Scene::in_the_game();
+    scene.holds(0);
+    scene.receives(&ClientboundGamePacket::CustomPayload(
+        ClientboundCustomPayload {
+            identifier: channel.into(),
+            data: data.to_vec().into(),
+        },
+    ));
+    scene.selects().await;
+
+    let asked = scene.starts(Way::Command).await;
+    scene.paper_answers();
+
+    let answer = within(asked.expect("the text waits for the server's reply")).await;
+    assert_eq!(answer, Ok(()));
 }

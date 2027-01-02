@@ -54,6 +54,9 @@ impl Bot {
     /// while later, and once the bot has closed the menu: with room for the stack, and with none. With
     /// `leave` or `leavefull` the bot goes with the menu open, and `back` says what it has when it comes again.
     pub async fn silent(&self, how: &str) {
+        if how == "line" {
+            return self.line_behind_a_selection().await;
+        }
         if how == "back" {
             return self.both("back again").await;
         }
@@ -96,6 +99,26 @@ impl Bot {
             }
             self.close(&format!("{what}: that menu")).await;
             self.both(&format!("{what}, after the close")).await;
+        }
+    }
+
+    /// Lines behind a selection: what the session says, and with which item the server ran each (`/hand`).
+    async fn line_behind_a_selection(&self) {
+        let slot = |n: u8| fleet_core::mode::HotbarSlot::try_from(n).unwrap();
+        tokio::time::sleep(Duration::from_secs(8)).await; // until the plugin knows whether the server answers
+        let _ = self.session.send_chat(fleet_core::chat::ChatMessage::try_from("/hand first").unwrap(), None).await;
+        for (id, n) in [("same", None), ("other", Some(3)), ("later", None), ("again", Some(3)), ("back", Some(0))] {
+            if let Some(n) = n {
+                self.act(GameAction::SelectHotbarSlot { slot: slot(n) }).await;
+            }
+            let given = Instant::now();
+            let text = fleet_core::chat::ChatMessage::try_from(format!("/hand {id}").as_str()).unwrap();
+            let answer = self.session.send_chat(text, n.map(slot)).await;
+            self.say(&format!("line {id}, behind the slot {n:?}: {answer:?} after {:?}", given.elapsed()));
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        for line in server_log().await.lines().filter(|line| line.contains("s7-ran")) {
+            self.say(line);
         }
     }
 

@@ -1365,17 +1365,44 @@ fn full_but_for(first: Option<Item>) -> Vec<(usize, Item)> {
         .collect()
 }
 
-/// The click on the open menu ends as `fate`, its potion on the cursor, and
-/// something else lies in the potion's slot: nothing is clicked or closed
+/// The screen `open` with nothing left in it, nor in the bot's slots.
+fn emptied(open: &Screen) -> Screen {
+    let slots = open.own().count() + 36;
+    Screen::new(
+        open.id(),
+        open.state(),
+        open.kind(),
+        open.title().as_str(),
+        core::iter::repeat_n(None, slots),
+        None,
+    )
+}
+
+/// How an example's click ended, and what its menu shows from then on.
+#[derive(Debug, Clone, Copy)]
+struct After {
+    answer: Result<(), Refusal>,
+    /// The menu's own slots are empty, its buttons too, and not as they were.
+    empty: bool,
+    /// The server sends the menu anew behind the answer.
+    redrawn: bool,
+}
+
+/// The click on the open menu ends as `after` says, its potion on the cursor,
+/// and something else lies in the potion's slot: nothing is clicked or closed
 /// until a slot is free, and the log says it once.
-fn stays_open_until_theres_room(world: &mut World, instance: &mut Instance, fate: Refusal) {
+fn stays_open_until_theres_room(world: &mut World, instance: &mut Instance, after: After) {
     let menu = world.menu.screen.clone().unwrap();
+    let menu = if after.empty { emptied(&menu) } else { menu };
     let from = world.performed.len();
-    let answer = Err(fate);
+    let answer = after.answer;
     world.run(
         instance,
         &HookEvent::Click(ClickOutcome { slot: None, answer }),
     );
+    if after.redrawn {
+        world.run(instance, &HookEvent::MenuUpdate);
+    }
     let dirt = full_but_for(Some(named("minecraft:dirt", "Dirt")));
     world.menu.screen = Some(with_cursor(&menu, &dirt, turtle_master()));
     world.pass(instance, Duration::from_mins(15));
@@ -1398,7 +1425,9 @@ fn stays_open_until_theres_room(world: &mut World, instance: &mut Instance, fate
 #[rstest::rstest]
 fn a_sale_doesnt_close_its_menu_on_a_potion_that_has_no_room(
     #[values("sell_macro", "farm_that_sells")] name: &str,
-    #[values(Refusal::Unanswered, Refusal::Rejected)] fate: Refusal,
+    #[values(Err(Refusal::Unanswered), Err(Refusal::Rejected), Ok(()))] answer: Result<(), Refusal>,
+    #[values(false, true)] empty: bool,
+    #[values(false, true)] redrawn: bool,
 ) {
     let mut gate = ClickGate::new();
     let mut world = World::new();
@@ -1409,33 +1438,76 @@ fn a_sale_doesnt_close_its_menu_on_a_potion_that_has_no_room(
     world.pass(&mut instance, Duration::from_secs(60));
     show(&mut world, &mut instance, sell_menu(&mut gate, &own));
 
-    stays_open_until_theres_room(&mut world, &mut instance, fate);
+    let after = After {
+        answer,
+        empty,
+        redrawn,
+    };
+    stays_open_until_theres_room(&mut world, &mut instance, after);
 }
 
 /// The same for the lister's expired potion.
-#[test]
-fn the_lister_doesnt_close_its_expired_listings_on_a_potion_that_has_no_room() {
+#[rstest::rstest]
+fn the_lister_doesnt_close_its_expired_listings_on_a_potion_that_has_no_room(
+    #[values(Err(Refusal::Unanswered), Err(Refusal::Rejected), Ok(()))] answer: Result<(), Refusal>,
+    #[values(false, true)] empty: bool,
+    #[values(false, true)] redrawn: bool,
+) {
     let mut gate = ClickGate::new();
+    let (mut world, mut instance) = up_to_the_expired(&mut gate);
+
+    let after = After {
+        answer,
+        empty,
+        redrawn,
+    };
+    stays_open_until_theres_room(&mut world, &mut instance, after);
+}
+
+/// Nobody knows yet what the click left on the cursor: the menu isn't closed for
+/// being empty before the lister has looked at it, a second later.
+#[test]
+fn the_lister_closes_nothing_right_behind_a_click_without_an_answer() {
+    let mut gate = ClickGate::new();
+    let (mut world, mut instance) = up_to_the_expired(&mut gate);
+    world.menu.screen = world.menu.screen.as_ref().map(emptied);
+    let from = world.performed.len();
+
+    no_answer(&mut world, &mut instance);
+    world.run(&mut instance, &HookEvent::MenuUpdate);
+    world.pass(&mut instance, Duration::from_millis(950));
+    let at_once = closes(&world, from);
+    world.pass(&mut instance, Duration::from_millis(100));
+
+    assert_eq!(at_once, 0);
+    assert_eq!((clicks(&world, from), closes(&world, from)), (vec![], 1));
+}
+
+/// The lister has listed a potion, and clicked the one in its expired listings.
+fn up_to_the_expired(gate: &mut ClickGate) -> (World, Instance) {
     let mut world = World::new();
     world.menu.inventory = inventory(&[(38, turtle_master())]);
     let mut instance = instance_of("auction_lister");
     world.run(&mut instance, &HookEvent::Join { first: true });
     world.pass(&mut instance, Duration::from_secs(30));
-    up_to_the_listing(&mut world, &mut instance, &mut gate);
-    answer(&mut world, &mut instance);
+    up_to_the_listing(&mut world, &mut instance, gate);
+    self::answer(&mut world, &mut instance);
     world.menu.inventory = inventory(&[]);
     closed(&mut world, &mut instance);
     world.pass(&mut instance, Duration::from_secs(5));
-    let expired = auction_house_titled(&mut gate, "Expired Listings", &[(0, turtle_master())]);
+    let expired = auction_house_titled(gate, "Expired Listings", &[(0, turtle_master())]);
     show(&mut world, &mut instance, expired);
-
     assert_eq!(world.sent, ["/ah", "/ah sell 450", "/ah expired"]);
-    stays_open_until_theres_room(&mut world, &mut instance, Refusal::Unanswered);
+    (world, instance)
 }
 
 /// The same for the potion that the other lister picks.
-#[test]
-fn the_anvil_lister_doesnt_close_a_menu_on_a_potion_that_has_no_room() {
+#[rstest::rstest]
+fn the_anvil_lister_doesnt_close_a_menu_on_a_potion_that_has_no_room(
+    #[values(Err(Refusal::Unanswered), Err(Refusal::Rejected), Ok(()))] fate: Result<(), Refusal>,
+    #[values(false, true)] empty: bool,
+    #[values(false, true)] redrawn: bool,
+) {
     let mut gate = ClickGate::new();
     let mut world = World::new();
     let own = full_but_for(Some(turtle_master()));
@@ -1453,7 +1525,76 @@ fn the_anvil_lister_doesnt_close_a_menu_on_a_potion_that_has_no_room() {
     );
     show(&mut world, &mut instance, create);
 
-    stays_open_until_theres_room(&mut world, &mut instance, Refusal::Unanswered);
+    let after = After {
+        answer: fate,
+        empty,
+        redrawn,
+    };
+    stays_open_until_theres_room(&mut world, &mut instance, after);
+}
+
+/// A server that doesn't say that it has the potion's slot, and every line behind
+/// the selection stays unsent, `/ah` too: the lister says what it sees, and after
+/// three rounds in a row it tries no more.
+#[test]
+fn a_listing_that_nothing_comes_of_is_said_and_tried_three_times_at_most() {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    world.menu.inventory = inventory(&[(38, turtle_master())]);
+    let mut instance = instance_of("auction_lister");
+    world.run(&mut instance, &HookEvent::Join { first: true });
+    world.pass(&mut instance, Duration::from_secs(30));
+    show(
+        &mut world,
+        &mut instance,
+        potions_listed(
+            &mut gate,
+            &[(500, "Seller1"), (450, "Seller2"), (400, "Seller3")],
+        ),
+    );
+    closed(&mut world, &mut instance);
+
+    world.pass(&mut instance, Duration::from_hours(2));
+
+    assert_eq!(world.sent, ["/ah", "/ah sell 450", "/ah", "/ah"]);
+    assert_eq!(
+        world.log,
+        [
+            "Nothing came of the sell command: no screen opened, and the potion is still in hotbar slot 3.",
+            "Three rounds in a row got no answer: it lists nothing more until the bot is started again."
+        ]
+    );
+}
+
+/// A server that lists at once, without a screen: each potion that left the
+/// hotbar ends the count, so the lister never stops for the ones before it.
+#[test]
+fn a_potion_that_left_the_hotbar_ends_the_count_of_listings_nothing_came_of() {
+    let mut gate = ClickGate::new();
+    let mut world = World::new();
+    let mut instance = instance_of("auction_lister");
+    world.menu.inventory = inventory(&[(38, turtle_master())]);
+    world.run(&mut instance, &HookEvent::Join { first: true });
+    let mut listed = Vec::new();
+
+    for works in [false, false, true, false, false, true] {
+        world.menu.inventory = inventory(&[(38, turtle_master())]);
+        let sent = world.sent.len();
+        until_it_asks(&mut world, &mut instance);
+        let house = potions_listed(
+            &mut gate,
+            &[(500, "Seller1"), (450, "Seller2"), (400, "Seller3")],
+        );
+        show(&mut world, &mut instance, house);
+        closed(&mut world, &mut instance);
+        if works {
+            world.menu.inventory = inventory(&[]);
+        }
+        world.pass(&mut instance, Duration::from_secs(15));
+        listed.push(world.sent.split_off(sent).len());
+    }
+
+    assert_eq!(listed, [2, 2, 3, 2, 2, 3]);
 }
 
 /// A button only seems to lie on the cursor after a click without an answer:

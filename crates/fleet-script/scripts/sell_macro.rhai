@@ -128,13 +128,13 @@ fn step() {
     if !menu.open || menu.title != "Sell Items" {
         return;
     }
-    let sell = menu.slot(49);
-    if sell.id != "minecraft:emerald" || sell.name != "Sell" {
-        menu.close();
+    if carries() {
+        // The last click left its stack there.
+        leave();
         return;
     }
-    if carries() {
-        // The server put back a click and left its stack there.
+    let sell = menu.slot(49);
+    if sell.id != "minecraft:emerald" || sell.name != "Sell" {
         leave();
         return;
     }
@@ -153,7 +153,7 @@ fn step() {
         act(pressed);
         return;
     }
-    menu.close();
+    leave();
 }
 
 // A click the hook was refused for is tried again at the next step.

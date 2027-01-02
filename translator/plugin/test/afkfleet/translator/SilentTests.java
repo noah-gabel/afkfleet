@@ -37,6 +37,35 @@ final class SilentTests {
             same(List.of(), play.sent());
             same(List.of("OPEN_SCREEN", "all 4:1"), play.told());
         });
+        test("no question is answered for the server before the agent was told that it never answers", () -> {
+            for (final int first : new int[] {0, 2, 10}) { // the distance: none yet, one that leaves no other to ask for, and any
+                final Play play = new Play();
+                if (first != 0) {
+                    play.sees(first);
+                }
+                play.told();
+                play.selects(3);
+                play.asks();
+                if (first != 2) {
+                    play.passes(100);
+                    same(List.of(), play.told());
+                }
+                play.passes(10_000);
+                same(List.of("tells 0202", "answer"), play.told());
+            }
+        });
+        test("a question from before the server named its distance still gets the server's own answer", () -> {
+            final Play play = new Play();
+            play.selects(3);
+            play.asks();
+            play.passes(500);
+            play.sees(10);
+            play.passes(3000);
+            play.told();
+            play.sent();
+            play.sees(9);
+            same(List.of("tells 0201", "answer"), play.told());
+        });
         test("a line in front of a menu is over once the menu is open, and is no act behind the clicks in it", () -> {
             final Play play = Play.silent();
             final Stack stack = play.diamonds(64);

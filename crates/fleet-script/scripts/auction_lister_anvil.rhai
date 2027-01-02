@@ -47,7 +47,7 @@ fn on_timer(name) {
         if menu.open {
             // The plugin left its confirm open.
             if state.final {
-                menu.close();
+                leave();
             }
         } else {
             look();
@@ -132,7 +132,7 @@ fn on_menu_open() {
         later();
     } else {
         // It comes too late for the listing it was for.
-        menu.close();
+        leave();
     }
 }
 
@@ -217,7 +217,7 @@ fn step() {
     let title = menu.title;
     if state.final {
         // It was confirmed already, and once is all.
-        menu.close();
+        leave();
     } else if title == "Auction House" {
         create();
     } else if title == "Create Listing" {
