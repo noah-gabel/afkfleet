@@ -9,7 +9,9 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use rstest::rstest;
 
-use super::super::caps::{MAX_BLOCK_ENTITIES, WORK_A_LOOK, WORK_A_SECOND, WORK_AT_ONCE};
+use super::super::caps::{
+    MAX_BLOCK_ENTITIES, MAX_ENTITIES, WORK_A_LOOK, WORK_A_SECOND, WORK_AT_ONCE,
+};
 use super::super::*;
 use super::world::*;
 use crate::script::BlockPosition;
@@ -17,6 +19,9 @@ use crate::script::BlockPosition;
 /// What it costs at least to look at a section block by block, and to read a text.
 const A_SECTION: u32 = 8;
 const A_TEXT: u32 = 3;
+
+/// A block of the section the bot is in.
+const SIGN: BlockPosition = BlockPosition { x: 0, y: 64, z: 0 };
 
 /// A world with a sign in the same cells of every section, as a reader of a game's world looks
 /// for them, and a crowd on one spot.
@@ -30,6 +35,8 @@ struct Full {
     /// How many have a text over them, and how many of those were read.
     texts: usize,
     read: Count<u32>,
+    /// What's written on every sign.
+    written: u8,
 }
 
 impl Full {
@@ -42,6 +49,7 @@ impl Full {
             looked_at: Count::default(),
             texts: 0,
             read: Count::default(),
+            written: 0,
         }
     }
 }
@@ -98,7 +106,13 @@ impl Scene for Full {
             self.asked.borrow_mut().push(at);
             Some(self.cells.clone())
         };
-        space.block_entities(of_section, |at| Some(sign(at)))
+        space.block_entities(of_section, |at| {
+            let details = Details::default().with(1, vec![self.written]).ok()?;
+            Some(BlockEntity {
+                details,
+                ..sign(at)
+            })
+        })
     }
 }
 
@@ -133,6 +147,13 @@ impl Followed {
             }
             self.now += TimeDelta::milliseconds(50);
         }
+    }
+
+    /// What the viewer reads on the nearest sign.
+    fn reads(&self) -> Option<u8> {
+        let mut signs = self.viewer.block_entities();
+        let near = signs.find(|one| SectionPos::holding(one.at) == SectionPos::holding(SIGN))?;
+        near.details.get(1)?.first().copied()
     }
 
     fn signs(&self) -> BTreeSet<Place> {
@@ -453,4 +474,62 @@ fn no_look_does_more_than_its_units(
     let may = 4 * WORK_A_LOOK + 24 * A_SECTION;
     assert!(most <= may, "{most} of {may}");
     assert!(most > WORK_A_LOOK / 4, "{most}");
+}
+
+/// What keeps the thread the bot plays on as busy as it may be.
+#[derive(Debug, Clone, Copy)]
+enum Busy {
+    /// As many entities as a picture shows, each with a text over it. Reading them five times a
+    /// second is more work than a second has.
+    Texts,
+    /// Every chunk comes again at every tick.
+    Chunks,
+    Both,
+}
+
+/// What's written on a sign changes, and whoever watches reads it two seconds later at most.
+#[rstest]
+fn a_sign_is_told_beside_whatever_takes_all_the_time(
+    #[values(Busy::Texts, Busy::Chunks, Busy::Both)] busy: Busy,
+) {
+    const SOON: usize = 40;
+    let mut scene = Full::new(World::of_air(2), [2000], 0);
+    if !matches!(busy, Busy::Chunks) {
+        scene.texts = MAX_ENTITIES;
+        scene.crowd = 2 + i32::try_from(MAX_ENTITIES).unwrap();
+    }
+    let mut it = Followed::new(scene);
+    let keeps_on = |it: &mut Followed| {
+        if !matches!(busy, Busy::Texts) {
+            chunks().for_each(|at| it.encoder.mark_chunk(at));
+        }
+    };
+    it.ticks(400, keeps_on);
+
+    for written in 1..=10 {
+        it.scene.written = written;
+        it.ticks(SOON, keeps_on);
+        assert_eq!(it.reads(), Some(written), "{busy:?}");
+    }
+}
+
+/// A picture that takes more than one look is whole soon beside a crowd with texts too: looking
+/// at those leaves time for what's still to be found.
+#[test]
+fn a_picture_gets_whole_beside_a_crowd_with_texts() {
+    let most = i32::try_from(MAX_ENTITIES).unwrap();
+    let mut scene = Full::new(World::of_air(2), [], 2 + most);
+    scene.texts = MAX_ENTITIES;
+    let mut it = Followed::new(scene);
+    // What may be spent at once is gone.
+    it.ticks(400, |_| {});
+    assert!(it.viewer.is_whole());
+
+    chunks().for_each(|at| it.encoder.mark_chunk(at));
+    it.encoder.begin_anew();
+    it.ticks(5, |_| {});
+    assert!(!it.viewer.is_whole());
+    it.ticks(95, |_| {});
+
+    assert!(it.viewer.is_whole());
 }

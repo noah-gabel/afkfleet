@@ -41,6 +41,8 @@ use fleet_testkit::stopwatch::ManualStopwatch;
 use rstest::rstest;
 use tracing::Level;
 
+mod any_word;
+
 use super::doubts::{FLAGS, LostLooks};
 use super::*;
 use crate::testing::{login, passengers, receive, removed, respawn, teleport};
@@ -127,6 +129,13 @@ fn update(at: At, kind: BlockKind) -> ClientboundGamePacket {
     })
 }
 
+/// The server takes a chunk away.
+fn forget(x: i32, z: i32) -> ClientboundGamePacket {
+    ClientboundGamePacket::ForgetLevelChunk(ClientboundForgetLevelChunk {
+        pos: AzaleasChunkPos::new(x, z),
+    })
+}
+
 fn ack(seq: u32) -> ClientboundGamePacket {
     ClientboundGamePacket::BlockChangedAck(ClientboundBlockChangedAck { seq })
 }
@@ -169,8 +178,9 @@ enum Lost {
     Blocks,
     /// What changed of an entity's looks.
     Looks,
-    /// A chunk.
+    /// A chunk, or that it's gone.
     Chunk,
+    Gone,
     /// Where the bot was put, or that it's in another world.
     Place,
     World,
@@ -190,6 +200,7 @@ impl Lost {
             }
             Self::Looks => data(20, FLAGS, EntityDataValue::Byte(0)),
             Self::Chunk => chunk(0, 0, &[]),
+            Self::Gone => forget(0, 0),
             Self::Place => teleport(FEET),
             Self::World => respawn(),
         };
@@ -220,6 +231,11 @@ struct Stage {
 impl Stage {
     /// A bot in a world with these blocks, which nobody watches yet.
     fn new(blocks: &[(At, BlockKind)]) -> Self {
+        Self::within(3, blocks)
+    }
+
+    /// The same with so many chunks to each side.
+    fn within(reach: i32, blocks: &[(At, BlockKind)]) -> Self {
         let mut app = crate::connector::session_app();
         let overworld = WorldName::new("minecraft:overworld");
         let world = app.world_mut().resource_mut::<Worlds>().get_or_insert(
@@ -261,7 +277,7 @@ impl Stage {
             _world: Box::new(world),
         };
         stage.frame([login(BOT)]);
-        stage.arrives(blocks);
+        stage.arrives_within(reach, blocks);
         stage
     }
 
@@ -275,8 +291,12 @@ impl Stage {
 
     /// The server sends the chunks around the bot and places it.
     fn arrives(&mut self, blocks: &[(At, BlockKind)]) {
-        for x in -3..=3 {
-            self.frame((-3..=3).map(|z| chunk(x, z, blocks)));
+        self.arrives_within(3, blocks);
+    }
+
+    fn arrives_within(&mut self, reach: i32, blocks: &[(At, BlockKind)]) {
+        for x in -reach..=reach {
+            self.frame((-reach..=reach).map(|z| chunk(x, z, blocks)));
         }
         self.frame([teleport(FEET)]);
         let bot = self.bot;
@@ -355,6 +375,11 @@ impl Stage {
                 watch.clock = Box::new(clock);
             }
             let Some(draft) = draft else { break };
+            let mut names = draft.bytes().windows(MADE_UP.len());
+            assert!(
+                !names.any(|name| name == MADE_UP.as_bytes()),
+                "a block the server made up is told"
+            );
             self.viewer.take(draft.bytes()).unwrap();
             let sent: (Ticket, Fate) = (draft.ticket(), Fate::Sent);
             self.ask.fates.push(sent);
@@ -438,7 +463,10 @@ impl Stage {
     }
 }
 
-/// What a server with anti-xray sends of the rock under the bot: diamonds everywhere.
+/// No world here truly has one: it's what a server with anti-xray makes up. So whatever happens,
+/// no message names it.
+const MADE_UP: &str = "diamond_ore";
+/// What such a server sends of the rock under the bot: diamonds everywhere.
 const UNDER: At = (8, 62, 8);
 const TOP: At = (8, 63, 8);
 
@@ -653,10 +681,7 @@ fn a_chunk_that_goes_is_missing_and_one_that_comes_is_told() {
 
     stage.frame([update(there, BlockKind::Air)]);
     assert!(stage.watch().openings.holds(block(pos(there))));
-    let gone = ClientboundForgetLevelChunk {
-        pos: AzaleasChunkPos::new(1, 0),
-    };
-    stage.frame([ClientboundGamePacket::ForgetLevelChunk(gone)]);
+    stage.frame([forget(1, 0)]);
     assert!(!stage.watch().openings.holds(block(pos(there))));
     stage.passes(30);
     stage.frame([chunk(1, 0, &[(there, BlockKind::GoldBlock)])]);
@@ -833,6 +858,7 @@ fn whoever_comes_with_looks_nobody_can_read_isnt_told(
 #[case::a_block(Lost::Block, "block_update")]
 #[case::some(Lost::Blocks, "section_blocks_update")]
 #[case::a_chunk(Lost::Chunk, "level_chunk_with_light")]
+#[case::that_one_goes(Lost::Gone, "forget_level_chunk")]
 #[case::where_it_is(Lost::Place, "player_position")]
 #[case::another_world(Lost::World, "respawn")]
 fn what_the_view_lacks_from_then_on_is_warned_of_once_a_connection(
@@ -938,10 +964,7 @@ fn a_doubt_about_the_chunk_beside_outlives_the_blocks_own(#[values(false, true)]
         stage.rests();
     }
 
-    let gone = ClientboundForgetLevelChunk {
-        pos: AzaleasChunkPos::new(0, 0),
-    };
-    stage.frame([ClientboundGamePacket::ForgetLevelChunk(gone)]);
+    stage.frame([forget(0, 0)]);
     stage.passes(1);
     stage.frame([chunk(0, 0, &[(at_border, BlockKind::Air)])]);
     stage.passes(A_PICTURE);
@@ -1362,4 +1385,133 @@ fn what_opens_in_a_flood_is_missing_for_a_moment() {
 
     assert_eq!(stage.followed(TOP), ["stone", "missing", "torch"]);
     assert_eq!(stage.followed((8, 61, 8)), ["hidden", "dirt"]);
+}
+
+/// A whole section's packet nobody could read told of the opening itself. So nobody knows where it
+/// was, and what the server puts into the hole later opens nothing in its eyes.
+#[rstest]
+#[case::a_torch(BlockKind::Torch)]
+#[case::water(BlockKind::Water)]
+fn an_opening_that_was_lost_itself_is_in_doubt(#[case] later: BlockKind) {
+    let mut stage = Stage::watched(&[(UNDER, BlockKind::DiamondOre)]);
+    stage.unread(Lost::Blocks);
+    stage.passes(20);
+
+    stage.frame([update(TOP, later)]);
+    stage.passes(A_PICTURE);
+
+    assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["missing"; 2]);
+}
+
+/// A block at a chunk's border goes, and its chunk right behind it, before the server has said
+/// all. Nobody could read what it said of the chunk beside. Then the first one comes again.
+#[test]
+fn a_doubt_about_the_chunk_beside_needs_no_opening_to_last() {
+    let (at_border, behind) = ((15, 63, 8), (16, 63, 8));
+    let mut stage = Stage::watched(&[
+        ((16, 64, 8), BlockKind::Stone),
+        ((16, 63, 7), BlockKind::Stone),
+        (behind, BlockKind::DiamondOre),
+    ]);
+    stage.frame([update(at_border, BlockKind::Air)]);
+    stage.frame([forget(0, 0)]);
+    stage.unread(Lost::Blocks);
+    stage.passes(10);
+
+    stage.frame([chunk(0, 0, &[(at_border, BlockKind::Air)])]);
+    stage.passes(A_PICTURE);
+
+    assert_eq!(stage.sees(at_border), "air");
+    assert_eq!(stage.sees(behind), "missing");
+}
+
+/// What fills the hole hides what's behind it, and the doubt about that stays: glowstone is no
+/// rock to Paper, so it says nothing when that goes.
+#[test]
+fn a_hole_that_was_filled_leaves_what_is_behind_it_in_doubt() {
+    let mut stage = Stage::watched(&[(UNDER, BlockKind::DiamondOre)]);
+    stage.frame([update(TOP, BlockKind::Air)]);
+    stage.unread(Lost::Blocks);
+    stage.passes(10);
+    stage.frame([update(TOP, BlockKind::Glowstone)]);
+    stage.passes(10);
+
+    stage.frame([update(TOP, BlockKind::Air)]);
+    stage.passes(A_PICTURE);
+
+    assert_eq!(stage.sees(UNDER), "missing");
+}
+
+/// The server sends the chunk again, and then nothing of it is in doubt any more: not for who
+/// watches, and not for who does next.
+#[rstest]
+fn a_chunk_that_came_again_is_as_it_came(#[values(false, true)] rests: bool) {
+    let mut stage = Stage::watched(&[(UNDER, BlockKind::DiamondOre)]);
+    stage.frame([update(TOP, BlockKind::Air)]);
+    stage.unread(Lost::Blocks);
+    stage.passes(10);
+
+    stage.frame([chunk(
+        0,
+        0,
+        &[(TOP, BlockKind::Air), (UNDER, BlockKind::Dirt)],
+    )]);
+    stage.passes(20);
+    if rests {
+        stage.rests();
+    }
+    stage.passes(A_PICTURE);
+
+    assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["air", "dirt"]);
+}
+
+/// Two blocks go in one of the server's ticks, one behind the other, and the word of the second
+/// comes a moment later: what it was before is as made up as anything in the rock.
+#[rstest]
+fn a_made_up_block_that_goes_too_is_never_told(#[values(1, 2, 3)] later: usize) {
+    let mut stage = Stage::watched(&[(UNDER, BlockKind::DiamondOre)]);
+    stage.frame([update(TOP, BlockKind::Air)]);
+    stage.passes(later);
+    stage.frame([update(UNDER, BlockKind::Air)]);
+    stage.passes(20);
+
+    assert_eq!([TOP, UNDER].map(|at| stage.sees(at)), ["air", "air"]);
+}
+
+/// A chunk comes with a hole at its border that's as old as itself. What's true behind it, in the
+/// chunk beside, is a word of its own and comes in the server's next tick.
+#[test]
+fn what_a_chunk_opens_beside_it_waits_for_the_servers_word() {
+    let (hole, behind) = ((16, 63, 8), (15, 63, 8));
+    let around = [
+        ((15, 64, 8), BlockKind::Stone),
+        (behind, BlockKind::DiamondOre),
+    ];
+    let mut stage = Stage::watched(&around);
+    stage.frame([forget(1, 0)]);
+    stage.passes(10);
+
+    stage.frame([chunk(1, 0, &[(hole, BlockKind::Air)])]);
+    stage.passes(2);
+    stage.frame([update(behind, BlockKind::Dirt)]);
+    stage.passes(20);
+
+    assert_eq!([hole, behind].map(|at| stage.sees(at)), ["air", "dirt"]);
+}
+
+/// The same the other way round: a block closes, and the chunk beside comes with what it made up
+/// behind it before the server has said so.
+#[test]
+fn what_a_chunk_makes_up_waits_for_the_block_that_hides_it() {
+    let (hole, behind) = ((16, 63, 8), (15, 63, 8));
+    let lid = ((15, 64, 8), BlockKind::Stone);
+    let mut stage = Stage::watched(&[lid, (hole, BlockKind::Air)]);
+    assert_eq!(stage.sees(behind), "stone");
+
+    stage.frame([chunk(0, 0, &[lid, (behind, BlockKind::DiamondOre)])]);
+    stage.passes(2);
+    stage.frame([update(hole, BlockKind::Stone)]);
+    stage.passes(20);
+
+    assert_eq!([hole, behind].map(|at| stage.sees(at)), ["stone", "hidden"]);
 }
