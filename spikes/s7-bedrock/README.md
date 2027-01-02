@@ -74,6 +74,18 @@ The variants:
 - **The product's translator** (`afkfleet-translator:dev`, from `just images`) in the place of the
   rig's: the same with `compose.product.yaml`, alone or over `compose.proxy.yaml`. It has the
   product's bounds and stands on the servers' network; the address check is the agent's, so there's none here.
+  What only it does, over `compose.proxy.yaml` with `--profile second` (P18.52):
+  ```sh
+  bash moves.sh chain                    # a script goes on while the proxy moves its bot: six ways, ten times each
+  $bot chain 127.0.0.1:25581 .AfkBot1 tick:10 quick:cancel noise:5/60   # a batch's pace; packets dropped unread
+  $bot chain 127.0.0.1:25581 .AfkBot1 second:5                          # a click in one menu opens another
+  $bot chain 127.0.0.1:25581 .AfkBot1 transfer:mc.example.com           # ends its session, as the next one does
+  $bot chain 127.0.0.1:25581 .AfkBot1 transfer:plain.example.com        # the same without an add-on: Geyser kicks
+  ```
+  With the server far away: `S7_COMPOSE="-f compose.product.yaml -f compose.productfar.yaml" bash far.sh product quick:cancel`.
+  The rig's Geyser has an add-on of its own for the transfer (`geyser/transfers/`). The servers' `/tpa <ms>`
+  asks the proxy for a move as a network's own does, `s7 gives` and the lines `s7-join`, `s7-closed` and
+  `s7-quit` say where a player's stacks are.
 - **The address check outside the translator:** the same with `compose.gate.yaml`. `S7_HOSTILE=1`
   plays a server that names addresses of its choice, `S7_ALLOW=` refuses the server itself.
 - **Behind a proxy:** the same with `compose.proxy.yaml`. The bots' direct way in is Velocity then,
@@ -139,10 +151,16 @@ The variants:
   - **`drops`, `cart`, `press`** (`src/farm.rs`): items on the ground, a minecart, and the sell button.
     `drops.txt`, `cart.txt` and `press.txt` have the server's word and the bot's for each case. Over the
     translator the bot thinks it sits 0.35 blocks higher in a cart than it does, so those lines say FAIL.
+  - **`silent`**, `silent:leave`, `silent:back` (`src/farm.rs`): a server that never answers the plugin's question behind a click.
+    `docker exec afkfleet-s7-paper-1 rcon "s7 distance 4 4"` makes this one so, before the bot joins: it
+    then sends everyone its own distance, whatever a client asks for. A batch in the menu that keeps its
+    items isn't confirmed there; the step says what the bot and the server have then, 20 s later and
+    after the close, with room for the stack in the inventory and with none.
 - **arm64 under emulation:** `S7_ARCH=arm64`.
 - `S7_SHIFT=group|single|naive`: how a batch goes on in a menu that cancels its clicks: in the bot's
   own groups, one click after the other's answer, or without looking at what the menu does.
-- `S7_ASK=distance|statistics`: what the plugin asks the server with. `statistics` plays a server
-  that doesn't answer the other question.
+- `S7_ASK=distance|statistics`: what the spike's own plugin asks the server with. `statistics` plays a
+  server that doesn't answer the other question. The product's plugin knows only the distance
+  (ADR-0075, L14).
 - `S7_WAIT=answer|none`: whether the plugin holds a click back until the one before it is answered.
   `fill:27/flow` sends one a tick without waiting, `fill:27/wait` waits for each.

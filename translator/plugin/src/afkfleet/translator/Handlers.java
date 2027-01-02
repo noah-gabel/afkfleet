@@ -9,7 +9,6 @@ import com.viaversion.viaversion.api.Via;
 import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.protocol.AbstractProtocol;
 import com.viaversion.viaversion.api.protocol.packet.PacketType;
-import com.viaversion.viaversion.api.protocol.packet.State;
 import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMappings;
 import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
 import com.viaversion.viaversion.protocols.base.ServerboundLoginPackets;
@@ -33,7 +32,6 @@ final class Handlers {
         wrap(down, ClientboundBedrockPackets.CONTAINER_CLOSE, Screens::close);
         wrap(down, ClientboundBedrockPackets.INVENTORY_CONTENT, Screens::content);
         wrap(down, ClientboundBedrockPackets.INVENTORY_SLOT, Screens::slot);
-        wrap(down, ClientboundBedrockPackets.MODAL_FORM_REQUEST, Answers::form);
         wrap(down, ClientboundBedrockPackets.CHANGE_DIMENSION, Answers::world);
         wrap(down, ClientboundBedrockPackets.CHUNK_RADIUS_UPDATED, Answers::radius);
         wrap(down, ClientboundBedrockPackets.DISCONNECT, Kicks::kick);
@@ -43,7 +41,11 @@ final class Handlers {
         hear("BEFORE_PLAY_STATE_WHITELIST", ClientboundBedrockPackets.TRANSFER);
         wrap(down, ClientboundBedrockPackets.NETWORK_SETTINGS, old -> Current::login);
         wrap(down, ClientboundBedrockPackets.SERVER_TO_CLIENT_HANDSHAKE, old -> Handshake::answer);
-        Sounds.drop(down);
+        wrap(down, ClientboundBedrockPackets.ADD_ENTITY, Carts::added);
+        wrap(down, ClientboundBedrockPackets.MOVE_ENTITY_ABSOLUTE, Carts::moved);
+        wrap(down, ClientboundBedrockPackets.MOVE_ENTITY_DELTA, Carts::nudged);
+        Unread.drop(down);
+        Unread.UNREADABLE.keySet().forEach(kind -> wrap(down, kind, old -> Unread.guard(kind, old))); // around ours, too
         protocol.registerClientbound(ClientboundBedrockPackets.ITEM_STACK_RESPONSE, null, Clicks::answered, true);
 
         final PacketMappings up = table(protocol, "serverboundMappings");
@@ -51,6 +53,10 @@ final class Handlers {
         wrap(up, ServerboundPackets26_3.CONTAINER_CLOSE, Clicks::close);
         wrap(up, ServerboundPackets26_3.CLIENT_COMMAND, Answers::command);
         wrap(up, ServerboundPackets26_3.PLAYER_ACTION, Drops::action);
+        wrap(up, ServerboundPackets26_3.SET_CARRIED_ITEM, Answers::word);
+        wrap(up, ServerboundPackets26_3.CHAT, Answers::word);
+        wrap(up, ServerboundPackets26_3.CHAT_COMMAND, Answers::word);
+        wrap(up, ServerboundPackets26_3.CHAT_COMMAND_SIGNED, Answers::word);
         wrap(up, ServerboundPackets26_3.CUSTOM_PAYLOAD, Talk::told);
         wrap(up, ServerboundLoginPackets.HELLO, Handlers::hello);
 

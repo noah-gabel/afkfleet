@@ -3,7 +3,7 @@
 #   docker compose -f compose.yaml -f compose.product.yaml up -d --build --wait
 services:
   translator: !override
-    image: afkfleet-translator:dev
+    image: "${S7_TRANSLATOR:-afkfleet-translator:dev}"
     pull_policy: never
     # The product's cage (deploy/compose.bedrock.yaml), but for its network: the server is on this one.
     user: "65532:65532"

@@ -28,7 +28,6 @@ use std::sync::atomic::AtomicU64;
 
 use azalea::packet::config::ReceiveConfigPacketEvent;
 use azalea::protocol::packets::config::ClientboundConfigPacket;
-use azalea::protocol::packets::game::ServerboundGamePacket;
 use fleet_core::mc::{Game, SessionError};
 use fleet_core::mode::HotbarSlot;
 use tokio::sync::watch;
@@ -64,12 +63,23 @@ impl Wire {
         self.told.send_replace(seen.len());
     }
 
-    fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.seen.lock().unwrap().len()
     }
 
     fn since(&self, mark: usize) -> Vec<Seen> {
         self.seen.lock().unwrap()[mark..].to_vec()
+    }
+
+    /// What it was since `mark`, in its order.
+    pub fn words(&self, mark: usize) -> Vec<String> {
+        self.since(mark).into_iter().map(|seen| seen.what).collect()
+    }
+
+    /// The translator's messages to the agent since `mark`.
+    pub fn told(&self, mark: usize) -> Vec<(Instant, Vec<u8>)> {
+        let bytes = |what: &str| what.strip_prefix("in translator ")?.split(' ').map(|byte| byte.parse().ok()).collect::<Option<Vec<u8>>>();
+        self.since(mark).iter().filter_map(|seen| Some((seen.at, bytes(&seen.what)?))).collect()
     }
 
     fn find(&self, mark: usize, what: &str) -> Option<Seen> {
@@ -117,6 +127,9 @@ fn reads(wire: Res<Wire>, mut config: MessageReader<ReceiveConfigPacketEvent>, m
             ClientboundGamePacket::OpenScreen(open) => format!("in opens {}", open.container_id),
             ClientboundGamePacket::ContainerClose(_) => "in closes".into(),
             ClientboundGamePacket::Respawn(_) => "in respawn".into(),
+            ClientboundGamePacket::CustomPayload(told) if told.identifier.to_string() == "afkfleet:translator" => {
+                format!("in translator {}", told.data.iter().map(u8::to_string).collect::<Vec<_>>().join(" "))
+            }
             _ => continue,
         });
     }

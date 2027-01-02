@@ -1816,6 +1816,77 @@ fn a_click_without_a_reply_in_five_seconds_is_unanswered_and_its_screen_takes_no
     assert_eq!(late, [], "a late reply answers nothing");
 }
 
+/// A click of the chest's that isn't confirmed.
+fn unanswered(scene: &mut Scene, chest: &Screen, kind: ClickKind, slot: u16) {
+    scene.click(chest, kind, slot).unwrap();
+    scene.wait(Duration::from_secs(5));
+    scene.tick();
+    assert!(scene.events().contains(&SessionEvent::Clicked(ClickResult {
+        screen: chest.id(),
+        slot: Some(slot),
+        fate: ClickFate::Unanswered
+    })));
+}
+
+/// What the bot shows of the slots that an unconfirmed click touched is a
+/// guess: what the click would do. A screen the server opens anew shows the
+/// server's own word, whether it did the click or not, and until its content
+/// comes it shows nothing. So a script sells from that alone
+/// (docs/scripting.md, "A click that isn't confirmed").
+#[rstest]
+#[case::it_took_the_stack(None)]
+#[case::it_didnt_take_it(Some(64))]
+fn a_screen_opened_anew_shows_the_servers_word_after_an_unconfirmed_click(
+    #[case] there: Option<i32>,
+) {
+    let mut scene = Scene::new();
+    let chest = scene.chest();
+    unanswered(&mut scene, &chest, ClickKind::Shift, CHEST_HOTBAR);
+    let guess = count(&scene.screen(), CHEST_HOTBAR);
+
+    scene.command(MenuCommand::Close(chest.id())).unwrap();
+    // The server answers after all, the click's question and the close's.
+    scene.stats();
+    scene.stats();
+    scene.opens(CHEST, MenuKind::Generic9x3, "Chest");
+    let before_its_content = count(&scene.screen(), CHEST_HOTBAR);
+    let mut items = vec![ItemStack::Empty; 63];
+    if let Some(there) = there {
+        items[usize::from(CHEST_HOTBAR)] = ItemStack::new(ItemKind::Cobblestone, there);
+    }
+    scene.content(CHEST, 1, items, ItemStack::Empty);
+
+    assert_eq!(guess, None, "as if it had worked");
+    assert_eq!(before_its_content, None);
+    assert_eq!(
+        count(&scene.screen(), CHEST_HOTBAR).map(i64::from),
+        there.map(i64::from)
+    );
+}
+
+/// The stack that an unconfirmed click took stays on the cursor, where a
+/// script sees it, and nothing of ours clicks it away, throws it out or
+/// closes its screen.
+#[test]
+fn an_unconfirmed_clicks_stack_stays_on_the_cursor_and_its_screen_open() {
+    let mut scene = Scene::new();
+    let chest = scene.chest();
+    unanswered(&mut scene, &chest, ClickKind::Left, 0);
+    scene.sent();
+
+    for _ in 0..40 {
+        scene.wait(Duration::from_secs(1));
+        scene.tick();
+        scene.app.update();
+    }
+
+    let open = scene.screen();
+    assert_eq!(open.id(), chest.id());
+    assert_eq!(open.cursor().map(|item| item.count().get()), Some(5));
+    assert_eq!(scene.sent(), []);
+    assert_eq!(scene.events(), []);
+}
+
 #[test]
 fn no_action_goes_out_while_one_is_pending_or_its_fate_is_unread() {
     let mut scene = Scene::new();

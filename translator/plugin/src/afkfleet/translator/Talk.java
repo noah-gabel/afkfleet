@@ -30,7 +30,7 @@ final class Talk {
     private Talk() {
     }
 
-    /** The server opened a window that isn't a chest, and it was closed again. */
+    /** The server opened a window that isn't a chest, or one whose content doesn't fit it, and it was closed again. */
     static void closed(final UserConnection user, final ContainerType kind) {
         tell(user, out -> out.writeByte(1).writeCharSequence(kind.name(), StandardCharsets.US_ASCII));
     }

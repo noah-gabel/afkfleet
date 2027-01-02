@@ -24,6 +24,7 @@ import net.raphimc.viabedrock.protocol.rewriter.InventoryTransactionRewriter;
 final class Drops {
     /** Java's slot for a click beside the menu. */
     private static final int BESIDE = -999;
+    private static final int HOTBAR = 9;
 
     private Drops() {
     }
@@ -70,13 +71,20 @@ final class Drops {
             }
             wrapper.cancel();
             final Session session = Session.of(wrapper.user());
-            // Behind the bot's clicks, which may still change what it holds.
+            final InventoryContainer own = session.inventory().getInventoryContainer();
+            final int slot = own.getSelectedHotbarSlot();
+            if (slot < 0 || slot >= HOTBAR) {
+                return;
+            }
+            final Screens.Saw saw = Screens.saw(session, 27 + slot);
             session.act(done -> {
-                final InventoryContainer own = session.inventory().getInventoryContainer();
-                final int slot = own.getSelectedHotbarSlot();
                 final BedrockItem held = own.getItem(slot);
-                if (!held.isEmpty()) {
+                // The bot's clicks before it may have changed what it holds, or it may not have heard yet: only what it meant goes.
+                if (!held.isEmpty() && own.getSelectedHotbarSlot() == slot && saw.still(session) && !session.requests.touches(Screens.own(session.inventory(), 27 + slot))) {
+                    session.answers.said();
                     send(session, own, slot, held, count(action, held.amount()));
+                } else {
+                    Screens.hand(session, slot);
                 }
                 done.run();
             });

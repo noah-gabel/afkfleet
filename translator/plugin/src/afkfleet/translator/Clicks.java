@@ -1,5 +1,6 @@
 package afkfleet.translator;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -19,7 +20,10 @@ import net.raphimc.viabedrock.protocol.model.BedrockItem;
 import net.raphimc.viabedrock.protocol.model.FullContainerName;
 import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
+import afkfleet.translator.Requests.Named;
+import afkfleet.translator.Requests.Request;
 import afkfleet.translator.Screens.Place;
+import afkfleet.translator.Screens.Saw;
 
 /**
  * The bot's clicks as the requests a Bedrock player's own client would send for them. Geyser makes
@@ -30,17 +34,22 @@ import afkfleet.translator.Screens.Place;
 final class Clicks {
     static final int TAKE = 0;
     static final int PUT = 1;
-    private static final int SWAP = 2;
-    private static final int DROP = 3;
+    static final int SWAP = 2;
+    static final int DROP = 3;
 
     /** Java's kinds of click: a mouse button, shift, a number key, Q. */
     static final int PICKUP = 0;
     private static final int QUICK_MOVE = 1;
     private static final int NUMBER_KEY = 2;
     private static final int THROW = 4;
+    /** Java has no larger stack. */
+    static final int STACK = 99;
 
-    /** So many of a slot's items to another slot: one action of a request. */
+    /** So many of a slot's items to another slot, or to the ground if there's none: one action of a request. */
     record Move(int action, int count, Place from, Place to) {
+        List<Place> places() {
+            return this.to == null ? List.of(this.from) : List.of(this.from, this.to);
+        }
     }
 
     private Clicks() {
@@ -50,8 +59,9 @@ final class Clicks {
         return wrapper -> {
             wrapper.cancel();
             final Session session = Session.of(wrapper.user());
+            final int ask = session.clicks();
             final int id = wrapper.read(Types.VAR_INT);
-            wrapper.read(Types.VAR_INT); // the content's number
+            final int heard = wrapper.read(Types.VAR_INT); // the number of what the bot was told last
             final int slot = wrapper.read(Types.SHORT);
             final int button = wrapper.read(Types.BYTE);
             final int mode = wrapper.read(Types.VAR_INT);
@@ -62,25 +72,35 @@ final class Clicks {
             }
             final HashedItem carried = wrapper.read(Types.HASHED_ITEM);
             final Menu seen = session.menu();
-            if (mode == QUICK_MOVE && seen != null && seen.javaContainerId() == id && slot >= 0 && slot < seen.slots() + Screens.OWN) {
-                session.expected.putAll(expected);
-                session.expected.put(Screens.CURSOR, carried);
-                Shifts.add(session, seen, slot, expected);
+            if (seen == null || seen.javaContainerId() != id || seen.rows == 0) {
+                session.own = true; // that menu is gone: a Java server drops such a click too
+                session.refuse(ask);
                 return;
             }
+            session.heard = heard;
+            if (mode == QUICK_MOVE && slot >= 0 && slot < seen.slots() + Screens.OWN) {
+                Shifts.add(session, seen, slot, ask, heard, expected, carried);
+                return;
+            }
+            final Saw at = Screens.saw(session, seen, slot, heard);
+            final Saw held = Screens.saw(session, seen, Screens.CURSOR, heard);
+            final boolean key = mode == NUMBER_KEY && button >= 0 && button < 9;
+            final Saw other = key ? Screens.saw(session, seen, seen.slots() + 27 + button, heard) : at;
+            session.expects(seen, expected, carried, ask, heard);
             session.act(done -> {
                 final Menu menu = session.menu();
-                if (menu == null || menu.javaContainerId() != id || menu.rows == 0) {
-                    done.run(); // gone meanwhile: a Java server drops such a click too
+                if (menu != seen) { // gone meanwhile
+                    done.run();
                     return;
                 }
-                session.expected.putAll(expected);
-                session.expected.put(Screens.CURSOR, carried);
                 final Place cursor = Screens.cursor(menu);
                 final int beside = Drops.beside(slot, mode, button, cursor.item().isEmpty() ? 0 : cursor.item().amount());
-                final boolean sent = beside > 0 ? drop(session, beside, cursor)
-                        : slot >= 0 && slot < menu.slots() + Screens.OWN && plain(session, menu, slot, mode, button, carried);
-                session.refused |= !sent;
+                // Nor does one go out if the bot saw something else there.
+                final boolean sees = held.still(session) && (beside > 0 || slot >= 0 && at.still(session) && other.still(session));
+                final boolean sent = sees && (beside > 0 ? !session.requests.touches(cursor) && drop(session, ask, beside, cursor) : plain(session, menu, ask, slot, mode, button, carried));
+                if (!sent) {
+                    session.refuse(ask);
+                }
                 done.run();
             });
         };
@@ -92,10 +112,12 @@ final class Clicks {
             final byte id = (byte) (int) wrapper.read(Types.VAR_INT);
             final Session session = Session.of(wrapper.user());
             session.act(done -> {
+                // What the bot was told of a menu after it had closed it, it never took in.
+                session.own |= session.revision > session.heard;
                 final Container container = session.inventory().getContainerServerbound(id);
-                if (container != null && session.inventory().getPendingCloseContainer() == null) {
+                if (container != null) {
                     session.inventory().markPendingClose(container);
-                    session.answers.sent(0, false);
+                    session.answers.closed();
                     PacketFactory.sendBedrockContainerClose(session.user, container.containerId(), ContainerType.NONE);
                     session.answers.ask();
                 }
@@ -105,7 +127,7 @@ final class Clicks {
     }
 
     /** A click that is one request, or false: Geyser has no request that ends in this very click. */
-    private static boolean plain(final Session session, final Menu menu, final int slot, final int mode, final int button, final HashedItem carried) {
+    private static boolean plain(final Session session, final Menu menu, final int ask, final int slot, final int mode, final int button, final HashedItem carried) {
         final InventoryTracker inventory = session.inventory();
         final Place at = Screens.place(inventory, menu, slot);
         final Place cursor = Screens.cursor(menu);
@@ -113,30 +135,34 @@ final class Clicks {
         final int held = cursor.item().amount();
         final boolean empty = at.item().isEmpty();
         final boolean free = cursor.item().isEmpty();
+        if (session.requests.touches(at) || session.requests.touches(cursor)) {
+            return false; // it could hit another item than the bot sees
+        }
         if (mode == PICKUP && button == 0) {
             if (free) {
-                return !empty && move(session, TAKE, here, at, cursor);
+                return !empty && move(session, ask, TAKE, here, at, cursor);
             }
             if (!empty && !stacks(cursor.item(), at.item())) {
-                return swap(session, cursor, at);
+                return request(session, ask, List.of(new Move(SWAP, 0, cursor, at)), 1, false);
             }
             // The bot knows how high the item stacks. A part of the stack is as many right-clicks.
             final int fits = held - (carried == null || carried.isEmpty() ? 0 : carried.amount());
-            return fits > 0 && move(session, PUT, fits, cursor, at);
+            return fits > 0 && here + fits <= STACK && move(session, ask, PUT, fits, cursor, at);
         }
         if (mode == PICKUP && button == 1) {
             // Of a single item Geyser makes a left-click, which on a menu's button is another act.
             if (free) {
-                return here > 1 && move(session, TAKE, here - here / 2, at, cursor);
+                return here > 1 && move(session, ask, TAKE, here - here / 2, at, cursor);
             }
-            return held > 1 && (empty || stacks(cursor.item(), at.item())) && move(session, PUT, 1, cursor, at);
+            return held > 1 && here < STACK && (empty || stacks(cursor.item(), at.item())) && move(session, ask, PUT, 1, cursor, at);
         }
         if (mode == NUMBER_KEY && button >= 0 && button < 9) {
-            final Place key = Screens.place(inventory, menu, menu.slots() + 27 + button);
-            return !(key.container() == at.container() && key.slot() == at.slot()) && swap(session, at, key);
+            final int key = menu.slots() + 27 + button;
+            final Place other = Screens.place(inventory, menu, key);
+            return key != slot && !session.requests.touches(other) && request(session, ask, List.of(new Move(SWAP, 0, at, other)), 1, true);
         }
         if (mode == THROW && free && !empty) {
-            return drop(session, button == 1 ? here : 1, at);
+            return drop(session, ask, button == 1 ? here : 1, at);
         }
         return false;
     }
@@ -147,97 +173,61 @@ final class Clicks {
                 && one.blockRuntimeId() == other.blockRuntimeId() && Objects.equals(one.tag(), other.tag());
     }
 
-    private static boolean move(final Session session, final int action, final int count, final Place from, final Place to) {
+    static boolean move(final Session session, final int ask, final int action, final int count, final Place from, final Place to) {
         // Part of the cursor's stack is a right-click for each item, everything else one click.
         final boolean part = action == PUT && count < from.item().amount();
-        move(session, List.of(new Move(action, count, from, to)), part ? count : 1);
-        return true;
+        return request(session, ask, List.of(new Move(action, count, from, to)), part ? count : 1, false);
+    }
+
+    private static boolean drop(final Session session, final int ask, final int count, final Place from) {
+        return request(session, ask, List.of(new Move(DROP, count, from, null)), 1, from.name() != ContainerEnumName.CursorContainer);
     }
 
     /**
-     * One request of moves, and the same in ViaBedrock's own copy, so that the next click starts from
-     * it. A stack that a request has touched goes by the request's number until the server names it.
+     * One request, as so many clicks. The plugin's own copy of the slots changes with it, so that the next click starts
+     * from it. False: there are too many that Geyser hasn't answered.
+     *
+     * @param ask the bot's question behind it
      */
-    static void move(final Session session, final List<Move> moves, final int clicks) {
-        request(session, moves, clicks);
-        for (final Move move : moves) {
-            final BedrockItem source = move.from().item();
-            final int before = move.to().item().isEmpty() ? 0 : move.to().item().amount();
-            move.to().container().setItem(move.to().slot(), with(source, before + move.count(), session.request));
-            move.from().container().setItem(move.from().slot(), with(source, source.amount() - move.count(), session.request));
+    static boolean request(final Session session, final int ask, final List<Move> moves, final int clicks, final boolean pastCursor) {
+        if (session.requests.full()) {
+            return false;
         }
-    }
-
-    /** The request alone: for a menu that puts back what it's asked for. */
-    static void request(final Session session, final List<Move> moves, final int clicks) {
-        final PacketWrapper out = request(session, moves.size());
-        for (final Move move : moves) {
-            action(out, move.action());
-            out.write(Types.BYTE, (byte) move.count());
-            slot(out, move.from());
-            slot(out, move.to());
-        }
-        send(session, out, clicks, false);
-    }
-
-    private static boolean swap(final Session session, final Place one, final Place other) {
-        final PacketWrapper out = request(session, 1);
-        action(out, SWAP);
-        slot(out, one);
-        slot(out, other);
-        send(session, out, 1, one.name() != ContainerEnumName.CursorContainer);
-        final BedrockItem first = one.item();
-        one.container().setItem(one.slot(), with(other.item(), other.item().amount(), session.request));
-        other.container().setItem(other.slot(), with(first, first.amount(), session.request));
-        return true;
-    }
-
-    private static boolean drop(final Session session, final int count, final Place from) {
-        final PacketWrapper out = request(session, 1);
-        action(out, DROP);
-        out.write(Types.BYTE, (byte) count);
-        slot(out, from);
-        out.write(Types.BOOLEAN, false); // randomly
-        send(session, out, 1, from.name() != ContainerEnumName.CursorContainer);
-        from.container().setItem(from.slot(), with(from.item(), from.item().amount() - count, session.request));
-        return true;
-    }
-
-    private static PacketWrapper request(final Session session, final int actions) {
         session.request -= 2;
         final PacketWrapper out = PacketWrapper.create(ServerboundBedrockPackets.ITEM_STACK_REQUEST, session.user);
         out.write(BedrockTypes.UNSIGNED_VAR_INT, 1); // requests
         out.write(BedrockTypes.VAR_INT, session.request);
-        out.write(BedrockTypes.UNSIGNED_VAR_INT, actions);
-        return out;
-    }
-
-    private static void action(final PacketWrapper out, final int action) {
-        out.write(BedrockTypes.UNSIGNED_VAR_INT, action);
-        out.write(Types.BYTE, (byte) action);
+        out.write(BedrockTypes.UNSIGNED_VAR_INT, moves.size());
+        for (final Move move : moves) {
+            out.write(BedrockTypes.UNSIGNED_VAR_INT, move.action());
+            out.write(Types.BYTE, (byte) move.action());
+            if (move.action() != SWAP) {
+                out.write(Types.BYTE, (byte) move.count());
+            }
+            move.places().forEach(place -> slot(out, place));
+            if (move.action() == DROP) {
+                out.write(Types.BOOLEAN, false); // randomly
+            }
+        }
+        out.write(BedrockTypes.UNSIGNED_VAR_INT, 0); // texts to filter
+        out.write(BedrockTypes.INT_LE, -1); // and what they're for
+        final int first = session.answers.sent() + 1;
+        session.answers.clicked(clicks, pastCursor);
+        session.requests.goes(new Request(session.request, first, session.answers.sent(), ask, moves));
+        out.sendToServer(BedrockProtocol.class);
+        return true;
     }
 
     private static void slot(final PacketWrapper out, final Place place) {
-        final BedrockItem item = place.item();
         out.write(BedrockTypes.FULL_CONTAINER_NAME, new FullContainerName(place.name(), null));
         out.write(Types.BYTE, (byte) place.slot());
-        out.write(BedrockTypes.INT_LE, item.isEmpty() || item.netId() == null ? 0 : item.netId());
+        out.write(BedrockTypes.INT_LE, Requests.stack(place.item()));
     }
 
-    private static void send(final Session session, final PacketWrapper out, final int clicks, final boolean pastCursor) {
-        session.answers.sent(clicks, pastCursor);
-        out.write(BedrockTypes.UNSIGNED_VAR_INT, 0); // texts to filter
-        out.write(BedrockTypes.INT_LE, -1); // and what they're for
-        out.sendToServer(BedrockProtocol.class);
-    }
-
-    /**
-     * The answer names the stacks the request touched, and from then on a Bedrock client calls them
-     * by that name, and has as many of them as it says. Until then it calls them by the request's
-     * number, as a stack does here that a later request has touched meanwhile.
-     */
-    private static void named(final Session session, final PacketWrapper answer, final int request) {
+    /** What the answer says of the slots that the request touched, in the menu that is open by then. */
+    private static List<Named> named(final Session session, final PacketWrapper answer) {
         final Menu menu = session.menu();
+        final List<Named> named = new ArrayList<>();
         for (int containers = answer.read(BedrockTypes.UNSIGNED_VAR_INT); containers > 0; containers--) {
             final Container container = switch (answer.read(BedrockTypes.FULL_CONTAINER_NAME).name()) {
                 case HotbarContainer, InventoryContainer, CombinedHotbarAndInventoryContainer -> session.inventory().getInventoryContainer();
@@ -253,12 +243,12 @@ final class Clicks {
                 answer.read(BedrockTypes.STRING); // its name, and that once more without foul words
                 answer.read(BedrockTypes.OPTIONAL_STRING);
                 answer.read(BedrockTypes.VAR_INT); // how worn it is
-                final BedrockItem item = container == null || slot >= container.size() ? BedrockItem.empty() : container.getItem(slot);
-                if (!item.isEmpty() && item.netId() != null && item.netId() == request) {
-                    container.setItem(slot, with(item, count, number));
+                if (container != null && slot < container.size()) {
+                    named.add(new Named(container, slot, count, number));
                 }
             }
         }
+        return named;
     }
 
     static BedrockItem with(final BedrockItem item, final int amount, final Integer netId) {
@@ -266,19 +256,22 @@ final class Clicks {
                 item.tag(), item.canPlace(), item.canBreak(), item.blockingTicks(), item.blockRuntimeId(), netId);
     }
 
-    /** One answer a packet, as one request went out in each. Of a refused one the bot hears no "ok". */
+    /** Geyser's answers to requests. A refused one has changed nothing, and the bot hears no "ok". */
     static void answered(final PacketWrapper wrapper) {
         wrapper.cancel();
-        wrapper.read(BedrockTypes.UNSIGNED_VAR_INT); // answers
-        final int result = wrapper.read(Types.BYTE);
         final Session session = Session.of(wrapper.user());
-        final int request = wrapper.read(BedrockTypes.VAR_INT);
-        if (wrapper.read(Types.BOOLEAN)) {
-            named(session, wrapper, request);
+        for (int answers = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT); answers > 0; answers--) {
+            final boolean refused = wrapper.read(Types.BYTE) != 0;
+            final int number = wrapper.read(BedrockTypes.VAR_INT);
+            final List<Named> named = wrapper.read(Types.BOOLEAN) ? named(session, wrapper) : List.of();
+            final Request request = Screens.changes(session, () -> session.requests.answered(number, refused, named));
+            if (refused && request != null) {
+                session.refuse(request.ask());
+            } else if (refused && (number < session.request || number >= 0)) {
+                session.refuseAny();
+            }
+            session.answers.taken(request, refused);
+            Screens.owed(session);
         }
-        if (result != 0) {
-            session.refused = true;
-        }
-        session.answers.taken(result != 0);
     }
 }

@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.TreeMap;
-import java.util.concurrent.TimeUnit;
 
 import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
@@ -19,7 +18,6 @@ import com.viaversion.viaversion.exception.InformativeException;
 import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ServerboundPackets26_3;
 import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import io.netty.buffer.ByteBuf;
-import io.netty.channel.embedded.EmbeddedChannel;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.ServerboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerType;
@@ -104,23 +102,17 @@ final class TalkTests {
             }
         });
         test("whether the server answers is told at each change", () -> {
-            final UserConnection user = Game.user(State.PLAY);
-            final EmbeddedChannel channel = (EmbeddedChannel) user.getChannel();
-            channel.freezeTime();
-            sees(user, 16); // Bedrock's number for ten chunks
-            same(null, heard(user));
-            passes(channel, 2);
-            sees(user, 15); // nine, as it was asked
-            same("0201", heard(user));
-            Session.of(user).answers.ask();
-            sees(user, 16);
-            same(null, heard(user));
-            Session.of(user).answers.worldChanged();
-            same("0200", heard(user));
-            passes(channel, 1);
-            passes(channel, 5);
-            same("0202", heard(user));
-            same(null, heard(user));
+            final Play play = Play.answering(); // it was told "1"
+            play.selects(3);
+            play.asks();
+            play.follows();
+            same(List.of("answer"), play.told());
+            play.session.answers.worldChanged();
+            same(List.of("tells 0200"), play.told());
+            play.passes(5990);
+            same(List.of(), play.told());
+            play.passes(10);
+            same(List.of("tells 0202"), play.told());
         });
         test("no packet of a server's comes out on our channel", () -> {
             for (final State state : List.of(State.LOGIN, State.CONFIGURATION, State.PLAY)) {
@@ -185,18 +177,5 @@ final class TalkTests {
             BedrockTypes.BLOCK_POSITION.write(bytes, new BlockPosition(1, 2, 3));
             BedrockTypes.VAR_LONG.write(bytes, -1L);
         });
-    }
-
-    /** The server says how far the bot sees now. */
-    private static void sees(final UserConnection user, final int radius) throws Exception {
-        final PacketWrapper packet = PacketWrapper.create(ClientboundBedrockPackets.CHUNK_RADIUS_UPDATED, user);
-        packet.write(BedrockTypes.VAR_INT, radius);
-        packet.resetReader();
-        Answers.radius(wrapper -> { }).handle(packet);
-    }
-
-    private static void passes(final EmbeddedChannel channel, final int seconds) {
-        channel.advanceTimeBy(seconds, TimeUnit.SECONDS);
-        channel.runPendingTasks();
     }
 }

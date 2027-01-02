@@ -2568,6 +2568,53 @@ mod menus {
         assert_eq!(menu_commands(&controller), []);
     }
 
+    /// A click that isn't confirmed goes out once, be it a purchase's or a
+    /// sale's batch: nothing sends it again, and nothing closes its screen,
+    /// whether the session says so or says nothing at all (the maintainer's
+    /// condition, 2027-01-01).
+    #[rstest::rstest]
+    #[case::a_click("menu.click(0)")]
+    #[case::a_batch("menu.shift_click_all(0)")]
+    #[tokio::test(start_paused = true)]
+    async fn a_click_that_isnt_confirmed_goes_out_once_and_its_screen_stays_open(
+        #[case] click: &str,
+        #[values(true, false)] the_session_says_so: bool,
+    ) {
+        let source = format!(
+            "fn on_menu_open() {{ {click}; }}\nfn on_click(result) {{ log.info(result.reason); }}"
+        );
+        let (mut harness, controller) = online(ScriptDraft {
+            api: 3,
+            ..draft(&source)
+        })
+        .await;
+        let mut gate = ClickGate::new();
+        let screen = chest(&mut gate);
+        controller.show(showing(&screen));
+        emit(&controller, SessionEvent::MenuOpened(screen.id()));
+        pass(secs(5)).await;
+        let _ = logged(&mut harness);
+
+        if the_session_says_so {
+            emit(
+                &controller,
+                SessionEvent::Clicked(ClickResult {
+                    screen: screen.id(),
+                    slot: Some(0),
+                    fate: ClickFate::Unanswered,
+                }),
+            );
+        }
+        pass(secs(120)).await;
+
+        let sent = menu_commands(&controller);
+        assert!(matches!(sent.as_slice(), [MenuCommand::Act(_)]), "{sent:?}");
+        let heard = texts(&mut harness);
+        assert_eq!(heard.len(), 2, "{heard:?}");
+        assert!(heard[0].contains(" isn't confirmed: "), "{heard:?}");
+        assert_eq!(heard[1], "unanswered");
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_fate_that_never_comes_is_unanswered_once_and_a_late_one_is_dropped() {
         let source = "fn on_menu_open() { menu.click(0); }\nfn on_click(result) { log.info(result.reason); }";
@@ -2599,7 +2646,7 @@ mod menus {
         assert_eq!(
             at_patience,
             [
-                "a click on slot 0 got no answer from the server, which may or may not have done it (unanswered)",
+                "a click on slot 0 isn't confirmed: the server didn't say whether it counted. It may have. Look at the inventory, the menu and the balance before you click again (unanswered)",
                 "unanswered"
             ]
         );

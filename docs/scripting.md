@@ -144,7 +144,7 @@ if !mouse.left.tap().ok {
 | `content_changed` | The screen's content changed since the hook saw it. |
 | `slot_changed` | A slot the click touches holds something else than the hook or the slot saw. |
 | `click_pending` | An earlier action's fate hasn't come yet. |
-| `unanswered` | No answer came within 5 s: the server may or may not have done it. The screen takes no click until it's opened again. |
+| `unanswered` | Not confirmed: the server didn't say whether it counted. It may have. Look at the inventory, the menu and the balance before you click again. The screen takes no click until it's opened again. |
 | `screen_unsure` | The bot couldn't read something the server sent about the screen, so what it shows may be gone. A new screen helps. |
 | `no_sign` | No sign editor waits for an answer. |
 | `sign_changed` | Another sign editor is open than the one the hook saw. |
@@ -267,6 +267,7 @@ The slots are numbered 1 to 9, as the number keys are.
 - **A line is meant for the slot the hook selected last before it, or else the one it saw.** If the bot has another one by the time the line can go out (a plugin took the selection back, or a later hook selected another slot), it isn't sent either: "the bot was on another hotbar slot than the message was meant for". **That holds once your script, or a mode before it, selected a slot since the bot joined.** A script that never calls `hotbar.select` loses no line, whatever slot the server puts the bot on. So if a command needs the slot you read in `hotbar.selected`, select it, even if the bot has it already. A line behind a selection the bot couldn't make isn't sent, for the same reason as the selection. A line that isn't sent still used its turn, so the next one waits for its limit.
 - **In a login lobby a line goes out all the same.** Such a server keeps no hotbar for the bot: it names no slot and answers nothing. The first line behind a selection waits its second there, also if the script selected the slot before a proxy moved the bot to the lobby, and later ones don't wait. So `/login` works, whatever a script or a mode like `farm` selected before.
 - **A server that does name a slot, and doesn't answer in time, gets the line only if the slots are empty:** the one it has by its last word, the one the bot selected, and any the bot selected in between, by what the bot knows of its inventory. Then no wrong item can be used. Where the bot isn't sure, the line isn't sent: after a click, a close, a drop or a swap the server hasn't read yet, or behind a command of the bot's own that it may still have to run, since `/kit` could fill the slot. If a lobby like that keeps back your `/login`, send it before the script selects a slot.
+- **A Bedrock bot's server may never say what it has read.** Nobody knows there which item a line would use, so once the bot has selected another slot than the server had given it, **no command and no chat line goes out any more in that world,** not even `/ah` or one a user types. Each is a line in the log, as above. Only where every slot in question is empty it goes out all the same. So put the item that a command needs into the slot the bot already has, or send the lines before the script selects a slot: selecting the slot the server has anyway holds nothing back. After the bot has joined again the server names its slot anew, as a rule the one selected last.
 - **After a death the server has to say again that it has the slot.** So a `/back` right after it isn't sent on a server that takes longer than a second to answer. **While the bot sleeps or is dead,** no answer counts, and a line whose slot isn't confirmed isn't sent, also one a user types.
 - **What a hook asked for on one server isn't done on the next, when a proxy moves the bot.** That holds for every line and every `hotbar.select`, and for every press, look, drop, use and mount, wherever it waited as the move began: for the server, in the bot's chat queue behind another line, or in a hook that was still running. The next server has other items in the same slots, and puts the bot somewhere else. So in `chat.send("sell"); hotbar.select(3); keys.drop.tap();` a move in the middle drops nothing.
   - **The script's log says "the bot wasn't in a world"** for the line, and for a line behind such a selection; `inventory.open()` gets its own line there, with `not_in_world`. The selection, a press and a look are named only in the agent's log. A key or a button whose `hold()` was refused isn't held: `held` is `false` in the next hook.
@@ -769,13 +770,33 @@ Every action a hook was given `ok` for gets exactly one `on_click(result)`: the 
 | `rejected` | The server corrected the screen: it put things back, or did otherwise. **A plugin's buttons answer so though they acted:** a plugin cancels the click on its own button and puts the item back, then does its work |
 | `unclear` | The server corrected the screen after a click on a result slot (a trade's, an anvil's, a craft's), after a shift-click on a screen whose moves the bot can't follow exactly, or after a screen's button, a trade or a name, or it sent something about the screen that the bot couldn't read: it may have done what was asked, once or more. A shift-click on a villager's result trades as long as the payment lasts, and an anvil asks the levels the server decides. The bot follows a shift-click on the chests, the barrel, the dispenser, the dropper, the hopper, the inventory, the crafting table and a merchant; on any other screen (a furnace, a shulker box, an anvil, a brewing stand, …) a corrected one is `unclear` |
 | `replaced` | The screen closed, or another opened, before the answer: the server may have done it |
-| `unanswered` | No answer came within 5 seconds: the server may have done it. The screen takes no click until it's opened again; close it and open it anew |
+| `unanswered` | Not confirmed: within 5 seconds the server didn't say whether the click counted. It may have. See [below](#a-click-that-isnt-confirmed) |
 | `screen_unsure` | It wasn't sent: the server sent something about the screen that the bot couldn't read. See [below](#a-screen-the-bot-couldnt-read) |
 | `screen_changed`, `slot_changed`, … | It wasn't sent after all: the screen changed between the hook and the moment of sending |
 
 **A fate never decides a repeat. Judge a step by the screen that follows it:** the confirm screen that opens, the listing that's gone, the items in the inventory. A script that clicks again because a click came back `rejected`, `unclear`, `replaced` or `unanswered` can buy twice. Every example below reads the next screen or the inventory instead.
 
 **Every click that wasn't sent, came back other than `ok` or got no answer is a line in the script's log,** written by the runtime, and so is every click a hook was refused: the click limit bounds them, so none is ever dropped. The app labels them "Click": what was clicked, what came of it in words, and the name `on_click` reads, as in "a click on slot 13 may have worked: the script checks the next screen (unclear)".
+
+#### A click that isn't confirmed
+`unanswered` means that **the server didn't say whether the click counted. It may have.** The bot doesn't click again by itself, closes nothing and takes nothing back. The menu stays open, and takes no other click, until the script closes it. Look at what really changed before you click again, above all before a purchase or a sale:
+
+- **The menu and the inventory** show what the server said last. Only the slots that the click itself touched show what it would have done, until the server says otherwise. Close the menu and open it anew: what it shows then, the bot's own slots in it included, is the server's word.
+- **The cursor:** `menu.cursor` shows the stack that the click took, and it may really lie there, also a moment after the hook. When the menu closes, or the bot loses its connection with the menu open, the server puts that stack back into the inventory, **or throws it on the ground if the inventory is full.** That's Minecraft's own rule, for Java and Bedrock bots alike. So look for a free slot before you close, as the four examples that sell or list do: without one they leave the menu open and say so in the log.
+- **The balance:** a script can't read the sidebar. Ask for it with a declared command, and read the answer with a pattern, as [the balance example](#paying-out-a-balance) does.
+- **A purchase or a listing that none of this shows stays unclear.** Don't try it again: leave that listing or that item out, and say so in the log.
+- **Some servers never answer.** Count the rounds that had such a click, and stop after a few. At a Bedrock server of that kind a command behind `hotbar.select` [isn't sent either](#hotbar): the auction lister says that nothing came of it, and stops after three rounds.
+
+**Remember a purchase in `state`, not in a screen.** When the session is too busy to say what the bot sees, a screen's hook is skipped, so a script can miss `on_menu_close`. If that hook alone ends a purchase, the next confirm screen gets a second click. Set a mark as the click goes out, and take it away only after a look at the inventory:
+
+```rhai
+// On the confirm screen: once, whatever opens next.
+if !state.tried && menu.click(button).ok {
+    state.tried = true;
+}
+```
+
+The five menu examples below do all of this.
 
 #### A screen the bot couldn't read
 The bot can't read every packet a server sends: some texts with newer styles (an icon, a player's head) are beyond the library it's built on, and it then loses the whole packet they came in. When what was lost belongs to the screen, the cursor or the inventory, what the script sees may be a page that's gone, so **no click, button, trade or name goes out:** each is refused as `screen_unsure`, a refusal like any other, and nothing of a script's code has to change for it.
@@ -850,29 +871,120 @@ The mode declares `sell_menu`: `/sell`.
 // closes it. Each step waits 300 to 900 ms, and each is judged by what the
 // screen shows next, never by a click's fate alone: a plugin's button answers
 // "rejected" though it did its work.
+//
+// A click without an answer ("unanswered") may have counted, or not. It's
+// never repeated: the script closes the menu and opens it anew a minute
+// later, and sells only what the server shows there. After three rounds in a
+// row without an answer it sells no more until the bot is started again.
 fn on_join(first) {
+    if first {
+        state.silent = 0;
+        state.round = "";
+        state.look = false;
+    } else if state.round == "asked" {
+        // The disconnect ended it, not the server's silence.
+        state.round = "";
+    }
     timer.every(60000, "sell");
 }
 
 fn on_timer(name) {
     if name == "sell" {
-        if !menu.open && carries_potions() {
+        // After a click without an answer the inventory may show what the
+        // click would have done: the menu, opened anew, shows what's there.
+        if !menu.open && (state.look || carries_potions()) && may_go_on() {
             chat.send("sell_menu");
         }
     } else if name == "step" {
         step();
+    } else if name == "leave" {
+        leave();
     }
 }
 
 fn on_menu_open() {
-    if menu.title == "Sell Items" {
+    if state.round == "asked" {
+        state.round = "opened";
+    }
+    if menu.title == "Sell Items" && state.silent < 3 {
         state.pressed = false;
+        state.stuck = false;
         later();
     }
 }
 
 fn on_click(result) {
+    if result.reason == "unanswered" {
+        no_answer();
+        return;
+    }
+    if state.round != "silent" {
+        state.round = "answered";
+    }
     later();
+}
+
+// Whether a new round may begin. One whose clicks were all answered ends the
+// count of those without an answer.
+fn may_go_on() {
+    if state.round == "answered" {
+        state.silent = 0;
+    } else if state.round == "asked" && state.silent > 0 {
+        // After a click without an answer not even a menu came.
+        no_word();
+    }
+    state.round = "asked";
+    state.silent < 3
+}
+
+// A round without an answer: three in a row are the last.
+fn no_word() {
+    state.silent += 1;
+    if state.silent == 3 {
+        log.info("Three rounds in a row got no answer: it sells no more until the bot is started again.");
+    }
+}
+
+// Nobody knows whether the click counted: nothing more is clicked here. What
+// it left on the cursor may show only a moment later.
+fn no_answer() {
+    state.round = "silent";
+    state.look = true;
+    timer.after(1000, "leave");
+    no_word();
+}
+
+// Closes the menu. The server puts a potion on the cursor back into the
+// inventory then, but throws it on the ground if that's full: so the menu
+// stays open until there's a free slot.
+fn leave() {
+    if !menu.open {
+        return;
+    }
+    if !carries() || has_room() {
+        menu.close();
+        return;
+    }
+    if !state.stuck {
+        state.stuck = true;
+        log.info("There's no free slot for the item on the cursor: the menu stays open until there is.");
+    }
+    timer.after(10000, "leave");
+}
+
+// Whether the cursor holds a potion, and not only a button's picture.
+fn carries() {
+    let on_it = menu.cursor;
+    on_it != () && turtle_master(on_it)
+}
+
+fn has_room() {
+    for n in menu.player {
+        if menu.slot(n).empty {
+            return true;
+        }
+    }
+    false
 }
 
 fn later() {
@@ -884,6 +996,18 @@ fn step() {
     if !menu.open || menu.title != "Sell Items" {
         return;
     }
+    if carries() {
+        // The last click left its stack there.
+        leave();
+        return;
+    }
+    let sell = menu.slot(49);
+    if sell.id != "minecraft:emerald" || sell.name != "Sell" {
+        leave();
+        return;
+    }
+    // The menu is there, and with it what the bot really carries.
+    state.look = false;
     for n in menu.player {
         let slot = menu.slot(n);
         if turtle_master(slot) {
@@ -891,13 +1015,13 @@ fn step() {
             return;
         }
     }
-    let sell = menu.slot(49);
-    if !state.pressed && sell.id == "minecraft:emerald" && sell.name == "Sell" {
-        state.pressed = true;
-        act(menu.click(sell));
+    if !state.pressed && holds_potions() {
+        let pressed = menu.click(sell);
+        state.pressed = pressed.ok;
+        act(pressed);
         return;
     }
-    menu.close();
+    leave();
 }
 
 // A click the hook was refused for is tried again at the next step.
@@ -911,6 +1035,16 @@ fn turtle_master(slot) {
     slot.potion == "minecraft:turtle_master"
         || slot.potion == "minecraft:long_turtle_master"
         || slot.potion == "minecraft:strong_turtle_master"
+}
+
+// Whether a potion lies in the menu: only then is there something to sell.
+fn holds_potions() {
+    for n in menu.slots {
+        if turtle_master(menu.slot(n)) {
+            return true;
+        }
+    }
+    false
 }
 
 fn carries_potions() {
@@ -931,24 +1065,41 @@ The mode declares `auction`: `/ah`.
 // listed for 1,500 or less, on its Confirm Purchase screen. A purchase is
 // judged by what follows it, never by a click's fate: the plugin answers
 // every button "rejected" though it acted, so the diamonds in the inventory
-// say what was bought. Each Confirm Purchase screen is confirmed at most
-// once, and only for the listing picked, so no listing is bought twice. When
-// the listing picked is gone before its click, no Confirm Purchase opens: it
-// logs the miss and closes, and never clicks another listing in its place.
+// say what was bought. When the listing picked is gone before its click, no
+// Confirm Purchase opens: it logs the miss and closes, and never clicks
+// another listing in its place.
+//
+// Nothing is bought twice. Only the listing picked is confirmed, and once:
+// the script remembers the confirm itself, not only its screen, until it has
+// looked at the diamonds. When none came, nobody knows whether the listing
+// was bought, so it's left out until the bot is started again. After three
+// rounds in a row without an answer ("unanswered") the script buys nothing
+// more until then.
 fn on_join(first) {
     if first {
         state.bought = 0;
+        state.left_out = [];
+        state.silent = 0;
+        state.round = "";
+        state.wanted = ();
+    } else if state.round == "asked" {
+        // The disconnect ended it, not the server's silence.
+        state.round = "";
     }
-    state.wanted = ();
-    state.confirmed = false;
-    state.before = 0;
+    // A listing it picked and didn't try to buy is over with its screen.
+    if !tried() {
+        state.wanted = ();
+    }
     timer.every(30000, "scan");
 }
 
 fn on_timer(name) {
     if name == "scan" {
         if !menu.open {
-            chat.send("auction");
+            look(true);
+            if may_go_on() {
+                chat.send("auction");
+            }
         }
     } else if name == "pick" {
         pick();
@@ -956,14 +1107,23 @@ fn on_timer(name) {
         confirm();
     } else if name == "no_confirm" {
         no_confirm();
+    } else if name == "look" {
+        if menu.open && tried() {
+            // The plugin left its screen open.
+            menu.close();
+        } else {
+            look(true);
+        }
     }
 }
 
 fn on_menu_open() {
-    if menu.title == "Auction House" {
+    if state.round == "asked" {
+        state.round = "opened";
+    }
+    if menu.title == "Auction House" && !tried() && state.silent < 3 {
         later("pick");
-    } else if menu.title == "Confirm Purchase" {
-        state.confirmed = false;
+    } else if menu.title == "Confirm Purchase" && !tried() {
         later("confirm");
     } else {
         menu.close();
@@ -971,19 +1131,91 @@ fn on_menu_open() {
 }
 
 fn on_menu_close() {
-    // The purchase's screen closed after its confirm: what the inventory
-    // holds now says whether it bought.
-    if state.wanted != () && state.confirmed {
-        let now = inventory.count("minecraft:diamond");
-        if now > state.before {
-            state.bought += 1;
-            log.info(`Bought ${now - state.before} diamonds for ${state.wanted.price}.`);
-        } else {
-            log.info("The purchase didn't go through.");
-        }
-        state.wanted = ();
-        state.confirmed = false;
+    look(false);
+    if tried() {
+        // The diamond may still be on its way.
+        timer.after(3000, "look");
     }
+}
+
+fn on_click(result) {
+    if result.reason == "unanswered" {
+        no_answer();
+    } else if state.round != "silent" {
+        state.round = "answered";
+    }
+}
+
+// Whether a purchase was tried and nobody has looked yet what came of it.
+fn tried() {
+    state.wanted != () && state.wanted.tried
+}
+
+// What came of the purchase, by the diamonds in the inventory. Without a new
+// one it may still come, until it's the last look.
+fn look(last) {
+    if !tried() {
+        return;
+    }
+    let wanted = state.wanted;
+    let now = inventory.count("minecraft:diamond");
+    if now > wanted.before {
+        state.bought += 1;
+        state.wanted = ();
+        log.info(`Bought ${now - wanted.before} diamonds for ${wanted.price}.`);
+    } else if last {
+        state.wanted = ();
+        leave_out(wanted);
+    }
+}
+
+fn leave_out(wanted) {
+    let name = name_of(wanted.price, wanted.seller);
+    state.left_out.push(name);
+    log.info(`No diamond came for the listing for ${wanted.price}: it may have been bought or not. It's left out until the bot is started again.`);
+    if state.left_out.len() == 10 {
+        log.info("Ten listings are left out: it buys nothing more until the bot is started again.");
+    }
+}
+
+// What a listing left out is remembered by: its price and its seller's line,
+// cut short, since the state holds only so much text.
+fn name_of(price, seller) {
+    `${price} ${seller}`.sub_string(0, 60)
+}
+
+// Whether a new round may begin. One whose clicks were all answered ends the
+// count of those without an answer.
+fn may_go_on() {
+    if state.round == "answered" {
+        state.silent = 0;
+    } else if state.round == "asked" && state.silent > 0 {
+        // After a click without an answer not even a menu came.
+        no_word();
+    }
+    state.round = "asked";
+    state.silent < 3 && state.left_out.len() < 10
+}
+
+// A round without an answer: three in a row are the last.
+fn no_word() {
+    state.silent += 1;
+    if state.silent == 3 {
+        log.info("Three rounds in a row got no answer: it buys nothing more until the bot is started again.");
+    }
+}
+
+// Nobody knows whether the click counted: nothing more is clicked here, and
+// what it was for counts as tried.
+fn no_answer() {
+    state.round = "silent";
+    if state.wanted != () {
+        state.wanted.tried = true;
+    }
+    if menu.open {
+        menu.close();
+    }
+    no_word();
 }
 
 fn later(name) {
@@ -1006,7 +1238,7 @@ fn pick() {
         if asked == () || asked > 1500 {
             continue;
         }
-        if best == () || asked < price {
+        if (best == () || asked < price) && !is_left_out(asked, seller_of(slot)) {
             best = slot;
             price = asked;
         }
@@ -1015,7 +1247,12 @@ fn pick() {
         menu.close();
         return;
     }
-    state.wanted = #{ price: price, seller: seller_of(best) };
+    state.wanted = #{
+        price: price,
+        seller: seller_of(best),
+        before: inventory.count("minecraft:diamond"),
+        tried: false
+    };
     if menu.click(best).ok {
         // Confirm Purchase opens on the plugin's next tick, or never.
         timer.after(3000, "no_confirm");
@@ -1025,10 +1262,20 @@ fn pick() {
     }
 }
 
+fn is_left_out(price, seller) {
+    let name = name_of(price, seller);
+    state.left_out.contains(name)
+}
+
 // Still on the auction house 3 seconds after the click: the listing picked
 // was gone, and the plugin may have drawn another in its slot.
 fn no_confirm() {
-    if state.wanted != () && !state.confirmed && menu.open && menu.title == "Auction House" {
+    if menu.pending {
+        // Nobody knows yet: the click's answer is still to come.
+        timer.after(3000, "no_confirm");
+        return;
+    }
+    if state.wanted != () && !tried() && menu.open && menu.title == "Auction House" {
         log.info(`The listing for ${state.wanted.price} was gone before the click; nothing bought.`);
         state.wanted = ();
         menu.close();
@@ -1037,7 +1284,7 @@ fn no_confirm() {
 
 // On Confirm Purchase: confirms only the listing picked, once.
 fn confirm() {
-    if !menu.open || menu.title != "Confirm Purchase" || state.confirmed {
+    if !menu.open || menu.title != "Confirm Purchase" || tried() {
         return;
     }
     let button = menu.slot(11);
@@ -1052,8 +1299,13 @@ fn confirm() {
         menu.close();
         return;
     }
-    state.before = inventory.count("minecraft:diamond");
-    state.confirmed = menu.click(button).ok;
+    if menu.click(button).ok {
+        state.wanted.tried = true;
+        // A look even if the plugin says nothing more.
+        timer.after(10000, "look");
+    } else {
+        later("confirm");
+    }
 }
 
 // A listing's seller line, as its lore holds it.
@@ -1077,11 +1329,24 @@ The mode declares `sell_menu`: `/sell`. The junk it drops is one item ID the scr
 // its one kind of junk, never anything else, so it never drops a tool. It
 // waits 300 to 900 ms before every click, then selects the farm's item again
 // and farms on: a right button held with a potion in hand would drink it.
+//
+// A click without an answer ("unanswered") may have counted, or not. It's
+// never repeated: the script closes the menu, farms on, and sells at the next
+// try only what the server shows in the menu then. After three rounds in a
+// row without an answer it sells no more until the bot is started again, and
+// only farms.
 fn junk() {
     "minecraft:rotten_flesh"
 }
 
 fn on_join(first) {
+    if first {
+        state.silent = 0;
+        state.round = "";
+    } else if state.round == "asked" {
+        // The disconnect ended it, not the server's silence.
+        state.round = "";
+    }
     farm();
     // Soon after every join: a farm that's kicked more often than every 5
     // minutes still sells.
@@ -1096,31 +1361,116 @@ fn farm() {
 fn on_timer(name) {
     if name == "sell" {
         timer.after(300000, "sell");
-        if !menu.open {
+        if !menu.open && may_go_on() {
             mouse.right.release();
             chat.send("sell_menu");
+            // It farms on if no menu comes.
+            timer.after(10000, "farm");
+        }
+    } else if name == "farm" {
+        if !menu.open {
+            farm();
         }
     } else if name == "step" {
         step();
+    } else if name == "leave" {
+        leave();
     }
 }
 
 fn on_menu_open() {
+    if state.round == "asked" {
+        state.round = "opened";
+    }
     if menu.title != "Sell Items" {
         log.info(`Closed a screen it didn't open: ${menu.title}`);
         menu.close();
         return;
     }
+    if state.silent >= 3 {
+        menu.close();
+        return;
+    }
     state.pressed = false;
+    state.stuck = false;
     later();
 }
 
 fn on_click(result) {
+    if result.reason == "unanswered" {
+        no_answer();
+        return;
+    }
+    if state.round != "silent" {
+        state.round = "answered";
+    }
     later();
 }
 
 fn on_menu_close() {
     farm();
+}
+
+// Whether a new round may begin. One whose clicks were all answered ends the
+// count of those without an answer.
+fn may_go_on() {
+    if state.round == "answered" {
+        state.silent = 0;
+    } else if state.round == "asked" && state.silent > 0 {
+        // After a click without an answer not even a menu came.
+        no_word();
+    }
+    state.round = "asked";
+    state.silent < 3
+}
+
+// A round without an answer: three in a row are the last.
+fn no_word() {
+    state.silent += 1;
+    if state.silent == 3 {
+        log.info("Three rounds in a row got no answer: it sells no more until the bot is started again, and farms on.");
+    }
+}
+
+// Nobody knows whether the click counted: nothing more is clicked here. What
+// it left on the cursor may show only a moment later.
+fn no_answer() {
+    state.round = "silent";
+    timer.after(1000, "leave");
+    no_word();
+}
+
+// Closes the menu. The server puts a stack on the cursor back into the
+// inventory then, but throws it on the ground if that's full: so the menu
+// stays open until there's a free slot.
+fn leave() {
+    if !menu.open {
+        return;
+    }
+    if !carries() || has_room() {
+        menu.close();
+        return;
+    }
+    if !state.stuck {
+        state.stuck = true;
+        log.info("There's no free slot for the item on the cursor: the menu stays open until there is, and it doesn't farm.");
+    }
+    timer.after(10000, "leave");
+}
+
+// Whether the cursor holds a potion or junk, and not only a button's picture.
+fn carries() {
+    let on_it = menu.cursor;
+    on_it != () && (turtle_master(on_it) || on_it.id == junk())
+}
+
+fn has_room() {
+    for n in menu.player {
+        if menu.slot(n).empty {
+            return true;
+        }
+    }
+    false
 }
 
 fn later() {
@@ -1131,6 +1481,16 @@ fn later() {
 // close.
 fn step() {
     if !menu.open || menu.title != "Sell Items" {
+        return;
+    }
+    if carries() {
+        // The last click left its stack there.
+        leave();
+        return;
+    }
+    let sell = menu.slot(49);
+    if sell.id != "minecraft:emerald" || sell.name != "Sell" {
+        leave();
         return;
     }
     for n in menu.player {
@@ -1144,13 +1504,13 @@ fn step() {
             return;
         }
     }
-    let sell = menu.slot(49);
-    if !state.pressed && sell.id == "minecraft:emerald" && sell.name == "Sell" {
-        state.pressed = true;
-        act(menu.click(sell));
+    if !state.pressed && holds_potions() {
+        let pressed = menu.click(sell);
+        state.pressed = pressed.ok;
+        act(pressed);
         return;
     }
-    menu.close();
+    leave();
 }
 
 // A click the hook was refused for is tried again at the next step.
@@ -1158,6 +1518,16 @@ fn act(result) {
     if !result.ok {
         later();
     }
+}
+
+// Whether a potion lies in the menu: only then is there something to sell.
+fn holds_potions() {
+    for n in menu.slots {
+        if turtle_master(menu.slot(n)) {
+            return true;
+        }
+    }
+    false
 }
 
 fn turtle_master(slot) {
@@ -1179,10 +1549,26 @@ The mode declares `auction`: `/ah`, `sell`: `/ah sell {price}` with `price` a wh
 // expired listings. Where the server lists at once and asks nothing, it goes
 // on once the potion has left the hotbar.
 //
+// Nothing is listed twice: the script remembers the confirm itself, not only
+// its screen, until it has looked whether the potion left the hotbar. When it
+// didn't, nobody knows whether it was listed, so that hotbar slot is left out
+// until the bot is started again. After three rounds in a row without an
+// answer ("unanswered"), or in which nothing came of the sell command, the
+// script lists nothing more until then.
+//
 // The declared price's range starts at 100: that's the floor a bait listing
 // can't push the price below. A price under it is refused (bad_value), and
 // nothing is sent.
 fn on_join(first) {
+    if first {
+        state.confirmed = false;
+        state.left_out = [];
+        state.silent = 0;
+        state.round = "";
+    } else if state.round == "asked" {
+        // The disconnect ended it, not the server's silence.
+        state.round = "";
+    }
     state.task = "";
     state.done = ();
     state.on = "";
@@ -1195,27 +1581,57 @@ fn on_timer(name) {
     if name == "list" {
         timer.after(600000, "list");
         // With no screen open, a listing that didn't finish 10 minutes ago
-        // is over.
-        if !menu.open && potion_key() != () {
+        // is over, but for a confirm nobody has looked after yet.
+        if menu.open {
+            return;
+        }
+        if state.confirmed {
+            look();
+        } else if potion_key() != () && may_go_on() {
             state.task = "prices";
             chat.send("auction");
         }
     } else if name == "listed" {
-        // No screen asked, and the potion is gone: the server listed it.
-        if !menu.open && state.task == "listing" && potions_at(state.key) < state.potions {
-            collect();
+        if menu.open {
+            // The plugin left its confirm open.
+            if state.confirmed {
+                leave();
+            }
+        } else if state.confirmed {
+            look();
+        } else if state.task == "listing" {
+            if potions_at(state.key) < state.potions {
+                // No screen asked, and the potion is gone: the server listed it.
+                state.round = "answered";
+                collect();
+            } else {
+                nothing_came();
+            }
         }
     } else if name == "step" {
         step();
+    } else if name == "leave" {
+        leave();
     }
 }
 
 fn on_menu_open() {
+    if state.round == "asked" {
+        state.round = "opened";
+    }
     state.on = menu.title;
+    state.stuck = false;
     later();
 }
 
 fn on_click(result) {
+    if result.reason == "unanswered" {
+        no_answer();
+        return;
+    }
+    if state.round != "silent" {
+        state.round = "answered";
+    }
     later();
 }
 
@@ -1224,13 +1640,95 @@ fn on_menu_update() {
 }
 
 fn on_menu_close() {
-    // Only the confirm's own close moves on: the auction house, which it
-    // closes itself before it lists, closes too.
-    if state.task == "listing" && state.on == "Confirm Listing" {
-        collect();
+    // Only a confirm moves on: the auction house, which it closes itself
+    // before it lists, closes too.
+    if state.confirmed {
+        timer.after(3000, "listed");
     } else if state.task == "expired" && state.on == "Expired Listings" {
         state.task = "";
     }
+}
+
+// What came of the confirm, by the potion in the hotbar.
+fn look() {
+    state.confirmed = false;
+    if potions_at(state.key) < state.potions {
+        collect();
+        return;
+    }
+    let key = state.key;
+    state.left_out.push(key);
+    state.task = "";
+    log.info(`The potion in hotbar slot ${key} is still there: it may have been listed or not. That slot is left out until the bot is started again.`);
+}
+
+// Whether a new round may begin. One whose clicks were all answered ends the
+// count of those without an answer.
+fn may_go_on() {
+    if state.round == "answered" {
+        state.silent = 0;
+    } else if state.round == "asked" && state.silent > 0 {
+        // After a click without an answer not even a menu came.
+        no_word();
+    }
+    state.round = "asked";
+    state.silent < 3
+}
+
+// A round without an answer: three in a row are the last.
+fn no_word() {
+    state.silent += 1;
+    if state.silent == 3 {
+        log.info("Three rounds in a row got no answer: it lists nothing more until the bot is started again.");
+    }
+}
+
+// The server refused the sell command, or it was never sent: where the server
+// doesn't say that it has the potion's slot, the bot sends no line behind the
+// selection, and this log says so.
+fn nothing_came() {
+    log.info(`Nothing came of the sell command: no screen opened, and the potion is still in hotbar slot ${state.key}.`);
+    state.round = "silent";
+    no_word();
+}
+
+// Nobody knows whether the click counted: nothing more is clicked here. What
+// it left on the cursor may show only a moment later.
+fn no_answer() {
+    state.done = menu.screen;
+    timer.after(1000, "leave");
+    if state.round != "silent" {
+        state.round = "silent";
+        no_word();
+    }
+}
+
+// Closes the menu. The server puts a potion on the cursor back into the
+// inventory then, but throws it on the ground if that's full: so the menu
+// stays open until there's a free slot. After a confirm it's only
+// the button's picture.
+fn leave() {
+    if !menu.open {
+        return;
+    }
+    if state.confirmed || menu.cursor == () || has_room() {
+        menu.close();
+        return;
+    }
+    if !state.stuck {
+        state.stuck = true;
+        log.info("There's no free slot for the item on the cursor: the menu stays open until there is.");
+    }
+    timer.after(10000, "leave");
+}
+
+fn has_room() {
+    for n in menu.player {
+        if menu.slot(n).empty {
+            return true;
+        }
+    }
+    false
 }
 
 // Asks for the expired listings.
@@ -1247,19 +1745,30 @@ fn step() {
     if !menu.open || state.done == menu.screen {
         return;
     }
+    if menu.cursor != () {
+        // The last click left its stack there.
+        leave();
+        return;
+    }
     let title = menu.title;
     if title == "Auction House" && state.task == "prices" {
         list();
-    } else if title == "Confirm Listing" && state.task == "listing" {
+    } else if title == "Confirm Listing" && state.task == "listing" && !state.confirmed {
         let button = menu.slot(11);
         if button.id == "minecraft:lime_stained_glass_pane" && button.name == "Confirm"
             && turtle_master(menu.slot(13))
         {
-            // Once a screen: the plugin lists and closes it.
-            state.done = menu.screen;
-            menu.click(button);
+            // Once: the plugin lists and closes it.
+            if menu.click(button).ok {
+                state.done = menu.screen;
+                state.confirmed = true;
+                // A look even if the plugin says nothing more.
+                timer.after(10000, "listed");
+            } else {
+                later();
+            }
         } else {
-            menu.close();
+            leave();
         }
     } else if title == "Expired Listings" && state.task == "expired" {
         for n in menu.slots {
@@ -1269,11 +1778,11 @@ fn step() {
                 return;
             }
         }
-        menu.close();
+        leave();
     } else {
         log.info(`Closed a screen it didn't expect: ${title}`);
         state.task = "";
-        menu.close();
+        leave();
     }
 }
 
@@ -1325,10 +1834,11 @@ fn middle_price() {
     prices[1].floor()
 }
 
-// The number key of a hotbar slot that holds a Turtle Master potion.
+// The number key of a hotbar slot that holds a Turtle Master potion and
+// isn't left out.
 fn potion_key() {
     for key in 1..10 {
-        if turtle_master(inventory.hotbar(key)) {
+        if turtle_master(inventory.hotbar(key)) && !state.left_out.contains(key) {
             return key;
         }
     }
@@ -1362,7 +1872,13 @@ For a server whose auction house takes a listing's price in an anvil it opens: t
 //   fate alone: the plugin answers its buttons "rejected" or "unclear"
 //   though they did their work;
 // - an unexpected screen closes the menu and logs why, and a watchdog ends
-//   a listing that takes longer than a minute.
+//   a listing that takes longer than a minute;
+// - nothing is listed twice: the script remembers its last confirm until it
+//   has looked whether the potion left the inventory. When it didn't, nobody
+//   knows whether it was listed, and that slot is left out until the bot is
+//   started again;
+// - a click without an answer ("unanswered") ends the listing, and after
+//   three listings in a row that ended so it lists nothing more until then.
 //
 // The flow: /ah, Create (the last row's third slot), the potion, Confirm
 // Item, the price in the anvil "Preis eingeben", then Confirm Listing. The
@@ -1370,6 +1886,15 @@ For a server whose auction house takes a listing's price in an anvil it opens: t
 // the price below. It lists 10 to 30 seconds after it joins, then every 10
 // minutes.
 fn on_join(first) {
+    if first {
+        state.final = false;
+        state.left_out = [];
+        state.silent = 0;
+        state.round = "";
+    } else if state.round == "asked" {
+        // The disconnect ended it, not the server's silence.
+        state.round = "";
+    }
     state.listing = false;
     // Soon after every join: a bot that's kicked more often than every 10
     // minutes still lists.
@@ -1382,55 +1907,164 @@ fn on_timer(name) {
         start();
     } else if name == "watchdog" {
         stop("it took longer than a minute");
+    } else if name == "listed" {
+        if menu.open {
+            // The plugin left its confirm open.
+            if state.final {
+                leave();
+            }
+        } else {
+            look();
+        }
     } else if name == "price_taken" {
-        if state.listing && menu.open && menu.title == "Preis eingeben" {
+        if menu.pending {
+            // Nobody knows yet: the click's answer is still to come.
+            timer.after(3000, "price_taken");
+        } else if state.listing && menu.open && menu.title == "Preis eingeben" {
             stop("the price was refused");
         }
     } else if name == "step" {
         step();
+    } else if name == "leave" {
+        leave();
     }
 }
 
 fn start() {
-    if state.listing || menu.open || !carries_potion() {
+    if menu.open {
+        return;
+    }
+    // A confirm that nobody has looked after yet, as before a disconnect.
+    look();
+    if state.listing || potion_slot() == () || !may_go_on() {
         return;
     }
     state.listing = true;
     state.price = ();
     state.done = ();
     state.named = ();
-    state.final = false;
+    state.slot = ();
+    state.potions = potions();
     timer.after(60000, "watchdog");
     chat.send("auction");
 }
 
 fn stop(why) {
+    give_up(why);
+    leave();
+}
+
+fn give_up(why) {
     log.info(`Listing stopped: ${why}.`);
     state.listing = false;
     timer.cancel("watchdog");
-    if menu.open {
-        menu.close();
+}
+
+// Closes the menu. The server puts a potion on the cursor back into the
+// inventory then, but throws it on the ground if that's full: so the menu
+// stays open until there's a free slot.
+fn leave() {
+    if !menu.open {
+        return;
     }
+    if menu.cursor == () || !turtle_master(menu.cursor) || has_room() {
+        menu.close();
+        return;
+    }
+    if !state.stuck {
+        state.stuck = true;
+        log.info("There's no free slot for the item on the cursor: the menu stays open until there is.");
+    }
+    timer.after(10000, "leave");
+}
+
+fn has_room() {
+    for n in menu.player {
+        if menu.slot(n).empty {
+            return true;
+        }
+    }
+    false
 }
 
 fn on_menu_open() {
+    if state.round == "asked" {
+        state.round = "opened";
+    }
+    state.stuck = false;
     if state.listing {
         later();
+    } else {
+        // It comes too late for the listing it was for.
+        leave();
     }
 }
 
 fn on_click(result) {
+    if result.reason == "unanswered" {
+        no_answer();
+        return;
+    }
+    if state.round != "silent" {
+        state.round = "answered";
+    }
     if state.listing {
         later();
     }
 }
 
 fn on_menu_close() {
-    if state.listing && state.final {
-        log.info(`Listed a potion for ${state.price}.`);
-        state.listing = false;
-        timer.cancel("watchdog");
+    if state.final {
+        // The potion may still be on its way.
+        timer.after(3000, "listed");
     }
+}
+
+// What came of the last confirm, by the potions in the inventory.
+fn look() {
+    if !state.final {
+        return;
+    }
+    state.final = false;
+    state.listing = false;
+    timer.cancel("watchdog");
+    if potions() < state.potions {
+        log.info(`Listed a potion for ${state.price}.`);
+        return;
+    }
+    let slot = state.slot;
+    state.left_out.push(slot);
+    log.info(`The potion in slot ${slot} is still there: it may have been listed or not. That slot is left out until the bot is started again.`);
+}
+
+// Whether a new listing may begin. One whose clicks were all answered ends
+// the count of those without an answer.
+fn may_go_on() {
+    if state.round == "answered" {
+        state.silent = 0;
+    } else if state.round == "asked" && state.silent > 0 {
+        // After a click without an answer not even a menu came.
+        no_word();
+    }
+    state.round = "asked";
+    state.silent < 3
+}
+
+// A listing without an answer: three in a row are the last.
+fn no_word() {
+    state.silent += 1;
+    if state.silent == 3 {
+        log.info("Three listings in a row got no answer: it lists nothing more until the bot is started again.");
+    }
+}
+
+// Nobody knows whether the click counted: nothing more is clicked here. What
+// it left on the cursor may show only a moment later.
+fn no_answer() {
+    state.round = "silent";
+    give_up("a click got no answer");
+    timer.after(1000, "leave");
+    no_word();
 }
 
 fn later() {
@@ -1445,7 +2079,10 @@ fn step() {
         return;
     }
     let title = menu.title;
-    if title == "Auction House" {
+    if state.final {
+        // It was confirmed already, and once is all.
+        leave();
+    } else if title == "Auction House" {
         create();
     } else if title == "Create Listing" {
         select_potion();
@@ -1461,13 +2098,15 @@ fn step() {
 }
 
 // Clicks `slot` as this screen's step; one the hook was refused is tried
-// again at the next step.
+// again at the next step. Whether the click is on its way.
 fn press(slot) {
-    if menu.click(slot).ok {
+    let pressed = menu.click(slot).ok;
+    if pressed {
         state.done = menu.screen;
     } else {
         later();
     }
+    pressed
 }
 
 // Whether `slot` holds `id` named `name`.
@@ -1492,12 +2131,16 @@ fn create() {
 }
 
 fn select_potion() {
+    // The bot's 36 slots are 9 to 44 in its inventory.
+    let number = 9;
     for n in menu.player {
         let slot = menu.slot(n);
-        if turtle_master(slot) {
+        if turtle_master(slot) && !state.left_out.contains(number) {
+            state.slot = number;
             press(slot);
             return;
         }
+        number += 1;
     }
     stop("no Turtle Master potion in the inventory");
 }
@@ -1540,8 +2183,11 @@ fn confirm_listing() {
         stop("Confirm Listing shows another price");
         return;
     }
-    state.final = true;
-    press(button);
+    if press(button) {
+        state.final = true;
+        // A look even if the plugin says nothing more.
+        timer.after(10000, "listed");
+    }
 }
 
 // The middle of the three cheapest Turtle Master potions others list.
@@ -1565,13 +2211,26 @@ fn middle_price() {
     prices[1].floor()
 }
 
-fn carries_potion() {
+// The first slot with a Turtle Master potion that isn't left out.
+fn potion_slot() {
     for n in inventory.slots {
-        if turtle_master(inventory.slot(n)) {
-            return true;
+        if turtle_master(inventory.slot(n)) && !state.left_out.contains(n) {
+            return n;
         }
     }
-    false
+    ()
+}
+
+// How many Turtle Master potions the bot carries.
+fn potions() {
+    let potions = 0;
+    for n in inventory.slots {
+        let slot = inventory.slot(n);
+        if turtle_master(slot) {
+            potions += slot.count;
+        }
+    }
+    potions
 }
 
 fn turtle_master(slot) {

@@ -97,6 +97,7 @@ mod read;
 mod send;
 #[cfg(test)]
 mod tests;
+mod translator;
 
 use core::iter::Peekable;
 use std::sync::Arc;
@@ -223,6 +224,10 @@ pub(crate) struct Menus {
     /// The slot the fleet selected, and the last chat line: which goes ahead
     /// of the other ([`line`]).
     hand: Hand,
+    /// Whether a reply is the server's own word: unless a Bedrock bot's
+    /// translator said that the server never answers ([`translator`]). It holds
+    /// until the translator says otherwise, as it does at each change.
+    server_answers: bool,
 }
 
 /// How many of the bot's slots a screen shows: its inventory's 27 and its
@@ -306,6 +311,7 @@ impl Menus {
             own: OwnSlots::default(),
             replies: watch::Sender::new(()),
             hand: Hand::default(),
+            server_answers: true,
         }
     }
 
@@ -947,6 +953,7 @@ fn read_packets(
                 }
             }
             ClientboundGamePacket::SetHeldSlot(held) => menus.servers_slot(held.slot),
+            ClientboundGamePacket::CustomPayload(told) => menus.told_on_a_channel(told),
             // A mount's, which azalea leaves out: the bot has no such window.
             ClientboundGamePacket::MountScreenOpen(_) => menus.own.opened_unseen(),
             _ => {}

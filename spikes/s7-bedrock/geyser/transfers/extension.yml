@@ -1,0 +1,7 @@
+# Spike S7's add-on for its Geyser (Transfers.java). Test-only, never shipped.
+id: s7-transfers
+name: Transfers
+main: s7.Transfers
+api: 2.12.0
+version: "1"
+authors: [afkfleet]

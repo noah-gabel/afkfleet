@@ -1,8 +1,11 @@
 package afkfleet.translator;
 
 import java.net.InetSocketAddress;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -30,6 +33,7 @@ import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.lenni0451.lambdaevents.EventHandler;
 import net.raphimc.netminecraft.constants.ConnectionState;
 import net.raphimc.netminecraft.constants.IntendedState;
 import net.raphimc.netminecraft.packet.impl.common.S2CDisconnectPacket;
@@ -41,7 +45,10 @@ import net.raphimc.viabedrock.protocol.data.DataValues;
 import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
 import net.raphimc.viabedrock.protocol.provider.NettyPipelineProvider;
 import net.raphimc.viabedrock.protocol.provider.SkinProvider;
+import net.raphimc.viabedrock.protocol.rewriter.ItemRewriter;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
+import net.raphimc.viaproxy.ViaProxy;
+import net.raphimc.viaproxy.plugins.events.FillPlayerDataEvent;
 import net.raphimc.viaproxy.plugins.events.PreConnectEvent;
 import net.raphimc.viaproxy.proxy.util.CloseAndReturn;
 
@@ -97,8 +104,10 @@ final class EndingTests {
         Map.entry("Server closed", "server_shutdown"),
         Map.entry("You have been idle for too long!", "idling"),
         Map.entry("Kicked by an operator", "kicked"));
-    /** The reasons after which fleet-core lets the bot try again, be it only once. */
-    private static final List<String> AGAIN = List.of("unverified_username", "server_full", "server_shutdown", "idling", "kicked");
+    /** The only reason after which fleet-core lets a Bedrock bot try again. */
+    private static final String AGAIN = "server_shutdown";
+    /** Those whose number doesn't say enough beside words that nobody knows. */
+    private static final List<String> UNCLEAR = List.of("unverified_username", "server_full", AGAIN, "idling", "kicked");
 
     private EndingTests() {
     }
@@ -106,6 +115,7 @@ final class EndingTests {
     static void add() {
         kicks();
         transfers();
+        faults();
         viaProxys();
     }
 
@@ -139,7 +149,7 @@ final class EndingTests {
                 for (final State state : STATES) {
                     same(key == null ? "afkfleet.kick<>" : "multiplayer.disconnect." + key, kicked(state, number, null));
                 }
-                same(key == null || AGAIN.contains(key) ? "afkfleet.kick<Come back tomorrow>" : "multiplayer.disconnect." + key,
+                same(key == null || UNCLEAR.contains(key) ? "afkfleet.kick<Come back tomorrow>" : "multiplayer.disconnect." + key,
                     kicked(State.PLAY, number, "Come back tomorrow"));
             }
         });
@@ -185,11 +195,32 @@ final class EndingTests {
                 same("afkfleet.kick<The lobby put you off: " + words + ">", kicked(State.PLAY, "The lobby put you off: " + words));
             }
         });
-        test("where the number and the words disagree, the one that stops the bot counts", () -> {
+        test("a shutdown is one only if the words say nothing else", () -> {
+            for (final State state : STATES) {
+                for (final String closed : Stream.concat(Stream.of((String) null, ""), named(AGAIN).stream()).toList()) {
+                    same("multiplayer.disconnect.server_shutdown", kicked(state, 68, closed));
+                }
+                for (final Map<String, String> others : List.of(KEYS, SENTENCES)) {
+                    for (final Map.Entry<String, String> other : others.entrySet()) {
+                        same("multiplayer.disconnect." + other.getValue(), kicked(state, 68, other.getKey()));
+                    }
+                }
+                same("afkfleet.kick<You were too slow>", kicked(state, 68, "You were too slow"));
+                same("afkfleet.kick<Server closed for you>", kicked(state, 68, "Server closed for you"));
+            }
+        });
+        test("words that nobody knows are kept beside a full server, an idle bot and any kick", () -> {
+            for (final State state : STATES) {
+                for (final int number : List.of(25, 57, 0)) {
+                    same("afkfleet.kick<Come back tomorrow>", kicked(state, number, "Come back tomorrow"));
+                }
+            }
+        });
+        test("where the number and the words disagree, the clear one counts, and never a shutdown", () -> {
             for (final Map.Entry<Integer, String> number : NUMBERS.entrySet()) {
                 for (final String said : List.of("banned", "ip_banned", "not_whitelisted", "incompatible", "unverified_username", "server_full", "server_shutdown", "idling", "kicked")) {
                     final String is = number.getValue();
-                    final String right = AGAIN.contains(is) && !AGAIN.contains(said) ? said : is;
+                    final String right = AGAIN.equals(is) || UNCLEAR.contains(is) && !UNCLEAR.contains(said) ? said : is;
                     for (final String words : named(said)) {
                         same("multiplayer.disconnect." + right, kicked(State.PLAY, number.getKey(), words));
                     }
@@ -302,6 +333,70 @@ final class EndingTests {
         });
     }
 
+    private static void faults() {
+        test("a fault in what was put off ends the connection as one in a packet does", () -> {
+            try (Server server = new Server(); Gate gate = new Gate()) {
+                server.behind(gate);
+                final CompletableFuture<UserConnection> user = new CompletableFuture<>();
+                final Listener listener = new Listener(user);
+                ViaProxy.EVENT_MANAGER.register(listener);
+                try {
+                    final CompletableFuture<String> bot = GateTests.joins(gate.hand());
+                    server.login();
+                    final Session session = Session.of(user.get(20, TimeUnit.SECONDS));
+                    session.later(0, () -> {
+                        throw new IllegalStateException("planted words");
+                    });
+                    same("afkfleet-translator: fault", bot.get(20, TimeUnit.SECONDS));
+                } finally {
+                    ViaProxy.EVENT_MANAGER.unregister(listener);
+                }
+            }
+        });
+        test("... also where it's an item of a noted content that ViaBedrock can't turn into one of Java's", () -> {
+            final Play play = Play.answering();
+            play.opens(Map.of());
+            play.told();
+            play.gives(Map.of(3, play.gold(1)));
+            play.user.remove(ItemRewriter.class);
+            same(false, play.broke());
+            play.passes(20);
+            same(List.of(), play.told());
+            same(true, play.broke());
+        });
+        test("an act with a fault doesn't hold the next ones for good", () -> {
+            final Play play = Play.answering();
+            final List<String> done = new ArrayList<>();
+            String fault = "none";
+            try {
+                play.session.act(over -> {
+                    throw new IllegalStateException("the act");
+                });
+            } catch (final IllegalStateException thrown) {
+                fault = thrown.getMessage();
+            }
+            same("the act", fault);
+            play.session.act(over -> done.add("the next one"));
+            same(List.of("the next one"), done);
+            play.session.later(10, () -> {
+                throw new IllegalStateException("what it has put off");
+            });
+            play.session.act(over -> done.add("one that waits"));
+            play.passes(10);
+            same(true, play.broke());
+            play.session.act(over -> done.add("one behind it"));
+            same(List.of("the next one", "one behind it"), done); // what waited isn't done on top of half a one
+        });
+    }
+
+    /** Hears which connection a bot's hello came on. */
+    private record Listener(CompletableFuture<UserConnection> user) {
+        @EventHandler
+        public void onHello(final FillPlayerDataEvent event) {
+            this.user.complete(event.getProxyConnection().getUserConnection());
+        }
+    }
+
     private static void viaProxys() {
         test("ViaProxy's own endings are our fixed texts", () -> {
             for (final ConnectionState state : List.of(ConnectionState.LOGIN, ConnectionState.CONFIGURATION, ConnectionState.PLAY)) {
@@ -313,17 +408,21 @@ final class EndingTests {
             final PacketMappings down = Handlers.table(Game.protocol(), "clientboundMappings");
             for (final ClientboundBedrockPackets kind : List.of(ClientboundBedrockPackets.CONTAINER_OPEN, ClientboundBedrockPackets.CONTAINER_CLOSE,
                 ClientboundBedrockPackets.INVENTORY_CONTENT, ClientboundBedrockPackets.INVENTORY_SLOT, ClientboundBedrockPackets.ITEM_STACK_RESPONSE,
-                ClientboundBedrockPackets.MODAL_FORM_REQUEST, ClientboundBedrockPackets.CHANGE_DIMENSION, ClientboundBedrockPackets.CHUNK_RADIUS_UPDATED,
+                ClientboundBedrockPackets.CHANGE_DIMENSION, ClientboundBedrockPackets.CHUNK_RADIUS_UPDATED,
                 ClientboundBedrockPackets.DISCONNECT, ClientboundBedrockPackets.PLAY_STATUS, ClientboundBedrockPackets.TRANSFER, ClientboundBedrockPackets.NETWORK_SETTINGS,
-                ClientboundBedrockPackets.SERVER_TO_CLIENT_HANDSHAKE)) {
+                ClientboundBedrockPackets.SERVER_TO_CLIENT_HANDSHAKE, ClientboundBedrockPackets.ADD_ENTITY, ClientboundBedrockPackets.MOVE_ENTITY_ABSOLUTE, ClientboundBedrockPackets.MOVE_ENTITY_DELTA)) {
                 ours(down, kind);
             }
-            for (final ClientboundBedrockPackets kind : Sounds.ALL) {
+            for (final ClientboundBedrockPackets kind : Unread.USELESS.keySet()) {
+                ours(down, kind);
+            }
+            for (final ClientboundBedrockPackets kind : Unread.UNREADABLE.keySet()) {
                 ours(down, kind);
             }
             final PacketMappings up = Handlers.table(Game.protocol(), "serverboundMappings");
             for (final ServerboundPackets26_3 kind : List.of(ServerboundPackets26_3.CONTAINER_CLICK, ServerboundPackets26_3.CONTAINER_CLOSE,
-                ServerboundPackets26_3.CLIENT_COMMAND, ServerboundPackets26_3.PLAYER_ACTION)) {
+                ServerboundPackets26_3.CLIENT_COMMAND, ServerboundPackets26_3.PLAYER_ACTION, ServerboundPackets26_3.SET_CARRIED_ITEM,
+                ServerboundPackets26_3.CHAT, ServerboundPackets26_3.CHAT_COMMAND, ServerboundPackets26_3.CHAT_COMMAND_SIGNED, ServerboundPackets26_3.CUSTOM_PAYLOAD)) {
                 ours(up, kind);
             }
             ours(up, ServerboundLoginPackets.HELLO);

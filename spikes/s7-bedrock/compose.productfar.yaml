@@ -1,0 +1,13 @@
+# The product's translator with the server far away: over compose.yaml, compose.gate.yaml and
+# compose.product.yaml, whose agent's part then asks the gate instead of the server.
+#   S7_COMPOSE="-f compose.product.yaml -f compose.productfar.yaml" bash far.sh product quick:cancel
+services:
+  gate:
+    ports: !override
+      - "127.0.0.1:25582:25565"
+  agent:
+    environment:
+      S7_SERVER: "gate:19132"
+    depends_on:
+      gate:
+        condition: service_started

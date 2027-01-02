@@ -12,6 +12,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.Particle;
 import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -60,6 +61,10 @@ public final class Menus extends JavaPlugin implements Listener {
     private int sends = -1;
     /** The hotbar slot a player who leaves is saved with, from 0; -1: the one they have. */
     private int saves = -1;
+    /** The other server behind the proxy, which /tpa goes to. */
+    private String next = "second";
+    /** How many stacks of cobblestone a player who joins has, and nothing else; -1: what they had. */
+    private int gives = -1;
 
     /** One open menu and its kind. */
     private static final class Holder implements InventoryHolder {
@@ -228,6 +233,23 @@ public final class Menus extends JavaPlugin implements Listener {
                 final int slot = event.getSlot();
                 Bukkit.getScheduler().runTask(this, () -> this.moves(event.getWhoClicked(), holder.inventory, clicked, slot, raw));
             }
+            // A click leads to a second menu: put straight in the first one's place, a tick later behind a close, or both at once.
+            case "asks", "askslater", "askscloses" -> {
+                event.setCancelled(true);
+                if (event.getWhoClicked() instanceof Player player) {
+                    final Runnable next = () -> {
+                        if (!holder.kind.equals("asks")) {
+                            player.closeInventory();
+                        }
+                        this.open(player, "six");
+                    };
+                    if (holder.kind.equals("askslater")) {
+                        Bukkit.getScheduler().runTask(this, next);
+                    } else {
+                        next.run();
+                    }
+                }
+            }
             case "again" -> {
                 event.setCancelled(true);
                 if (event.getWhoClicked() instanceof Player player) {
@@ -240,6 +262,14 @@ public final class Menus extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onJoin(final PlayerJoinEvent event) {
+        final Player player = event.getPlayer();
+        if (this.gives >= 0) {
+            player.getInventory().clear();
+            for (int slot = 0; slot < this.gives; slot++) {
+                player.getInventory().setItem(slot, new ItemStack(Material.COBBLESTONE, 64));
+            }
+        }
+        this.log("s7-join player=" + player.getName() + " own=" + count(player.getInventory(), Material.COBBLESTONE));
         if (this.sends >= 0) {
             event.getPlayer().setSendViewDistance(this.sends);
         }
@@ -251,6 +281,7 @@ public final class Menus extends JavaPlugin implements Listener {
         if (this.saves >= 0) {
             event.getPlayer().getInventory().setHeldItemSlot(this.saves);
         }
+        this.log("s7-quit player=" + event.getPlayer().getName() + " own=" + count(event.getPlayer().getInventory(), Material.COBBLESTONE));
     }
 
     /** The plugin's question as the server gets it: the distance in the client's settings. */
@@ -261,7 +292,9 @@ public final class Menus extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onClose(final InventoryCloseEvent event) {
-        if (event.getView().getTopInventory().getHolder() instanceof Holder) {
+        if (event.getView().getTopInventory().getHolder() instanceof Holder holder) {
+            this.log("s7-closed player=" + event.getPlayer().getName() + " kind=" + holder.kind + " why=" + event.getReason()
+                    + " left=" + count(holder.inventory, Material.COBBLESTONE));
             this.standStill(this.delay);
         }
     }
@@ -284,6 +317,17 @@ public final class Menus extends JavaPlugin implements Listener {
         } catch (final ReflectiveOperationException unknown) {
             this.getLogger().warning("s7-connect " + unknown);
         }
+    }
+
+    /** The proxy moves the player to that server, that many milliseconds from now. */
+    private void connect(final Player player, final String server, final long in) {
+        final var message = ByteStreams.newDataOutput();
+        message.writeUTF("Connect");
+        message.writeUTF(server);
+        Thread.startVirtualThread(() -> {
+            this.standStill(in);
+            this.writes(player, message.toByteArray());
+        });
     }
 
     private void standStill(final long millis) {
@@ -417,6 +461,19 @@ public final class Menus extends JavaPlugin implements Listener {
             }
             return true;
         }
+        // To the other server, as a network's own /tpa does it: after so many milliseconds. A second number
+        // has the server stand still that long in the player's next click, so that the move meets it on its way.
+        if (command.getName().equals("tpa")) {
+            if (sender instanceof Player player && args.length > 0) {
+                if (args.length > 1) {
+                    this.slowIn = 1;
+                    this.slowBy = Long.parseLong(args[1]);
+                }
+                this.log("s7-tpa player=" + player.getName() + " to=" + this.next);
+                this.connect(player, this.next, Long.parseLong(args[0]));
+            }
+            return true;
+        }
         if (sender instanceof Player || args.length == 0) {
             return true;
         }
@@ -483,15 +540,22 @@ public final class Menus extends JavaPlugin implements Listener {
             case "saves" -> this.saves = Integer.parseInt(args[1]);
             // The proxy moves the player, that many milliseconds from now: the message a hub's plugin
             // sends, which Velocity and BungeeCord both take. It goes out while the server stands still.
-            case "connect" -> {
-                final var message = ByteStreams.newDataOutput();
-                message.writeUTF("Connect");
-                message.writeUTF(args[2]);
-                final long in = Long.parseLong(args[3]);
-                Thread.startVirtualThread(() -> {
-                    this.standStill(in);
-                    this.writes(player, message.toByteArray());
-                });
+            case "connect" -> this.connect(player, args[2], Long.parseLong(args[3]));
+            case "next" -> this.next = args[1];
+            case "gives" -> this.gives = Integer.parseInt(args[1]);
+            // Sounds and particles at the player, so many of each a tick for so many ticks: what a farm's server sends.
+            case "noise" -> {
+                final int each = Integer.parseInt(args[2]);
+                final long until = Bukkit.getCurrentTick() + Long.parseLong(args[3]);
+                Bukkit.getScheduler().runTaskTimer(this, task -> {
+                    for (int i = 0; player != null && i < each; i++) {
+                        player.playSound(player.getLocation(), "minecraft:block.bell.use", 1, 1);
+                        player.spawnParticle(Particle.FLAME, player.getLocation(), 1);
+                    }
+                    if (player == null || !player.isOnline() || Bukkit.getCurrentTick() >= until) {
+                        task.cancel();
+                    }
+                }, 1, 1);
             }
             case "refuse" -> this.refuses = args[1].equals("on");
             case "delay" -> this.delay = Long.parseLong(args[1]);

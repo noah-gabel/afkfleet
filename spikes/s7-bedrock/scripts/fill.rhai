@@ -11,7 +11,9 @@ fn on_join(first) {
 }
 
 fn on_timer(name) {
-    if name == "open" {
+    if name == "open" && inventory.count("minecraft:cobblestone") < 2304 {
+        timer.after(250, "open"); // the round's stock isn't there yet
+    } else if name == "open" {
         state.round += 1;
         state.step = "fill";
         state.clicks = 0;

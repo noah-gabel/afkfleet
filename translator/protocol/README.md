@@ -112,7 +112,8 @@ The gate checks the form, never today's numbers, and asks the server with the sa
 - **A server can't write one of ours:** its words always come inside `afkfleet.kick`. Nothing of them goes along with a key of Minecraft's, not even the reason behind a ban. The only other thing of a server's is the address in `afkfleet.moved`, which has to be one.
 - **Minecraft's keys** are `multiplayer.disconnect.` with `duplicate_login`, `banned`, `ip_banned`, `not_whitelisted`, `incompatible`, `unverified_username`, `server_full`, `server_shutdown`, `idling` or `kicked`. A Bedrock server names such a reason by a number, by a key of Bedrock's own or in words, and may contradict itself. `Reason` in the plugin has the table and where it comes from.
   - **`duplicate_login` comes if any of the three names it:** somebody else plays on the account, and the bot must not join again.
-  - **Between the others the one that stops the bot counts,** then the number. A number after which the bot may try again never hides words of the server's own.
+  - **`server_shutdown` is the only reason after which the bot may try again.** So it comes only if the server says nothing else: any other reason in the words, or words that are none of these, win over the number for it.
+  - **Between the others a clear one counts** (`banned`, `ip_banned`, `not_whitelisted`, `incompatible`), then the number. The number for one that isn't clear never hides words of the server's own.
 - **`afkfleet.moved` counts like a kick:** the bot stops with that reason and doesn't join again by itself. The address is a name, an IPv4 or an IPv6 address of at most 253 characters, and the port 1 to 65535. Both are a server's words: shown as text, never dialled.
 
 ## D. The times
@@ -132,8 +133,8 @@ Plugin messages inside the bot's own Java connection, so they come in order with
 
 | Direction | First byte | Then | When |
 |---|---|---|---|
-| to the agent | 1 | the window's kind by ViaBedrock's name (`ANVIL`), at most 32 letters | the server opened a window that isn't a chest, and it was closed again |
-| to the agent | 2 | 0 not known yet, 1 yes, 2 no | whether the server answers the plugin's question behind a click, at each change |
+| to the agent | 1 | the window's kind by ViaBedrock's name (`ANVIL`), at most 32 letters | the server opened a window that isn't a chest, or a chest whose content doesn't fit it, and it was closed again |
+| to the agent | 2 | 0 not known yet, 1 yes, 2 no | whether the server answers the plugin's question behind a click, at each change. After a 2 the plugin answers the bot's questions itself once no menu is open, and never before it: such an answer proves nothing of what the server has read |
 | to the agent | 3 | how many entries (1 byte, 1 to 32), then for each the kind's number (1 byte) and its count since the last such message (4 bytes, stops at the largest number) | packets were dropped: at most once a minute, only the kinds that had any, and once more before an ending the plugin writes |
 | to the agent | 4 | nothing | the bot is being put into another world, maybe on another server: right before the new world |
 | to the plugin | 1 | clicks a tick, 1 to 36, or 0 for the default. 1 counts as 2 | before a batch |
@@ -152,6 +153,7 @@ Plugin messages inside the bot's own Java connection, so they come in order with
 | | | 40 | `BOSS_EVENT` |
 | | | 41 | `LEVEL_EVENT` |
 
+- **Of 33 to 41 none that names the bot itself is dropped:** that ends the connection.
 - **The largest message is 162 bytes.** The agent drops a longer one, and one it doesn't know. The plugin does the same.
 - **No text of a server's is in any message,** and no server can send one: no packet of Bedrock's becomes a plugin message.
 - When a connection just breaks, the counts of its last minute are lost.

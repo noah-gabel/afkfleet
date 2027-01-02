@@ -13,15 +13,11 @@ import java.util.Objects;
 import java.util.concurrent.ForkJoinPool;
 
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
-import com.viaversion.viaversion.api.protocol.packet.State;
-import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMapping;
-import com.viaversion.viaversion.api.protocol.packet.mapping.PacketMappings;
-import com.viaversion.viaversion.api.protocol.remapper.PacketHandler;
 import net.raphimc.viabedrock.api.util.ServerBlacklist;
-import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.AuthenticationType;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.PlayerActionAction;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
+import afkfleet.translator.Play.Stack;
 
 /** The plugin's tests, run while the image is built, without a network. ViaProxy itself runs beside them ({@link Game}). */
 public final class Tests {
@@ -39,9 +35,17 @@ public final class Tests {
         System.setOut(new PrintStream(PRINTED, true, StandardCharsets.UTF_8));
         System.setErr(System.out);
         claims();
-        sounds();
         drops();
+        hands();
         test("Java's shared pool has one thread here, so nothing can wait on it unseen", () -> same(1, ForkJoinPool.getCommonPoolParallelism()));
+        QuestionTests.add();
+        AnswersTests.add();
+        ClicksTests.add();
+        ShiftsTests.add();
+        SilentTests.add();
+        ViewTests.add();
+        UnreadTests.add();
+        CartsTests.add();
         EndingTests.add();
         Gate.protocol = Path.of(args[0]);
         LoginTests.add(Gate.protocol);
@@ -150,39 +154,6 @@ public final class Tests {
         return claims;
     }
 
-    private static void sounds() {
-        final List<ClientboundBedrockPackets> all = List.of(ClientboundBedrockPackets.values());
-        test("every packet with a sound is on the list, and nothing else", () ->
-            same(all.stream().filter(packet -> packet.name().contains("SOUND")).toList(), Sounds.ALL));
-        test("a sound is dropped as it is, and nothing of it is read", () -> {
-            final PacketMappings table = table(all, PacketWrapper::resetReader);
-            Sounds.drop(table);
-            for (final ClientboundBedrockPackets packet : all) {
-                if (packet.name().contains("SOUND")) {
-                    same(packet + " [cancel]", packet + " " + calls(table, packet));
-                }
-            }
-        });
-        test("a sound that nothing was registered for is dropped too", () -> {
-            final PacketMappings table = PacketMappings.arrayMappings();
-            Sounds.drop(table);
-            for (final ClientboundBedrockPackets packet : all) {
-                if (packet.name().contains("SOUND")) {
-                    same(packet + " [cancel]", packet + " " + calls(table, packet));
-                }
-            }
-        });
-        test("every other packet keeps its handler", () -> {
-            final PacketMappings table = table(all, PacketWrapper::resetReader);
-            Sounds.drop(table);
-            for (final ClientboundBedrockPackets packet : all) {
-                if (!packet.name().contains("SOUND")) {
-                    same(packet + " [resetReader]", packet + " " + calls(table, packet));
-                }
-            }
-        });
-    }
-
     private static void drops() {
         test("the drop key lets go of one item, with Ctrl of the whole stack", () -> {
             same(1, Drops.count(PlayerActionAction.DROP_ITEM, 64));
@@ -224,6 +195,55 @@ public final class Tests {
         });
     }
 
+    private static void hands() {
+        test("an empty hand drops nothing and says so", () -> {
+            final Play play = Play.answering();
+            play.gives(Map.of(3, play.diamonds(5)));
+            play.told();
+            play.drops(PlayerActionAction.DROP_ITEM);
+            same(List.of(), play.sent());
+            same(List.of("slot 36:0"), play.told());
+            play.selects(3);
+            play.drops(PlayerActionAction.DROP_ITEM);
+            same(List.of("MOB_EQUIPMENT", "drops"), play.sent());
+            same(List.of(), play.told());
+            play.drops(PlayerActionAction.DROP_ALL_ITEMS);
+            play.drops(PlayerActionAction.DROP_ALL_ITEMS);
+            same(List.of("drops"), play.sent());
+            same(List.of("slot 39:0"), play.told());
+        });
+        test("with a menu open the bot hears of its hand in the menu's own numbers", () -> {
+            final Play play = Play.answering();
+            play.opens(Map.of());
+            play.told();
+            play.selects(2);
+            play.drops(PlayerActionAction.DROP_ALL_ITEMS);
+            same(List.of("slot 56:0"), play.told());
+        });
+        test("a drop that waited for the bot's clicks is no drop of another item", () -> {
+            for (final String what : List.of("another item", "another count", "another slot", "the same")) {
+                final Play play = Play.answering();
+                final Stack stack = play.diamonds(64);
+                play.gives(Map.of(0, play.diamonds(5), 1, play.gold(5), 9, stack));
+                play.opens(Map.of());
+                play.shifts(27, 0, stack);
+                play.drops(PlayerActionAction.DROP_ITEM);
+                play.passes(10);
+                same(List.of("-1: take 64 own 9 > cursor 0"), play.sent().stream().filter(line -> !line.startsWith("asks")).toList());
+                switch (what) {
+                    case "another item" -> play.ownSlot(0, play.gold(5));
+                    case "another count" -> play.ownSlot(0, play.diamonds(4));
+                    case "another slot" -> play.selects(1);
+                    default -> play.ownSlot(0, play.diamonds(5));
+                }
+                play.closes();
+                play.follows();
+                play.passes(10);
+                same(what + " " + what.equals("the same"), what + " " + play.sent().contains("drops"));
+            }
+        });
+    }
+
     /** Both halves of a drop, as a line each. */
     private static List<String> halves(final int slot, final int held, final int count) {
         final BedrockItem stack = new BedrockItem(7, (short) 0, (byte) held, null, new String[0], new String[0], 0, 0, 5);
@@ -246,26 +266,6 @@ public final class Tests {
                 calls.add(method.getName());
                 return method.getReturnType() == void.class ? null : read;
             });
-    }
-
-    /** A table with one handler for all of `packets`, as ViaVersion keeps one for a protocol. */
-    private static PacketMappings table(final List<ClientboundBedrockPackets> packets, final PacketHandler handler) {
-        final PacketMappings table = PacketMappings.arrayMappings();
-        for (final ClientboundBedrockPackets packet : packets) {
-            table.addMapping(State.PLAY, packet.getId(), PacketMapping.of(packet.getId(), handler));
-        }
-        return table;
-    }
-
-    /** What is done with such a packet, by the methods' names. */
-    private static List<String> calls(final PacketMappings table, final ClientboundBedrockPackets packet) throws Exception {
-        final List<String> calls = new ArrayList<>();
-        final PacketWrapper wrapper = wrapper(calls, null);
-        final PacketMapping mapping = table.mappedPacket(State.PLAY, packet.getId());
-        if (mapping != null) {
-            mapping.handler().handle(wrapper);
-        }
-        return calls;
     }
 
     static void same(final Object wanted, final Object got) {

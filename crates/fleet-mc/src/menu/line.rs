@@ -37,6 +37,12 @@
 //! other, as one a user typed, once it selected one in this world. The rest go
 //! out as they are, and ask for nothing.
 //!
+//! **Behind a Bedrock bot's translator a reply can be the translator's own**
+//! ([`translator`]): at a server that never answers, it
+//! answers every question itself once no menu is open. Such a reply proves
+//! nothing of what the bot said, and nothing is asked there for a line: it's as
+//! if nobody answered. But that's no lobby either.
+//!
 //! **Between a configuration's end and the next login nothing is asked**
 //! ([`Hand::login_due`]). The bot is in the game again a moment before a server
 //! has placed it. A proxy may drop a question there, and the lost reply would
@@ -62,11 +68,12 @@ use azalea::ecs::entity::Entity;
 use azalea::ecs::world::World;
 use azalea::entity::inventory::Inventory;
 use azalea::packet::game::SendGamePacketEvent;
+use azalea::protocol::packets::common::c_custom_payload::ClientboundCustomPayload;
 use fleet_core::mode::HotbarSlot;
 use fleet_core::script::menu::{ClickResult, ServersHand, Word};
 use tokio::sync::watch;
 
-use super::{Menus, hand, send};
+use super::{Menus, hand, send, translator};
 use crate::actions::{Turn, Unproven};
 
 /// What the bot's lines and its hand have to do with each other, in this
@@ -254,7 +261,7 @@ impl Menus {
 
     /// The server answered a statistics request, with the bot `able` to take
     /// another slot, neither dead nor asleep: the fate of a click, if it was a
-    /// click's.
+    /// click's. Of what the bot said, a translator's own reply says nothing.
     ///
     /// Paper takes no slot's name from a player that's dead or asleep, and says
     /// nothing of it (`handleSetCarriedItem` and `isImmobile` at 26.4.1). So
@@ -262,6 +269,15 @@ impl Menus {
     /// slot again. A bot that slept at the last frame's end wasn't able to
     /// either: what the server answered may be from before it woke up.
     pub(super) fn answered(&mut self, able: bool) -> Option<ClickResult> {
+        if !self.server_answers {
+            let said = [Word::Slot, Word::Line, Word::HeldItem];
+            let unread = said.map(|word| self.gate.is_unread(word).then_some(word));
+            let result = self.gate.barrier_answered();
+            for word in unread.into_iter().flatten() {
+                self.gate.said(word);
+            }
+            return result;
+        }
         self.hand.shows(Shown::AnAnswer);
         let was_unread = self.gate.is_unread(Word::Slot);
         let result = self.gate.barrier_answered();
@@ -273,6 +289,15 @@ impl Menus {
             }
         }
         result
+    }
+
+    /// A plugin message came. If the bot's translator says in it whether the
+    /// server answers, a line or a selection that waits asks again.
+    pub(super) fn told_on_a_channel(&mut self, told: &ClientboundCustomPayload) {
+        if let Some(answers) = translator::server_answers(told) {
+            self.server_answers = answers;
+            self.replies.send_replace(());
+        }
     }
 
     /// The frame's packets were read, and the bot `sleeps` or not. As it wakes
@@ -380,7 +405,7 @@ pub(crate) fn hand_for_a_line(world: &mut World, bot: Entity, turn: Turn) -> Han
     if !nobodys && menus.hand.server.is(selected) {
         return HandForALine::Sure;
     }
-    if (menus.hand).has_none(menus.clock.elapsed(), turn.patience) {
+    if menus.server_answers && (menus.hand).has_none(menus.clock.elapsed(), turn.patience) {
         return HandForALine::Unproven(Unproven::NoHand);
     }
     if turn.may_wait
@@ -411,7 +436,7 @@ pub(crate) fn unread_line(
     let menus = world.get::<Menus>(bot)?;
     let now = menus.clock.elapsed();
     let has_it = menus.hand.server.is(slot) && selected(world, bot) == Some(slot);
-    if has_it || menus.hand.has_none(now, within) {
+    if has_it || (menus.server_answers && menus.hand.has_none(now, within)) {
         return None;
     }
     let age = now.saturating_sub(menus.hand.line?);
@@ -449,10 +474,11 @@ fn ask_while_unread(world: &mut World, bot: Entity, said: Word) -> Option<watch:
 /// Behind a configuration nothing is asked before the login, which the receiver
 /// hears of too: a proxy may drop what comes before the next server has the bot
 /// (Velocity does), and the gate would count on for a reply that never comes.
+/// Nor is a server asked that never answers, by its translator's word.
 fn ask(world: &mut World, bot: Entity) -> Option<watch::Receiver<()>> {
     let mut menus = world.get_mut::<Menus>(bot)?;
     let reply = menus.replies.subscribe();
-    if !menus.hand.login_due && menus.gate.ask() {
+    if !menus.hand.login_due && menus.server_answers && menus.gate.ask() {
         world.trigger(SendGamePacketEvent::new(bot, send::barrier()));
     }
     Some(reply)

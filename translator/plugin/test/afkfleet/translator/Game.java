@@ -66,7 +66,22 @@ final class Game {
 
     /** A connection to a made-up server, at this state of it. */
     static UserConnection user(final State state) {
-        final EmbeddedChannel channel = new EmbeddedChannel();
+        // As on a real event loop, no task runs in the middle of another, whatever that one sends.
+        final EmbeddedChannel channel = new EmbeddedChannel() {
+            private boolean busy;
+
+            @Override
+            public void runPendingTasks() {
+                if (!this.busy) {
+                    this.busy = true;
+                    try {
+                        super.runPendingTasks();
+                    } finally {
+                        this.busy = false;
+                    }
+                }
+            }
+        };
         channel.pipeline().addLast(Via.getManager().getInjector().getEncoderName(), new ChannelDuplexHandler());
         final UserConnection user = ViaChannelInitializer.createUserConnection(channel, true);
         user.getProtocolInfo().setProtocolVersion(ProtocolConstants.JAVA_VERSION);

@@ -170,7 +170,7 @@ mod tests {
     }
 
     /// The packets `read_packets` reads that make no screen unsure, and why.
-    const LEFT_OUT: [(&str, &str); 3] = [
+    const LEFT_OUT: [(&str, &str); 4] = [
         (
             "award_stats",
             "the barrier's reply: without it the action's fate is unanswered, and \
@@ -185,6 +185,11 @@ mod tests {
         (
             "set_held_slot",
             "it changes no screen: a screen shows the hotbar, not which slot is held",
+        ),
+        (
+            "custom_payload",
+            "the translator's own word, which is always the same few bytes, and no \
+             server's",
         ),
     ];
 
@@ -217,7 +222,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(read.len(), 14, "{read:?}");
+        assert_eq!(read.len(), 15, "{read:?}");
         for name in read {
             assert!(
                 lost(Some(&name)).is_some() != LEFT_OUT.iter().any(|(left, _)| *left == name),
