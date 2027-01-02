@@ -32,7 +32,8 @@ pub enum Effect {
     },
     /// Wait `wait`, or longer while the circuit breaker is open, then send
     /// `RetryDue`: after a kick that couldn't be read
-    /// ([`UnreadKicks`](super::UnreadKicks)).
+    /// ([`UnreadKicks`](super::UnreadKicks)), and before a Bedrock bot tries a
+    /// server that shut down again ([`Restarts`](super::Restarts)).
     ScheduleRetryIn {
         /// How long.
         wait: Duration,

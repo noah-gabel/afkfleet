@@ -5,7 +5,7 @@
 use core::num::NonZeroU32;
 
 use chrono::{DateTime, Utc};
-use fleet_core::bot::{BotSnapshot, BotState, Hangs, UnreadKicks};
+use fleet_core::bot::{BotSnapshot, BotState, Hangs, Restarts, UnreadKicks};
 use fleet_core::disconnect::DisconnectReason;
 use fleet_core::id::BotId;
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
@@ -47,6 +47,7 @@ fn largest_snapshot(n: usize) -> BotSnapshot {
             since: earliest(),
             attempt: NonZeroU32::MAX,
             unread_kicks: UnreadKicks::NONE,
+            restarts: Restarts::NONE,
             hangs: Hangs::NONE,
         },
         since: earliest(),

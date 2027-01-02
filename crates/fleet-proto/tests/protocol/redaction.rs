@@ -6,6 +6,10 @@
 
 use std::collections::BTreeSet;
 
+use chrono::DateTime;
+use fleet_core::bot::{BotSnapshot, BotState};
+use fleet_core::disconnect::{DisconnectReason, Transfer};
+use fleet_core::id::BotId;
 use fleet_proto::control::{AgentMessage, ServerMessage, ViewMessage, ViewPart, ViewParts};
 use fleet_proto::generated as wire;
 
@@ -285,6 +289,36 @@ fn a_live_views_bytes_never_print() {
             assert!(!shown.contains(form), "{form} in {shown}");
         }
         assert!(shown.contains(count), "no {count} in {shown}");
+    }
+}
+
+/// Only the Owner and Admins read where a server sent a bot (ADR-0082), and a
+/// server that prints a message it got doesn't ask who reads its log.
+#[test]
+fn where_a_server_sent_a_bot_never_prints() {
+    let transfer = || wire::Transfer {
+        address: Some("mc.example.com:19133".to_owned()),
+    };
+    let reason = DisconnectReason::Transferred(Transfer::read("mc.example.com", "19133"));
+    let snapshot = BotSnapshot {
+        bot_id: BotId::try_from(uuid::Uuid::from_bytes(BOT)).unwrap(),
+        state: BotState::Stopped,
+        since: DateTime::from_timestamp_millis(1_790_000_000_000).unwrap(),
+        last_disconnect: Some(reason.clone()),
+    };
+    let message = AgentMessage::Status(snapshot);
+    let on_the_wire = wire::AgentMessage::try_from(message.clone()).unwrap();
+
+    for shown in [
+        format!("{:?}", transfer()),
+        format!("{:?}", wire::DisconnectReason::from(reason.clone())),
+        format!("{reason:?}"),
+        format!("{on_the_wire:?}"),
+        format!("{message:?}"),
+    ] {
+        assert!(!shown.contains("example"), "{shown}");
+        assert!(!shown.contains("19133"), "{shown}");
+        assert!(shown.contains("has_address: true"), "{shown}");
     }
 }
 

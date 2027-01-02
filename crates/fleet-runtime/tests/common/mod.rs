@@ -20,7 +20,8 @@ struct Logged {
 /// Records the level and the fields of every event, and the span it ran in,
 /// so a test can check what was logged at which level and where. A test
 /// installs it for its thread with `tracing::subscriber::set_default`; the
-/// current-thread runtime polls the spawned tasks there too.
+/// current-thread runtime polls the spawned tasks there too. Its `Debug` holds
+/// every field of every event and span.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Levels {
     events: Arc<Mutex<Vec<Logged>>>,
@@ -88,7 +89,13 @@ impl tracing::Subscriber for Levels {
         Id::from_u64(id)
     }
 
-    fn record(&self, _: &Id, _: &Record<'_>) {}
+    fn record(&self, span: &Id, values: &Record<'_>) {
+        let mut later = Fields(String::new());
+        values.record(&mut later);
+        if let Some(fields) = (self.spans.lock().unwrap().fields).get_mut(&span.into_u64()) {
+            fields.push_str(&later.0);
+        }
+    }
 
     fn record_follows_from(&self, _: &Id, _: &Id) {}
 

@@ -22,7 +22,7 @@ use fleet_core::audit::{AuditAction, AuditOutcome};
 use fleet_core::authz::Role;
 use fleet_core::bot::{
     BotNotification, BotSnapshot, BotState, FailReason, Hangs, LastReport, LastState, PauseReason,
-    UnreadKicks,
+    Restarts, UnreadKicks,
 };
 use fleet_core::chat::{ChatMessage, IncomingChat, PlayerChatKind};
 use fleet_core::disconnect::ConflictKind;
@@ -1420,6 +1420,7 @@ fn held_registry(
                         since: at(T0),
                         attempt: core::num::NonZeroU32::MIN,
                         unread_kicks: UnreadKicks::NONE,
+                        restarts: Restarts::NONE,
                         hangs: Hangs::NONE,
                     },
                     T0,

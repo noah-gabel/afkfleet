@@ -13,18 +13,19 @@ use core::time::Duration;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
+use fleet_core::account::Edition;
 use fleet_core::bot::{
     BotAccount, BotNotification, BotSnapshot, BotSpec, BotState, DesiredRunState, Effect,
-    FailReason, Hangs, PauseReason, Transition, UnreadKicks,
+    FailReason, Hangs, PauseReason, Restarts, Transition, UnreadKicks,
 };
 use fleet_core::chat::{ChatMessage, IncomingChat};
 use fleet_core::disconnect::{
-    ConflictKind, ConflictTexts, ConnectFailure, DisconnectReason, PermanentKind,
+    ConflictKind, ConflictTexts, ConnectFailure, DisconnectReason, PermanentKind, Transfer,
 };
 use fleet_core::id::BotId;
 use fleet_core::mc::{
-    ConnectError, ConnectParams, CredentialError, Liveness, MinecraftConnector, SessionError,
-    SessionEvent, SessionHandle,
+    ConnectError, ConnectParams, CredentialError, Liveness, MinecraftConnector, SessionCredentials,
+    SessionError, SessionEvent, SessionHandle,
 };
 use fleet_core::mode::{Action, GameAction, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
 use fleet_core::resilience::{CircuitBreaker, CircuitPolicy, RetryPolicy};
@@ -114,6 +115,14 @@ fn stopped() -> BotSpec {
     spec(DesiredRunState::Stopped)
 }
 
+/// A Bedrock bot that should run.
+fn bedrock() -> BotSpec {
+    BotSpec {
+        account: BotAccount::Bedrock("018bcfe5-6800-7ddd-8ddd-dddddddddddd".parse().unwrap()),
+        ..running()
+    }
+}
+
 /// The defaults of Appendix A: 5 s to 300 s, stable after 300 s.
 fn policy() -> RetryPolicy {
     RetryPolicy::try_new(secs(5), secs(300), secs(300)).unwrap()
@@ -147,6 +156,7 @@ const fn online(since: DateTime<Utc>, attempt: NonZeroU32) -> BotState {
         since,
         attempt,
         unread_kicks: UnreadKicks::NONE,
+        restarts: Restarts::NONE,
         hangs: Hangs::NONE,
     }
 }
@@ -156,6 +166,7 @@ const fn awaiting(attempt: NonZeroU32) -> BotState {
         attempt,
         fresh: false,
         unread_kicks: UnreadKicks::NONE,
+        restarts: Restarts::NONE,
         hangs: Hangs::NONE,
     }
 }
@@ -165,6 +176,7 @@ const fn connecting(attempt: NonZeroU32) -> BotState {
         attempt,
         auth_retried: false,
         unread_kicks: UnreadKicks::NONE,
+        restarts: Restarts::NONE,
         hangs: Hangs::NONE,
     }
 }
@@ -174,6 +186,7 @@ const fn backoff(attempt: NonZeroU32) -> BotState {
         attempt,
         fresh: false,
         unread_kicks: UnreadKicks::NONE,
+        restarts: Restarts::NONE,
         hangs: Hangs::NONE,
     }
 }
@@ -526,6 +539,103 @@ async fn a_kick_text_on_the_conflict_list_pauses_the_bot() {
     assert_eq!(bot.state(), DUPLICATE_LOGIN);
 }
 
+// --- A Bedrock bot (ADR-0082) ---
+
+/// The same policy has a Java bot back within 10 s.
+#[tokio::test(start_paused = true)]
+async fn a_bedrock_bot_waits_45_seconds_after_a_lost_connection() {
+    let setup = Setup::new(bedrock());
+    for _ in 0..2 {
+        setup
+            .credentials
+            .push_answer(Ok(SessionCredentials::Offline {
+                username: "AfkBot1".parse().unwrap(),
+            }));
+    }
+    let (bot, controller) = Bot::online(setup).await;
+
+    emit(
+        &controller,
+        SessionEvent::Disconnected(DisconnectReason::ConnectionClosed),
+    );
+    settle().await;
+
+    assert_eq!(bot.state(), backoff(n(1)));
+    advance(secs(45).checked_sub(ms(1)).unwrap()).await;
+    assert_eq!(bot.connects(), 1);
+    advance(secs(45) + ms(1)).await;
+    assert_eq!(bot.connects(), 2);
+}
+
+/// The user's numbers (ADR-0067, part F): five minutes before each try, to the
+/// millisecond, and a server that's still away uses one up. There's no fourth.
+#[tokio::test(start_paused = true)]
+async fn a_bedrock_bot_tries_a_server_that_restarts_three_times_five_minutes_apart() {
+    let setup = Setup::new(bedrock());
+    for _ in 0..4 {
+        setup
+            .credentials
+            .push_answer(Ok(SessionCredentials::Offline {
+                username: "AfkBot1".parse().unwrap(),
+            }));
+    }
+    let (mut bot, controller) = Bot::online(setup).await;
+
+    emit(&controller, kick("multiplayer.disconnect.server_shutdown"));
+    settle().await;
+    for connects in 1..=3 {
+        assert!(matches!(bot.state(), BotState::Backoff { .. }));
+        advance(secs(5 * 60).checked_sub(ms(1)).unwrap()).await;
+        assert_eq!(bot.connects(), connects, "it waits its five minutes");
+        advance(ms(1)).await;
+        assert_eq!(bot.connects(), connects + 1);
+        emit(
+            &bot.session(connects).await,
+            SessionEvent::ConnectionFailed(ConnectFailure::Refused),
+        );
+        settle().await;
+    }
+    advance(secs(3_600)).await;
+
+    let reason = FailReason::Kicked;
+    assert_eq!(bot.state(), BotState::Failed { reason });
+    assert_eq!(bot.connects(), 4);
+    let alerts = bot
+        .kinds()
+        .into_iter()
+        .filter(|kind| matches!(kind, FleetEventKind::Alert(_)))
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(
+            alerts[..],
+            [FleetEventKind::Alert(BotNotification::Failed { reason: alerted })]
+                if alerted == reason
+        ),
+        "{alerts:?}"
+    );
+}
+
+/// Any other kick stops it at the first.
+#[tokio::test(start_paused = true)]
+async fn a_kicked_bedrock_bot_stays_off() {
+    let setup = Setup::new(bedrock());
+    setup
+        .credentials
+        .push_answer(Ok(SessionCredentials::Offline {
+            username: "AfkBot1".parse().unwrap(),
+        }));
+    let (bot, controller) = Bot::online(setup).await;
+
+    emit(&controller, kick("multiplayer.disconnect.idling"));
+    settle().await;
+    advance(secs(3_600)).await;
+
+    let reason = FailReason::Kicked;
+    assert_eq!(bot.state(), BotState::Failed { reason });
+    assert_eq!(bot.connects(), 1);
+    assert_eq!(bot.credentials.requests().len(), 1);
+}
+
 // --- Kicks that couldn't be read (ADR-0062) ---
 
 fn kick_unread() -> SessionEvent {
@@ -609,10 +719,7 @@ async fn a_restarted_actor_still_knows_the_unread_kicks_and_waits_as_long() {
     setup.start = fleet_core::bot::restore(
         &last.state,
         anchor(),
-        &fleet_core::bot::BotRules {
-            retry: setup.retry,
-            conflict_texts: ConflictTexts::default(),
-        },
+        &fleet_core::bot::BotRules::new(Edition::Java, setup.retry, ConflictTexts::default()),
     );
     setup.previous = last;
 
@@ -870,10 +977,7 @@ async fn a_restarted_actor_still_knows_the_hangs() {
     setup.start = fleet_core::bot::restore(
         &last.state,
         anchor(),
-        &fleet_core::bot::BotRules {
-            retry: setup.retry,
-            conflict_texts: ConflictTexts::default(),
-        },
+        &fleet_core::bot::BotRules::new(Edition::Java, setup.retry, ConflictTexts::default()),
     );
     setup.previous = last;
     let mut bot = setup.start().await;
@@ -1250,6 +1354,7 @@ async fn a_rejected_session_is_retried_once_with_a_fresh_token_then_fails() {
         attempt: n(1),
         fresh: true,
         unread_kicks: UnreadKicks::NONE,
+        restarts: Restarts::NONE,
         hangs: Hangs::NONE,
     }));
 }
@@ -1302,6 +1407,7 @@ async fn a_refused_logins_requests_stay_fresh_through_its_backoffs_until_a_grant
             attempt,
             fresh: true,
             unread_kicks: UnreadKicks::NONE,
+            restarts: Restarts::NONE,
             hangs: Hangs::NONE,
         };
         assert!(states.contains(&backoff), "{backoff:?} in {states:?}");
@@ -1610,6 +1716,33 @@ async fn an_old_sessions_slow_teardown_never_ends_a_newer_session() {
     assert!(matches!(bot.state(), BotState::Online { .. }));
     assert!(!new.is_torn_down());
     assert_eq!(bot.connects(), 2);
+}
+
+// --- A server that sends the bot elsewhere (ADR-0082) ---
+
+/// Only the Owner and Admins may read the address, and an agent may run on
+/// anybody's PC: no line of its log and no span holds a part of it, at any
+/// level, only that there was one. The bot connects to no address but its own.
+#[tokio::test(start_paused = true)]
+async fn where_a_server_sent_the_bot_is_in_no_log_and_never_dialled() {
+    let levels = Levels::default();
+    let _guard = tracing::subscriber::set_default(levels.clone());
+    let (bot, controller) = Bot::online(Setup::new(running())).await;
+    let sent = DisconnectReason::Transferred(Transfer::read("lobby.example.net", "19133"));
+
+    emit(&controller, SessionEvent::Disconnected(sent.clone()));
+    settle().await;
+    assert_eq!(bot.last_disconnect(), Some(sent));
+    advance(secs(3_600)).await;
+
+    let everything = format!("{levels:?}");
+    for part in ["lobby", "example.net", "19133"] {
+        assert!(!everything.contains(part), "{part} in {everything}");
+    }
+    assert_eq!(levels.of("names_an_address=true"), [Level::DEBUG]);
+    for connect in bot.connector.connects() {
+        assert!(!connect.server.to_string().contains("lobby"));
+    }
 }
 
 // --- Respawn ---

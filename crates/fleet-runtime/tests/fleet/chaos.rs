@@ -40,8 +40,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use fleet_core::bot::{
-    BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason, Hangs, StickyState,
-    UnreadKicks,
+    BotAccount, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason, Hangs, Restarts,
+    StickyState, UnreadKicks,
 };
 use fleet_core::disconnect::{ConflictTexts, ConnectFailure, DisconnectReason};
 use fleet_core::id::BotId;
@@ -616,6 +616,7 @@ const fn awaiting(attempt: NonZeroU32, fresh: bool) -> BotState {
         attempt,
         fresh,
         unread_kicks: UnreadKicks::NONE,
+        restarts: Restarts::NONE,
         hangs: Hangs::NONE,
     }
 }
@@ -625,6 +626,7 @@ const fn connecting(attempt: NonZeroU32, auth_retried: bool) -> BotState {
         attempt,
         auth_retried,
         unread_kicks: UnreadKicks::NONE,
+        restarts: Restarts::NONE,
         hangs: Hangs::NONE,
     }
 }
@@ -634,6 +636,7 @@ const fn backoff(attempt: NonZeroU32, fresh: bool) -> BotState {
         attempt,
         fresh,
         unread_kicks: UnreadKicks::NONE,
+        restarts: Restarts::NONE,
         hangs: Hangs::NONE,
     }
 }

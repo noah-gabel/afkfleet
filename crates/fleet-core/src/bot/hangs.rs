@@ -8,7 +8,8 @@ use core::time::Duration;
 use chrono::{DateTime, Utc};
 
 use super::{
-    BotNotification, BotState, DesiredRunState, Effect, FailReason, Transition, UnreadKicks,
+    BotNotification, BotState, DesiredRunState, Effect, FailReason, Restarts, Transition,
+    UnreadKicks,
 };
 use crate::time;
 
@@ -180,6 +181,7 @@ impl HangNote {
                 attempt: NonZeroU32::MIN,
                 fresh: false,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs: Hangs::at(note.times()),
             },
             effects: vec![Effect::RequestSession { fresh: false }],
@@ -271,6 +273,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::account::Edition;
     use crate::bot::{BotEvent, BotRules, PauseReason, transition};
     use crate::disconnect::{ConflictKind, ConflictTexts};
     use crate::resilience::RetryPolicy;
@@ -359,24 +362,28 @@ mod tests {
                 attempt: N1,
                 fresh: false,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs,
             },
             BotState::Connecting {
                 attempt: N1,
                 auth_retried: false,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs,
             },
             BotState::Online {
                 since: at(0),
                 attempt: N1,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs,
             },
             BotState::Backoff {
                 attempt: N1,
                 fresh: false,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs,
             },
         ]
@@ -484,15 +491,12 @@ mod tests {
         assert_eq!(start.state, running(hangs_at(expected))[0]);
         assert_eq!(start.effects, [Effect::RequestSession { fresh: false }]);
         // The Start of its desired state changes nothing of it.
-        let rules = BotRules {
-            retry: RetryPolicy::try_new(
-                Duration::from_secs(5),
-                Duration::from_secs(300),
-                Duration::from_secs(300),
-            )
-            .unwrap(),
-            conflict_texts: ConflictTexts::default(),
-        };
+        let retry = RetryPolicy::try_new(
+            Duration::from_secs(5),
+            Duration::from_secs(300),
+            Duration::from_secs(300),
+        );
+        let rules = BotRules::new(Edition::Java, retry.unwrap(), ConflictTexts::default());
         let started = transition(&start.state, BotEvent::Start, at(HOUR), &rules);
         assert_eq!(started.state, start.state);
         assert_eq!(started.effects, []);
