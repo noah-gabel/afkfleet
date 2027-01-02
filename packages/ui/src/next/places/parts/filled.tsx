@@ -58,6 +58,7 @@ export function Switches() {
           <Switch label="Eat by itself" on={on} onChange={setOn} />
           <Switch label="Sell by itself" on={!on} onChange={(next) => setOn(!next)} />
           <Switch label="Fish by itself" on={false} onChange={() => {}} disabled />
+          <Switch label="Farm by itself" on onChange={() => {}} disabled />
         </div>
         <Tick defaultChecked>I've saved the codes</Tick>
         <Tick>Tell me when it's done</Tick>

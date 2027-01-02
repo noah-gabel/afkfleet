@@ -6,7 +6,7 @@ import type { ComponentProps } from "react";
 import { cx } from "./cx";
 
 const LOOK =
-  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-transparent font-semibold whitespace-nowrap control-size select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0";
+  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-transparent font-semibold whitespace-nowrap control-size can-be-off select-none [&_svg]:pointer-events-none [&_svg]:shrink-0";
 
 const VARIANT = {
   /** The one thing to do. */

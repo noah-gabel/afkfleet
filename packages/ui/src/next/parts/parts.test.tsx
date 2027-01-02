@@ -110,6 +110,17 @@ it("PasswordInput shows what's typed only while its button is pressed", async ()
   expect(input.getAttribute("type")).toBe("password");
 });
 
+it("a password that's switched off can't be shown either", () => {
+  render(
+    <Field label="Password">
+      {(props) => <PasswordInput {...props} toggleLabel="Show password" disabled />}
+    </Field>,
+  );
+
+  expect(screen.getByLabelText("Password").matches(":disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: "Show password" }).matches(":disabled")).toBe(true);
+});
+
 describe("what's switched or picked", () => {
   it("a switch says what it's at and hands on the other, with the keyboard too", async () => {
     const changed = vi.fn();
@@ -137,6 +148,15 @@ describe("what's switched or picked", () => {
 
     screen.getByRole("checkbox", { name: "I've saved the codes", checked: true });
     screen.getByRole("checkbox", { name: "Not now", checked: false });
+  });
+
+  it("a tick's sentence looks switched off only while the tick is", () => {
+    const { rerender } = render(<Tick disabled={false}>Not now</Tick>);
+    const label = screen.getByText("Not now");
+    expect(label.matches("[data-disabled]")).toBe(false);
+
+    rerender(<Tick disabled>Not now</Tick>);
+    expect(label.matches("[data-disabled]")).toBe(true);
   });
 
   it("one of a few values is pressed, or none while nobody chose", async () => {

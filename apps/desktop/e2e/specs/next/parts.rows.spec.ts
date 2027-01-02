@@ -17,7 +17,7 @@ test("the parts", async ({ page, context }) => {
 
 // WCAG exempts what's switched off; D2-5 wants it measured all the same. These are its numbers, so a
 // change of the look that makes it fainter shows here.
-test("what's switched off is no fainter than it was when the look was built", async ({
+test("what's switched off is no fainter than at the 65 % the maintainer chose", async ({
   page,
   context,
 }) => {
@@ -26,8 +26,8 @@ test("what's switched off is no fainter than it was when the look was built", as
   await page.getByRole("link", { name: "Show the parts" }).click();
 
   for (const [scheme, lowest] of [
-    ["dark", { text: "Off, removing", ratio: 2.7 }],
-    ["light", { text: "Off", ratio: 2.29 }],
+    ["dark", { text: "Off, removing", ratio: 3.62 }],
+    ["light", { text: "Off, removing", ratio: 3.06 }],
   ] as const) {
     await inScheme(page, scheme);
     const off = [...(await switchedOff(page))].sort((a, b) => a.ratio - b.ratio);

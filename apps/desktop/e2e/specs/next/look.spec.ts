@@ -174,3 +174,107 @@ test("the walk through the page sees a text that's too faint only while it has t
     expect.stringMatching(/^<button> Later: "Later" at 3\.\d+:1 while it has the focus$/),
   ]);
 });
+
+/** What's around `part` as it's painted, its shadow and an outline with it. */
+async function painted(page: Page, part: Locator): Promise<string> {
+  const box = await part.boundingBox();
+  if (box === null) {
+    throw new Error("nothing to see");
+  }
+  const clip = { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 };
+  return (await page.screenshot({ clip })).toString("base64");
+}
+
+/** The largest step of 255 between two pictures of one size, in any pixel's red, green or blue. */
+function largestStep(page: Page, before: string, now: string): Promise<number> {
+  return page.evaluate(
+    async (pictures) => {
+      const [one, other] = await Promise.all(
+        pictures.map(async (picture) => {
+          const bytes = Uint8Array.from(atob(picture), (char) => char.charCodeAt(0));
+          const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+          const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
+          canvas?.drawImage(image, 0, 0);
+          return canvas?.getImageData(0, 0, image.width, image.height).data;
+        }),
+      );
+      if (one === undefined || other === undefined || one.length !== other.length) {
+        throw new Error("two pictures of one size are needed");
+      }
+      return one.reduce((most, value, at) => Math.max(most, Math.abs(value - (other[at] ?? 0))), 0);
+    },
+    [before, now],
+  );
+}
+
+/** The pointer that the page shows over the middle of `part`. */
+function pointerOver(part: Locator): Promise<string> {
+  return part.evaluate((element) => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    const under = document.elementFromPoint(left + width / 2, top + height / 2);
+    return under === null ? "nothing there" : getComputedStyle(under).cursor;
+  });
+}
+
+// The maintainer's: 65 %, and "They must still look clearly switched off: no hover, no press."
+test("what's switched off is at 65 % and answers neither the pointer, a press nor a key", async ({
+  page,
+}) => {
+  await openParts(page);
+  const off = {
+    "a filled button": page.getByRole("button", { name: "Off", exact: true }),
+    "an outlined button": page.getByRole("button", { name: "Off, outlined" }),
+    "a quiet button": page.getByRole("button", { name: "Off, quiet" }),
+    "a removing button": page.getByRole("button", { name: "Off, removing" }),
+    "a field": page.getByRole("textbox", { name: "Switched off" }),
+    "a switch that's off": page.getByRole("switch", { name: "Fish by itself" }),
+    "a switch that's on": page.getByRole("switch", { name: "Farm by itself" }),
+    "a tick": page.locator("label", { hasText: "Not now" }),
+    "a choice": page.getByRole("button", { name: "A list of people" }),
+  };
+  // Edge rounds a faded shadow one step up or down from one picture to the next, with nothing touched.
+  const ROUNDING = 1;
+  const change = async (part: Locator, before: string) =>
+    largestStep(page, before, await painted(page, part));
+  // All that's switched off on the page, so a new part of it can't be left out here.
+  await expect(page.locator(":disabled")).toHaveCount(Object.keys(off).length);
+
+  for (const scheme of ["dark", "light"] as const) {
+    await inScheme(page, scheme);
+    for (const [what, part] of Object.entries(off)) {
+      await part.scrollIntoViewIfNeeded();
+      await page.mouse.move(0, 0);
+      const before = await painted(page, part);
+      const box = await part.boundingBox();
+      expect(await computed(part, "opacity"), `${what} in ${scheme}`).toBe("0.65");
+
+      await page.mouse.move((box?.x ?? 0) + 12, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+      expect(await pointerOver(part), `${what} in ${scheme}, the pointer`).toBe("auto");
+      expect(await change(part, before), `${what} in ${scheme}, hovered`).toBeLessThanOrEqual(
+        ROUNDING,
+      );
+
+      await page.mouse.down();
+      expect(await change(part, before), `${what} in ${scheme}, pressed`).toBeLessThanOrEqual(
+        ROUNDING,
+      );
+      await page.mouse.up();
+
+      // No key reaches it either, since it can't take the focus.
+      await part.evaluate((element: HTMLElement) => element.focus());
+      await expect(page.locator("body"), `${what} in ${scheme}, by key`).toBeFocused();
+      expect(await change(part, before), `${what} in ${scheme}, by key`).toBeLessThanOrEqual(
+        ROUNDING,
+      );
+    }
+
+    // The same look sees the difference on one that's on.
+    const on = page.getByRole("button", { name: "Change" }).first();
+    await on.scrollIntoViewIfNeeded();
+    await page.mouse.move(0, 0);
+    const before = await painted(page, on);
+    await on.hover();
+    expect(await pointerOver(on)).toBe("pointer");
+    expect(await change(on, before)).toBeGreaterThan(ROUNDING);
+  }
+});
