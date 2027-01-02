@@ -3,4 +3,4 @@
 /**
  * Why a live view is over.
  */
-export type LiveViewEnd = "closed" | "taken_over" | "not_allowed" | "too_slow" | "signed_out" | "failed";
+export type LiveViewEnd = "closed" | "taken_over" | "not_allowed" | "too_slow" | "idle" | "signed_out" | "failed";

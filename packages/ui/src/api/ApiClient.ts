@@ -35,6 +35,7 @@ import type { InvitePage } from "../generated/InvitePage";
 import type { LinkFlowResponse } from "../generated/LinkFlowResponse";
 import type { LinkStartedResponse } from "../generated/LinkStartedResponse";
 import type { LiveUpdateMessage } from "../generated/LiveUpdateMessage";
+import type { LiveViewNews } from "../generated/LiveViewNews";
 import type { LoginRequest } from "../generated/LoginRequest";
 import type { LoginStepResponse } from "../generated/LoginStepResponse";
 import type { LogoutResponse } from "../generated/LogoutResponse";
@@ -167,6 +168,25 @@ export interface ApiClient {
    * the app's one watcher calls it (app/factsWatcher.ts), one request at a time.
    */
   watchFacts(request: WatchRequest): Promise<WatchResponse>;
+  /**
+   * Opens a bot's live view (ADR-0081; docs/ui-contract.md, "A bot's live view"): `opened` with
+   * the number the other three name, or `refused` with why there's none now. `takeOver` ends the
+   * view this person has open elsewhere. The app holds one view: opening another ends it. An
+   * `ended` answers a view that something ended while it opened. These four are always direct
+   * calls: where a bot stands is no thing for a query's cache.
+   */
+  openLiveView(botId: string, takeOver: boolean): Promise<LiveViewNews>;
+  /**
+   * The view's next message, inflated, for the picture's decoder, or what else happened. It waits
+   * up to 10 seconds, then says `quiet`. Ask again as soon as an answer is read, also while the
+   * window is out of sight, until `ended` or `refused`: after 30 seconds without a question the
+   * view ends as `idle`, and opening it again is right.
+   */
+  nextLiveView(view: number): Promise<ArrayBuffer | LiveViewNews>;
+  /** Asks for a new picture from its beginning, because what came couldn't be read or drawn. */
+  askLiveViewPicture(view: number): Promise<void>;
+  /** Ends the view, if it hasn't yet. */
+  closeLiveView(view: number): Promise<void>;
   /** A page of the bots the caller may see, newest first (P11.9). */
   bots(before?: string, limit?: number): Promise<BotPage>;
   /** One bot, as the caller sees it. */
@@ -351,6 +371,10 @@ export const API_METHODS = [
   "openVerificationLink",
   "watchEvents",
   "watchFacts",
+  "openLiveView",
+  "nextLiveView",
+  "askLiveViewPicture",
+  "closeLiveView",
   "bots",
   "bot",
   "modes",

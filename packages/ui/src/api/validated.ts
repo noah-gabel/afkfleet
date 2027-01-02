@@ -96,6 +96,12 @@ export function validated(client: ApiClient): ApiClient {
     // No input: the callback is the UI's own.
     watchEvents: (onUpdate) => client.watchEvents(onUpdate),
     watchFacts: async (request) => client.watchFacts(check(schemas.watchRequest, request)),
+    openLiveView: async (botId, takeOver) =>
+      client.openLiveView(check(schemas.id, botId, "bot_id"), takeOver),
+    nextLiveView: async (view) => client.nextLiveView(check(schemas.liveView, view, "view")),
+    askLiveViewPicture: async (view) =>
+      client.askLiveViewPicture(check(schemas.liveView, view, "view")),
+    closeLiveView: async (view) => client.closeLiveView(check(schemas.liveView, view, "view")),
     bots: async (before, limit) => {
       checkPage(before, limit);
       return client.bots(before, limit);

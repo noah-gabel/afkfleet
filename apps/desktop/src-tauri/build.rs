@@ -50,6 +50,7 @@ const COMMANDS: &[&str] = &[
     "open_verification_link",
     "watch_events",
     "watch_facts",
+    "live_view",
     "bots",
     "bot",
     "modes",

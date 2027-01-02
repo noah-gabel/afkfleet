@@ -39,6 +39,7 @@ use tauri::ipc::Channel;
 use crate::error;
 use crate::keychain::StoreFactory;
 use crate::state::AppState;
+use crate::view::Views;
 
 /// The one watch that may run, and whether a switch runs; see the
 /// [module docs](self).
@@ -93,15 +94,18 @@ impl LiveSlot {
     }
 }
 
-/// A running switch, ended when this is dropped.
+/// A running switch, ended when this is dropped: for the live events' watch,
+/// and for the live view ([`crate::view`]).
 #[must_use = "the switch ends when this is dropped"]
 pub(crate) struct Switching<'a> {
     slot: &'a Mutex<LiveSlot>,
+    views: &'a Views,
 }
 
 impl Drop for Switching<'_> {
     fn drop(&mut self) {
         lock(self.slot).end_switch();
+        self.views.end_switch();
     }
 }
 
@@ -186,11 +190,16 @@ impl<F: StoreFactory> AppState<F> {
     }
 
     /// Starts a switch: stops the watch, and every watch that registers
-    /// before the answer is dropped starts stopped.
+    /// before the answer is dropped starts stopped. The same for a live view
+    /// that opens, which holds the connection too: an open one goes on.
     #[must_use = "the switch ends when the answer is dropped"]
     pub(crate) fn begin_switch(&self) -> Switching<'_> {
         lock(&self.live).begin_switch();
-        Switching { slot: &self.live }
+        self.view.begin_switch();
+        Switching {
+            slot: &self.live,
+            views: &self.view,
+        }
     }
 }
 
@@ -222,7 +231,7 @@ pub(crate) fn message(update: LiveUpdate) -> LiveUpdateMessage {
 
 /// `wait` in whole seconds, rounded up, so only no wait at all is 0.
 #[must_use]
-fn whole_secs(wait: Duration) -> u32 {
+pub(crate) fn whole_secs(wait: Duration) -> u32 {
     let secs = wait
         .as_secs()
         .saturating_add(u64::from(wait.subsec_nanos() > 0));
@@ -308,9 +317,13 @@ mod tests {
     fn a_switchs_exclusive_guard_ends_the_switch_before_it_is_released() {
         let slot = Mutex::new(LiveSlot::default());
         let ended_first = AtomicBool::new(false);
+        let views = Views::default();
         lock(&slot).begin_switch();
         let exclusive = Exclusive::new(
-            Switching { slot: &slot },
+            Switching {
+                slot: &slot,
+                views: &views,
+            },
             Probe {
                 slot: &slot,
                 ended_first: &ended_first,
