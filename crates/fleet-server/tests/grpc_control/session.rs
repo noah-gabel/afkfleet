@@ -45,6 +45,26 @@ async fn a_second_hello_ends_the_stream_as_a_protocol_error(
     port.stop().await;
 }
 
+/// What a server finds in a message of a kind only a newer agent knows: none.
+const fn unknown_kind() -> wire::AgentMessage {
+    wire::AgentMessage { msg: None }
+}
+
+/// A kind it knows, with a value only a newer agent knows: what a live view
+/// lacks, for a third reason (ADR-0081, W6).
+fn unknown_value() -> wire::AgentMessage {
+    wire::AgentMessage {
+        msg: Some(wire::agent_message::Msg::ViewStatus(wire::ViewStatus {
+            bot_id: uuid::Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_0001)
+                .as_bytes()
+                .to_vec(),
+            no_picture: true,
+            lacks: 3,
+        })),
+    }
+}
+
+/// So a kind or a value that only a newer agent knows costs no bot its stream.
 #[sqlx::test(migrations = false)]
 async fn a_message_that_doesnt_convert_is_dropped_and_the_stream_stays(
     _pool: SqlitePoolOptions,
@@ -55,6 +75,8 @@ async fn a_message_that_doesnt_convert_is_dropped_and_the_stream_stays(
     let (mut call, _) = port.welcomed(&agent).await;
 
     call.send(unreadable_event()).await;
+    call.send(unknown_kind()).await;
+    call.send(unknown_value()).await;
     call.send(heartbeat()).await;
     // Only a running session answers a second hello.
     call.send(hello("agent-1")).await;

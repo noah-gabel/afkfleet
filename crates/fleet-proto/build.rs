@@ -4,8 +4,9 @@
 //! protox compiles the files in pure Rust, so no system `protoc` is needed, and
 //! tonic-prost-build writes the messages, the client and the server into `OUT_DIR`.
 //! Nothing generated is committed. Every message that holds a secret is listed in
-//! `REDACTED`: it gets no derived `Debug`, and `src/redact.rs` writes one that never
-//! prints the secret.
+//! `REDACTED`, and so are the one that holds a picture of where a bot is and the one
+//! that says where a server sent it: they get no derived `Debug`, and `src/redact.rs`
+//! writes one that never prints it.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -15,7 +16,7 @@ use std::path::PathBuf;
 use protox::prost_reflect::{Cardinality, DescriptorPool, FieldDescriptor, Kind};
 
 /// The protocol's files, relative to `proto/`.
-const PROTOS: [&str; 8] = [
+const PROTOS: [&str; 9] = [
     "fleet/v1/agent.proto",
     "fleet/v1/bot.proto",
     "fleet/v1/chat.proto",
@@ -24,13 +25,17 @@ const PROTOS: [&str; 8] = [
     "fleet/v1/facts.proto",
     "fleet/v1/mode.proto",
     "fleet/v1/screen.proto",
+    "fleet/v1/view.proto",
 ];
 
-/// The messages that hold a secret, by their full protobuf name.
-const REDACTED: [&str; 3] = [
+/// The messages no `Debug` prints whole, by their full protobuf name: those that hold
+/// a secret, a view's part, and where a server sent a bot.
+const REDACTED: [&str; 5] = [
     "fleet.v1.BedrockSession",
     "fleet.v1.EnrollRequest",
     "fleet.v1.OnlineSession",
+    "fleet.v1.Transfer",
+    "fleet.v1.ViewPart",
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {

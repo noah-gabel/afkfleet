@@ -604,7 +604,7 @@ mod tests {
     use fleet_core::disconnect::ConflictKind;
     use fleet_core::script::{Hook, LogKind, ProblemKind, ReportText, ScriptPlace, ScriptProblem};
     use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
-    use fleet_proto::control::SessionRequestId;
+    use fleet_proto::control::{SessionRequestId, ViewSupport};
 
     use super::*;
 
@@ -647,6 +647,7 @@ mod tests {
             script_api: 1,
             facts: 0,
             translator: false,
+            views: ViewSupport::NONE,
         }
     }
 

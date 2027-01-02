@@ -18,4 +18,10 @@ status: WatchStatus,
  * The watched parts as they're known now, whole: what it leaves out
  * isn't known. `forgotten` may name such a part too.
  */
-facts: BotFacts, };
+facts: BotFacts, 
+/**
+ * The usernames of who watches the bot's live view now, without the
+ * caller's own: for the owner of the bot's account alone, and only while
+ * they watch the bot with `place` or `inventory`.
+ */
+watchers?: Array<string>, };

@@ -242,6 +242,50 @@ describe("watched", () => {
     expect(events.sessionEnded).not.toHaveBeenCalled();
   });
 
+  it("lets a live view's opening speak for the server, and what the app answers by itself not", async () => {
+    const { client, stores, events } = setup({
+      openLiveView: async () => ({ news: "opened", view: 1 }),
+      nextLiveView: async () => ({ news: "reconnecting", retry_in_secs: 3 }),
+      askLiveViewPicture: async () => undefined,
+      closeLiveView: async () => undefined,
+    });
+    stores.connection.getState().fail("down");
+
+    await client.nextLiveView(1);
+    await client.askLiveViewPicture(1);
+    await client.closeLiveView(1);
+
+    expect(stores.connection.getState().status).toBe("down");
+    expect(events.recovered).not.toHaveBeenCalled();
+
+    await client.openLiveView("01900000-0000-7000-8000-00000000000b", false);
+
+    expect(stores.connection.getState().status).not.toBe("down");
+    expect(events.recovered).toHaveBeenCalledOnce();
+  });
+
+  it("takes no banner down for a live view that something ended while it opened", async () => {
+    const { client, stores, events } = setup({
+      openLiveView: async () => ({ news: "ended", why: "closed" }),
+    });
+    stores.connection.getState().fail("down");
+
+    await client.openLiveView("01900000-0000-7000-8000-00000000000b", false);
+
+    expect(stores.connection.getState().status).toBe("down");
+    expect(events.recovered).not.toHaveBeenCalled();
+  });
+
+  it("raises no banner for a live view that lost the server: the live events do", async () => {
+    const { client, stores } = setup({
+      nextLiveView: async () => ({ news: "reconnecting", retry_in_secs: 3 }),
+    });
+
+    await client.nextLiveView(1);
+
+    expect(stores.connection.getState().status).not.toBe("down");
+  });
+
   it("raises no banner for an update that can't reach GitHub", async () => {
     const { client, stores } = setup({
       checkUpdate: async () => {

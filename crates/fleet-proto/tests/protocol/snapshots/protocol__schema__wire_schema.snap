@@ -39,6 +39,8 @@ message fleet.v1.AgentMessage
   5 session_request: fleet.v1.SessionRequest (oneof msg)
   6 screen: fleet.v1.ScreenAnswer (oneof msg)
   7 facts: fleet.v1.BotFacts (oneof msg)
+  8 view_part: fleet.v1.ViewPart (oneof msg)
+  9 view_status: fleet.v1.ViewStatus (oneof msg)
 message fleet.v1.AmountRange
   1 min: double
   2 max: double
@@ -80,6 +82,7 @@ message fleet.v1.BotNotification
   2 failed: fleet.v1.FailReason (oneof notification)
   3 kick_unread: bool
   4 connection_hung: bool
+  5 kicked: bool
 message fleet.v1.BotSnapshot
   1 bot_id: bytes
   2 state: fleet.v1.BotState
@@ -105,6 +108,7 @@ message fleet.v1.BotState
   8 stopping: fleet.v1.BotState.Stopping (oneof state)
   9 kick_unread: bool
   10 connection_hung: bool
+  11 kicked: bool
 message fleet.v1.BotState.AwaitingSession
   1 attempt: uint32
   2 fresh: bool
@@ -164,6 +168,7 @@ message fleet.v1.DisconnectReason
   9 liveness_timeout: fleet.v1.Unit (oneof reason)
   10 respawn_failed: fleet.v1.Unit (oneof reason)
   11 kick_unread: bool
+  12 transferred: fleet.v1.Transfer
 message fleet.v1.EnrollRequest
   1 token: string
   2 name: string
@@ -198,6 +203,8 @@ message fleet.v1.Hello
   6 script_api: uint32
   7 facts: uint32
   8 translator: bool
+  9 views: uint32
+  10 views_at_once: uint32
 message fleet.v1.IncomingChat
   1 kind: fleet.v1.ChatKind
   2 sender: fleet.v1.ChatSender
@@ -321,6 +328,8 @@ message fleet.v1.ServerMessage
   10 lifecycle: fleet.v1.LifecycleCommand (oneof msg)
   11 screen_request: fleet.v1.ScreenRequest (oneof msg)
   12 watch_facts: fleet.v1.WatchFacts (oneof msg)
+  13 watch_view: fleet.v1.WatchView (oneof msg)
+  14 view_taken: fleet.v1.ViewTaken (oneof msg)
 message fleet.v1.SessionDenied
   1 id: uint64
   2 bot_id: bytes
@@ -344,14 +353,31 @@ message fleet.v1.StickyState
   2 failed: fleet.v1.FailReason (oneof state)
   3 kick_unread: bool
   4 connection_hung: bool
+  5 kicked: bool
+message fleet.v1.Transfer
+  1 address: optional string
 message fleet.v1.UnassignBot
   1 bot_id: bytes
 message fleet.v1.Unit
 message fleet.v1.UpdateBotSpec
   1 spec: fleet.v1.BotSpec
+message fleet.v1.ViewPart
+  1 bot_id: bytes
+  2 data: bytes
+  3 begins_picture: bool
+  4 ends_message: bool
+message fleet.v1.ViewStatus
+  1 bot_id: bytes
+  2 no_picture: bool
+  3 lacks: fleet.v1.ViewLacks
+message fleet.v1.ViewTaken
+  1 bytes: uint64
 message fleet.v1.WatchFacts
   1 bot_id: bytes
   2 parts: repeated fleet.v1.FactsPart
+message fleet.v1.WatchView
+  1 bot_id: bytes
+  2 ask: uint64
 message fleet.v1.Welcome
   1 heartbeat_interval_ms: uint64
   2 agent_id: bytes
@@ -478,6 +504,10 @@ enum fleet.v1.SessionServerFailure
   2 SESSION_SERVER_FAILURE_RATE_LIMITED
   3 SESSION_SERVER_FAILURE_TIMED_OUT
   4 SESSION_SERVER_FAILURE_UNEXPECTED
+enum fleet.v1.ViewLacks
+  0 VIEW_LACKS_UNSPECIFIED
+  1 VIEW_LACKS_NOTHING
+  2 VIEW_LACKS_UNREADABLE
 service fleet.v1.AgentControl
   rpc Connect(stream fleet.v1.AgentMessage) returns (stream fleet.v1.ServerMessage)
   rpc RenewCertificate(fleet.v1.RenewRequest) returns (fleet.v1.RenewResponse)
@@ -486,3 +516,5 @@ service fleet.v1.AgentEnrollment
 redacted fleet.v1.BedrockSession
 redacted fleet.v1.EnrollRequest
 redacted fleet.v1.OnlineSession
+redacted fleet.v1.Transfer
+redacted fleet.v1.ViewPart

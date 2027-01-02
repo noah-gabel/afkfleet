@@ -10,6 +10,7 @@
 use core::fmt;
 use std::net::IpAddr;
 
+use fleet_api_types::BotId;
 use reqwest::Url;
 use thiserror::Error;
 
@@ -103,6 +104,15 @@ impl ServerUrl {
     /// never shown.
     pub(crate) fn events(&self, ticket: &str) -> Url {
         let mut url = self.api(&["events"]);
+        url.query_pairs_mut().append_pair("ticket", ticket);
+        url
+    }
+
+    /// The socket of `bot`'s live view, `/api/v1/bots/{id}/view` with
+    /// `ticket` in its query, as [`ServerUrl::events`]: it holds the ticket,
+    /// so it's never shown.
+    pub(crate) fn view(&self, bot: BotId, ticket: &str) -> Url {
+        let mut url = self.api(&["bots", &bot.to_string(), "view"]);
         url.query_pairs_mut().append_pair("ticket", ticket);
         url
     }

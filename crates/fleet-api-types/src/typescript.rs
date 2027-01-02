@@ -37,10 +37,10 @@ use crate::accounts::{
 use crate::agents::{AgentPage, AgentResponse, AgentStatus};
 use crate::app::{
     AppVersion, BotCommandResponse, BotLifecycleAct, BotRunAct, ConversionNote, ConversionNoteKind,
-    LiveUpdateMessage, LoginStepResponse, LogoutResponse, ScriptCheck, ScriptCheckRequest,
-    ScriptConversion, ScriptConvertRequest, ServerProfileRequest, ServerProfileResponse,
-    ServerProfileState, SetupStepResponse, TexturePackRequest, TexturesChange, TexturesStatus,
-    UpdateCheck, WindowTheme,
+    LiveUpdateMessage, LiveViewAct, LiveViewNews, LoginStepResponse, LogoutResponse, ScriptCheck,
+    ScriptCheckRequest, ScriptConversion, ScriptConvertRequest, ServerProfileRequest,
+    ServerProfileResponse, ServerProfileState, SetupStepResponse, TexturePackRequest,
+    TexturesChange, TexturesStatus, UpdateCheck, WindowTheme,
 };
 use crate::audit::AuditPage;
 use crate::auth::{
@@ -53,6 +53,7 @@ use crate::error::ErrorResponse;
 use crate::events::{EventMessage, EventTicketResponse};
 use crate::facts::{WatchRequest, WatchResponse};
 use crate::invites::{CreateInviteRequest, CreatedInviteResponse, InvitePage};
+use crate::live_view::{LiveViewAsk, LiveViewRequest, LiveViewResponse, LiveViewStatus};
 use crate::me::{MeResponse, PasswordChangeRequest};
 use crate::mfa::{MfaConfirmRequest, MfaConfirmResponse, MfaEnrollResponse, MfaResetResponse};
 use crate::modes::{CreateModeRequest, ModePage, ModeResponse, UpdateModeRequest};
@@ -248,6 +249,10 @@ fn write_api(config: &Config) -> Result<(), TypeScriptError> {
     EventMessage::export_all(config).map_err(TypeScriptError::Export)?;
     WatchRequest::export_all(config).map_err(TypeScriptError::Export)?;
     WatchResponse::export_all(config).map_err(TypeScriptError::Export)?;
+    LiveViewRequest::export_all(config).map_err(TypeScriptError::Export)?;
+    LiveViewResponse::export_all(config).map_err(TypeScriptError::Export)?;
+    LiveViewStatus::export_all(config).map_err(TypeScriptError::Export)?;
+    LiveViewAsk::export_all(config).map_err(TypeScriptError::Export)?;
     AuditPage::export_all(config).map_err(TypeScriptError::Export)?;
     HeldGrantPage::export_all(config).map_err(TypeScriptError::Export)?;
     ServerSettingsPage::export_all(config).map_err(TypeScriptError::Export)?;
@@ -270,6 +275,8 @@ fn write_app(config: &Config) -> Result<(), TypeScriptError> {
     ServerProfileResponse::export_all(config).map_err(TypeScriptError::Export)?;
     ServerProfileState::export_all(config).map_err(TypeScriptError::Export)?;
     LiveUpdateMessage::export_all(config).map_err(TypeScriptError::Export)?;
+    LiveViewAct::export_all(config).map_err(TypeScriptError::Export)?;
+    LiveViewNews::export_all(config).map_err(TypeScriptError::Export)?;
     BotCommandResponse::export_all(config).map_err(TypeScriptError::Export)?;
     BotRunAct::export_all(config).map_err(TypeScriptError::Export)?;
     BotLifecycleAct::export_all(config).map_err(TypeScriptError::Export)?;

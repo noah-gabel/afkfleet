@@ -7,12 +7,12 @@ use core::time::Duration;
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{
     BotAccount, BotNotification, BotSnapshot, BotSpec, BotState, DesiredRunState, FailReason,
-    Hangs, Lifecycle, PauseReason, StickyState, UnreadKicks,
+    Hangs, Lifecycle, PauseReason, Restarts, StickyState, UnreadKicks,
 };
 use fleet_core::chat::{ChatFormats, ChatMessage, IncomingChat, PlayerChatKind};
 use fleet_core::disconnect::{
     AccountRestriction, ConflictKind, ConflictTexts, ConnectFailure, DisconnectReason,
-    PermanentKind, SessionServerFailure,
+    PermanentKind, SessionServerFailure, Transfer,
 };
 use fleet_core::id::{AccountId, AgentId, BotId, ChatRequestId};
 use fleet_core::live::{
@@ -35,7 +35,8 @@ use fleet_proto::control::{
     AgentMessage, Assignment, BotEvent, BotEventKind, BotFacts, ChatFailedReason, Hello,
     LifecycleCommand, ScreenAnswer, ScreenOutcome, ScreenRequest, ScreenRequestId, ScreenUnseen,
     Seen, SeenSign, SendChat, ServerMessage, SessionDenied, SessionGrant, SessionRequest,
-    SessionRequestId, WatchFacts, Welcome,
+    SessionRequestId, VIEW_PART_MAX_BYTES, ViewAsk, ViewLacks, ViewPart, ViewStatus, ViewSupport,
+    ViewTaken, WatchFacts, WatchView, Welcome,
 };
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -421,6 +422,7 @@ pub(crate) fn fail_reason() -> impl Strategy<Value = FailReason> {
         Just(FailReason::CrashLoop),
         Just(FailReason::KickUnread),
         Just(FailReason::ConnectionHung),
+        Just(FailReason::Kicked),
     ]
 }
 
@@ -431,24 +433,28 @@ pub(crate) fn bot_state() -> impl Strategy<Value = BotState> {
             attempt,
             fresh,
             unread_kicks: UnreadKicks::NONE,
+            restarts: Restarts::NONE,
             hangs: Hangs::NONE,
         }),
         (attempt(), any::<bool>()).prop_map(|(attempt, auth_retried)| BotState::Connecting {
             attempt,
             auth_retried,
             unread_kicks: UnreadKicks::NONE,
+            restarts: Restarts::NONE,
             hangs: Hangs::NONE,
         }),
         (time(), attempt()).prop_map(|(since, attempt)| BotState::Online {
             since,
             attempt,
             unread_kicks: UnreadKicks::NONE,
+            restarts: Restarts::NONE,
             hangs: Hangs::NONE,
         }),
         (attempt(), any::<bool>()).prop_map(|(attempt, fresh)| BotState::Backoff {
             attempt,
             fresh,
             unread_kicks: UnreadKicks::NONE,
+            restarts: Restarts::NONE,
             hangs: Hangs::NONE,
         }),
         pause_reason().prop_map(|reason| BotState::Paused { reason }),
@@ -520,6 +526,8 @@ pub(crate) fn disconnect_reason() -> impl Strategy<Value = DisconnectReason> {
         Just(DisconnectReason::LivenessTimeout),
         Just(DisconnectReason::RespawnFailed),
         Just(DisconnectReason::KickUnread),
+        proptest::option::of(server_address())
+            .prop_map(|address| DisconnectReason::Transferred(Transfer::new(address))),
     ]
 }
 
@@ -685,6 +693,7 @@ pub(crate) fn hello() -> impl Strategy<Value = Hello> {
         any::<u32>(),
         any::<u32>(),
         any::<bool>(),
+        any::<(u32, u32)>(),
     )
         .prop_map(
             |(
@@ -696,6 +705,7 @@ pub(crate) fn hello() -> impl Strategy<Value = Hello> {
                 script_api,
                 facts,
                 translator,
+                (level, at_once),
             )| Hello {
                 name: name.parse().unwrap(),
                 agent_version: version.parse().unwrap(),
@@ -705,6 +715,7 @@ pub(crate) fn hello() -> impl Strategy<Value = Hello> {
                 script_api,
                 facts,
                 translator,
+                views: ViewSupport { level, at_once },
             },
         )
 }
@@ -818,7 +829,36 @@ pub(crate) fn agent_message() -> impl Strategy<Value = AgentMessage> {
         // Boxed: the union of every message is a value tree that lives on a test
         // thread's stack, and this one would be most of it.
         bot_facts().prop_map(AgentMessage::Facts).boxed(),
+        view_part().prop_map(AgentMessage::ViewPart),
+        view_status().prop_map(AgentMessage::ViewStatus),
     ]
+}
+
+/// A part of a bot's live view. Its bytes are the app's to read, so any will
+/// do.
+fn view_part() -> impl Strategy<Value = ViewPart> {
+    let data = prop_oneof![
+        vec(any::<u8>(), 1..=64),
+        any::<u8>().prop_map(|byte| vec![byte; VIEW_PART_MAX_BYTES]),
+    ];
+    (bot_id(), data, any::<bool>(), any::<bool>()).prop_map(
+        |(bot_id, data, begins_picture, ends_message)| ViewPart {
+            bot_id,
+            data,
+            begins_picture,
+            ends_message,
+        },
+    )
+}
+
+/// How a bot's live view stands.
+fn view_status() -> impl Strategy<Value = ViewStatus> {
+    let lacks = select(vec![ViewLacks::Nothing, ViewLacks::Unreadable]);
+    (bot_id(), any::<bool>(), lacks).prop_map(|(bot_id, no_picture, lacks)| ViewStatus {
+        bot_id,
+        no_picture,
+        lacks,
+    })
 }
 
 /// A set of a bot's facts' parts.
@@ -936,5 +976,10 @@ pub(crate) fn server_message() -> impl Strategy<Value = ServerMessage> {
             .prop_map(|(id, bot_id)| ServerMessage::ReadScreen(ScreenRequest { id, bot_id })),
         (bot_id(), live_parts())
             .prop_map(|(bot_id, parts)| ServerMessage::WatchFacts(WatchFacts { bot_id, parts })),
+        (bot_id(), any::<u64>()).prop_map(|(bot_id, ask)| {
+            let ask = NonZeroU64::new(ask).map(ViewAsk::new);
+            ServerMessage::WatchView(WatchView { bot_id, ask })
+        }),
+        any::<u64>().prop_map(|bytes| ServerMessage::ViewTaken(ViewTaken { bytes })),
     ]
 }

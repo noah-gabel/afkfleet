@@ -10,8 +10,9 @@
 //! proxies (environment variables can't route the traffic elsewhere),
 //! HTTP/1.1 only (the live events socket is an HTTP/1.1 upgrade, which h2
 //! doesn't have; ADR-0020, R75), the connect and whole-request timeouts, and
-//! the [`Trust`] the config names. The live events socket rides on this same
-//! client ([`Transport::upgrade`]), so its TLS is exactly reqwest's (U25).
+//! the [`Trust`] the config names. The live events socket and a live view's
+//! ride on this same client ([`Transport::upgrade`]), so their TLS is exactly
+//! reqwest's (U25).
 //! Each response body is read up to
 //! [`MAX_RESPONSE_BYTES`](crate::MAX_RESPONSE_BYTES): a larger
 //! `Content-Length` is refused before reading, and a body that grows past it
@@ -106,7 +107,7 @@ pub(crate) enum TransportError {
 
 /// A WebSocket upgrade ready to send (ADR-0020, U25): `GET url` with the
 /// session's bearer and the `Sec-WebSocket-Key` it offers. The URL holds the
-/// live events ticket, so it's never shown.
+/// socket's ticket, so it's never shown.
 pub(crate) struct UpgradeRequest {
     pub(crate) url: Url,
     pub(crate) bearer: SecretString,
@@ -664,7 +665,7 @@ mod tests {
             panic!("not switched: {answer:?}");
         };
         crate::events::upgrade::checked(&headers, &key).unwrap();
-        let mut socket = crate::events::upgrade::framed(socket).await;
+        let mut socket = crate::events::upgrade::framed(socket, MAX_RESPONSE_BYTES).await;
         let opened = tokio::time::Instant::now();
         tokio::time::advance(timeouts.request * 10).await;
         go.send(()).unwrap();

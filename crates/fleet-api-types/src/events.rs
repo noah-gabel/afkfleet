@@ -47,10 +47,10 @@
 //! may see it, and is built for them when it's sent: what it carries equals
 //! what `GET /bots/{id}`, `GET /bots/{id}/chat` or `GET /modes` would answer
 //! them at that moment (S32–S34). A line of a script's log
-//! (`bot_script_log`) and what changed of a bot's live facts (`bot_facts`)
-//! are in no `GET`'s answer; the facts' whole is the answer to
-//! `PUT /events/watch`. An event they may not see leaves no trace: no frame,
-//! and nothing counts frames.
+//! (`bot_script_log`), what changed of a bot's live facts (`bot_facts`) and
+//! who watches its live view (`bot_watchers`) are in no `GET`'s answer; the
+//! whole of the last two is the answer to `PUT /events/watch`. An event they
+//! may not see leaves no trace: no frame, and nothing counts frames.
 //! - `ready`, `resync`: only `type`.
 //! - `bot`: `bot_id` and `bot`, the whole [`BotResponse`] this viewer's
 //!   `GET /bots/{id}` answers now. It comes whenever what that answer shows
@@ -97,6 +97,23 @@
 //!     before it sends the next. On 404 it reads its bots list again and sends
 //!     the watch without the missing ones. On 403 it sends the watch without
 //!     `place`.
+//! - `bot_watchers`: `bot_id` and `watchers`, the usernames of who watches
+//!   the bot's live view now ([`live_view`](crate::live_view); ADR-0081). `[]`
+//!   says that nobody does any more. It comes at each change, and the list
+//!   replaces the one before it whole.
+//!   - **Only to the owner of the bot's account,** whatever their role, and
+//!     never to anyone else with a right on the bot; and only to a session of
+//!     theirs that has the bot's page open, which is one that watches the bot
+//!     with `place` or `inventory`. That watch's answer names them too, as
+//!     [`WatchedBot::watchers`](crate::facts::WatchedBot::watchers), so the
+//!     page knows them from its start and after a `resync`.
+//!   - **Never the owner themselves,** and of the others the username as it is
+//!     now and nothing else: no time, no PC, no count. Nothing of it is stored.
+//!   - It names at most
+//!     [`LIVE_VIEW_MAX_VIEWERS`](crate::live_view::LIVE_VIEW_MAX_VIEWERS)
+//!     people, from the first picture each was sent until their view's place
+//!     is free. Somebody whose socket only comes back stays named for a few
+//!     seconds, so that the line doesn't flicker.
 //! - `mode`: `mode_id` and `mode`, the [`ModeResponse`] this viewer's
 //!   `GET /modes` lists for it now: created, or changed.
 //! - `mode_removed`: `mode_id`. The viewer may no longer see the mode, or
@@ -109,16 +126,19 @@ use utoipa::openapi::Required;
 use utoipa::openapi::path::{Parameter, ParameterBuilder, ParameterIn};
 use utoipa::{IntoParams, PartialSchema as _, ToSchema};
 
+use crate::auth::USERNAME_MAX_CHARS;
 use crate::bots::{BotResponse, BotStateKind, BotStateReason};
 use crate::chat::{ChatFailure, ChatLine, ChatLineKind};
 use crate::facts::BotFacts;
 use crate::ids::{BotId, ChatRequestId, ModeId, id_schema};
 use crate::int::integer_schema;
+use crate::live_view::watchers_schema;
 use crate::mfa::TOKEN_MAX_CHARS;
 use crate::modes::ModeResponse;
 use crate::open::{Open, OpenEnum};
 use crate::script::{ScriptLogLine, ScriptStatus};
 use crate::secret::SecretText;
+use crate::text::BoundedText;
 use crate::time::Timestamp;
 
 /// The longest a ticket lives, in seconds (§7.4: single use, 30 s).
@@ -200,6 +220,8 @@ pub enum EventMessageKind {
     BotScriptLog,
     /// What changed of a watched bot's live facts.
     BotFacts,
+    /// Who watches the live view of a bot of the viewer's own, now.
+    BotWatchers,
 }
 
 impl OpenEnum for EventMessageKind {
@@ -218,6 +240,7 @@ impl OpenEnum for EventMessageKind {
         Self::BotScript,
         Self::BotScriptLog,
         Self::BotFacts,
+        Self::BotWatchers,
     ];
 
     fn as_str(self) -> &'static str {
@@ -236,6 +259,7 @@ impl OpenEnum for EventMessageKind {
             Self::BotScript => "bot_script",
             Self::BotScriptLog => "bot_script_log",
             Self::BotFacts => "bot_facts",
+            Self::BotWatchers => "bot_watchers",
         }
     }
 }
@@ -319,6 +343,12 @@ pub struct EventMessage {
     #[ts(optional)]
     #[schema(nullable = false)]
     pub facts: Option<BotFacts>,
+    /// `bot_watchers`: the usernames of who watches the bot's live view now,
+    /// without the viewer's own. `[]`: nobody any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    #[schema(schema_with = watchers_schema, nullable = false)]
+    pub watchers: Option<Vec<BoundedText<USERNAME_MAX_CHARS>>>,
 }
 
 impl EventMessage {
@@ -339,6 +369,7 @@ impl EventMessage {
             script: None,
             log: None,
             facts: None,
+            watchers: None,
         }
     }
 
@@ -478,6 +509,17 @@ impl EventMessage {
         }
     }
 
+    /// `bot_watchers`: `watchers` watch `bot`'s live view now. It's for the
+    /// owner of the bot's account alone, and doesn't name them.
+    #[must_use]
+    pub fn bot_watchers(bot: BotId, watchers: Vec<BoundedText<USERNAME_MAX_CHARS>>) -> Self {
+        Self {
+            bot_id: Some(bot),
+            watchers: Some(watchers),
+            ..Self::of(EventMessageKind::BotWatchers)
+        }
+    }
+
     /// `mode_removed`: the viewer may no longer see `mode`, or it's gone.
     #[must_use]
     pub fn mode_removed(mode: ModeId) -> Self {
@@ -532,6 +574,7 @@ impl EventMessage {
             EventMessageKind::BotScript => bot && self.at.is_some() && self.script.is_some(),
             EventMessageKind::BotScriptLog => bot && self.at.is_some() && self.log.is_some(),
             EventMessageKind::BotFacts => bot && self.facts.is_some(),
+            EventMessageKind::BotWatchers => bot && self.watchers.is_some(),
         };
         if carried {
             Received::Event(Box::new(self))
@@ -646,7 +689,8 @@ mod tests {
                 "mode_removed",
                 "bot_script",
                 "bot_script_log",
-                "bot_facts"
+                "bot_facts",
+                "bot_watchers"
             ]
         );
     }
@@ -768,6 +812,7 @@ mod tests {
             EventMessage::mode(a_mode()),
             EventMessage::mode_removed(serde_json::from_value(json!(MODE)).unwrap()),
             EventMessage::bot_facts(bot_id(), some_facts()),
+            EventMessage::bot_watchers(bot_id(), vec![BoundedText::new("sam")]),
         ]
     }
 
@@ -794,6 +839,7 @@ mod tests {
             &["type", "mode", "mode_id"],
             &["type", "mode_id"],
             &["type", "bot_id", "facts"],
+            &["type", "bot_id", "watchers"],
         ];
 
         let shown: Vec<Vec<String>> = every_kind().iter().map(fields).collect();
@@ -889,6 +935,8 @@ mod tests {
     #[case::mode_removed(10, "mode_id")]
     #[case::bot_facts(11, "bot_id")]
     #[case::bot_facts_without_its_facts(11, "facts")]
+    #[case::bot_watchers(12, "bot_id")]
+    #[case::bot_watchers_without_its_list(12, "watchers")]
     fn a_known_kind_missing_its_field_is_unreadable(#[case] kind: usize, #[case] field: &str) {
         let mut value = serde_json::to_value(&every_kind()[kind]).unwrap();
         value.as_object_mut().unwrap().remove(field).unwrap();
@@ -896,6 +944,20 @@ mod tests {
         let read: EventMessage = serde_json::from_value(value).unwrap();
 
         assert_eq!(read.received(), Received::Unreadable);
+    }
+
+    /// "Nobody any more" is an empty list, never a list left out, which would
+    /// read as a frame that lost something.
+    #[test]
+    fn the_last_watchers_end_is_an_empty_list() {
+        let frame = serde_json::to_value(EventMessage::bot_watchers(bot_id(), Vec::new())).unwrap();
+
+        assert_eq!(
+            frame,
+            json!({ "type": "bot_watchers", "bot_id": BOT, "watchers": [] })
+        );
+        let read: EventMessage = serde_json::from_value(frame).unwrap();
+        assert!(matches!(read.received(), Received::Event(_)));
     }
 
     #[test]

@@ -34,6 +34,7 @@ name = "afkfleet-desktop"
 version = "0.5.1"
 dependencies = [
  "chrono",
+ "flate2",
  "fleet-api-types",
  "fleet-client",
  "fleet-core",
@@ -42,6 +43,7 @@ dependencies = [
  "fleet-startup",
  "fleet-testkit",
  "fleet-textures",
+ "futures-util",
  "garde",
  "keyring-core",
  "rcgen",
@@ -60,6 +62,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-tungstenite",
  "totp-rs",
  "windows-native-keyring-store",
 ]
@@ -2735,6 +2738,7 @@ version = "0.5.1"
 dependencies = [
  "base64 0.23.1",
  "chrono",
+ "flate2",
  "fleet-api-types",
  "fleet-core",
  "fleet-server",

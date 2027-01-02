@@ -1375,7 +1375,11 @@ fn needs(message: &ServerMessage) -> Needs {
         | ServerMessage::Reject(_)
         | ServerMessage::Lifecycle(_)
         | ServerMessage::ReadScreen(_)
-        | ServerMessage::WatchFacts(_) => Needs::default(),
+        | ServerMessage::WatchFacts(_)
+        // Nothing sends these two yet. Whoever first does asks the hello's
+        // `views` level before, as for a watch of facts (ADR-0081).
+        | ServerMessage::WatchView(_)
+        | ServerMessage::ViewTaken(_) => Needs::default(),
     }
 }
 
@@ -1820,7 +1824,12 @@ fn judge(
         now,
     } = stream;
     match message {
-        AgentMessage::Hello(_) | AgentMessage::Heartbeat => Verdict::Pass,
+        // No live view is watched yet, so nobody asked for what one tells. Like
+        // facts, it goes nowhere and isn't counted against the agent (ADR-0081).
+        AgentMessage::Hello(_)
+        | AgentMessage::Heartbeat
+        | AgentMessage::ViewPart(_)
+        | AgentMessage::ViewStatus(_) => Verdict::Pass,
         // Only of a bot it holds assigned; whoever keeps the facts drops
         // what it wasn't asked for. One can be on its way when a watch or
         // an assignment ends, so it's never counted against the agent
@@ -1936,7 +1945,7 @@ mod tests {
     use std::sync::Mutex as StdMutex;
 
     use async_trait::async_trait;
-    use fleet_core::bot::{BotState, DesiredRunState, FailReason, Hangs, UnreadKicks};
+    use fleet_core::bot::{BotState, DesiredRunState, FailReason, Hangs, Restarts, UnreadKicks};
     use fleet_core::id::RequestId;
     use fleet_core::mc::{GrantedSession, SessionCredentials};
     use fleet_core::value::{AgentCapacity, AgentVersion};
@@ -2064,6 +2073,7 @@ mod tests {
                 since: at(T0),
                 attempt: core::num::NonZeroU32::MIN,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs: Hangs::NONE,
             },
         ))

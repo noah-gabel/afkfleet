@@ -14,14 +14,17 @@ use chrono::DateTime;
 use fleet_core::audit::AuditAction;
 use fleet_core::authz::Role;
 use fleet_core::bot::{
-    BotAccount, BotSnapshot, BotState, DesiredRunState, Hangs, ShownState, UnplacedWhy, UnreadKicks,
+    BotAccount, BotSnapshot, BotState, DesiredRunState, Hangs, Restarts, ShownState, UnplacedWhy,
+    UnreadKicks,
 };
 use fleet_core::id::BotId;
 use fleet_core::mc::GrantedSession;
 use fleet_core::placement::{BedrockServers, PlacePolicy};
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
 use fleet_proto::PROTOCOL_VERSION;
-use fleet_proto::control::{AgentMessage, Assignment, Hello, ServerMessage, SessionGrant};
+use fleet_proto::control::{
+    AgentMessage, Assignment, Hello, ServerMessage, SessionGrant, ViewSupport,
+};
 use fleet_proto::generated as wire;
 use fleet_server::app::users::UserChange;
 use fleet_server::grpc::reconciler::ReconcileTimings;
@@ -49,6 +52,7 @@ fn online(bot: BotId) -> BotSnapshot {
         since: DateTime::from_timestamp_millis(1_790_000_000_000).unwrap(),
         attempt: NonZeroU32::MIN,
         unread_kicks: UnreadKicks::NONE,
+        restarts: Restarts::NONE,
         hangs: Hangs::NONE,
     };
     snapshot(bot, state)
@@ -67,6 +71,7 @@ async fn welcomed_translating(port: &Port, agent: &Agent, running: Vec<BotSnapsh
         script_api: 1,
         facts: 0,
         translator: true,
+        views: ViewSupport::NONE,
     });
     call.send(wire::AgentMessage::try_from(hello).unwrap())
         .await;

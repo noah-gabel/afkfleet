@@ -1,10 +1,16 @@
 //! A secret on the wire never prints: not in a generated message's `Debug`, not
 //! in an envelope or a request around it, and not in a conversion's error. Any
-//! field named like a secret belongs to a redacted message (ADR-0019).
+//! field named like a secret belongs to a redacted message (ADR-0019). Nor does
+//! a byte of a bot's live view print, which says where the bot stands
+//! (ADR-0081).
 
 use std::collections::BTreeSet;
 
-use fleet_proto::control::ServerMessage;
+use chrono::DateTime;
+use fleet_core::bot::{BotSnapshot, BotState};
+use fleet_core::disconnect::{DisconnectReason, Transfer};
+use fleet_core::id::BotId;
+use fleet_proto::control::{AgentMessage, ServerMessage, ViewMessage, ViewPart, ViewParts};
 use fleet_proto::generated as wire;
 
 use crate::WIRE_SCHEMA;
@@ -241,6 +247,80 @@ const NOT_SECRETS: [(&str, &str, &str); 4] = [
         "the name a script writes a declared sign by, such as price",
     ),
 ];
+
+/// The bytes of a view print in no form: not as the list of numbers a derived
+/// `Debug` writes, and not in the error of one that's too long.
+#[test]
+fn a_live_views_bytes_never_print() {
+    let part = wire::ViewPart {
+        bot_id: BOT.to_vec(),
+        data: vec![0xC7; 7],
+        begins_picture: true,
+        ends_message: false,
+    };
+    let envelope = wire::AgentMessage {
+        msg: Some(wire::agent_message::Msg::ViewPart(part.clone())),
+    };
+    let read = AgentMessage::try_from(envelope.clone()).unwrap();
+    let message = ViewMessage::try_new(vec![0xC7; 7], true).unwrap();
+    let mut parts = ViewParts::default();
+    let AgentMessage::ViewPart(first) = read.clone() else {
+        panic!("a part");
+    };
+    assert_eq!(parts.take(first), Ok(None), "the message goes on");
+    let too_long = ViewPart::try_from(wire::ViewPart {
+        data: vec![0xC7; 1 << 15],
+        ..part.clone()
+    })
+    .unwrap_err();
+
+    // Each says how many there are, by the field's name: the bot's ID has a 7
+    // of its own.
+    for (shown, count) in [
+        (format!("{part:?}"), "bytes: 7"),
+        (format!("{envelope:?}"), "bytes: 7"),
+        (format!("{read:?}"), "bytes: 7"),
+        (format!("{message:?}"), "bytes: 7"),
+        (format!("{parts:?}"), "bytes: 7"),
+        (format!("{too_long:?}"), "len: 32768"),
+        (too_long.to_string(), "32768 bytes"),
+    ] {
+        for form in ["199", "c7", "C7"] {
+            assert!(!shown.contains(form), "{form} in {shown}");
+        }
+        assert!(shown.contains(count), "no {count} in {shown}");
+    }
+}
+
+/// Only the Owner and Admins read where a server sent a bot (ADR-0082), and a
+/// server that prints a message it got doesn't ask who reads its log.
+#[test]
+fn where_a_server_sent_a_bot_never_prints() {
+    let transfer = || wire::Transfer {
+        address: Some("mc.example.com:19133".to_owned()),
+    };
+    let reason = DisconnectReason::Transferred(Transfer::read("mc.example.com", "19133"));
+    let snapshot = BotSnapshot {
+        bot_id: BotId::try_from(uuid::Uuid::from_bytes(BOT)).unwrap(),
+        state: BotState::Stopped,
+        since: DateTime::from_timestamp_millis(1_790_000_000_000).unwrap(),
+        last_disconnect: Some(reason.clone()),
+    };
+    let message = AgentMessage::Status(snapshot);
+    let on_the_wire = wire::AgentMessage::try_from(message.clone()).unwrap();
+
+    for shown in [
+        format!("{:?}", transfer()),
+        format!("{:?}", wire::DisconnectReason::from(reason.clone())),
+        format!("{reason:?}"),
+        format!("{on_the_wire:?}"),
+        format!("{message:?}"),
+    ] {
+        assert!(!shown.contains("example"), "{shown}");
+        assert!(!shown.contains("19133"), "{shown}");
+        assert!(shown.contains("has_address: true"), "{shown}");
+    }
+}
 
 /// Words that make a field name look like a secret's.
 const SECRET_WORDS: [&str; 4] = ["token", "secret", "password", "key"];

@@ -6,17 +6,18 @@
 
 use core::time::Duration;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use fleet_api_types::events::SocketClose;
 use fleet_core::authz::{GrantLevel, Role};
 use fleet_core::bot::{BotNotification, BotSnapshot, BotState, FailReason, PauseReason};
-use fleet_core::disconnect::ConflictKind;
+use fleet_core::disconnect::{ConflictKind, DisconnectReason, Transfer};
 use fleet_core::id::{AccountId, AgentId, BotId};
+use fleet_core::pki::CertFingerprint;
 use fleet_core::system::Clock as _;
 use fleet_core::value::AgentName;
 use fleet_server::app::events::{LiveEvent, LiveEventKind};
 use fleet_server::http::ws::SocketTimings;
-use fleet_server::ports::agents::NewAgent;
+use fleet_server::ports::agents::{NewAgent, NewAgentCert};
 use fleet_server::ports::live_hints::LiveHints as _;
 use fleet_server::ports::store::Store as _;
 use fleet_testkit::log_capture;
@@ -535,4 +536,94 @@ async fn a_bot_read_that_fails_closes_the_socket_with_1013(
     setup.events.bots(&[watched.bot]);
 
     assert_eq!(closed(&mut socket).await, said(SocketClose::Busy));
+}
+
+/// Where a Minecraft server sends the bot of [`where_a_server_sent_a_bot_is_for_the_owner_and_admins`].
+const ELSEWHERE: &str = "elsewhere.example.com";
+
+/// The user's decision (ADR-0082): the Owner and Admins read the address on
+/// the bot's page, in the list and in the live event. Every Member reads a
+/// kick without a text, the bot's own owner too, and the log holds the
+/// address at no level.
+#[sqlx::test(migrations = false)]
+async fn where_a_server_sent_a_bot_is_for_the_owner_and_admins(
+    _pool: SqlitePoolOptions,
+    options: SqliteConnectOptions,
+) {
+    log_capture::install().unwrap();
+    let setup = setup(options).await;
+    let watched = watched(&setup).await;
+    // Without a certificate its agent counts as away, and a page shows no
+    // report of an agent that's away.
+    let mut tx = setup.db.write().await.unwrap();
+    tx.agents()
+        .insert_cert(&NewAgentCert {
+            fingerprint: CertFingerprint::from_digest([9; 32]),
+            agent: watched.agent,
+            not_after: at(T0) + TimeDelta::days(60),
+            created_at: at(T0),
+        })
+        .await
+        .unwrap();
+    tx.commit(setup_entry()).await.unwrap();
+    let served = Served::start(&setup).await;
+    let (mut sockets, mut stranger) = sockets(&setup, &served, &watched).await;
+    let stream = setup.holding(9, &[watched.bot]);
+    let state = BotState::Failed {
+        reason: FailReason::Kicked,
+    };
+    let sent = DisconnectReason::Transferred(Transfer::read(ELSEWHERE, "19133"));
+    let address = format!("{ELSEWHERE}:19133");
+
+    setup.report(&stream, watched.bot, state, Some(sent.clone()));
+    agent_event(
+        &setup,
+        watched.bot,
+        watched.agent,
+        LiveEventKind::Status(BotSnapshot {
+            bot_id: watched.bot,
+            state,
+            since: setup.clock.now(),
+            last_disconnect: Some(sent),
+        }),
+    );
+    setup.events.bots(&[watched.own]);
+
+    for (name, socket) in &mut sockets {
+        let person = watched
+            .viewers()
+            .into_iter()
+            .find(|(n, _)| n == name)
+            .unwrap()
+            .1;
+        let page = get_bot(&setup, watched.bot, person).await;
+        let list = setup.get("/api/v1/bots", Some(&person.token)).await;
+        let frame = next_event_after_pings(socket).await;
+
+        let expected = if matches!(*name, "the_owner" | "admin") {
+            json!({ "kind": "transferred", "transferred_to": address })
+        } else {
+            for shown in [page.to_string(), list.text.clone(), frame.to_string()] {
+                assert!(!shown.contains(ELSEWHERE), "{name}: {shown}");
+            }
+            json!({ "kind": "kicked", "message": "" })
+        };
+        assert_eq!(page["status"]["last_disconnect"], expected, "{name}");
+        assert_eq!(page["status"]["reason"], "kicked", "{name}");
+        let listed = list.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|bot| bot["id"] == json!(watched.bot.to_string()))
+            .unwrap();
+        assert_eq!(listed, &page, "{name}");
+        assert_eq!(frame, bot_frame(watched.bot, &page), "{name}");
+    }
+    assert_eq!(
+        next_event_after_pings(&mut stranger).await["bot_id"],
+        json!(watched.own.to_string())
+    );
+    // tungstenite logs each frame at `trace`, here the test's own client too;
+    // the server's filter never lets that through.
+    log_capture::check_absent_except(ELSEWHERE, "tungstenite::protocol").unwrap();
 }

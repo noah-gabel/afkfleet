@@ -20,7 +20,7 @@ use fleet_core::live::{
 use fleet_core::mode::HotbarSlot;
 use fleet_core::script::menu::{Item, ItemData, Lore};
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
-use fleet_proto::control::{AgentMessage, BotFacts, FACTS_LEVEL, Hello, WatchFacts};
+use fleet_proto::control::{AgentMessage, BotFacts, FACTS_LEVEL, Hello, ViewSupport, WatchFacts};
 use fleet_runtime::{FactsSlot, FactsWatch};
 use fleet_testkit::mc::SessionController;
 use tokio::time::Instant;
@@ -493,6 +493,7 @@ async fn welcomed() -> (Outbox, LinkGeneration, Outbound) {
         script_api: 1,
         facts: FACTS_LEVEL,
         translator: false,
+        views: ViewSupport::NONE,
     });
     let hello = next_within(&mut outbound, secs(1)).await;
     assert!(matches!(hello, Some(AgentMessage::Hello(_))));

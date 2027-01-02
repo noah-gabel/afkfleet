@@ -5,12 +5,12 @@
 use core::num::NonZeroU32;
 
 use chrono::{DateTime, Utc};
-use fleet_core::bot::{BotSnapshot, BotState, Hangs, UnreadKicks};
+use fleet_core::bot::{BotSnapshot, BotState, Hangs, Restarts, UnreadKicks};
 use fleet_core::disconnect::DisconnectReason;
 use fleet_core::id::BotId;
 use fleet_core::value::{AgentCapacity, AgentName, AgentVersion};
 use fleet_proto::PROTOCOL_VERSION;
-use fleet_proto::control::{AgentMessage, Hello, MAX_AGENT_MESSAGE_BYTES, MAX_BOTS};
+use fleet_proto::control::{AgentMessage, Hello, MAX_AGENT_MESSAGE_BYTES, MAX_BOTS, ViewSupport};
 use fleet_proto::generated as wire;
 use fleet_server::grpc::control::{FIRST_MESSAGE_UNREADABLE, ONE_HELLO, TOO_LARGE};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -47,6 +47,7 @@ fn largest_snapshot(n: usize) -> BotSnapshot {
             since: earliest(),
             attempt: NonZeroU32::MAX,
             unread_kicks: UnreadKicks::NONE,
+            restarts: Restarts::NONE,
             hangs: Hangs::NONE,
         },
         since: earliest(),
@@ -65,6 +66,7 @@ fn largest_hello(name: &str) -> wire::AgentMessage {
         script_api: u32::MAX,
         facts: u32::MAX,
         translator: true,
+        views: ViewSupport::NONE,
     }))
     .unwrap()
 }
@@ -139,6 +141,8 @@ async fn a_hello_with_more_than_1000_bots_is_refused_unread(
             script_api: 1,
             facts: 0,
             translator: false,
+            views: 0,
+            views_at_once: 0,
         })),
     };
 

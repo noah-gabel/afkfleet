@@ -88,6 +88,10 @@ function client() {
     openVerificationLink: ok,
     watchEvents: ok,
     watchFacts: ok,
+    openLiveView: ok,
+    nextLiveView: ok,
+    askLiveViewPicture: ok,
+    closeLiveView: ok,
     bots: ok,
     bot: ok,
     modes: ok,
@@ -295,6 +299,39 @@ describe("validated, the live view's textures (ADR-0079)", () => {
         api.texturePack({ states: [], path: "x" } as unknown as { states: string[] }),
       ),
     ).toEqual([""]);
+    expect(fake.calls).toEqual([]);
+  });
+});
+
+describe("validated, a bot's live view (ADR-0081)", () => {
+  const bot = "01900000-0000-7000-8000-00000000000b";
+  const LAST_VIEW = 4_294_967_295;
+
+  it("passes a bot and the view's number through, the first and the last one", async () => {
+    const { fake, api } = client();
+
+    await api.openLiveView(bot, true);
+    await api.nextLiveView(0);
+    await api.askLiveViewPicture(LAST_VIEW);
+    await api.closeLiveView(LAST_VIEW);
+
+    expect(fake.calls).toEqual([
+      { method: "openLiveView", args: [bot, true] },
+      { method: "nextLiveView", args: [0] },
+      { method: "askLiveViewPicture", args: [LAST_VIEW] },
+      { method: "closeLiveView", args: [LAST_VIEW] },
+    ]);
+  });
+
+  it("refuses a bot's ID that's none, and a number that can't be a view's", async () => {
+    const { fake, api } = client();
+
+    expect(await refusedFields(api.openLiveView("../me", false))).toEqual(["bot_id"]);
+    for (const none of [-1, 1.5, LAST_VIEW + 1, Number.NaN]) {
+      expect(await refusedFields(api.nextLiveView(none))).toEqual(["view"]);
+      expect(await refusedFields(api.askLiveViewPicture(none))).toEqual(["view"]);
+      expect(await refusedFields(api.closeLiveView(none))).toEqual(["view"]);
+    }
     expect(fake.calls).toEqual([]);
   });
 });

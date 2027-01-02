@@ -686,7 +686,9 @@ fn reported(message: AgentMessage) -> Option<(BotId, Reported)> {
         | AgentMessage::Heartbeat
         | AgentMessage::SessionRequest(_)
         | AgentMessage::Screen(_)
-        | AgentMessage::Facts(_) => None,
+        | AgentMessage::Facts(_)
+        | AgentMessage::ViewPart(_)
+        | AgentMessage::ViewStatus(_) => None,
     }
 }
 

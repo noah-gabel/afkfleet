@@ -103,9 +103,12 @@ fn account(
     grant: Option<GrantLevel>,
 ) -> Result<(), AuthzError> {
     let required = match permission {
-        // Reviewing a link needs only to see the account; the rank rule
-        // below decides.
-        Permission::ViewBot | Permission::ReviewLink | Permission::LeaveAccount => GrantLevel::View,
+        // Reviewing a link and seeing a transfer need only to see the
+        // account; the rules about rank below decide.
+        Permission::ViewBot
+        | Permission::ViewBotTransfer
+        | Permission::ReviewLink
+        | Permission::LeaveAccount => GrantLevel::View,
         Permission::ControlBot => GrantLevel::Control,
         Permission::SendChat(check) | Permission::SetBotMode(check) => {
             if check.needs_manage() {
@@ -158,7 +161,10 @@ fn account(
     // (ADR-0020, S51).
     let leaves = !matches!(permission, Permission::LeaveAccount)
         || (grant.is_some() && !manages(actor, owner));
-    allow(level >= required && !to_self && reviews && leaves)
+    // Where a server sent a bot is for the Owner and Admins, whosever bot it
+    // is and whatever grant a Member holds (ADR-0082).
+    let ranks = !matches!(permission, Permission::ViewBotTransfer) || actor.role >= Role::Admin;
+    allow(level >= required && !to_self && reviews && leaves && ranks)
 }
 
 fn global(actor: &Actor, permission: Permission) -> Result<(), AuthzError> {
@@ -189,6 +195,7 @@ fn global(actor: &Actor, permission: Permission) -> Result<(), AuthzError> {
         Permission::CreateInvite { role } => handles_invites_for(actor, role),
         Permission::ViewBot
         | Permission::ViewBotPlace
+        | Permission::ViewBotTransfer
         | Permission::ControlBot
         | Permission::SendChat(_)
         | Permission::SetBotMode(_)
@@ -226,6 +233,7 @@ fn invite(actor: &Actor, permission: Permission, role: Role) -> Result<(), Authz
         Permission::RevokeInvite => {}
         Permission::ViewBot
         | Permission::ViewBotPlace
+        | Permission::ViewBotTransfer
         | Permission::ControlBot
         | Permission::SendChat(_)
         | Permission::SetBotMode(_)
@@ -281,6 +289,7 @@ fn mode(
         Permission::DeleteMode => Some((visibility, ModeKind::Steps)),
         Permission::ViewBot
         | Permission::ViewBotPlace
+        | Permission::ViewBotTransfer
         | Permission::ControlBot
         | Permission::SendChat(_)
         | Permission::SetBotMode(_)
@@ -355,6 +364,7 @@ fn user(actor: &Actor, permission: Permission, target: UserRef) -> Result<(), Au
         Permission::ReviewUserGrants => actor.role == Role::Owner && manages_user(actor, target),
         Permission::ViewBot
         | Permission::ViewBotPlace
+        | Permission::ViewBotTransfer
         | Permission::ControlBot
         | Permission::SendChat(_)
         | Permission::SetBotMode(_)
@@ -408,6 +418,7 @@ fn personal(actor: &Actor, permission: Permission, owner: UserId) -> Result<(), 
         Permission::UsePersonal => {}
         Permission::ViewBot
         | Permission::ViewBotPlace
+        | Permission::ViewBotTransfer
         | Permission::ControlBot
         | Permission::SendChat(_)
         | Permission::SetBotMode(_)
@@ -562,7 +573,7 @@ mod tests {
     }
 
     /// How many variants [`Permission`] has.
-    const PERMISSION_VARIANTS: usize = 32;
+    const PERMISSION_VARIANTS: usize = 33;
 
     /// The variant's index, and the kind of context it applies to.
     ///
@@ -603,6 +614,7 @@ mod tests {
             Permission::ConfigureServerSettings => (29, Kind::Global),
             Permission::ViewBotPlace => (30, Kind::Account),
             Permission::LinkBedrockAccount => (31, Kind::Global),
+            Permission::ViewBotTransfer => (32, Kind::Account),
         }
     }
 
@@ -624,6 +636,7 @@ mod tests {
         vec![
             ("ViewBot", Permission::ViewBot),
             ("ViewBotPlace", Permission::ViewBotPlace),
+            ("ViewBotTransfer", Permission::ViewBotTransfer),
             ("ControlBot", Permission::ControlBot),
             (
                 "SendChat: plain chat or an allowlisted command",
@@ -1191,6 +1204,60 @@ mod tests {
                 &account(myself(&owner), None)
             ),
             Ok(())
+        );
+    }
+
+    // Accounts: where a server sent a bot (ADR-0082).
+
+    #[rstest]
+    #[case::the_owner_over_a_member(Role::Owner, Role::Member, None, Ok(()))]
+    #[case::the_owner_over_an_admin(Role::Owner, Role::Admin, None, Ok(()))]
+    #[case::an_admin_over_a_member(Role::Admin, Role::Member, None, Ok(()))]
+    #[case::an_admin_with_view_on_anothers(Role::Admin, Role::Admin, Some(View), Ok(()))]
+    #[case::an_admin_without_a_grant_on_anothers(Role::Admin, Role::Admin, None, Err(NotFound))]
+    #[case::an_admin_without_a_grant_on_the_owners(Role::Admin, Role::Owner, None, Err(NotFound))]
+    #[case::a_member_with_view(Role::Member, Role::Member, Some(View), Err(Forbidden))]
+    #[case::a_member_with_manage(Role::Member, Role::Member, Some(Manage), Err(Forbidden))]
+    #[case::a_member_with_manage_on_an_admins(
+        Role::Member,
+        Role::Admin,
+        Some(Manage),
+        Err(Forbidden)
+    )]
+    #[case::a_member_without_a_grant(Role::Member, Role::Member, None, Err(NotFound))]
+    fn only_the_owner_and_admins_see_where_a_server_sent_a_bot(
+        #[case] viewer: Role,
+        #[case] owner: Role,
+        #[case] grant: Option<GrantLevel>,
+        #[case] expected: Result<(), AuthzError>,
+    ) {
+        assert_eq!(
+            authorize(
+                &actor(viewer),
+                Permission::ViewBotTransfer,
+                &account(other(owner), grant)
+            ),
+            expected
+        );
+    }
+
+    #[rstest]
+    #[case::owner(Role::Owner, Ok(()))]
+    #[case::admin(Role::Admin, Ok(()))]
+    #[case::member(Role::Member, Err(Forbidden))]
+    fn a_member_doesnt_see_where_their_own_bot_was_sent(
+        #[case] role: Role,
+        #[case] expected: Result<(), AuthzError>,
+    ) {
+        let owner = actor(role);
+
+        assert_eq!(
+            authorize(
+                &owner,
+                Permission::ViewBotTransfer,
+                &account(myself(&owner), None)
+            ),
+            expected
         );
     }
 

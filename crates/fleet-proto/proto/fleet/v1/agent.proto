@@ -9,6 +9,7 @@ import "fleet/v1/chat.proto";
 import "fleet/v1/common.proto";
 import "fleet/v1/facts.proto";
 import "fleet/v1/screen.proto";
+import "fleet/v1/view.proto";
 
 // The service an enrolled agent calls with its client certificate.
 service AgentControl {
@@ -54,6 +55,12 @@ message AgentMessage {
     // Sent only to a server that sent `WatchFacts`, which it does only for an
     // agent whose hello names a `facts` level.
     BotFacts facts = 7;
+    // A piece of a watched bot's live view (P18.9). Sent only to a server that
+    // sent `WatchView`, which it does only for an agent whose hello names a
+    // `views` level.
+    ViewPart view_part = 8;
+    // How a watched bot's live view stands (P18.9). Sent as `view_part` is.
+    ViewStatus view_status = 9;
   }
 }
 
@@ -86,6 +93,15 @@ message Hello {
   // What first lets one exist enforces it, where the server places a bot and
   // again where it sends one: in a reconcile, an assignment and an update.
   bool translator = 8;
+  // The level of the live view the agent can send: 0, or absent, for an agent
+  // from before it. The server sends `WatchView` and `ViewTaken` only to an
+  // agent that names a level of at least 1 (ADR-0081): an older agent ends
+  // its stream at a message it can't read.
+  uint32 views = 9;
+  // How many bots' views the agent sends at once, which is its machine's to
+  // say; nothing at level 0. The server never watches more of its bots, and
+  // tells whoever asks for one more that the machine is full.
+  uint32 views_at_once = 10;
 }
 
 // A sign of life. It carries no time: the server stamps it with its own clock.
@@ -326,6 +342,12 @@ message ServerMessage {
     // Which parts of a bot's facts are watched now (P18.7). Only for an agent
     // whose hello names a `facts` level.
     WatchFacts watch_facts = 12;
+    // Whether a bot's live view is watched, and the newest ask for a picture
+    // (P18.9). Only for an agent whose hello names a `views` level.
+    WatchView watch_view = 13;
+    // How much of the views the server has taken (P18.9). Only for an agent
+    // whose hello names a `views` level.
+    ViewTaken view_taken = 14;
   }
 }
 

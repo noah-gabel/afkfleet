@@ -10,28 +10,24 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use fleet_api_types::events::{EventMessage, EventMessageKind, Received};
+use futures_util::StreamExt as _;
 use futures_util::future::{Either, select};
-use futures_util::{SinkExt, StreamExt as _};
 use secrecy::ExposeSecret as _;
-use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::watch;
 use tokio::time::error::Elapsed;
 use tokio::time::{Instant, sleep_until, timeout_at};
 use tokio_tungstenite::WebSocketStream;
-use tokio_tungstenite::tungstenite::protocol::CloseFrame;
-use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tracing::{Level, debug, info, warn};
 
-use super::policy::{
-    Action, Backoff, CLOSE_TIMEOUT, End, READY_TIMEOUT, Refused, SILENCE_TIMEOUT, level, repeats,
-};
+use super::closing::{Close, SEND, Shutting};
+use super::policy::{Action, Backoff, End, READY_TIMEOUT, SILENCE_TIMEOUT, level, repeats};
 use super::read as read_frame;
-use super::upgrade;
-use crate::error::{ClientError, Unexpected};
-use crate::session::{Core, upgrade_refusal};
+use super::upgrade::{self, MAX_EVENT_FRAME, NotOpened};
+use crate::error::ClientError;
+use crate::session::Core;
 use crate::store::SessionStore;
-use crate::transport::{ReqwestTransport, Transport, Upgrade};
+use crate::transport::{ReqwestTransport, Transport};
 
 /// What the live events socket says next; see [`LiveEvents`].
 #[derive(Debug)]
@@ -204,8 +200,8 @@ impl<S: SessionStore> LiveEvents<S> {
         self.live.stopper()
     }
 
-    /// Stops the socket and closes it, within [`CLOSE_TIMEOUT`]. Answers how
-    /// it ended: [`LiveEnd::Stopped`], unless an end was decided before, such
+    /// Stops the socket and closes it, within
+    /// [`CLOSE_TIMEOUT`](super::CLOSE_TIMEOUT). Answers how it ended: [`LiveEnd::Stopped`], unless an end was decided before, such
     /// as the session's, whose close a dropped `recv` left running.
     pub async fn close(self) -> LiveEnd {
         self.live.close().await
@@ -370,11 +366,7 @@ struct Open<X> {
 /// `recv` dropped during the close loses neither it nor the close (R81,
 /// R92).
 struct Closing<X> {
-    socket: WebSocketStream<X>,
-    /// When the close is given up: [`CLOSE_TIMEOUT`] after the decision.
-    until: Instant,
-    /// How it closes.
-    how: Close,
+    socket: Shutting<X>,
     /// What follows it.
     then: After,
 }
@@ -387,16 +379,6 @@ enum After {
     End(LiveEnd),
 }
 
-/// How a socket closes.
-#[derive(Clone, Copy)]
-enum Close {
-    /// The server closed it: read on until it's gone, so tungstenite's
-    /// answer goes out.
-    Drain,
-    /// The client closes it: its 1000 is queued once, then flushed.
-    Send { queued: bool },
-}
-
 /// The retry an end decided, waiting for its socket's close.
 struct Then {
     end: End,
@@ -405,41 +387,12 @@ struct Then {
     live: Option<Duration>,
 }
 
-impl<X> Closing<X>
-where
-    X: AsyncRead + AsyncWrite + Unpin,
-{
-    /// Closes the socket. Cancel-safe: a call dropped midway goes on where
-    /// it stopped at the next.
-    async fn close(&mut self) {
-        match &mut self.how {
-            Close::Drain => while self.socket.next().await.is_some() {},
-            Close::Send { queued } => {
-                if !*queued {
-                    if self
-                        .socket
-                        .feed(Message::Close(Some(normal())))
-                        .await
-                        .is_err()
-                    {
-                        return;
-                    }
-                    *queued = true;
-                }
-                // tokio-tungstenite's `poll_close` only flushes a close
-                // that's queued already, at every call.
-                let _ = SinkExt::close(&mut self.socket).await;
-            }
-        }
-    }
-}
-
 /// Why a connect didn't open a socket.
 enum Failed {
     /// The socket ends.
     End(LiveEnd),
-    /// The policy decides what follows `end`; `error` says it.
-    Retry { end: End, error: Box<ClientError> },
+    /// The policy decides what follows.
+    Retry(NotOpened),
 }
 
 /// The socket's states and what they owe; see [`Live`].
@@ -471,7 +424,7 @@ impl<S: SessionStore, T: Transport> Machine<S, T> {
                     }));
                 }
                 Err(Failed::End(end)) => self.state = State::Ended(end),
-                Err(Failed::Retry { end, error }) => {
+                Err(Failed::Retry(NotOpened { end, error })) => {
                     self.retry(end, Disconnect::NotOpened(*error), None);
                 }
             },
@@ -480,7 +433,7 @@ impl<S: SessionStore, T: Transport> Machine<S, T> {
                 self.frame(read);
             }
             State::Closing(closing) => {
-                let _ = timeout_at(closing.until, closing.close()).await;
+                closing.socket.close().await;
                 let old = core::mem::replace(
                     &mut self.state,
                     State::Waiting {
@@ -531,9 +484,7 @@ impl<S: SessionStore, T: Transport> Machine<S, T> {
         );
         if let State::Open(open) = old {
             self.state = State::Closing(Box::new(Closing {
-                socket: open.socket,
-                until: Instant::now() + CLOSE_TIMEOUT,
-                how,
+                socket: Shutting::new(open.socket, how),
                 then: After::Retry(Then { end, why, live }),
             }));
         }
@@ -626,9 +577,7 @@ impl<S: SessionStore, T: Transport> Machine<S, T> {
         match old {
             State::Open(open) => {
                 self.state = State::Closing(Box::new(Closing {
-                    socket: open.socket,
-                    until: Instant::now() + CLOSE_TIMEOUT,
-                    how: SEND,
+                    socket: Shutting::new(open.socket, SEND),
                     then: After::End(end),
                 }));
             }
@@ -656,9 +605,6 @@ enum Next {
     /// Close the socket as `Close` says, then retry after `End`.
     Close(End, Disconnect, Close),
 }
-
-/// Our own close, queued at its first step.
-const SEND: Close = Close::Send { queued: false };
 
 /// What `read`, the open socket's last read, asks for: frames before
 /// `ready` other than `ready` end the socket; after it, each frame moves the
@@ -715,14 +661,6 @@ fn judge<X>(open: &mut Open<X>, read: Read) -> Next {
     }
 }
 
-/// The client's own close: 1000, normal.
-fn normal() -> CloseFrame {
-    CloseFrame {
-        code: CloseCode::Normal,
-        reason: "".into(),
-    }
-}
-
 /// One connect: a new ticket through the session's refresh-if-needed path,
 /// the upgrade with the session's bearer, and the 101's checks.
 async fn connect<S, T>(core: Arc<Core<S, T>>) -> Result<WebSocketStream<T::Socket>, Failed>
@@ -735,69 +673,12 @@ where
         .await
         .map_err(|failure| match failure.error {
             ClientError::NoSession => Failed::End(LiveEnd::NoSession),
-            error => Failed::Retry {
-                // A refused answer's status and wait, whatever its body, as
-                // the upgrade's below.
-                end: End::Ticket(failure.refusal.map_or_else(
-                    || refused(&error),
-                    |refusal| Refused::Status {
-                        status: refusal.status,
-                        retry_after: refusal.retry_after,
-                    },
-                )),
-                error: Box::new(error),
-            },
+            _ => Failed::Retry(NotOpened::ticket(*failure)),
         })?;
-    let request = upgrade::request(core.server(), ticket.expose_secret(), bearer);
-    let key = request.key.clone();
-    let switched = core.upgrade(request).await.map_err(|error| Failed::Retry {
-        end: End::Upgrade(refused(&error)),
-        error: Box::new(error),
-    })?;
-    match switched {
-        Upgrade::Refused(answer) => Err(Failed::Retry {
-            end: End::Upgrade(Refused::Status {
-                status: answer.status,
-                retry_after: answer.retry_after,
-            }),
-            error: Box::new(upgrade_refusal(answer)),
-        }),
-        Upgrade::Switched { headers, socket } => {
-            if upgrade::checked(&headers, &key).is_err() {
-                return Err(Failed::Retry {
-                    end: End::Handshake,
-                    error: Box::new(ClientError::UnexpectedResponse {
-                        status: 101,
-                        reason: Unexpected::Handshake,
-                    }),
-                });
-            }
-            Ok(upgrade::framed(socket).await)
-        }
-    }
-}
-
-/// How `error`, a request's failure, reads to the policy.
-fn refused(error: &ClientError) -> Refused {
-    match error {
-        ClientError::Api(failure) => Refused::Status {
-            status: failure.status,
-            retry_after: failure.retry_after,
-        },
-        ClientError::UnexpectedResponse { status, .. } if *status >= 400 => Refused::Status {
-            status: *status,
-            retry_after: None,
-        },
-        ClientError::UnexpectedResponse { .. } | ClientError::TooLarge => Refused::Malformed,
-        ClientError::Unreachable(_) => Refused::Unreachable,
-        ClientError::TimedOut(_) => Refused::TimedOut,
-        ClientError::Certificate(_) => Refused::Certificate,
-        ClientError::NoSession
-        | ClientError::NoPendingStep
-        | ClientError::AlreadyLoggedIn
-        | ClientError::Store(_)
-        | ClientError::Interrupted(_) => Refused::Local,
-    }
+    let url = core.server().events(ticket.expose_secret());
+    upgrade::open(&core, url, bearer, MAX_EVENT_FRAME)
+        .await
+        .map_err(Failed::Retry)
 }
 
 #[cfg(test)]
@@ -808,6 +689,8 @@ mod tests {
     use tokio_tungstenite::tungstenite::Message;
 
     use super::*;
+    use crate::error::Unexpected;
+    use crate::events::CLOSE_TIMEOUT;
     use crate::store::MemoryStore;
     use crate::transport::scripted::{Accept, PipeServer, Scripted};
     use crate::transport::{Incoming, TransportError};

@@ -34,6 +34,8 @@
 //! - A [`FactsWatch`] tells whoever asked for it a bot's live facts while
 //!   it's held; its bot's [`FactsSlot`], which the supervisor keeps, holds
 //!   what waits for it (the `facts` module's docs; ADR-0063).
+//! - A [`ViewWatch`] tells what's around a bot, message by message, and its
+//!   [`ViewSlot`] is the same to it (the `view` module's docs; ADR-0076).
 //! - [`HangNotes`] is what of the bots' hangs outlives the fleet, for an agent
 //!   that starts again; a [`HangKeeper`] writes it down (P18.49).
 //! - [`SnapshotOwner`] holds a bot's snapshot `watch`, and its actors
@@ -56,6 +58,7 @@ mod metrics;
 mod mode;
 mod script;
 mod snapshot;
+mod view;
 
 pub use actor::{
     ActorExit, BotActor, BotActorParts, BotCommand, BotInbox, CrashedTask, InboxError,
@@ -80,3 +83,4 @@ pub use script::{
     ScriptPrograms, ScriptSlot, ScriptStatus, ScriptTurns, script_feed,
 };
 pub use snapshot::{SnapshotOwner, SnapshotPublisher};
+pub use view::{VIEW_PACE, ViewNews, ViewSlot, ViewWatch};

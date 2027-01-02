@@ -8,7 +8,10 @@ use fleet_core::chat::ChatMessage;
 use fleet_core::id::{AgentId, BotId, ChatRequestId};
 use fleet_core::mc::{BedrockLogin, GrantedSession, SessionCredentials};
 
-use super::{ScreenRequest, SessionRequestId, WatchFacts, bots_from_wire, request_number};
+use super::{
+    ScreenRequest, SessionRequestId, ViewTaken, WatchFacts, WatchView, bots_from_wire,
+    request_number,
+};
 use crate::convert::{
     chat_message_from_wire, enum_from_wire, id_from_wire, id_to_wire, required, session_from_wire,
     session_to_wire,
@@ -49,6 +52,13 @@ pub enum ServerMessage {
     /// Which parts of a bot's facts are watched now (Plan.md P18.7). The
     /// server sends it only to an agent whose hello names a facts level.
     WatchFacts(WatchFacts),
+    /// Whether a bot's live view is watched, and the newest ask for a picture
+    /// (Plan.md P18.9). The server sends it only to an agent whose hello names
+    /// a [`VIEWS_LEVEL`](super::VIEWS_LEVEL).
+    WatchView(WatchView),
+    /// How much of the views the server has taken (Plan.md P18.9), sent only to
+    /// an agent [`WatchView`](Self::WatchView) is sent to.
+    ViewTaken(ViewTaken),
 }
 
 /// The answer to a hello the server accepts.
@@ -253,6 +263,8 @@ impl TryFrom<ServerMessage> for wire::ServerMessage {
             }),
             ServerMessage::ReadScreen(request) => Msg::ScreenRequest(request.into()),
             ServerMessage::WatchFacts(watch) => Msg::WatchFacts(watch.into()),
+            ServerMessage::WatchView(watch) => Msg::WatchView(watch.into()),
+            ServerMessage::ViewTaken(taken) => Msg::ViewTaken(taken.into()),
         };
         Ok(Self { msg: Some(msg) })
     }
@@ -326,6 +338,8 @@ impl TryFrom<wire::ServerMessage> for ServerMessage {
             }
             Msg::ScreenRequest(request) => Self::ReadScreen(request.try_into()?),
             Msg::WatchFacts(watch) => Self::WatchFacts(watch.try_into()?),
+            Msg::WatchView(watch) => Self::WatchView(watch.try_into()?),
+            Msg::ViewTaken(taken) => Self::ViewTaken(taken.into()),
         })
     }
 }

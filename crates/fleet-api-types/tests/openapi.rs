@@ -60,6 +60,10 @@ use fleet_api_types::ids::ID_CHARS;
 use fleet_api_types::invites::{
     CreateInviteRequest, CreatedInviteResponse, InvitePage, InviteResponse, InviteState,
 };
+use fleet_api_types::live_view::{
+    LIVE_VIEW_TICKET_MAX_SECS, LiveViewAsk, LiveViewAskKind, LiveViewLacks, LiveViewRefusal,
+    LiveViewRequest, LiveViewResponse, LiveViewStatus,
+};
 use fleet_api_types::me::{FailedCodeAttempts, MeResponse, PasswordChangeRequest};
 use fleet_api_types::mfa::{
     CODE_MAX_CHARS, MfaConfirmRequest, MfaConfirmResponse, MfaEnrollResponse, MfaResetResponse,
@@ -212,14 +216,22 @@ fn declarations() -> BTreeMap<String, String> {
     .collect()
 }
 
-/// ts-rs's declaration of every type of a bot's live facts (Plan.md P18.7).
-fn facts_declarations(config: &Config) -> [(&'static str, String); 10] {
+/// ts-rs's declaration of every type of a bot's live facts and its live view
+/// (Plan.md P18.7, P18.9).
+fn facts_declarations(config: &Config) -> [(&'static str, String); 17] {
     [
         ("BotFacts", BotFacts::decl(config)),
         ("BotFactsSlot", BotFactsSlot::decl(config)),
         ("BotPlace", BotPlace::decl(config)),
         ("BotVitals", BotVitals::decl(config)),
         ("FactsPart", FactsPart::decl(config)),
+        ("LiveViewAsk", LiveViewAsk::decl(config)),
+        ("LiveViewAskKind", LiveViewAskKind::decl(config)),
+        ("LiveViewLacks", LiveViewLacks::decl(config)),
+        ("LiveViewRefusal", LiveViewRefusal::decl(config)),
+        ("LiveViewRequest", LiveViewRequest::decl(config)),
+        ("LiveViewResponse", LiveViewResponse::decl(config)),
+        ("LiveViewStatus", LiveViewStatus::decl(config)),
         ("WatchBotRequest", WatchBotRequest::decl(config)),
         ("WatchRequest", WatchRequest::decl(config)),
         ("WatchResponse", WatchResponse::decl(config)),
@@ -642,6 +654,7 @@ fn safe_int_is_a_component_spanning_exactly_the_safe_range() {
 #[case::bot_agent_last_seen_at("BotStatus", "agent_last_seen_at", TIMESTAMP_CHARS)]
 #[case::kick_key("LastDisconnect", "key", KICK_KEY_MAX_CHARS)]
 #[case::kick_message("LastDisconnect", "message", KICK_MESSAGE_MAX_CHARS)]
+#[case::transferred_to("LastDisconnect", "transferred_to", SERVER_ADDRESS_MAX_CHARS)]
 #[case::patch_server_address("BotPatchRequest", "server_address", SERVER_ADDRESS_MAX_CHARS)]
 #[case::mode_request_id("BotModeRequest", "mode_id", ID_CHARS)]
 #[case::chat_message("ChatSendRequest", "message", CHAT_MESSAGE_MAX_UNITS)]
@@ -711,6 +724,7 @@ fn safe_int_is_a_component_spanning_exactly_the_safe_range() {
 #[case::place_dimension("BotPlace", "dimension", SCREEN_ID_MAX_CHARS)]
 #[case::watch_bot_id("WatchBotRequest", "bot_id", ID_CHARS)]
 #[case::watched_bot_id("WatchedBot", "bot_id", ID_CHARS)]
+#[case::live_view_ticket("LiveViewResponse", "ticket", TOKEN_MAX_CHARS)]
 fn a_text_field_is_capped_at_its_constant(
     #[case] component: &str,
     #[case] field: &str,
@@ -725,7 +739,8 @@ fn a_text_field_is_capped_at_its_constant(
 }
 
 /// Every text field whose cap the cases above check.
-const CHECKED_TEXTS: [(&str, &str); 155] = [
+const CHECKED_TEXTS: [(&str, &str); 157] = [
+    ("LiveViewResponse", "ticket"),
     ("ModeScriptRequest", "source"),
     ("ModeMessageRequest", "key"),
     ("ModeMessageRequest", "text"),
@@ -849,6 +864,7 @@ const CHECKED_TEXTS: [(&str, &str); 155] = [
     ("BotStatus", "agent_last_seen_at"),
     ("LastDisconnect", "key"),
     ("LastDisconnect", "message"),
+    ("LastDisconnect", "transferred_to"),
     ("BotPatchRequest", "server_address"),
     ("BotModeRequest", "mode_id"),
     ("ChatSendRequest", "message"),
@@ -920,6 +936,8 @@ fn a_request_schema_refuses_unknown_fields_and_responses_dont() {
         "CreateModeRequest",
         "CreateOfflineAccountRequest",
         "CreateServerSettingsRequest",
+        "LiveViewAsk",
+        "LiveViewRequest",
         "LoginMfaRequest",
         "LoginRequest",
         "MfaConfirmRequest",
@@ -1013,6 +1031,7 @@ fn seconds_left_are_an_integer_with_their_range() {
 #[case::access("TokenResponse", "access_expires_in", ACCESS_TOKEN_MAX_SECS)]
 #[case::refresh("TokenResponse", "refresh_expires_in", REFRESH_TOKEN_MAX_SECS)]
 #[case::event_ticket("EventTicketResponse", "expires_in", EVENT_TICKET_MAX_SECS)]
+#[case::live_view_ticket("LiveViewResponse", "expires_in", LIVE_VIEW_TICKET_MAX_SECS)]
 fn every_lifetime_is_an_integer_with_its_range(
     #[case] component: &str,
     #[case] field: &str,
@@ -1092,6 +1111,7 @@ fn an_open_field_lists_exactly_its_enums_known_values() {
 #[case::connect_failure("LastDisconnect", "connect_failure")]
 #[case::restriction("LastDisconnect", "restriction")]
 #[case::session_server_failure("LastDisconnect", "session_server_failure")]
+#[case::transferred_to("LastDisconnect", "transferred_to")]
 #[case::chat_line_sender("ChatLine", "sender")]
 #[case::chat_line_parsed_sender("ChatLine", "parsed_sender")]
 #[case::chat_line_sent_by("ChatLine", "sent_by")]
@@ -1156,6 +1176,11 @@ fn an_open_field_lists_exactly_its_enums_known_values() {
 #[case::event_message_script("EventMessage", "script")]
 #[case::event_message_log("EventMessage", "log")]
 #[case::event_message_facts("EventMessage", "facts")]
+#[case::event_message_watchers("EventMessage", "watchers")]
+#[case::watched_bot_watchers("WatchedBot", "watchers")]
+#[case::live_view_ticket("LiveViewResponse", "ticket")]
+#[case::live_view_ticket_lifetime("LiveViewResponse", "expires_in")]
+#[case::live_view_refused("LiveViewResponse", "refused")]
 #[case::facts_forgotten("BotFacts", "forgotten")]
 #[case::facts_vitals("BotFacts", "vitals")]
 #[case::facts_place("BotFacts", "place")]
@@ -1268,6 +1293,8 @@ fn a_maximum_durability_is_at_least_1() {
 #[case::script_log_kind("ScriptLogLine", "kind", "ScriptLogKind")]
 #[case::screen_kind("BotScreenResponse", "kind", "BotScreenKind")]
 #[case::watch_status("WatchedBot", "status", "WatchStatus")]
+#[case::live_view_refusal("LiveViewResponse", "refused", "LiveViewRefusal")]
+#[case::live_view_lacks("LiveViewStatus", "lacks", "LiveViewLacks")]
 fn the_new_open_fields_list_exactly_their_known_values(
     #[case] component: &str,
     #[case] field: &str,
@@ -1320,6 +1347,8 @@ fn the_new_open_fields_list_exactly_their_known_values(
         "ScriptLogKind" => names(ScriptLogKind::ALL),
         "BotScreenKind" => names(BotScreenKind::ALL),
         "WatchStatus" => names(WatchStatus::ALL),
+        "LiveViewRefusal" => names(LiveViewRefusal::ALL),
+        "LiveViewLacks" => names(LiveViewLacks::ALL),
         _ => InviteState::ALL
             .iter()
             .map(|state| state.as_str())
@@ -1331,6 +1360,23 @@ fn the_new_open_fields_list_exactly_their_known_values(
         format!("#/components/schemas/{enumeration}")
     );
     assert_eq!(components[enumeration]["enum"], json!(known));
+}
+
+/// Who watches a bot's live view is named by username alone, in the event and
+/// in the watch's answer.
+#[rstest]
+#[case::event("EventMessage")]
+#[case::answer("WatchedBot")]
+fn who_watches_a_live_view_is_a_list_of_usernames(#[case] component: &str) {
+    let components = components_json();
+
+    assert_eq!(
+        property(&components, component, "watchers"),
+        &json!({
+            "type": "array",
+            "items": { "type": "string", "maxLength": USERNAME_MAX_CHARS },
+        })
+    );
 }
 
 /// A part of a bot's live facts is only ever listed in an array.
