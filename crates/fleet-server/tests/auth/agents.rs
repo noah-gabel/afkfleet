@@ -19,6 +19,7 @@ use fleet_core::pki::CertFingerprint;
 use fleet_core::placement::Runs;
 use fleet_core::system::Clock as _;
 use fleet_core::value::AgentName;
+use fleet_proto::control::ViewSupport;
 use fleet_server::app::agents::{AgentService, ReleaseAgentError, Releaser};
 use fleet_server::config::{Rate, RateLimitConfig};
 use fleet_server::grpc::registry::{Halt, Lease};
@@ -103,7 +104,22 @@ impl Setup {
     pub(super) fn stream_of(
         &self,
         n: u8,
+        levels: (u32, u32),
+        depth: usize,
+    ) -> (
+        Lease,
+        mpsc::Receiver<fleet_proto::generated::ServerMessage>,
+        oneshot::Receiver<StreamEnd>,
+    ) {
+        self.stream_with_views(n, levels, ViewSupport::NONE, depth)
+    }
+
+    /// The same, its hello saying `views` of the live view (P18.9).
+    pub(super) fn stream_with_views(
+        &self,
+        n: u8,
         (script_api, facts): (u32, u32),
+        views: ViewSupport,
         depth: usize,
     ) -> (
         Lease,
@@ -136,6 +152,8 @@ impl Setup {
                         translator: false,
                     },
                     facts,
+                    views,
+                    taken: fleet_server::grpc::registry::TakenBytes::default(),
                     running: Vec::new(),
                     welcome: fleet_proto::generated::ServerMessage::default(),
                 },

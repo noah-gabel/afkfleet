@@ -123,7 +123,7 @@ use self::gate::ControlCall;
 use self::grants::GrantQueue;
 use self::session::Session;
 use super::listener::Connection;
-use super::registry::{AgentRegistry, Halt};
+use super::registry::{AgentRegistry, Halt, TakenBytes};
 use super::status::refusal;
 use crate::config::Heartbeats;
 use crate::http::error::{BUSY_RETRY_AFTER, chain, whole_seconds};
@@ -306,8 +306,10 @@ impl AgentControl for ControlGrpc {
         let (queue, queued) = mpsc::channel(QUEUE_DEPTH);
         let (last, lasting) = oneshot::channel();
         let halt = Halt::default();
+        let taken = TakenBytes::default();
         let session = Session {
             halt: halt.clone(),
+            taken: taken.clone(),
             admitted,
             inbound: request.into_inner(),
             queue,
@@ -324,7 +326,7 @@ impl AgentControl for ControlGrpc {
             registry: self.registry.clone(),
         };
         self.sessions.tasks.spawn(session.run(last));
-        let mut response = Response::new(Outbound::new(queued, lasting, halt));
+        let mut response = Response::new(Outbound::new(queued, lasting, halt, taken));
         super::status::request_id(response.metadata_mut(), call.id);
         Ok(response)
     }

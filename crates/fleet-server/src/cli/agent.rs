@@ -443,7 +443,7 @@ mod tests {
     use super::*;
     use crate::config::{
         AccountsConfig, AuditConfig, AuthConfig, BedrockConfig, ChatConfig, DatabaseConfig,
-        GrpcConfig, HttpConfig, PkiPaths, RateLimitConfig, VaultConfig,
+        GrpcConfig, HttpConfig, LiveViewConfig, PkiPaths, RateLimitConfig, VaultConfig,
     };
     use crate::http::rate_limit::TrustedProxies;
     use crate::infra::crypto::tokens::Sha256Tokens;
@@ -489,6 +489,7 @@ mod tests {
             chat: ChatConfig::default(),
             bedrock: BedrockConfig::default(),
             audit: AuditConfig::default(),
+            live_view: LiveViewConfig::default(),
             grpc: grpc.then(|| GrpcConfig {
                 bind: GrpcConfig::DEFAULT_BIND,
                 pki: PkiPaths {

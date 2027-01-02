@@ -20,7 +20,8 @@
 //! - **Every authed request spends its user's rate limit** (§7.4), right after
 //!   authentication: past it, 429 with `Retry-After`. On a route of the class
 //!   [`Watch`](RateClass::Watch) it then spends the user's limit of watches
-//!   too (Plan.md P18.7).
+//!   too (Plan.md P18.7), and on one of [`LiveView`](RateClass::LiveView) the
+//!   one of tickets for a live view (P18.9).
 //! - **Authorizing:** [`AuthUser::require`] asks `fleet_core::authz::authorize`
 //!   for the actor, so every authed handler decides through the one
 //!   function. Step-up is checked by the step-up actions themselves, with

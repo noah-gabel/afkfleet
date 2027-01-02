@@ -25,6 +25,8 @@
 //! - [`health`]: `GET /health/live` and `GET /health/ready` (P6.7).
 //! - [`invites`]: `POST` and `GET /api/v1/invites`, `DELETE
 //!   /api/v1/invites/{id}` (P7.9).
+//! - [`live_view`]: `POST` and `GET /api/v1/bots/{id}/view`, a bot's live view
+//!   and its socket (P18.9).
 //! - [`modes`]: `GET /api/v1/modes` (P11.4).
 //! - [`server_settings`]: `GET` and `POST /api/v1/server-settings`, `PUT`
 //!   and `DELETE /api/v1/server-settings/{id}`, and `POST
@@ -48,6 +50,7 @@ pub(super) mod events;
 pub(super) mod grants;
 pub(super) mod health;
 pub(super) mod invites;
+pub(super) mod live_view;
 pub(super) mod me;
 pub(super) mod metrics;
 pub(super) mod mfa;

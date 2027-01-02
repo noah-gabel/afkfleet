@@ -175,6 +175,8 @@ async fn rig_with(
                     translator,
                 },
                 facts: 0,
+                views: fleet_proto::control::ViewSupport::NONE,
+                taken: fleet_server::grpc::registry::TakenBytes::default(),
                 running: Vec::new(),
                 welcome: wire::ServerMessage::default(),
             },

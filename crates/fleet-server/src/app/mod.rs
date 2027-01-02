@@ -40,6 +40,9 @@
 //!   device-code flow, held in memory and polled in the background (P9.4).
 //! - [`live_facts`]: who watches which bot's live facts, what the agents
 //!   are asked for, and the facts they said, held in memory (P18.7).
+//! - [`live_view`]: who watches which bot's live view, what the agents are
+//!   asked for, and the messages on their way to the viewers, held in memory
+//!   (P18.9).
 //! - [`session_tokens`]: Minecraft session tokens for linked Microsoft
 //!   accounts, one refresh per account at a time (P9.5).
 //! - [`users`]: creating the Owner (P7.5), the admins' list and changes
@@ -63,6 +66,7 @@ pub mod health;
 pub mod invites;
 pub mod link_flows;
 pub mod live_facts;
+pub mod live_view;
 pub mod lockout;
 pub mod login;
 pub mod mfa;

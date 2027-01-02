@@ -106,7 +106,7 @@ mod tests {
     use super::*;
     use crate::config::{
         AccountsConfig, AuditConfig, AuthConfig, BedrockConfig, ChatConfig, DatabaseConfig,
-        HttpConfig, RateLimitConfig, VaultConfig,
+        HttpConfig, LiveViewConfig, RateLimitConfig, VaultConfig,
     };
     use crate::http::rate_limit::TrustedProxies;
     use crate::infra::sqlite;
@@ -136,6 +136,7 @@ mod tests {
             chat: ChatConfig::default(),
             bedrock: BedrockConfig::default(),
             audit: AuditConfig::default(),
+            live_view: LiveViewConfig::default(),
             grpc: None,
             metrics: None,
         }

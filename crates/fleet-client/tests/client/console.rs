@@ -1082,7 +1082,7 @@ async fn events_shows_the_first_fetch_and_stops_at_enter_without_a_ticket_or_tok
             "{line}: {text}"
         );
     }
-    for secret in ["afk_wt_", "ticket=", "afk_at_", "Bearer"] {
+    for secret in ["afk_wt_", "afk_vt_", "ticket=", "afk_at_", "Bearer"] {
         assert!(!text.contains(secret), "{secret}: {text}");
     }
     server.stop().await;

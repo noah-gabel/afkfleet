@@ -93,8 +93,8 @@ pub const STEP_UP_EXTENSION: &str = "x-step-up";
 
 /// Which of §7.4's request limits a route spends, besides the global
 /// per-IP limit every request spends (Plan.md P7.10). Every authed route
-/// also spends its user's limit, and [`Watch`](Self::Watch) one more of
-/// theirs.
+/// also spends its user's limit, and [`Watch`](Self::Watch) and
+/// [`LiveView`](Self::LiveView) one more of theirs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum RateClass {
     /// Only the global per-IP limit.
@@ -110,6 +110,10 @@ pub enum RateClass {
     /// default, besides the one every request of theirs spends (Plan.md
     /// P18.7; ADR-0063, F6).
     Watch,
+    /// `POST /bots/{id}/view`: its user's limit of tickets for a live view, 30
+    /// a minute by default, besides the one every request of theirs spends
+    /// (Plan.md P18.9; ADR-0081, W4).
+    LiveView,
 }
 
 /// One method and path the router serves, with who may call it and the
@@ -247,12 +251,14 @@ impl Routes {
         }
         let method_router = match class {
             RateClass::Standard => method_router,
-            RateClass::Login | RateClass::Refresh | RateClass::Register | RateClass::Watch => {
-                method_router.route_layer(from_fn_with_state(
-                    ClassLayer::new(class, self.limits.clone()),
-                    rate_limit::per_class,
-                ))
-            }
+            RateClass::Login
+            | RateClass::Refresh
+            | RateClass::Register
+            | RateClass::Watch
+            | RateClass::LiveView => method_router.route_layer(from_fn_with_state(
+                ClassLayer::new(class, self.limits.clone()),
+                rate_limit::per_class,
+            )),
         };
         self.router = self.router.routes((schemas, paths, method_router));
         self

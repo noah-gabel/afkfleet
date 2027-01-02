@@ -388,6 +388,8 @@ fn connect_running(
                 capacity: AgentCapacity::try_from(capacity).unwrap(),
                 runs,
                 facts: 0,
+                views: fleet_proto::control::ViewSupport::NONE,
+                taken: crate::grpc::registry::TakenBytes::default(),
                 running,
                 welcome,
             },

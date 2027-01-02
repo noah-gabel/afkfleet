@@ -12,7 +12,10 @@ use std::collections::BTreeMap;
 use garde::Validate;
 use serde::Deserialize;
 
-use super::{AccountsConfig, Argon2Params, AuditConfig, ChatConfig, GrpcConfig, RateLimitConfig};
+use super::{
+    AccountsConfig, Argon2Params, AuditConfig, ChatConfig, GrpcConfig, LiveViewConfig,
+    RateLimitConfig,
+};
 
 /// A range of a numeric key, inclusive at both ends.
 pub(crate) struct Range {
@@ -74,6 +77,9 @@ pub(crate) struct RawConfig {
     #[serde(default)]
     #[garde(skip)]
     pub(crate) audit: RawAudit,
+    #[serde(default)]
+    #[garde(dive)]
+    pub(crate) live_view: RawLiveView,
     /// Absent means the control plane is off.
     #[serde(default)]
     #[garde(dive)]
@@ -266,6 +272,8 @@ pub(crate) struct RawRateLimits {
     pub(crate) screen_reads_per_user_per_min: u32,
     #[garde(range(min = RateLimitConfig::FACTS_WATCHES_PER_USER_PER_MIN.min, max = RateLimitConfig::FACTS_WATCHES_PER_USER_PER_MIN.max))]
     pub(crate) facts_watches_per_user_per_min: u32,
+    #[garde(range(min = RateLimitConfig::LIVE_VIEWS_PER_USER_PER_MIN.min, max = RateLimitConfig::LIVE_VIEWS_PER_USER_PER_MIN.max))]
+    pub(crate) live_views_per_user_per_min: u32,
     #[garde(range(min = RateLimitConfig::ENROLL_PER_IP_PER_MIN.min, max = RateLimitConfig::ENROLL_PER_IP_PER_MIN.max))]
     pub(crate) enroll_per_ip_per_min: u32,
     #[garde(range(min = RateLimitConfig::CONNECT_PER_CERT_PER_MIN.min, max = RateLimitConfig::CONNECT_PER_CERT_PER_MIN.max))]
@@ -300,6 +308,7 @@ impl Default for RawRateLimits {
             grant_candidates_per_user_per_hour: 60,
             screen_reads_per_user_per_min: 12,
             facts_watches_per_user_per_min: 60,
+            live_views_per_user_per_min: 30,
             enroll_per_ip_per_min: 5,
             connect_per_cert_per_min: 10,
             bot_actions_per_bot_per_min: 5,
@@ -383,6 +392,29 @@ impl Default for RawAudit {
     fn default() -> Self {
         Self {
             retention_days: AuditConfig::default().retention.days(),
+        }
+    }
+}
+
+/// `[live_view]`. A missing key is its default of [`LiveViewConfig`]'s.
+#[derive(Debug, Deserialize, Validate)]
+#[serde(
+    default,
+    deny_unknown_fields,
+    expecting = "a table of live view settings"
+)]
+pub(crate) struct RawLiveView {
+    #[garde(range(min = LiveViewConfig::MAX_BOTS.min, max = LiveViewConfig::MAX_BOTS.max))]
+    pub(crate) max_bots: u32,
+    #[garde(range(min = LiveViewConfig::MAX_VIEWERS.min, max = LiveViewConfig::MAX_VIEWERS.max))]
+    pub(crate) max_viewers: u32,
+}
+
+impl Default for RawLiveView {
+    fn default() -> Self {
+        Self {
+            max_bots: 16,
+            max_viewers: 32,
         }
     }
 }
@@ -724,6 +756,7 @@ mod secret_names {
             "rate_limits.grant_candidates_per_user_per_hour",
             "rate_limits.screen_reads_per_user_per_min",
             "rate_limits.facts_watches_per_user_per_min",
+            "rate_limits.live_views_per_user_per_min",
             "rate_limits.enroll_per_ip_per_min",
             "rate_limits.connect_per_cert_per_min",
             "rate_limits.bot_actions_per_bot_per_min",
@@ -744,6 +777,9 @@ mod secret_names {
             "chat.max_lines_per_bot",
             "audit",
             "audit.retention_days",
+            "live_view",
+            "live_view.max_bots",
+            "live_view.max_viewers",
             "grpc",
             "grpc.bind",
             "grpc.ca_cert_file",

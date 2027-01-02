@@ -48,7 +48,9 @@
 //!   6. a frame of a bot's live facts holds only the parts the viewer may
 //!      have when it's sent, whatever they watch. A part they lost of a bot
 //!      they still see, `place` with Manage, is told as forgotten at once,
-//!      and no more of it comes (Plan.md P18.7; ADR-0063, F6).
+//!      and no more of it comes (Plan.md P18.7; ADR-0063, F6);
+//!   7. who watches the live view of the bot whose page is open goes to the
+//!      owner of its account alone ([`OwnersLine`]; ADR-0081, W7).
 
 use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -74,13 +76,14 @@ use tokio::time::Instant;
 use tracing::{Instrument as _, debug, info_span};
 
 use super::bots::bot_response;
-use super::{chat_failure, chat_line, mode_response, timestamp};
+use super::{chat_failure, chat_line, mode_response, timestamp, username};
 use crate::app::auth::{SocketCheckError, SocketSession};
 use crate::app::bots::{BotService, BotView};
 use crate::app::events::{
     BusEvent, LiveEvent, LiveEventKind, LiveRights, NotSent, READ_AGAIN, Rights,
 };
 use crate::app::live_facts::FactsFeed;
+use crate::app::live_view::OwnersLine;
 use crate::app::modes::ModeService;
 use crate::http::error::ApiError;
 use crate::http::extractors::{AuthUser, ValidQuery};
@@ -214,6 +217,12 @@ pub(crate) async fn connect(
             .events
             .facts
             .feed(session.session_id, state.events.timings.facts_gap),
+        OwnersLine::new(
+            state.events.views.clone(),
+            state.events.facts.clone(),
+            actor,
+            session.session_id,
+        ),
     );
     let sockets = state.events.sockets.clone();
     let span = info_span!("events_socket", user_id = %actor.id, session_id = %session.session_id);
@@ -235,7 +244,7 @@ pub(crate) async fn connect(
 
 /// When a socket with `time_left` must close: now plus that, or now when it
 /// overflows the clock.
-fn socket_deadline(time_left: Duration) -> Instant {
+pub(super) fn socket_deadline(time_left: Duration) -> Instant {
     let now = Instant::now();
     now.checked_add(time_left).unwrap_or(now)
 }
@@ -264,6 +273,8 @@ pub(crate) struct Viewer {
     /// What the viewer is owed of the live facts their session watches
     /// (P18.7).
     facts: FactsFeed,
+    /// Who watches the bot whose page is open, if it's the viewer's.
+    watchers: OwnersLine,
 }
 
 /// A slot and where it came from: a replay of events that waited unjudged,
@@ -314,13 +325,15 @@ struct BotReads {
 
 impl Viewer {
     /// The viewer `actor`, judged on `live`, their bots read through `bots`
-    /// and their modes through `modes`, owed the live facts of `facts`.
+    /// and their modes through `modes`, owed the live facts of `facts` and told
+    /// of their bot's `watchers`.
     pub(crate) fn new(
         actor: Actor,
         live: LiveRights,
         bots: BotService,
         modes: ModeService,
         facts: FactsFeed,
+        watchers: OwnersLine,
     ) -> Self {
         Self {
             actor,
@@ -333,6 +346,7 @@ impl Viewer {
             bots,
             modes,
             facts,
+            watchers,
         }
     }
 
@@ -658,6 +672,10 @@ impl Viewer {
                     Ok(Taken::Uncounted)
                 }
             }
+            BusEvent::Watchers(bot) => {
+                self.watchers.heard(*bot);
+                Ok(Taken::Uncounted)
+            }
         }
     }
 
@@ -725,7 +743,9 @@ impl Project for Viewer {
     }
 
     fn has_work(&self) -> bool {
-        !self.slots.is_empty() || !self.unjudged.is_empty()
+        !self.slots.is_empty()
+            || !self.unjudged.is_empty()
+            || self.watchers.is_due(self.live.count())
     }
 
     async fn next(&mut self) -> Result<Step, Unprojected> {
@@ -740,12 +760,18 @@ impl Project for Viewer {
             // Muted until the session check closes the socket (R31).
             self.slots.clear();
             self.unjudged.clear();
+            self.watchers.mute();
             return Ok(Step::Nothing);
         }
         // Right after the gate, before the bots it found joined are read: a
         // waiting hint of one of them merges into that read, so it comes once.
         if sent {
             self.replay();
+        }
+        // Before the rest, so that a name that no longer holds goes first.
+        if let Some((bot, names)) = self.watchers.next(&self.rights) {
+            let names = names.iter().map(username).collect();
+            return Ok(Step::Send(Box::new(EventMessage::bot_watchers(bot, names))));
         }
         let Some(Queued { slot, replayed }) = self.slots.pop_front() else {
             return Ok(Step::Nothing);
@@ -779,6 +805,7 @@ impl Project for Viewer {
         // The viewer fetches these bots now: a removal still waiting for one
         // of them would take it away again.
         drop_removals(&mut self.slots, &self.seen);
+        self.watchers.missed();
     }
 
     fn facts_due(&self, now: Instant) -> Option<Instant> {
@@ -847,13 +874,17 @@ mod tests {
     use fleet_core::authz::{ModeVisibility, UserRef};
     use fleet_core::id::{AccountId, SessionId, UserId};
     use fleet_core::live::{LivePart, LiveParts};
+    use fleet_core::value::Username;
     use fleet_testkit::system::{ManualClock, SeededRandom};
     use sqlx::sqlite::SqliteConnectOptions;
 
     use super::*;
     use crate::app::events::EventBus;
     use crate::app::live_facts::LiveFactsService;
+    use crate::app::live_view::LiveViewService;
+    use crate::config::LiveViewConfig;
     use crate::grpc::registry::AgentRegistry;
+    use crate::infra::crypto::tokens::Sha256Tokens;
     use crate::infra::sqlite::{Database, DatabaseOptions};
     use crate::ports::bots::{Access, BotAccess, UserAccess};
     use crate::ports::live_hints::{ModeEvent, ModeSeen};
@@ -898,10 +929,20 @@ mod tests {
             },
         );
         let modes = ModeService::new(clock.clone(), random, Arc::clone(&store));
-        let facts = LiveFactsService::new(clock.clone(), Arc::new(AgentRegistry::new(clock)));
-        let feed = facts.feed(session(actor).session_id, Duration::ZERO);
+        let registry = Arc::new(AgentRegistry::new(clock.clone()));
+        let facts = LiveFactsService::new(clock.clone(), registry.clone());
+        let session = session(actor).session_id;
+        let feed = facts.feed(session, Duration::ZERO);
+        let views = LiveViewService::new(
+            clock,
+            Arc::new(Sha256Tokens::new(Arc::new(SeededRandom::new(2)))),
+            registry,
+            EventBus::new(),
+            LiveViewConfig::default(),
+        );
+        let watchers = OwnersLine::new(views, facts, actor, session);
         (
-            Viewer::new(actor, LiveRights::new(store), bots, modes, feed),
+            Viewer::new(actor, LiveRights::new(store), bots, modes, feed, watchers),
             db,
         )
     }
@@ -942,6 +983,7 @@ mod tests {
         };
         let member = |user| UserAccess {
             user,
+            username: Username::try_from("friend").unwrap(),
             role: Role::Member,
             enabled: true,
         };
@@ -1129,6 +1171,7 @@ mod tests {
                 grants: Vec::new(),
                 users: vec![UserAccess {
                     user: owner,
+                    username: Username::try_from("friend").unwrap(),
                     role: Role::Owner,
                     enabled: true,
                 }],
@@ -1183,6 +1226,7 @@ mod tests {
                 grants: Vec::new(),
                 users: vec![UserAccess {
                     user: owner,
+                    username: Username::try_from("friend").unwrap(),
                     role: Role::Owner,
                     enabled: true,
                 }],
@@ -1252,6 +1296,7 @@ mod tests {
                 grants: Vec::new(),
                 users: vec![UserAccess {
                     user: owner,
+                    username: Username::try_from("friend").unwrap(),
                     role: Role::Owner,
                     enabled: true,
                 }],
@@ -1296,6 +1341,7 @@ mod tests {
                 grants: Vec::new(),
                 users: vec![UserAccess {
                     user: owner,
+                    username: Username::try_from("friend").unwrap(),
                     role: Role::Owner,
                     enabled: true,
                 }],

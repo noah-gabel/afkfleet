@@ -53,8 +53,8 @@ use fleet_server::cli::serve::{
 };
 use fleet_server::config::{
     AccountsConfig, AuditConfig, AuthConfig, BackupConfig, BedrockConfig, ChatConfig,
-    DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, LogConfig, LogFormat, PkiPaths, Rate,
-    RateLimitConfig, ServerConfig, VaultConfig,
+    DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, LiveViewConfig, LogConfig, LogFormat,
+    PkiPaths, Rate, RateLimitConfig, ServerConfig, VaultConfig,
 };
 use fleet_server::grpc::reconciler::ReconcileTimings;
 use fleet_server::grpc::registry::AgentRegistry;
@@ -887,6 +887,7 @@ fn config(
         },
         bedrock: BedrockConfig::default(),
         audit: AuditConfig::default(),
+        live_view: LiveViewConfig::default(),
         grpc: Some(GrpcConfig {
             bind: grpc,
             pki: PkiPaths {

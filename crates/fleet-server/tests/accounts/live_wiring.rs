@@ -382,6 +382,8 @@ pub(crate) fn welcomed(
                     translator: false,
                 },
                 facts,
+                views: fleet_proto::control::ViewSupport::NONE,
+                taken: fleet_server::grpc::registry::TakenBytes::default(),
                 running: Vec::new(),
                 welcome,
             },

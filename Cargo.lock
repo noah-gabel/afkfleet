@@ -2811,6 +2811,7 @@ version = "0.5.1"
 dependencies = [
  "async-trait",
  "chrono",
+ "flate2",
  "fleet-agent",
  "fleet-api-types",
  "fleet-client",

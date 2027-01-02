@@ -29,6 +29,7 @@ use fleet_api_types::users::UserRole;
 use fleet_api_types::{PageQuery, SecretText};
 use fleet_client::{
     Client, ClientConfig, ClientError, LiveEvents, LoginStep, MemoryStore, ServerUrl, Trust,
+    ViewOpening,
 };
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId};
 use fleet_core::system::Clock as _;
@@ -401,6 +402,40 @@ impl Owner {
         self.client.watch_facts(&watch_of(bot, parts)).await
     }
 
+    /// Asks for `bot`'s live view, which the client then opens itself.
+    pub(crate) async fn view(
+        &self,
+        bot: BotId,
+        take_over: bool,
+    ) -> Result<ViewOpening<MemoryStore>, ClientError> {
+        self.client.open_live_view(bot, take_over).await
+    }
+
+    /// Takes back what `username` may do with `bot`'s account.
+    pub(crate) async fn revoke(&self, bot: BotId, username: &str) {
+        let account = self.shown(bot).await.account.id;
+        let grants = self
+            .client
+            .account_grants(
+                account,
+                &PageQuery {
+                    before: None,
+                    limit: None,
+                },
+            )
+            .await
+            .unwrap();
+        let grant = grants
+            .items
+            .iter()
+            .find(|grant| grant.user.username.as_str() == username)
+            .expect("the grant is there");
+        self.client
+            .revoke_grant(account, grant.user.id)
+            .await
+            .unwrap();
+    }
+
     /// `bot` as `GET /bots/{id}` shows it to the Owner now.
     pub(crate) async fn shown(&self, bot: BotId) -> BotResponse {
         self.client.bot(bot).await.unwrap()
@@ -469,6 +504,15 @@ impl Member {
         parts: &[FactsPart],
     ) -> Result<WatchResponse, ClientError> {
         self.client.watch_facts(&watch_of(bot, parts)).await
+    }
+
+    /// Asks for `bot`'s live view, as [`Owner::view`] does.
+    pub(crate) async fn view(
+        &self,
+        bot: BotId,
+        take_over: bool,
+    ) -> Result<ViewOpening<MemoryStore>, ClientError> {
+        self.client.open_live_view(bot, take_over).await
     }
 
     /// Their live events, for the case to read as it likes.

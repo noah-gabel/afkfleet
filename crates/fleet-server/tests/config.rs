@@ -22,9 +22,10 @@ use fleet_core::placement::{BedrockServers, BedrockServersError, PlacePolicy};
 use fleet_core::retention::{AuditRetention, ChatBound, ChatRetention};
 use fleet_server::config::{
     AccountsConfig, Argon2Params, AuditConfig, AuthConfig, BackupConfig, BedrockConfig, ChatConfig,
-    ConfigError, DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, LinkFlowLimits, LogConfig,
-    LogFilterError, LogFormat, ParseError, ParseProblem, ParseSource, PkiPaths, ProblemKind,
-    Problems, Rate, RateLimitConfig, ServerConfig, UnknownLogFormatError, VaultConfig, load,
+    ConfigError, DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, LinkFlowLimits,
+    LiveViewConfig, LogConfig, LogFilterError, LogFormat, ParseError, ParseProblem, ParseSource,
+    PkiPaths, ProblemKind, Problems, Rate, RateLimitConfig, ServerConfig, UnknownLogFormatError,
+    VaultConfig, load,
 };
 use fleet_server::http::rate_limit::{IpNet, IpNetError, TrustedProxies};
 use fleet_startup::telemetry::{NoRules, layer_with};
@@ -205,12 +206,22 @@ fn only_the_database_path_and_the_vault_are_required() {
                 chat: ChatConfig::default(),
                 bedrock: BedrockConfig::default(),
                 audit: AuditConfig::default(),
+                live_view: LiveViewConfig::default(),
                 grpc: None,
                 metrics: None,
             }
         );
     });
 }
+
+/// `every_key_maps_to_its_setting`'s `[audit]` and `[live_view]`.
+const AUDIT_AND_LIVE_VIEW: &str = "[audit]
+retention_days = 120
+
+[live_view]
+max_bots = 5
+max_viewers = 9
+";
 
 /// `every_key_maps_to_its_setting`'s `[rate_limits]` section, which
 /// [`every_rate_limit`] reads back.
@@ -228,6 +239,7 @@ grants_by_name_per_user_per_hour = 4
 grant_candidates_per_user_per_hour = 90
 screen_reads_per_user_per_min = 9
 facts_watches_per_user_per_min = 90
+live_views_per_user_per_min = 45
 enroll_per_ip_per_min = 4
 connect_per_cert_per_min = 7
 bot_actions_per_bot_per_min = 3
@@ -254,6 +266,7 @@ fn every_rate_limit() -> RateLimitConfig {
         grant_candidates: Rate::per_hour(nonzero(90)),
         screen_reads: Rate::per_minute(nonzero(9)),
         facts_watches: Rate::per_minute(nonzero(90)),
+        live_views: Rate::per_minute(nonzero(45)),
         enroll: Rate::per_minute(nonzero(4)),
         connect: Rate::per_minute(nonzero(7)),
         bot_actions: Rate::per_minute(nonzero(3)),
@@ -305,15 +318,14 @@ command_allowlist = ["/spawn", "/home"]
 retention_days = 21
 max_lines_per_bot = 1000
 
-[audit]
-retention_days = 120
-
+{}
 [vault]
 master_key_files = {{ 3 = {} }}
 active_key_id = 3
 "#,
             toml_path(&db_path(jail)),
             EVERY_RATE_LIMIT,
+            AUDIT_AND_LIVE_VIEW,
             toml_path(&key_path(jail, 3))
         );
 
@@ -374,6 +386,7 @@ active_key_id = 3
                 retention: AuditRetention::try_new(120).unwrap(),
             }
         );
+        assert_eq!(config.live_view, LiveViewConfig::try_new(5, 9).unwrap());
     });
 }
 
@@ -582,6 +595,7 @@ fn an_unknown_section_names_every_known_one() {
                     "bedrock",
                     "chat",
                     "audit",
+                    "live_view",
                     "grpc",
                     "metrics"
                 ]
@@ -1168,6 +1182,7 @@ fn the_dev_config_holds_neither_the_database_path_nor_the_vault_key_file() {
 #[case::grant_candidates("grant_candidates_per_user_per_hour", 1, 600)]
 #[case::screen_reads("screen_reads_per_user_per_min", 1, 60)]
 #[case::facts_watches("facts_watches_per_user_per_min", 6, 600)]
+#[case::live_views("live_views_per_user_per_min", 1, 120)]
 #[case::enroll("enroll_per_ip_per_min", 1, 60)]
 #[case::connect("connect_per_cert_per_min", 1, 60)]
 #[case::bot_actions("bot_actions_per_bot_per_min", 1, 60)]
@@ -1818,6 +1833,50 @@ fn the_audit_log_is_kept_90_to_730_days() {
                 }]
             );
         }
+    });
+}
+
+/// `[live_view]` (ADR-0081, W4): what the views hold in memory grows with
+/// both.
+#[rstest]
+#[case::bots("max_bots", 1, 64)]
+#[case::viewers("max_viewers", 1, 128)]
+fn the_live_views_bounds_are_checked_against_their_range(
+    #[case] key: &str,
+    #[case] min: u32,
+    #[case] max: u32,
+) {
+    in_jail(|jail| {
+        let base = minimal(jail);
+        let with = |value: u32| format!("{base}\n[live_view]\n{key} = {value}\n");
+
+        for value in [min, max] {
+            assert!(load_toml(jail, &with(value)).is_ok(), "{key} = {value}");
+        }
+        for (value, message) in [
+            (min - 1, format!("lower than {min}")),
+            (max + 1, format!("greater than {max}")),
+        ] {
+            let problems = invalid(load_toml(jail, &with(value)));
+            assert_eq!(keys(&problems), [format!("live_view.{key}")]);
+            assert_eq!(kinds(&problems), [ProblemKind::OutOfRange { message }]);
+        }
+    });
+}
+
+#[test]
+fn an_unknown_live_view_key_names_the_known_ones() {
+    in_jail(|jail| {
+        let toml = format!("{}\n[live_view]\nviewers = 8\n", minimal(jail));
+        let error = parse_error(load_toml(jail, &toml));
+
+        assert_eq!(error.key().to_string(), "live_view.viewers");
+        assert_eq!(
+            error.problem(),
+            &ParseProblem::UnknownKey {
+                expected: &["max_bots", "max_viewers"]
+            }
+        );
     });
 }
 

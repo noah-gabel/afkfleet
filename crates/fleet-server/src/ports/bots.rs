@@ -27,7 +27,7 @@ use fleet_core::chat::ChatFormats;
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, UserId};
 use fleet_core::mode::ModeDefinition;
 use fleet_core::placement::{McIdentity, Needs, PlaceFacts, PlacePolicy, Unplaced, placeable};
-use fleet_core::value::{ServerAddress, ServerKey};
+use fleet_core::value::{ServerAddress, ServerKey, Username};
 
 use super::accounts::ListedAccount;
 use super::page::Page;
@@ -244,11 +244,14 @@ pub struct GrantAccess {
     pub level: GrantLevel,
 }
 
-/// A user's role, and whether they're enabled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A user's name and role, and whether they're enabled.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserAccess {
     /// The user.
     pub user: UserId,
+    /// Their name, which a bot's owner reads while they watch its live view
+    /// (ADR-0081, W7).
+    pub username: Username,
     /// Their role.
     pub role: Role,
     /// Whether they're enabled.

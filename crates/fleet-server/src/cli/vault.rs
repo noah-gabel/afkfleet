@@ -443,7 +443,7 @@ mod tests {
     use crate::app::vault::{KeyUsage, PurposeCounts};
     use crate::config::{
         AccountsConfig, AuditConfig, AuthConfig, BedrockConfig, ChatConfig, DatabaseConfig,
-        HttpConfig, RateLimitConfig, VaultConfig,
+        HttpConfig, LiveViewConfig, RateLimitConfig, VaultConfig,
     };
     use crate::http::rate_limit::TrustedProxies;
     use crate::infra::crypto::vault::{VaultKeys, XChaChaVault};
@@ -514,6 +514,7 @@ mod tests {
             chat: ChatConfig::default(),
             bedrock: BedrockConfig::default(),
             audit: AuditConfig::default(),
+            live_view: LiveViewConfig::default(),
             grpc: None,
             metrics: None,
         }

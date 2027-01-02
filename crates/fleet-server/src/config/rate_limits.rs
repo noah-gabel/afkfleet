@@ -107,6 +107,11 @@ pub struct RateLimitConfig {
     /// spent besides `per_user`, so this bounds how often one viewer
     /// changes what the agents are asked for.
     pub facts_watches: Rate,
+    /// Tickets for a bot's live view asked for, per user
+    /// (`live_views_per_user_per_min`; Plan.md P18.9; ADR-0081, W4): spent
+    /// besides `per_user`, so this bounds how often one viewer makes an agent
+    /// begin a picture.
+    pub live_views: Rate,
     /// `Enroll` calls on the gRPC port, per client IP
     /// (`enroll_per_ip_per_min`; ADR-0019, S14): spent before the request
     /// is read.
@@ -201,6 +206,8 @@ impl RateLimitConfig {
     /// `facts_watches_per_user_per_min`: 6 to 600. Default 60. One page
     /// renews its watch 6 times a minute, so fewer would end every watch.
     pub const FACTS_WATCHES_PER_USER_PER_MIN: Bounds = Bounds { min: 6, max: 600 };
+    /// `live_views_per_user_per_min`: 1 to 120. Default 30.
+    pub const LIVE_VIEWS_PER_USER_PER_MIN: Bounds = Bounds { min: 1, max: 120 };
     /// `enroll_per_ip_per_min`: 1 to 60. Default 5.
     pub const ENROLL_PER_IP_PER_MIN: Bounds = Bounds { min: 1, max: 60 };
     /// `connect_per_cert_per_min`: 1 to 60. Default 10.
@@ -241,6 +248,7 @@ impl Default for RateLimitConfig {
             grant_candidates: Rate::per_hour(nonzero(60)),
             screen_reads: Rate::per_minute(nonzero(12)),
             facts_watches: Rate::per_minute(nonzero(60)),
+            live_views: Rate::per_minute(nonzero(30)),
             enroll: Rate::per_minute(nonzero(5)),
             connect: Rate::per_minute(nonzero(10)),
             bot_actions: Rate::per_minute(nonzero(5)),
@@ -301,6 +309,7 @@ mod tests {
         assert_eq!(defaults.grant_candidates, Rate::per_hour(nonzero(60)));
         assert_eq!(defaults.screen_reads, Rate::per_minute(nonzero(12)));
         assert_eq!(defaults.facts_watches, Rate::per_minute(nonzero(60)));
+        assert_eq!(defaults.live_views, Rate::per_minute(nonzero(30)));
         assert_eq!(defaults.enroll, Rate::per_minute(nonzero(5)));
         assert_eq!(defaults.connect, Rate::per_minute(nonzero(10)));
         assert_eq!(defaults.bot_actions, Rate::per_minute(nonzero(5)));

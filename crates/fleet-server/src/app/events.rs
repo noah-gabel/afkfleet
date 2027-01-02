@@ -42,6 +42,7 @@ use fleet_core::chat::ChatFormats;
 use fleet_core::id::{AccountId, AgentId, BotId, ChatRequestId, UserId};
 use fleet_core::live::{LivePart, LiveParts};
 use fleet_core::script::{ScriptLogLine, ScriptState};
+use fleet_core::value::Username;
 use fleet_proto::control::ChatFailedReason;
 use tokio::sync::{broadcast, watch};
 use tokio::time::Instant;
@@ -73,6 +74,9 @@ pub enum BusEvent {
         /// Whose.
         user: UserId,
     },
+    /// Who watches this bot's live view changed. It names nobody: whoever tells
+    /// the bot's owner asks who it is then (ADR-0081, W7).
+    Watchers(BotId),
 }
 
 impl BusEvent {
@@ -81,7 +85,7 @@ impl BusEvent {
     pub const fn agent(&self) -> Option<&LiveEvent> {
         match self {
             Self::Agent(event) => Some(event),
-            Self::Bots(_) | Self::Mode(_) | Self::RoleChanged { .. } => None,
+            Self::Bots(_) | Self::Mode(_) | Self::RoleChanged { .. } | Self::Watchers(_) => None,
         }
     }
 }
@@ -167,6 +171,11 @@ impl EventBus {
     /// Publishes the agent's `event` to every subscriber; never waits.
     pub fn publish(&self, event: LiveEvent) {
         self.send(BusEvent::Agent(event));
+    }
+
+    /// Publishes that who watches `bot`'s live view changed; never waits.
+    pub fn watchers(&self, bot: BotId) {
+        self.send(BusEvent::Watchers(bot));
     }
 
     /// A subscriber of every event published from now on.
@@ -281,6 +290,34 @@ impl Rights {
             authorize(viewer, needed, &account)?;
         }
         Ok(())
+    }
+
+    /// Whether `viewer` may watch `bot`'s live view: it shows where the bot
+    /// stands, so it needs what the coordinates do (ADR-0081, W2).
+    ///
+    /// # Errors
+    /// As [`may_watch`](Self::may_watch)'s.
+    pub fn may_watch_view(&self, viewer: &Actor, bot: BotId) -> Result<(), AuthzError> {
+        self.may_watch(viewer, bot, LiveParts::of([LivePart::Place]))
+    }
+
+    /// Who owns `bot`'s account, `None` when the bot is gone.
+    #[must_use]
+    pub fn owner(&self, bot: BotId) -> Option<UserId> {
+        self.bots.get(&bot).map(|bot| bot.owner)
+    }
+
+    /// The username of `user`, if they can be watching `bot`'s live view:
+    /// there, enabled, and allowed to.
+    #[must_use]
+    pub fn names_watcher(&self, user: UserId, bot: BotId) -> Option<&Username> {
+        let user = self.users.get(&user).filter(|user| user.enabled)?;
+        let watcher = Actor {
+            id: user.user,
+            role: user.role,
+        };
+        self.may_watch_view(&watcher, bot).ok()?;
+        Some(&user.username)
     }
 
     /// The parts of `bot`'s live facts that `viewer` may have: none when they
@@ -532,6 +569,7 @@ mod tests {
         let at = DateTime::from_timestamp_millis(1_800_000_000_000).unwrap();
         UserAccess {
             user: UserId::new_v7(at, [n; 10]).unwrap(),
+            username: Username::try_from(format!("user-{n}").as_str()).unwrap(),
             role,
             enabled: true,
         }
@@ -592,7 +630,13 @@ mod tests {
                     level: GrantLevel::View,
                 },
             ],
-            users: vec![owner, admin, other_admin, member, other_member],
+            users: vec![
+                owner.clone(),
+                admin.clone(),
+                other_admin.clone(),
+                member.clone(),
+                other_member.clone(),
+            ],
             ..Access::default()
         };
         let people = People {
@@ -656,7 +700,7 @@ mod tests {
             bots: vec![orphan],
             ..Access::default()
         };
-        access.users.push(p.owner);
+        access.users.push(p.owner.clone());
         let without_owner = Rights::new(1, access);
 
         assert_eq!(rights.level(&actor(&p.owner), orphan.bot), None);
@@ -701,6 +745,56 @@ mod tests {
         assert_eq!(rights.formats(p.bots[1].bot), None);
     }
 
+    /// A picture tells where a base is: whoever reads a bot's chat, or writes
+    /// into it, may not watch it for that.
+    #[test]
+    fn a_live_view_needs_what_the_coordinates_need() {
+        let (p, rights) = people();
+        let judged =
+            |user: &UserAccess, bot: &BotAccess| rights.may_watch_view(&actor(user), bot.bot);
+
+        assert_eq!(judged(&p.member, &p.bots[3]), Ok(()), "their own");
+        assert_eq!(judged(&p.owner, &p.bots[3]), Ok(()));
+        assert_eq!(
+            judged(&p.member, &p.bots[2]),
+            Err(AuthzError::Forbidden),
+            "a grant at Control"
+        );
+        assert_eq!(judged(&p.member, &p.bots[1]), Err(AuthzError::NotFound));
+        assert_eq!(
+            judged(&p.member, &bot_of(99, &p.member)),
+            Err(AuthzError::NotFound),
+            "no such bot"
+        );
+    }
+
+    #[test]
+    fn a_watcher_has_a_name_while_they_are_enabled_and_may_watch() {
+        let (p, rights) = people();
+        let name = |of: &Rights, user: &UserAccess, bot: &BotAccess| {
+            of.names_watcher(user.user, bot.bot)
+                .map(|name| name.as_str().to_owned())
+        };
+
+        assert_eq!(name(&rights, &p.owner, &p.bots[3]), Some("user-1".into()));
+        assert_eq!(name(&rights, &p.member, &p.bots[2]), None, "Control only");
+        assert_eq!(rights.owner(p.bots[3].bot), Some(p.member.user));
+        assert_eq!(rights.owner(bot_of(99, &p.member).bot), None);
+
+        let mut disabled = p.owner.clone();
+        disabled.enabled = false;
+        let without = Rights::new(
+            8,
+            Access {
+                bots: p.bots.to_vec(),
+                users: vec![disabled],
+                ..Access::default()
+            },
+        );
+        assert_eq!(name(&without, &p.owner, &p.bots[3]), None, "disabled");
+        assert_eq!(name(&without, &p.admin, &p.bots[1]), None, "deleted");
+    }
+
     #[test]
     fn a_viewer_stands_only_as_they_opened_enabled() {
         let (p, rights) = people();
@@ -708,7 +802,7 @@ mod tests {
             id: p.member.user,
             role: Role::Admin,
         };
-        let mut disabled = p.other_member;
+        let mut disabled = p.other_member.clone();
         disabled.enabled = false;
         let without = Rights::new(
             1,

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT rowid AS \"rowid!: i64\", id AS \"id!\", role AS \"role!\",\n                  disabled AS \"disabled!: i64\"\n           FROM users",
+  "query": "SELECT rowid AS \"rowid!: i64\", id AS \"id!\", username AS \"username!\",\n                  role AS \"role!\", disabled AS \"disabled!: i64\"\n           FROM users",
   "describe": {
     "columns": [
       {
@@ -26,8 +26,19 @@
         }
       },
       {
-        "name": "role!",
+        "name": "username!",
         "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "name": "role!",
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +49,7 @@
       },
       {
         "name": "disabled!: i64",
-        "ordinal": 3,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -55,8 +66,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "ac7e00c6736afcf76de44cd074415a94371ebf30e679bf9d5476f708659d1d88"
+  "hash": "3a61f039a67e69c5ae4bccee68790a886ca7d8e1c3de040098f52f1b2fc94712"
 }

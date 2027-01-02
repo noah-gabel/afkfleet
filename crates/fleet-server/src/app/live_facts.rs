@@ -192,12 +192,27 @@ struct State {
     /// What each open socket is owed, by the number its feed was given.
     feeds: BTreeMap<u64, Feed>,
     next_feed: u64,
+    /// How many pages were opened so far.
+    pages: u64,
+}
+
+/// A bot's page that a session has open. The same bot's, opened again, is
+/// another one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Page {
+    /// Whose page it is.
+    pub bot: BotId,
+    /// Which opening, over every session.
+    opening: u64,
 }
 
 /// One session's watch.
 struct Lease {
     session: SocketSession,
     bots: BTreeMap<BotId, LiveParts>,
+    /// The bot whose page it is: the one it names with its place or its
+    /// inventory, of which a watch names one at most.
+    page: Option<Page>,
     ends_at: DateTime<Utc>,
     /// The commit count at which `session` was last found to count, `None`
     /// until it was.
@@ -379,7 +394,12 @@ impl State {
             .as_ref()
             .filter(|lease| lease.session == session)
             .and_then(|lease| lease.checked);
+        let open = before.as_ref().and_then(|lease| lease.page);
         let before = before.map_or_default(|lease| lease.bots);
+        let page = bots
+            .iter()
+            .find(|(_, parts)| is_a_page(**parts))
+            .map(|(bot, _)| self.page(*bot, open));
         let part_of = |bots: &BTreeMap<BotId, LiveParts>, bot: BotId| {
             bots.get(&bot).copied().unwrap_or(LiveParts::NONE)
         };
@@ -413,12 +433,24 @@ impl State {
             let lease = Lease {
                 session,
                 bots,
+                page,
                 ends_at,
                 checked,
             };
             self.leases.insert(id, lease);
         }
         touched.into_iter().collect()
+    }
+
+    /// `bot`'s page: the one that's `open`, if it's that, or else a new one.
+    fn page(&mut self, bot: BotId, open: Option<Page>) -> Page {
+        open.filter(|open| open.bot == bot).unwrap_or_else(|| {
+            self.pages = self.pages.saturating_add(1);
+            Page {
+                bot,
+                opening: self.pages,
+            }
+        })
     }
 
     /// Takes from `session`'s watch every part that `may` doesn't allow of its
@@ -719,6 +751,12 @@ impl LiveFactsService {
                 ),
             })
             .collect())
+    }
+
+    /// The bot's page `session` has open.
+    #[must_use]
+    pub fn page_of(&self, session: SessionId) -> Option<Page> {
+        self.inner.state().leases.get(&session)?.page
     }
 
     /// Ends `session`'s watch, if it's still the one that `session`'s own
@@ -1071,6 +1109,11 @@ fn first_end(state: &State, user: UserId) -> Option<DateTime<Utc>> {
     (theirs.clone().count() >= LEASES_PER_USER)
         .then(|| theirs.min())
         .flatten()
+}
+
+/// Whether a watch of `parts` of a bot is its page's.
+pub(crate) fn is_a_page(parts: LiveParts) -> bool {
+    parts.contains(LivePart::Place) || parts.contains(LivePart::Inventory)
 }
 
 /// Every part but `parts`.

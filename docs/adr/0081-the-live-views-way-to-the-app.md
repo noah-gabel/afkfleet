@@ -1,6 +1,6 @@
 # 0081. The live view's way from the agent to the app, and who learns that somebody watches
 
-- **Status:** Accepted. The wire is built (the messages between agent and server, and the API's types), and the app's end (W8). Every agent's hello still names level 0, no server answers, and no screen asks
+- **Status:** Accepted. Built are the wire (the messages between agent and server, and the API's types), the app's end (W8) and the server (W9, W10). Every agent's hello still names level 0, so every request ends in `agent_too_old`, and no screen asks
 - **Date:** 2027-01-01
 - **Related:** P18.9 in [Plan.md](../../Plan.md); [ADR-0076](0076-the-live-views-form.md) (the form, F2 and F7); [ADR-0080](0080-the-live-views-reader.md) (the reader, R3); [ADR-0063](0063-a-bots-live-facts.md) (who may see where a bot stands); [the threat model](../threat-model.md)
 
@@ -25,15 +25,23 @@ A picture of a bot's surroundings has up to 256 KiB deflated, and goes over the 
   - **Each of these ends a view, its socket and its task:** the page's `close`, another `open`, a sign-out, another server, and the window's end. A ticket that arrives after one of them opens nothing.
   - **What comes back by itself,** with the live events' waits and a new ticket, and never with `take_over`: 1001, 1013, 4000, 4001 (at once), any close without a code of the server's own, a broken or silent connection, a ticket or a socket refused with 401, 429 or 5xx, and a ticket that came too late for its socket (404). **What ends it with a word:** 4002 to 4006, 1008, a ticket refused with 403 or 404, a certificate that isn't trusted, and what this version doesn't expect: any other refusal, an answer that doesn't read, and a code from 4000 to 4999 that it doesn't know. A server that was updated would say the same at every attempt.
   - **A request by the session that holds the place is never `elsewhere`:** it ends its own older socket. Otherwise a broken connection would lock its own viewer out until the server notices.
+- **W9. Before each frame the server judges its viewer anew.** It takes the frame first, and then reads the session and the rights, both as new as the commits counted by then. A write is counted before its request is answered. So whatever took the right away was answered after every frame that still goes out was made: nothing the bot saw later is sent.
+  - **A commit that comes while they're read doesn't start that again,** or a frame would wait for ever on a server where somebody always writes. It only bounds their age: where the reading took longer than the 250 ms a socket's check may be late, it's done again, three times at most. Then the frame isn't sent, and the socket closes as busy (1013): the app opens the view again, at the beginning of a new picture.
+  - **Without a frame** the same is judged within 250 ms of a commit, also while a send is stuck.
+- **W10. What one may take of the server is bounded:** one view a person, 8 viewers a bot, as many watched bots an agent as its hello names, and over the server 16 bots and 32 viewers (`[live_view]`). 30 tickets a minute a person. At the worst that's 36 MB: 1.25 MiB a bot, half a MiB a viewer.
+  - **Nobody waits for a slow viewer.** Who was overtaken goes on at the beginning of a picture; who takes no frame for 10 s is closed (4002).
+  - **An agent is believed in nothing it costs to believe:** a part counts only from the stream that holds the bot, and only behind a `ViewStatus` of the newest watch. What comes at more than twice an honest agent's pace is lost, and what a stream without the level sends goes nowhere.
 
 ## Consequences
 - **The field numbers, the close codes and the words are fixed** once an agent names level 1. Golden bytes hold them.
 - **Somebody who watches is told of it nowhere yet.** The app's room should say so, since the owner sees their name.
-- **The bounds of a person, a bot, an agent and the server** (1 view; 8 viewers; 4 and 16 watched bots) come with the code that holds them. `machine_full` is the one word for all but the first: whoever asks can only wait.
+- **`machine_full` is the one word for every bound but a person's own:** whoever asks can only wait.
+- **A view costs a read of the session and the rights for each commit while frames go out.** The rights' read is shared by every socket; the session's is one row by its ID.
 - **An agent of the last release goes on as before,** and its bots answer `agent_too_old`.
 
 ## Alternatives considered
 - **The place and the picture's number beside the bytes,** instead of "begins a picture": one more thing that must agree with what's inside, for nothing the server needs.
 - **A second gRPC stream for pictures:** it would share the same connection and its line, and add a second life to end, to authorize and to fence.
+- **Starting the reads again until no commit came meanwhile** (W9): it's stricter about nothing that matters, and with many bots and the retention at work a frame may never go out.
 - **Renewing a view like the facts' watch:** two things that could disagree about whether somebody watches.
 - **Telling everyone who may see the bot, or keeping a history of looks:** more than the maintainer asked for, and a record of people's habits.

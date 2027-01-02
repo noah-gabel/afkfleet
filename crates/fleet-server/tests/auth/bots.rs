@@ -22,7 +22,7 @@ use fleet_core::mode::ModePreset;
 use fleet_core::pki::CertFingerprint;
 use fleet_core::system::Clock as _;
 use fleet_core::value::{AccountName, AgentName, Gamertag, McUsername, Xuid};
-use fleet_proto::control::{AgentMessage, LifecycleCommand, ServerMessage};
+use fleet_proto::control::{AgentMessage, LifecycleCommand, ServerMessage, ViewSupport};
 use fleet_server::config::{Rate, RateLimitConfig};
 use fleet_server::grpc::registry::{Hold, HoldEntry, Lease};
 use fleet_server::ports::accounts::{AccountCredential, McAccount};
@@ -242,6 +242,12 @@ impl Setup {
     /// before live facts (P18.7).
     pub(crate) fn holding_facts(&self, n: u8, facts: u32, bots: &[BotId]) -> Stream {
         self.held_by(self.stream_of(n, (1, facts), 256), bots)
+    }
+
+    /// The same, its hello saying `views` of the live view:
+    /// [`ViewSupport::NONE`] for every agent so far (P18.9).
+    pub(crate) fn holding_views(&self, n: u8, views: ViewSupport, bots: &[BotId]) -> Stream {
+        self.held_by(self.stream_with_views(n, (1, 1), views, 256), bots)
     }
 
     /// The welcomed stream, reconciled, holding `bots` assigned.

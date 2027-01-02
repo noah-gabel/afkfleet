@@ -75,6 +75,11 @@ fn setup_entry() -> NewAuditEntry {
 }
 
 /// Adds user `n` and returns its ID.
+/// The name of user `n`.
+fn username(n: u8) -> Username {
+    Username::try_from(format!("user{n}").as_str()).unwrap()
+}
+
 async fn add_user(db: &Database, n: u8) -> UserId {
     let id = UserId::new_v7(at(T0), [n; 10]).unwrap();
     let user = NewUser {
@@ -1145,16 +1150,19 @@ async fn access_holds_every_bot_with_its_owner_every_grant_and_every_user(
         users: vec![
             UserAccess {
                 user: owner,
+                username: username(1),
                 role: Role::Owner,
                 enabled: true,
             },
             UserAccess {
                 user: friend,
+                username: username(2),
                 role: Role::Member,
                 enabled: true,
             },
             UserAccess {
                 user: gone,
+                username: username(3),
                 role: Role::Admin,
                 enabled: false,
             },

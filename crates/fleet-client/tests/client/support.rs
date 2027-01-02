@@ -25,7 +25,8 @@ use fleet_server::app::users::UserService;
 use fleet_server::cli::serve::{Exit, ServerPorts, ShutdownTimeouts, app_with, serve};
 use fleet_server::config::{
     AccountsConfig, Argon2Params, AuditConfig, AuthConfig, BedrockConfig, ChatConfig,
-    DatabaseConfig, HttpConfig, LogConfig, LogFormat, RateLimitConfig, ServerConfig, VaultConfig,
+    DatabaseConfig, HttpConfig, LiveViewConfig, LogConfig, LogFormat, RateLimitConfig,
+    ServerConfig, VaultConfig,
 };
 use fleet_server::grpc::reconciler::ReconcileTimings;
 use fleet_server::http::rate_limit::TrustedProxies;
@@ -460,6 +461,7 @@ fn config(dir: &TempDir) -> ServerConfig {
         },
         chat: ChatConfig::default(),
         bedrock: BedrockConfig::default(),
+        live_view: LiveViewConfig::default(),
         audit: AuditConfig::default(),
         grpc: None,
         metrics: None,

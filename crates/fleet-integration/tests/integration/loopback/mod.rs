@@ -14,6 +14,7 @@ mod conflict_texts;
 mod kept_hanging;
 mod killed_mid_stream;
 mod live_facts;
+mod live_view;
 mod mode_edit;
 mod on_respawn;
 mod outage;

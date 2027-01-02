@@ -43,7 +43,7 @@ const CERTS_TARGET: &str = "azalea_auth::certs";
 /// Every kind of the server's tokens, each found by its prefix in any line
 /// whether the run saw the token or not: the client never shows its access
 /// tokens, and a refresh rotates the refresh token.
-const SERVER_TOKENS: [TokenKind; 7] = [
+const SERVER_TOKENS: [TokenKind; 8] = [
     TokenKind::Access,
     TokenKind::Refresh,
     TokenKind::Mfa,
@@ -51,6 +51,7 @@ const SERVER_TOKENS: [TokenKind; 7] = [
     TokenKind::Invite,
     TokenKind::Enrollment,
     TokenKind::EventTicket,
+    TokenKind::LiveViewTicket,
 ];
 
 /// A server token's kind in a finding; a new kind doesn't compile until
@@ -64,6 +65,7 @@ const fn token_name(kind: TokenKind) -> &'static str {
         TokenKind::Invite => "invite",
         TokenKind::Enrollment => "enrollment",
         TokenKind::EventTicket => "live events ticket",
+        TokenKind::LiveViewTicket => "live view ticket",
     }
 }
 

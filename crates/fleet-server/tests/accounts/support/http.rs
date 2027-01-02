@@ -33,8 +33,8 @@ use fleet_server::app::users::ActingUser;
 use fleet_server::cli::serve::{App, ServerPorts, app_with};
 use fleet_server::config::{
     AccountsConfig, Argon2Params, AuditConfig, AuthConfig, BedrockConfig, ChatConfig,
-    DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, LogConfig, LogFormat, PkiPaths,
-    RateLimitConfig, ServerConfig, VaultConfig,
+    DatabaseConfig, GrpcConfig, Heartbeats, HttpConfig, LiveViewConfig, LogConfig, LogFormat,
+    PkiPaths, RateLimitConfig, ServerConfig, VaultConfig,
 };
 use fleet_server::grpc::reconciler::ReconcileTimings;
 use fleet_server::http::rate_limit::TrustedProxies;
@@ -163,6 +163,7 @@ pub(crate) fn config(
         chat: ChatConfig::default(),
         bedrock: BedrockConfig::default(),
         audit: AuditConfig::default(),
+        live_view: LiveViewConfig::default(),
         grpc,
         metrics: None,
     }

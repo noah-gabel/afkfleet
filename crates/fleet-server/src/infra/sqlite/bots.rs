@@ -20,7 +20,7 @@ use fleet_core::authz::{Actor, GrantLevel, Role};
 use fleet_core::bot::{BotAccount, DesiredRunState, LastReport, LastState};
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, UserId};
 use fleet_core::placement::McIdentity;
-use fleet_core::value::{McUsername, ServerAddress, ServerKey};
+use fleet_core::value::{McUsername, ServerAddress, ServerKey, Username};
 use sqlx::SqliteConnection;
 
 use super::convert::{id_text, parse_id, parse_time, stored_mode, time_text};
@@ -755,8 +755,8 @@ pub(super) async fn access(pool: &sqlx::SqlitePool) -> Result<Access, StoreError
     })
     .collect::<Result<Vec<_>, StoreError>>()?;
     let users = sqlx::query!(
-        r#"SELECT rowid AS "rowid!: i64", id AS "id!", role AS "role!",
-                  disabled AS "disabled!: i64"
+        r#"SELECT rowid AS "rowid!: i64", id AS "id!", username AS "username!",
+                  role AS "role!", disabled AS "disabled!: i64"
            FROM users"#
     )
     .fetch_all(&mut *tx)
@@ -771,6 +771,7 @@ pub(super) async fn access(pool: &sqlx::SqlitePool) -> Result<Access, StoreError
         };
         Ok(UserAccess {
             user: parse_id(&row.id).ok_or_else(|| corrupt("id"))?,
+            username: Username::try_from(row.username.as_str()).map_err(|_| corrupt("username"))?,
             role: row.role.parse::<Role>().map_err(|_| corrupt("role"))?,
             enabled: match row.disabled {
                 0 => true,

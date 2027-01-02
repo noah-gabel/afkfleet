@@ -24,6 +24,8 @@
 //!   never to one that can't read its account (ADR-0071, ADR-0074).
 //! - `ingest`: what a stream reports about the bots it holds, through the
 //!   ingest to the chat log, the sticky states and the bus (P10.8).
+//! - `views`: a bot's live view: asked down the stream that holds the bot,
+//!   and back from it past the bytes an agent may have on the way (ADR-0081).
 //! - `in_memory`: the one test on paused time, over an in-memory pipe with a
 //!   fake behind the port (U6).
 //!
@@ -54,3 +56,4 @@ mod renewal;
 mod session;
 mod sizes;
 mod support;
+mod views;

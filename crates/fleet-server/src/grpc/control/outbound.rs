@@ -5,6 +5,11 @@
 //! The last message is a `Reject` (the stream then ends OK) or a status.
 //! Once the stream's switch ([`Halt`]) is thrown, nothing queued goes out
 //! any more: only the last message, or, without one, the stream's end.
+//!
+//! How many bytes of live views were taken goes out between them, the newest
+//! count alone and as soon as the connection takes it: an agent waits for it
+//! before it sends more (ADR-0081, W3). It never comes before the queue's first
+//! message, which is the `Welcome`.
 //! Without a switch thrown or a last message, the stream ends OK once every
 //! sender of the queue is gone and what they queued went out.
 
@@ -12,13 +17,14 @@ use core::future::Future as _;
 use core::pin::Pin;
 use core::task::{Context, Poll};
 
+use fleet_proto::control::ServerMessage;
 use fleet_proto::generated as wire;
 use tokio::sync::{mpsc, oneshot};
 use tokio_stream::Stream;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::Status;
 
-use crate::grpc::registry::Halt;
+use crate::grpc::registry::{Halt, TakenBytes};
 
 /// The last thing a stream sends: a message (a `Reject`), then OK, or a
 /// status.
@@ -32,21 +38,28 @@ pub struct Outbound {
     /// Once thrown, only the last answer goes out.
     halt: Halt,
     queue: ReceiverStream<wire::ServerMessage>,
+    /// What's told of the views' bytes, once the queue's first message went
+    /// out.
+    taken: TakenBytes,
+    welcomed: bool,
     done: bool,
 }
 
 impl Outbound {
     /// The answers of a session holding `queue`'s sender and `last`'s,
-    /// stopped by `halt`.
+    /// stopped by `halt`, which tell what's `taken` of the live views.
     pub(super) fn new(
         queue: mpsc::Receiver<wire::ServerMessage>,
         last: oneshot::Receiver<Last>,
         halt: Halt,
+        taken: TakenBytes,
     ) -> Self {
         Self {
             last: Some(last),
             halt,
             queue: ReceiverStream::new(queue),
+            taken,
+            welcomed: false,
             done: false,
         }
     }
@@ -82,8 +95,19 @@ impl Stream for Outbound {
             }
             return Poll::Pending;
         }
+        // First: it's one at most, and only behind something the agent sent, so
+        // it holds nothing up.
+        if this.welcomed
+            && let Poll::Ready(taken) = this.taken.poll_newer(cx)
+            && let Ok(message) = wire::ServerMessage::try_from(ServerMessage::ViewTaken(taken))
+        {
+            return Poll::Ready(Some(Ok(message)));
+        }
         match Pin::new(&mut this.queue).poll_next(cx) {
-            Poll::Ready(Some(message)) => Poll::Ready(Some(Ok(message))),
+            Poll::Ready(Some(message)) => {
+                this.welcomed = true;
+                Poll::Ready(Some(Ok(message)))
+            }
             Poll::Ready(None) => {
                 this.done = true;
                 Poll::Ready(None)
@@ -127,7 +151,11 @@ mod tests {
     ) {
         let (queue, queued) = mpsc::channel(8);
         let (last, lasting) = oneshot::channel();
-        (queue, last, Outbound::new(queued, lasting, Halt::default()))
+        (
+            queue,
+            last,
+            Outbound::new(queued, lasting, Halt::default(), TakenBytes::default()),
+        )
     }
 
     #[test]
@@ -135,7 +163,7 @@ mod tests {
         let (queue, queued) = mpsc::channel(8);
         let (last, lasting) = oneshot::channel();
         let halt = Halt::default();
-        let outbound = Outbound::new(queued, lasting, halt.clone());
+        let outbound = Outbound::new(queued, lasting, halt.clone(), TakenBytes::default());
         let mut outbound = core::pin::pin!(outbound);
         queue.try_send(assign(1)).unwrap();
         queue.try_send(assign(2)).unwrap();
@@ -160,12 +188,65 @@ mod tests {
         ));
     }
 
+    /// The count the next answer tells, which must be one.
+    async fn told(outbound: &mut Outbound) -> u64 {
+        match outbound.next().await.unwrap().unwrap().try_into().unwrap() {
+            ServerMessage::ViewTaken(taken) => taken.bytes,
+            other => panic!("not a count: {other:?}"),
+        }
+    }
+
+    /// An agent waits for the count before it sends more of a view, and ends a
+    /// stream whose first answer isn't the welcome.
+    #[tokio::test]
+    async fn the_count_goes_out_before_what_is_queued_but_never_before_the_first_answer() {
+        let (queue, queued) = mpsc::channel(8);
+        let (_last, lasting) = oneshot::channel();
+        let taken = TakenBytes::default();
+        let mut outbound = Outbound::new(queued, lasting, Halt::default(), taken.clone());
+        taken.count(10);
+        for n in 1..=3 {
+            queue.try_send(assign(n)).unwrap();
+        }
+
+        let first = outbound.next().await.unwrap().unwrap();
+        taken.count(5);
+        let count = told(&mut outbound).await;
+        let second = outbound.next().await.unwrap().unwrap();
+        taken.count(1);
+        let newer = told(&mut outbound).await;
+        let third = outbound.next().await.unwrap().unwrap();
+
+        assert_eq!([first, second, third], [assign(1), assign(2), assign(3)]);
+        assert_eq!((count, newer), (15, 16));
+    }
+
+    #[tokio::test]
+    async fn a_count_wakes_a_stream_that_waits_and_a_halted_one_tells_none() {
+        let (queue, queued) = mpsc::channel(8);
+        let (_last, lasting) = oneshot::channel();
+        let (halt, taken) = (Halt::default(), TakenBytes::default());
+        let mut outbound = Outbound::new(queued, lasting, halt.clone(), taken.clone());
+        queue.try_send(assign(1)).unwrap();
+        let _first = outbound.next().await.unwrap().unwrap();
+        let flag = Arc::new(Flag(AtomicBool::new(false)));
+        let waker = Arc::clone(&flag).into();
+        let mut cx = Context::from_waker(&waker);
+
+        assert!(Pin::new(&mut outbound).poll_next(&mut cx).is_pending());
+        taken.count(7);
+        assert!(flag.0.load(Ordering::SeqCst), "woken");
+        halt.halt();
+
+        assert!(Pin::new(&mut outbound).poll_next(&mut cx).is_pending());
+    }
+
     #[tokio::test]
     async fn a_halted_stream_without_a_last_message_ends() {
         let (queue, queued) = mpsc::channel(8);
         let (last, lasting) = oneshot::channel();
         let halt = Halt::default();
-        let mut outbound = Outbound::new(queued, lasting, halt.clone());
+        let mut outbound = Outbound::new(queued, lasting, halt.clone(), TakenBytes::default());
         queue.send(assign(1)).await.unwrap();
 
         halt.halt();

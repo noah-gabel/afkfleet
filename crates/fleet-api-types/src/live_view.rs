@@ -1,6 +1,7 @@
 //! A bot's live view (Plan.md P18.9; ADR-0081): what the bot sees and the map
-//! around it, as moving pictures in the app. **No server answers any of this
-//! yet,** and no agent sends it: this module is the contract they're built to.
+//! around it, as moving pictures in the app. This module is the contract that the
+//! app and the server are built to. **No agent of a release sends a view yet,**
+//! so every request ends in `agent_too_old`.
 //!
 //! # Opening one
 //! 1. `POST /api/v1/bots/{id}/view` ([`LiveViewRequest`]) answers a

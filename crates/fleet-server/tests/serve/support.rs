@@ -21,6 +21,7 @@ use fleet_server::app::auth::TokenService;
 use fleet_server::app::challenges::Challenges;
 use fleet_server::app::event_tickets::EventTickets;
 use fleet_server::app::live_facts::{LiveFactsService, LiveFactsSweep};
+use fleet_server::app::live_view::{LiveViewService, LiveViewSweep};
 use fleet_server::app::lockout::LockoutService;
 use fleet_server::app::retention::{RetentionService, RetentionTimings};
 use fleet_server::cli::housekeeping::Housekeeping;
@@ -28,7 +29,7 @@ use fleet_server::cli::retention::Retention;
 use fleet_server::cli::serve::{self, App};
 use fleet_server::config::{
     AccountsConfig, AuditConfig, AuthConfig, BedrockConfig, ChatConfig, DatabaseConfig, HttpConfig,
-    LogConfig, LogFormat, RateLimitConfig, ServerConfig, VaultConfig,
+    LiveViewConfig, LogConfig, LogFormat, RateLimitConfig, ServerConfig, VaultConfig,
 };
 use fleet_server::grpc::registry::AgentRegistry;
 use fleet_server::http::rate_limit::RateLimits;
@@ -191,6 +192,7 @@ pub(crate) fn server_config_without_database(
         chat: ChatConfig::default(),
         bedrock: BedrockConfig::default(),
         audit: AuditConfig::default(),
+        live_view: LiveViewConfig::default(),
         grpc: None,
         metrics: None,
     }
@@ -412,6 +414,14 @@ pub(crate) fn app_of(router: Router, database: &Database) -> App {
         Arc::new(Sha256Tokens::new(Arc::new(SeededRandom::new(12)))),
         SessionPolicy::default(),
     );
+    let events = fleet_server::app::events::EventBus::new();
+    let views = LiveViewService::new(
+        Arc::clone(&clock),
+        Arc::new(Sha256Tokens::new(Arc::new(SeededRandom::new(13)))),
+        Arc::new(AgentRegistry::new(Arc::clone(&clock))),
+        events.clone(),
+        LiveViewConfig::default(),
+    );
     App {
         router,
         metrics: Router::new(),
@@ -429,7 +439,7 @@ pub(crate) fn app_of(router: Router, database: &Database) -> App {
         ),
         link_flows,
         grpc: None,
-        events: fleet_server::app::events::EventBus::new(),
+        events,
         sockets: fleet_server::http::ws::LiveSockets::new(
             tokio_util::sync::CancellationToken::new(),
         ),
@@ -438,6 +448,7 @@ pub(crate) fn app_of(router: Router, database: &Database) -> App {
             tokens,
             fleet_server::app::events::LiveRights::new(Arc::new(database.clone())),
         ),
+        views: LiveViewSweep::new(views),
         shutdown: tokio_util::sync::CancellationToken::new(),
     }
 }

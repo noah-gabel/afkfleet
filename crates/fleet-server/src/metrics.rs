@@ -133,6 +133,8 @@ pub enum Limit {
     FactsWatches,
     /// The most sessions of one user that watch live facts at once.
     FactsSessions,
+    /// The per-user limit of tickets for a bot's live view.
+    LiveViews,
     /// The per-IP limit of `Enroll` calls.
     Enroll,
     /// The per-certificate limit of `Connect` calls.
@@ -151,7 +153,7 @@ pub enum Limit {
 
 impl Limit {
     /// Every limit.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::PerIp,
         Self::Login,
         Self::Refresh,
@@ -162,6 +164,7 @@ impl Limit {
         Self::ScreenReads,
         Self::FactsWatches,
         Self::FactsSessions,
+        Self::LiveViews,
         Self::Enroll,
         Self::Connect,
         Self::BotActions,
@@ -185,6 +188,7 @@ impl Limit {
             Self::ScreenReads => "screen_reads",
             Self::FactsWatches => "facts_watches",
             Self::FactsSessions => "facts_sessions",
+            Self::LiveViews => "live_views",
             Self::Enroll => "enroll",
             Self::Connect => "connect",
             Self::BotActions => "bot_actions",

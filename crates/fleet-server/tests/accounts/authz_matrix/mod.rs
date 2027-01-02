@@ -266,7 +266,7 @@ const fn acted(cell: &Cell) -> bool {
 /// line that breaks it:
 /// - every answer is an authorization's or the route's own, never a
 ///   request's shape (400, 405, 413, 415, 422), a limit (429) or a server
-///   error; the one answer below 200 is the socket's 101;
+///   error; the one answer below 200 is a socket's 101;
 /// - a public route answers every cast alike;
 /// - any other route answers nobody with 401, and never a user with a
 ///   session on an authed route;

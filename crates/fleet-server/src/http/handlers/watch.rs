@@ -21,6 +21,8 @@
 //!   one every authed request spends, and then the caller's `[rate_limits]
 //!   facts_watches_per_user_per_min`.
 //! - **A refused request changes nothing:** the watch before it runs on.
+//! - **Who watches a bot's live view** is answered for the one whose page is
+//!   open, to the owner of its account alone (ADR-0081, W7).
 //! - **It stores nothing and changes nothing of a bot,** so no audit entry.
 //!
 //! [`Rights::may_watch`]: crate::app::events::Rights::may_watch
@@ -30,14 +32,17 @@
 
 use axum::Json;
 use axum::extract::State;
-use fleet_api_types::ErrorResponse;
+use fleet_api_types::auth::USERNAME_MAX_CHARS;
 use fleet_api_types::facts::{
     BotFacts, WATCH_LEASE_SECS, WatchRequest, WatchResponse, WatchStatus, WatchedBot,
 };
+use fleet_api_types::{BoundedText, ErrorResponse};
+use fleet_core::id::BotId;
 use fleet_core::live::LiveParts;
 
+use super::username;
 use crate::app::auth::SocketSession;
-use crate::app::live_facts::{WatchError, WatchedFacts};
+use crate::app::live_facts::{WatchError, WatchedFacts, is_a_page};
 use crate::http::error::ApiError;
 use crate::http::extractors::{AuthUser, ValidJson};
 use crate::http::router::AppState;
@@ -96,6 +101,22 @@ pub(crate) async fn watch(
                 ApiError::RateLimited { retry_after }
             }
         })?;
+    // Of the bot whose page is open. The bus then tells the session's sockets
+    // what was answered here, so that they say when it no longer holds.
+    let page = watches
+        .iter()
+        .find(|(_, parts)| is_a_page(*parts))
+        .and_then(|(bot, _)| {
+            let names = state.events.views().named_to(&actor, *bot, &rights)?;
+            (!names.is_empty()).then_some((*bot, names))
+        });
+    if let Some((bot, _)) = page {
+        state.events.bus().watchers(bot);
+    }
+    let names_of = |bot: BotId| match &page {
+        Some((of, names)) if *of == bot => names.iter().map(username).collect(),
+        _ => Vec::new(),
+    };
     Ok(Json(WatchResponse {
         // Nothing lasts that watches nothing.
         expires_in: if answers.is_empty() {
@@ -103,12 +124,15 @@ pub(crate) async fn watch(
         } else {
             WATCH_LEASE_SECS
         },
-        bots: answers.iter().map(answer).collect(),
+        bots: answers
+            .iter()
+            .map(|watched| answer(watched, names_of(watched.bot)))
+            .collect(),
     }))
 }
 
-/// `watched` as the API answers it.
-fn answer(watched: &WatchedFacts) -> WatchedBot {
+/// `watched` as the API answers it, with who watches its live view.
+fn answer(watched: &WatchedFacts, watchers: Vec<BoundedText<USERNAME_MAX_CHARS>>) -> WatchedBot {
     let status = if watched.agent_too_old {
         WatchStatus::AgentTooOld
     } else {
@@ -118,7 +142,6 @@ fn answer(watched: &WatchedFacts) -> WatchedBot {
         bot_id: watched.bot,
         status: status.into(),
         facts: BotFacts::from(&watched.facts),
-        // No live view can be watched yet (ADR-0081).
-        watchers: Vec::new(),
+        watchers,
     }
 }

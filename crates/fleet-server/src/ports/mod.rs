@@ -32,6 +32,8 @@
 //! - [`live_facts`]: what the live streams tell whoever keeps the bots'
 //!   live facts: a bot whose stream changed, and what a bot said of itself
 //!   (P18.7).
+//! - [`live_view`]: what the live view asks of the live streams, and what they
+//!   tell it: a bot whose stream changed, and the parts of its view (P18.9).
 //! - [`session_grants`]: what a `Connect` stream asks the app for a session
 //!   request: its grant or its denial, sent to that stream (P10.6).
 //! - [`ingest`]: what a `Connect` stream hands the server's ingest: the
@@ -97,6 +99,7 @@ pub mod invites;
 pub mod live_agents;
 pub mod live_facts;
 pub mod live_hints;
+pub mod live_view;
 pub mod login_attempts;
 pub mod mfa;
 pub mod modes;

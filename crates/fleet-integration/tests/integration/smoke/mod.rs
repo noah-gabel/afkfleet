@@ -59,9 +59,10 @@ use self::stack::{ProxyPath, QUICK, SERVER_CONFIG, SETTING, SLOW, Stack};
 pub(crate) const OWNER: &str = "SmokeOwner";
 /// The address a forged `X-Forwarded-For` claims (a documentation address).
 const FORGED: &str = "203.0.113.7";
-/// The share search's distinctive query and the forced 502s' ticket.
+/// The share search's distinctive query, and the forced 502s' tickets.
 const SEARCH: &str = "smokeq";
 const FORCED_TICKET: &str = "afk_wt_smoke-ticket";
+const FORCED_VIEW_TICKET: &str = "afk_vt_smoke-ticket";
 const FORCED_Q: &str = "smokeforcedq";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -548,10 +549,16 @@ async fn check_secrets_stay_out_of_logs(
         return;
     };
     stack.transcript.forbid(FORCED_TICKET);
+    stack.transcript.forbid(FORCED_VIEW_TICKET);
     stack.transcript.forbid(FORCED_Q);
     stack.ok(&["stop", "server"], SLOW);
     for path in [
         format!("/api/v1/events?ticket={FORCED_TICKET}"),
+        // No bot has this ID: the proxy never learns it.
+        format!(
+            "/api/v1/bots/{}/view?ticket={FORCED_VIEW_TICKET}",
+            account.id
+        ),
         format!(
             "/api/v1/accounts/{}/grant-candidates?q={FORCED_Q}",
             account.id
@@ -584,10 +591,9 @@ async fn check_secrets_stay_out_of_logs(
         log.contains("/api/v1/events"),
         "the 502 wasn't logged at all:\n{log}"
     );
-    assert!(
-        log.contains("/grant-candidates"),
-        "the 502 wasn't logged at all"
-    );
+    for path in ["/view", "/grant-candidates"] {
+        assert!(log.contains(path), "{path}'s 502 wasn't logged at all");
+    }
     stack.transcript.keep_text(log);
 }
 

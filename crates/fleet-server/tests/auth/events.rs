@@ -8,6 +8,9 @@
 //! connects to it with the bearer on its handshake. Time isn't paused (sqlx
 //! and real sockets): every wait is bounded by [`PATIENCE`], and nothing
 //! sleeps.
+//!
+//! [`view`] has the socket of a bot's live view (Plan.md P18.9), which the same
+//! harness serves and the same owner ends.
 
 mod bots;
 mod chat;
@@ -21,6 +24,7 @@ mod liveness;
 mod modes;
 mod rights;
 mod tickets;
+mod view;
 mod watch;
 
 use core::pin::Pin;
@@ -151,16 +155,23 @@ impl Piped {
         bearer: &SecretString,
         ticket: &SecretString,
     ) -> WebSocketStream<Peeking> {
+        self.open_at("/api/v1/events", bearer, ticket).await
+    }
+
+    /// Opens the socket at `path`, in the same way.
+    pub(super) async fn open_at(
+        &self,
+        path: &str,
+        bearer: &SecretString,
+        ticket: &SecretString,
+    ) -> WebSocketStream<Peeking> {
         let (client, server) = tokio::io::duplex(PIPE_BYTES);
         let client = Peeking {
             pipe: client,
             ahead: Vec::new(),
         };
         self.connects.send(server).await.unwrap();
-        let url = format!(
-            "ws://127.0.0.1/api/v1/events?ticket={}",
-            ticket.expose_secret()
-        );
+        let url = format!("ws://127.0.0.1{path}?ticket={}", ticket.expose_secret());
         let mut request = url.into_client_request().unwrap();
         request.headers_mut().insert(
             "authorization",
@@ -278,7 +289,17 @@ pub(super) async fn open_with(
     bearer: Option<&SecretString>,
     query: &str,
 ) -> Result<Socket, Refused> {
-    let url = format!("ws://{}/api/v1/events?{query}", served.address);
+    connect(served, bearer, &format!("/api/v1/events?{query}")).await
+}
+
+/// Opens the socket at `served`'s `target`, its path and query, with `bearer`
+/// (if any).
+pub(super) async fn connect(
+    served: &Served,
+    bearer: Option<&SecretString>,
+    target: &str,
+) -> Result<Socket, Refused> {
+    let url = format!("ws://{}{target}", served.address);
     let mut request = url.into_client_request().unwrap();
     if let Some(bearer) = bearer {
         request.headers_mut().insert(

@@ -93,8 +93,8 @@ use axum::{Extension, Router};
 use utoipa_axum::routes;
 
 use super::handlers::{
-    accounts, agents, audit, auth, bots, chat, events, grants, health, invites, me, metrics, mfa,
-    modes, screen, server_settings, users, watch,
+    accounts, agents, audit, auth, bots, chat, events, grants, health, invites, live_view, me,
+    metrics, mfa, modes, screen, server_settings, users, watch,
 };
 use super::middleware::RequestIds;
 use super::openapi::ApiDocs;
@@ -301,6 +301,8 @@ pub fn api_routes(routes: Routes) -> Routes {
         .authed_route(RateClass::Standard, routes!(chat::send))
         .authed_route(RateClass::Standard, routes!(chat::command))
         .authed_route(RateClass::Standard, routes!(screen::screen))
+        .authed_route(RateClass::LiveView, routes!(live_view::ticket))
+        .authed_route(RateClass::Standard, routes!(live_view::connect))
         .authed_route(RateClass::Standard, routes!(modes::list))
         .authed_route(RateClass::Standard, routes!(modes::create))
         .authed_route(RateClass::Standard, routes!(modes::create_with_commands))
