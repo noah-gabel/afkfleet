@@ -721,10 +721,11 @@ fn update(
 
 /// The rules `transition()` and `restore()` apply to `entry`'s bot.
 fn rules(retry: RetryPolicy, entry: &Entry) -> BotRules {
-    BotRules {
+    BotRules::new(
+        entry.spec.account.edition(),
         retry,
-        conflict_texts: entry.spec.conflict_texts.clone(),
-    }
+        entry.spec.conflict_texts.clone(),
+    )
 }
 
 /// `Failed(CrashLoop)`.
@@ -777,7 +778,8 @@ mod tests {
 
     use chrono::DateTime;
     use fleet_core::bot::{
-        BotAccount, BotNotification, BotState, DesiredRunState, FailReason, Hangs, UnreadKicks,
+        BotAccount, BotNotification, BotState, DesiredRunState, FailReason, Hangs, Restarts,
+        UnreadKicks,
     };
     use fleet_core::disconnect::{ConflictTexts, DisconnectReason};
     use fleet_core::mc::{CredentialError, SessionEvent};
@@ -1011,6 +1013,7 @@ mod tests {
             attempt: core::num::NonZeroU32::MIN,
             fresh: false,
             unread_kicks: UnreadKicks::NONE,
+            restarts: Restarts::NONE,
             hangs: Hangs::NONE,
         };
         assert_eq!(entry.snapshot.borrow().state, backoff, "from restore()");
@@ -1041,6 +1044,7 @@ mod tests {
             attempt: core::num::NonZeroU32::MIN,
             fresh: true,
             unread_kicks: UnreadKicks::NONE,
+            restarts: Restarts::NONE,
             hangs: Hangs::NONE,
         };
         assert_eq!(entry(&supervisor).snapshot.borrow().state, fresh_backoff);

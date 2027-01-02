@@ -164,6 +164,8 @@ export function stateReasonText(reason: BotStateReason): string {
       return KICK_UNREAD;
     case "connection_hung":
       return "Stopped responding several times within an hour: Reset to try again";
+    case "kicked":
+      return "Kicked by the server: Reset to try again";
     default:
       return String(reason);
   }
@@ -250,7 +252,9 @@ export const AGENTS_LINK = "Agents";
 export function disconnectText(last: LastDisconnect): string {
   switch (last.kind) {
     case "kicked":
-      if (last.message !== undefined) {
+      // A kick without a text, which is also what a Member reads of a bot its
+      // server sent elsewhere.
+      if (last.message !== undefined && last.message !== "") {
         return `Kicked: ${last.message}`;
       }
       return last.key === undefined ? "Kicked" : `Kicked (${last.key})`;
@@ -276,6 +280,10 @@ export function disconnectText(last: LastDisconnect): string {
       return "Couldn't respawn";
     case "kick_unread":
       return KICK_UNREAD;
+    case "transferred":
+      return last.transferred_to === undefined
+        ? "Sent to another server"
+        : `Sent to another server: ${last.transferred_to}`;
     default:
       return String(last.kind);
   }

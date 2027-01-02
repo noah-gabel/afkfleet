@@ -10,7 +10,7 @@ use fleet_core::account::{AccountKind, AccountStatus};
 use fleet_core::authz::Role;
 use fleet_core::bot::{
     BotAccount, BotSnapshot, BotState, DesiredRunState, Hangs, LastReport, LastState, PauseReason,
-    StickyState, UnreadKicks,
+    Restarts, StickyState, UnreadKicks,
 };
 use fleet_core::disconnect::{ConflictKind, ConflictTexts};
 use fleet_core::id::{AccountId, AgentId, BotId, RequestId, ServerSettingsId};
@@ -419,6 +419,7 @@ fn online(n: u8) -> BotSnapshot {
             since: at(T0),
             attempt: core::num::NonZeroU32::MIN,
             unread_kicks: UnreadKicks::NONE,
+            restarts: Restarts::NONE,
             hangs: Hangs::NONE,
         },
     )

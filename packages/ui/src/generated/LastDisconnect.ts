@@ -32,4 +32,9 @@ restriction?: AccountRestriction,
 /**
  * `session_server_failed`: why.
  */
-session_server_failure?: SessionServerFailure, };
+session_server_failure?: SessionServerFailure, 
+/**
+ * `transferred`: the address the server sent it to, when it named a
+ * valid one. It's the server's word, and nothing ever connected there.
+ */
+transferred_to?: string, };

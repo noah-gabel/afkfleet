@@ -654,6 +654,7 @@ fn safe_int_is_a_component_spanning_exactly_the_safe_range() {
 #[case::bot_agent_last_seen_at("BotStatus", "agent_last_seen_at", TIMESTAMP_CHARS)]
 #[case::kick_key("LastDisconnect", "key", KICK_KEY_MAX_CHARS)]
 #[case::kick_message("LastDisconnect", "message", KICK_MESSAGE_MAX_CHARS)]
+#[case::transferred_to("LastDisconnect", "transferred_to", SERVER_ADDRESS_MAX_CHARS)]
 #[case::patch_server_address("BotPatchRequest", "server_address", SERVER_ADDRESS_MAX_CHARS)]
 #[case::mode_request_id("BotModeRequest", "mode_id", ID_CHARS)]
 #[case::chat_message("ChatSendRequest", "message", CHAT_MESSAGE_MAX_UNITS)]
@@ -738,7 +739,7 @@ fn a_text_field_is_capped_at_its_constant(
 }
 
 /// Every text field whose cap the cases above check.
-const CHECKED_TEXTS: [(&str, &str); 156] = [
+const CHECKED_TEXTS: [(&str, &str); 157] = [
     ("LiveViewResponse", "ticket"),
     ("ModeScriptRequest", "source"),
     ("ModeMessageRequest", "key"),
@@ -863,6 +864,7 @@ const CHECKED_TEXTS: [(&str, &str); 156] = [
     ("BotStatus", "agent_last_seen_at"),
     ("LastDisconnect", "key"),
     ("LastDisconnect", "message"),
+    ("LastDisconnect", "transferred_to"),
     ("BotPatchRequest", "server_address"),
     ("BotModeRequest", "mode_id"),
     ("ChatSendRequest", "message"),
@@ -1109,6 +1111,7 @@ fn an_open_field_lists_exactly_its_enums_known_values() {
 #[case::connect_failure("LastDisconnect", "connect_failure")]
 #[case::restriction("LastDisconnect", "restriction")]
 #[case::session_server_failure("LastDisconnect", "session_server_failure")]
+#[case::transferred_to("LastDisconnect", "transferred_to")]
 #[case::chat_line_sender("ChatLine", "sender")]
 #[case::chat_line_parsed_sender("ChatLine", "parsed_sender")]
 #[case::chat_line_sent_by("ChatLine", "sent_by")]

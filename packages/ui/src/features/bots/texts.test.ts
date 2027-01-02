@@ -79,6 +79,7 @@ describe("a bot's reason", () => {
     ["crash_loop", "Crash loop"],
     ["kick_unread", "Kicked, the reason couldn't be read"],
     ["connection_hung", "Stopped responding several times within an hour: Reset to try again"],
+    ["kicked", "Kicked by the server: Reset to try again"],
     ["a_newer_reason", "a_newer_reason"],
   ] as [BotStatus["reason"] & string, string][])(
     "paused or failed for %s reads %s",
@@ -194,6 +195,16 @@ describe("a bot's last disconnect", () => {
     [{ kind: "liveness_timeout" }, "Server stopped answering"],
     [{ kind: "respawn_failed" }, "Couldn't respawn"],
     [{ kind: "kick_unread" }, "Kicked, the reason couldn't be read"],
+    [{ kind: "kicked", message: "" }, "Kicked"],
+    [
+      { kind: "kicked", key: "multiplayer.disconnect.kicked", message: "" },
+      "Kicked (multiplayer.disconnect.kicked)",
+    ],
+    [
+      { kind: "transferred", transferred_to: "mc.example.com:19133" },
+      "Sent to another server: mc.example.com:19133",
+    ],
+    [{ kind: "transferred" }, "Sent to another server"],
     [{ kind: "a_newer_kind" }, "a_newer_kind"],
   ] as [LastDisconnect, string][])("%o reads %s", (last, text) => {
     expect(disconnectText(last)).toBe(text);

@@ -122,6 +122,16 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
         self.snapshot.publish(snapshot.clone());
         info!(state = ?self.state, "the bot's state changed");
         if ended_on_its_own
+            && let Some(DisconnectReason::Transferred(transfer)) = &self.last_disconnect
+        {
+            // Never which: only the Owner and Admins may read it, and an
+            // agent may run on anybody's PC (ADR-0082).
+            debug!(
+                names_an_address = transfer.address().is_some(),
+                "the server sent the bot elsewhere"
+            );
+        }
+        if ended_on_its_own
             && matches!(
                 self.state,
                 BotState::Backoff { .. } | BotState::AwaitingSession { .. }
@@ -322,7 +332,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
     /// Waits `RetryPolicy::delay(attempt)`, or until the breaker's cool-down
     /// ends if that's later, then sends `RetryDue` (ADR-0010).
     fn schedule_retry(&mut self, attempt: NonZeroU32, now: DateTime<Utc>) {
-        let delay = self.rules.retry.delay(attempt, &mut self.rng);
+        let delay = self.rules.retry().delay(attempt, &mut self.rng);
         self.retry_in(delay, now);
     }
 

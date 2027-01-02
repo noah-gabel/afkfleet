@@ -22,6 +22,9 @@
 //! - **Where a bot is** needs Manage ([`Permission::ViewBotPlace`]): View
 //!   and Control show its state, its chat and what it carries, never its
 //!   position.
+//! - **Where a server sent a bot on to** is for the Owner and Admins
+//!   ([`Permission::ViewBotTransfer`]), whatever grant a Member holds and also
+//!   for a Member's own bot (ADR-0082).
 //! - **Bedrock accounts** are linked by an Admin or the Owner alone
 //!   ([`Permission::LinkBedrockAccount`]), and a Member is answered as if
 //!   there were none (ADR-0074).

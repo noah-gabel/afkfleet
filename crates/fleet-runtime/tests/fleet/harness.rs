@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use fleet_core::bot::{
-    BotAccount, BotSpec, BotState, DesiredRunState, FailReason, Hangs, UnreadKicks,
+    BotAccount, BotSpec, BotState, DesiredRunState, FailReason, Hangs, Restarts, UnreadKicks,
 };
 use fleet_core::chat::ChatMessage;
 use fleet_core::disconnect::{ConflictTexts, DisconnectReason};
@@ -119,6 +119,7 @@ pub(crate) const fn connecting(attempt: NonZeroU32) -> BotState {
         attempt,
         auth_retried: false,
         unread_kicks: UnreadKicks::NONE,
+        restarts: Restarts::NONE,
         hangs: Hangs::NONE,
     }
 }
@@ -128,6 +129,7 @@ pub(crate) const fn backoff(attempt: NonZeroU32) -> BotState {
         attempt,
         fresh: false,
         unread_kicks: UnreadKicks::NONE,
+        restarts: Restarts::NONE,
         hangs: Hangs::NONE,
     }
 }

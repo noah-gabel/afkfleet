@@ -293,7 +293,7 @@ async fn a_links_commit_tells_the_bus_its_new_bot(
 
 /// The control plane's CA, and an agent `n`'s certificate from it: its DER
 /// and fingerprint, for its row.
-fn plane(n: u8) -> (CertificateAuthority, AgentId, AgentCert) {
+pub(crate) fn plane(n: u8) -> (CertificateAuthority, AgentId, AgentCert) {
     let random = SeededRandom::new(31);
     let (ca, _) = CertificateAuthority::create(&random, at(T0)).unwrap();
     let agent = AgentId::new_v7(at(T0), [n; 10]).unwrap();
@@ -302,6 +302,7 @@ fn plane(n: u8) -> (CertificateAuthority, AgentId, AgentCert) {
         .issue_agent(&key, agent, chrono::TimeDelta::days(60), &random, at(T0))
         .unwrap();
     let cert = AgentCert {
+        name: AgentName::try_from(format!("agent-{n}").as_str()).unwrap(),
         der: issued.der.to_vec(),
         fingerprint: issued.fingerprint,
         not_after: issued.validity.not_after,
@@ -310,10 +311,12 @@ fn plane(n: u8) -> (CertificateAuthority, AgentId, AgentCert) {
 }
 
 /// An agent's certificate as its row and its handshake hold it.
-struct AgentCert {
+pub(crate) struct AgentCert {
+    /// Its agent's name.
+    name: AgentName,
     der: Vec<u8>,
-    fingerprint: fleet_core::pki::CertFingerprint,
-    not_after: chrono::DateTime<chrono::Utc>,
+    pub(crate) fingerprint: fleet_core::pki::CertFingerprint,
+    pub(crate) not_after: chrono::DateTime<chrono::Utc>,
 }
 
 /// A Member's offline account and its bot on agent `agent`, whose row holds
@@ -340,7 +343,7 @@ async fn on_the_plane(setup: &HttpSetup, agent: AgentId, cert: &AgentCert) -> Bo
 
 /// The live stream of `agent` with `cert`, welcomed, its hello at the facts
 /// level `facts`: its lease, its queue and its end.
-fn welcomed(
+pub(crate) fn welcomed(
     registry: &AgentRegistry,
     agent: AgentId,
     cert: &AgentCert,
@@ -354,7 +357,7 @@ fn welcomed(
         .claim(&Admitted {
             request: RequestId::new_v7(at(T0), [1; 10]).unwrap(),
             agent,
-            name: AgentName::try_from("agent-4").unwrap(),
+            name: cert.name.clone(),
             fingerprint: cert.fingerprint,
             not_after: cert.not_after,
             peer: None,

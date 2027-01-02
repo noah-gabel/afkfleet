@@ -74,6 +74,18 @@ impl RetryPolicy {
         })
     }
 
+    /// This policy with no delay shorter than `least`: a shorter base delay
+    /// becomes `least`, and the maximum grows to twice that if it's smaller.
+    #[must_use]
+    pub fn at_least(self, least: Duration) -> Self {
+        let base = self.base.max(least);
+        Self {
+            base,
+            max: self.max.max(base.saturating_mul(2)),
+            stable_after: self.stable_after,
+        }
+    }
+
     /// Returns the base delay.
     #[must_use]
     pub const fn base(&self) -> Duration {
@@ -199,6 +211,23 @@ mod tests {
         assert_eq!(
             (policy.base(), policy.max(), policy.stable_after()),
             (secs(5), secs(10), secs(1))
+        );
+    }
+
+    #[rstest]
+    #[case::shorter(secs(4), secs(5), secs(300))]
+    #[case::the_same(secs(5), secs(5), secs(300))]
+    #[case::longer(secs(45), secs(45), secs(300))]
+    #[case::up_to_half_the_maximum(secs(150), secs(150), secs(300))]
+    #[case::more_than_half_the_maximum(secs(151), secs(151), secs(302))]
+    fn at_least_makes_only_a_shorter_base_longer(
+        #[case] least: Duration,
+        #[case] base: Duration,
+        #[case] max: Duration,
+    ) {
+        assert_eq!(
+            defaults().at_least(least),
+            RetryPolicy::try_new(base, max, secs(300)).unwrap()
         );
     }
 

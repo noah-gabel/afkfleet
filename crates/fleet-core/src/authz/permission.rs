@@ -25,6 +25,10 @@ pub enum Permission {
     /// dimension can name the server. Its other live facts need
     /// [`Permission::ViewBot`].
     ViewBotPlace,
+    /// See where a server sent a bot on to, when that ended its session (the
+    /// Owner, or an Admin who sees the bot; the user's decision, ADR-0082).
+    /// Everyone else, the account's owner too, reads a kick without a text.
+    ViewBotTransfer,
     /// Start, stop, restart, reset or resume a bot (Control).
     ControlBot,
     /// Send a chat message or command through the bot (Control; Manage for a

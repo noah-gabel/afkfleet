@@ -13,7 +13,8 @@ use fleet_core::audit::{
 };
 use fleet_core::authz::{CommandAllowlist, GrantLevel, Role};
 use fleet_core::bot::{
-    BotSnapshot, BotState, Hangs, LastReport, LastState, Lifecycle, PauseReason, UnreadKicks,
+    BotSnapshot, BotState, Hangs, LastReport, LastState, Lifecycle, PauseReason, Restarts,
+    UnreadKicks,
 };
 use fleet_core::disconnect::{ConflictKind, DisconnectReason};
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, UserId};
@@ -516,6 +517,7 @@ async fn a_bots_status_reads_as_each_shown_state(
             since: at(T0 + 4000),
             attempt: core::num::NonZeroU32::new(2).unwrap(),
             unread_kicks: UnreadKicks::NONE,
+            restarts: Restarts::NONE,
             hangs: Hangs::NONE,
         },
         Some(DisconnectReason::kicked(
@@ -1359,6 +1361,7 @@ async fn a_command_goes_to_the_stream_that_holds_the_bot_recorded_first_and_answ
             since: at(T0),
             attempt: core::num::NonZeroU32::MIN,
             unread_kicks: UnreadKicks::NONE,
+            restarts: Restarts::NONE,
             hangs: Hangs::NONE,
         },
         None,

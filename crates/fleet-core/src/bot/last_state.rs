@@ -56,7 +56,7 @@ pub enum LastState {
 
 impl LastState {
     /// Every value, for the tests that check them all.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Stopped,
         Self::AwaitingSession,
         Self::Connecting,
@@ -85,6 +85,7 @@ impl LastState {
         Self::Failed(FailReason::CrashLoop),
         Self::Failed(FailReason::KickUnread),
         Self::Failed(FailReason::ConnectionHung),
+        Self::Failed(FailReason::Kicked),
         Self::Stopping,
     ];
 
@@ -206,7 +207,7 @@ const PAUSE_REASONS: [PauseReason; 1] = [PauseReason::Conflict {
 }];
 
 /// Every fail reason, for reading one back by its name.
-const FAIL_REASONS: [FailReason; 10] = [
+const FAIL_REASONS: [FailReason; 11] = [
     FailReason::Permanent {
         kind: PermanentKind::Banned,
     },
@@ -227,6 +228,7 @@ const FAIL_REASONS: [FailReason; 10] = [
     FailReason::CrashLoop,
     FailReason::KickUnread,
     FailReason::ConnectionHung,
+    FailReason::Kicked,
 ];
 
 /// A pause reason's stored name.
@@ -254,6 +256,7 @@ const fn fail_name(reason: FailReason) -> &'static str {
         FailReason::CrashLoop => "crash_loop",
         FailReason::KickUnread => "kick_unread",
         FailReason::ConnectionHung => "connection_hung",
+        FailReason::Kicked => "kicked",
     }
 }
 
@@ -275,7 +278,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::bot::{Hangs, UnreadKicks};
+    use crate::bot::{Hangs, Restarts, UnreadKicks};
 
     const DUPLICATE_LOGIN: PauseReason = PauseReason::Conflict {
         kind: ConflictKind::DuplicateLogin,
@@ -334,6 +337,7 @@ mod tests {
         "failed",
         Some("connection_hung")
     )]
+    #[case::kicked(LastState::Failed(FailReason::Kicked), "failed", Some("kicked"))]
     #[case::stopping(LastState::Stopping, "stopping", None)]
     fn every_state_has_its_stored_names(
         #[case] state: LastState,
@@ -423,19 +427,19 @@ mod tests {
     #[rstest]
     #[case::stopped(BotState::Stopped, LastState::Stopped)]
     #[case::awaiting_session(
-        BotState::AwaitingSession { attempt: n(3), fresh: true, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
+        BotState::AwaitingSession { attempt: n(3), fresh: true, unread_kicks: UnreadKicks::NONE, restarts: Restarts::NONE, hangs: Hangs::NONE },
         LastState::AwaitingSession
     )]
     #[case::connecting(
-        BotState::Connecting { attempt: n(2), auth_retried: true, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
+        BotState::Connecting { attempt: n(2), auth_retried: true, unread_kicks: UnreadKicks::NONE, restarts: Restarts::NONE, hangs: Hangs::NONE },
         LastState::Connecting
     )]
     #[case::online(
-        BotState::Online { since: DateTime::UNIX_EPOCH, attempt: n(1), unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE },
+        BotState::Online { since: DateTime::UNIX_EPOCH, attempt: n(1), unread_kicks: UnreadKicks::NONE, restarts: Restarts::NONE, hangs: Hangs::NONE },
         LastState::Online
     )]
-    #[case::backoff(BotState::Backoff { attempt: n(4), fresh: false, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE }, LastState::Backoff)]
-    #[case::fresh_backoff(BotState::Backoff { attempt: n(4), fresh: true, unread_kicks: UnreadKicks::NONE, hangs: Hangs::NONE }, LastState::Backoff)]
+    #[case::backoff(BotState::Backoff { attempt: n(4), fresh: false, unread_kicks: UnreadKicks::NONE, restarts: Restarts::NONE, hangs: Hangs::NONE }, LastState::Backoff)]
+    #[case::fresh_backoff(BotState::Backoff { attempt: n(4), fresh: true, unread_kicks: UnreadKicks::NONE, restarts: Restarts::NONE, hangs: Hangs::NONE }, LastState::Backoff)]
     #[case::paused(BotState::Paused { reason: DUPLICATE_LOGIN }, LastState::Paused(DUPLICATE_LOGIN))]
     #[case::failed(
         BotState::Failed { reason: FailReason::CrashLoop },
@@ -458,6 +462,7 @@ mod tests {
             FailReason::CrashLoop,
             FailReason::KickUnread,
             FailReason::ConnectionHung,
+            FailReason::Kicked,
         ])
     }
 
@@ -470,6 +475,7 @@ mod tests {
                     attempt,
                     fresh,
                     unread_kicks: UnreadKicks::NONE,
+                    restarts: Restarts::NONE,
                     hangs: Hangs::NONE,
                 }
             }),
@@ -478,6 +484,7 @@ mod tests {
                     attempt,
                     auth_retried,
                     unread_kicks: UnreadKicks::NONE,
+                    restarts: Restarts::NONE,
                     hangs: Hangs::NONE,
                 }
             }),
@@ -486,6 +493,7 @@ mod tests {
                     since: DateTime::from_timestamp_millis(ms).unwrap(),
                     attempt,
                     unread_kicks: UnreadKicks::NONE,
+                    restarts: Restarts::NONE,
                     hangs: Hangs::NONE,
                 }
             }),
@@ -493,6 +501,7 @@ mod tests {
                 attempt,
                 fresh,
                 unread_kicks: UnreadKicks::NONE,
+                restarts: Restarts::NONE,
                 hangs: Hangs::NONE,
             }),
             Just(BotState::Paused {

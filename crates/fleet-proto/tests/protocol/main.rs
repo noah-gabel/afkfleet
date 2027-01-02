@@ -10,6 +10,8 @@
 //! - `enrollment`: the enrollment's messages: the wire, their refusals, the
 //!   token's redaction and the shared limits.
 //! - `hello`: a stream's first message, read with its protocol version first.
+//! - `java_bots`: a Java bot's messages keep the bytes they always had
+//!   (ADR-0082).
 //! - `limits`: the largest legitimate messages fit the shared size limits.
 //! - `peers`: what a peer of an older or a later release makes of a message,
 //!   and what this one makes of its (ADR-0067).
@@ -27,6 +29,7 @@
 mod decode;
 mod enrollment;
 mod hello;
+mod java_bots;
 mod limits;
 mod peers;
 mod redaction;

@@ -5,8 +5,9 @@
 use core::time::Duration;
 
 use fleet_core::chat::{ChatMessage, ChatSender, IncomingChat, PlayerChatKind};
-use fleet_core::disconnect::{DisconnectReason, Kick};
+use fleet_core::disconnect::{DisconnectReason, Kick, Transfer};
 use fleet_core::mode::{Action, HotbarSlot, ModeDefinition, ModeDraft, Schedule, Step};
+use fleet_core::value::ServerAddress;
 use fleet_proto::control::{AgentMessage, ServerMessage};
 use fleet_proto::generated as wire;
 use proptest::collection::vec;
@@ -85,8 +86,18 @@ fn wire_kick() -> impl Strategy<Value = wire::DisconnectReason> {
                 message,
             })),
             kick_unread: false,
+            transferred: None,
         }
     })
+}
+
+/// An address as an agent may send it, and anything else.
+fn wire_address() -> impl Strategy<Value = String> {
+    prop_oneof![
+        3 => "[a-z]{1,8}\\.example\\.com(:[1-9][0-9]{0,3})?",
+        1 => raw_text(),
+        1 => any::<String>(),
+    ]
 }
 
 fn angle() -> impl Strategy<Value = f32> {
@@ -291,6 +302,20 @@ proptest! {
         };
         prop_assert_eq!(again.message(), kick.message());
         prop_assert_eq!(DisconnectReason::try_from(wire::DisconnectReason::from(read.clone())), Ok(read.clone()));
+    }
+
+    /// Whatever the address says, it's a transfer, to that address or to none;
+    /// nothing a Minecraft server names ends the agent's stream.
+    #[test]
+    fn a_transfer_is_always_read(address in proptest::option::of(wire_address())) {
+        let valid = address.as_deref().and_then(|text| ServerAddress::try_from(text).ok());
+        let reason = wire::DisconnectReason {
+            reason: Some(wire::disconnect_reason::Reason::Kicked(wire::Kick::default())),
+            kick_unread: false,
+            transferred: Some(wire::Transfer { address }),
+        };
+        let read = DisconnectReason::try_from(reason);
+        prop_assert_eq!(read, Ok(DisconnectReason::Transferred(Transfer::new(valid))));
     }
 
     #[test]

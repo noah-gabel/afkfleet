@@ -8,8 +8,9 @@
 //!   all worlds ([`Shared`]).
 //! - **The things:** the holder's Microsoft account, active, its bot (no
 //!   server, `afk`, stopped, placed nowhere), and one enrolled agent.
-//! - **The config** is the default but for two settings a row needs:
-//!   offline accounts are on, and `/spawn` is the allowlist.
+//! - **The config** is the default but for what a row needs: offline
+//!   accounts are on, `/spawn` is the allowlist, and a row's [`Host`] says
+//!   the rest.
 //!
 //! A row adds what it needs through the helpers here, then the cell's one
 //! request goes through [`World::answer`]. Every value is invented.
@@ -26,44 +27,53 @@ use axum::http::{Method, Request};
 use fleet_core::account::AccountStatus;
 use fleet_core::auth::NewPassword;
 use fleet_core::authz::{CommandAllowlist, GrantLevel, ModeVisibility, Role};
-use fleet_core::bot::LastReport;
+use fleet_core::bot::{BotSnapshot, BotState, FailReason, LastReport};
 use fleet_core::chat::ChatFormats;
-use fleet_core::disconnect::ConflictTexts;
+use fleet_core::disconnect::{ConflictTexts, DisconnectReason, Transfer};
 use fleet_core::id::{AccountId, AgentId, BotId, ModeId, ServerSettingsId, SessionId, UserId};
-use fleet_core::mode::{ModeDefinition, ModeName};
+use fleet_core::mode::{ModeDefinition, ModeName, ModePreset};
 use fleet_core::system::Clock as _;
 use fleet_core::value::{AgentName, McUsername, ServerAddress, ServerKey, Username};
+use fleet_proto::control::{AgentMessage, ServerMessage};
+use fleet_proto::generated as wire;
+use fleet_server::app::events::{LiveEvent, LiveEventKind};
 use fleet_server::cli::serve::ServerPorts;
 use fleet_server::config::{AccountsConfig, Argon2Params, RateLimitConfig};
 use fleet_server::grpc::reconciler::ReconcileTimings;
+use fleet_server::grpc::registry::{Hold, HoldEntry, Lease, Verdict};
 use fleet_server::infra::crypto::passwords::Argon2Passwords;
 use fleet_server::metrics::Metrics;
 use fleet_server::ports::accounts::{AccountCredential, McAccount};
-use fleet_server::ports::agents::NewAgent;
+use fleet_server::ports::agent_connections::StreamEnd;
+use fleet_server::ports::agents::{NewAgent, NewAgentCert};
 use fleet_server::ports::bots::NewBot;
 use fleet_server::ports::grants::AccountGrant;
+use fleet_server::ports::live_hints::{LiveHints as _, ModeEvent};
 use fleet_server::ports::modes::NewMode;
 use fleet_server::ports::passwords::Passwords;
 use fleet_server::ports::server_settings::NewServerSettings;
 use fleet_server::ports::store::Store as _;
 use fleet_server::ports::users::{NewUser, PasswordHash};
 use fleet_testkit::system::{ManualClock, SeededRandom};
+use futures_util::StreamExt as _;
 use secrecy::{ExposeSecret as _, SecretBox, SecretString};
 use serde_json::{Value, json};
 use sqlx::sqlite::SqliteConnectOptions;
 use tempfile::TempDir;
 use tokio::io::DuplexStream;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
-use tokio_tungstenite::tungstenite::Error as WsError;
+use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use totp_rs::Totp;
 use tower::ServiceExt as _;
 
+use crate::live_wiring::{AgentCert, plane, welcomed};
 use crate::support::bedrock::{CountedKeys, FakeBedrockAuth};
-use crate::support::http::{Person, Server, config};
+use crate::support::http::{Person, Server, config, control_plane};
 use crate::support::link::{IP, USER_CODE};
 use crate::support::msauth::{FakeMicrosoftAuth, Script, device_flow};
 use crate::support::pace::{FakePace, PaceGate};
@@ -75,7 +85,11 @@ pub(crate) const PASSWORD: &str = "correct horse battery staple";
 /// Another strong password, for the rows that set one.
 pub(crate) const NEW_PASSWORD: &str = "seven purple llamas juggling";
 
-/// How long a cell waits for a socket's handshake or a database's close.
+/// Where the bot's Minecraft server sent it, in the rows about that.
+const ELSEWHERE: (&str, &str) = ("elsewhere.example.com", "19133");
+
+/// How long a cell waits for a socket's handshake or its next frame, or for a
+/// database's close.
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Who asks: the matrix's columns (Plan.md P13.1).
@@ -172,12 +186,58 @@ impl Shared {
     }
 }
 
-/// What one request was answered: the status, and the error's code if the
-/// body is the error envelope.
+/// What one request was answered: the status, the error's code if the body
+/// is the error envelope, and for a row about where a server sent the bot,
+/// what the answer told of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Cell {
     pub(crate) status: u16,
     pub(crate) code: String,
+    pub(crate) told: Option<Told>,
+}
+
+/// What an answer told of a bot its Minecraft server sent elsewhere
+/// (ADR-0082).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Told {
+    /// Where to.
+    TheAddress,
+    /// A kick without a text, and the address nowhere.
+    AKick,
+    /// Nothing of the bot at all.
+    Nothing,
+}
+
+impl Told {
+    /// What `bot`, a bot as the API shows it, tells.
+    fn by(bot: &Value) -> Self {
+        let last = &bot["status"]["last_disconnect"];
+        let (host, port) = ELSEWHERE;
+        if last["transferred_to"] == format!("{host}:{port}") {
+            return Self::TheAddress;
+        }
+        assert_eq!(*last, json!({ "kind": "kicked", "message": "" }));
+        assert!(!bot.to_string().contains(host), "{bot}");
+        Self::AKick
+    }
+
+    /// The word the table writes.
+    pub(crate) const fn word(self) -> &'static str {
+        match self {
+            Self::TheAddress => "the address",
+            Self::AKick => "a kick",
+            Self::Nothing => "nothing",
+        }
+    }
+}
+
+/// What a row's host has on beside the default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Host {
+    /// Bedrock accounts.
+    pub(crate) bedrock: bool,
+    /// The control plane, for an agent's stream.
+    pub(crate) agents: bool,
 }
 
 /// Whose token a request carries.
@@ -199,6 +259,9 @@ pub(crate) enum Over {
     MetricsPort,
     /// The API's router over a served connection, as a WebSocket upgrade.
     Socket,
+    /// The same, and what the socket then tells of the bot its server sent
+    /// elsewhere.
+    LiveEvent,
 }
 
 /// A cell's one request, but for its method, which is the row's.
@@ -208,6 +271,9 @@ pub(crate) struct Call {
     pub(crate) body: Option<Value>,
     pub(crate) bearer: Bearer,
     pub(crate) over: Over,
+    /// Whether the cell says what the answer told of where the bot's server
+    /// sent it.
+    tells: bool,
 }
 
 impl Call {
@@ -218,7 +284,14 @@ impl Call {
             body: None,
             bearer: Bearer::Mine,
             over: Over::Api,
+            tells: false,
         }
+    }
+
+    /// The call, whose answer shows the bot its server sent elsewhere.
+    pub(crate) const fn telling(mut self) -> Self {
+        self.tells = true;
+        self
     }
 
     /// The call with the JSON `body`.
@@ -249,6 +322,10 @@ pub(crate) struct World {
     pace: Arc<FakePace>,
     /// The link flows' pollers this world holds in their first wait.
     gates: Vec<PaceGate>,
+    /// The agent's certificate, on a host with the control plane.
+    cert: Option<AgentCert>,
+    /// The agent's stream, while a row holds one.
+    stream: Option<Stream>,
     file: PathBuf,
     hash: SecretString,
     pub(crate) cast: Cast,
@@ -264,6 +341,13 @@ pub(crate) struct World {
     pub(crate) agent: AgentId,
 }
 
+/// An agent's live stream, which ends when it's dropped.
+type Stream = (
+    Lease,
+    mpsc::Receiver<wire::ServerMessage>,
+    oneshot::Receiver<StreamEnd>,
+);
+
 /// The ID numbers of the world's people and things.
 mod n {
     pub(super) const HOLDER: u8 = 2;
@@ -278,13 +362,12 @@ mod n {
 
 impl World {
     /// A fresh world named `name` (its database's file) where `cast` asks
-    /// and the holder has the role `holder_role`, on a host that allows
-    /// Bedrock accounts or doesn't.
+    /// and the holder has the role `holder_role`, on `host`.
     pub(crate) async fn start(
         shared: &Shared,
         name: &str,
         (cast, holder_role): (Cast, Role),
-        bedrock: bool,
+        host: Host,
     ) -> Self {
         let file = shared.dir.path().join(format!("{name}.db"));
         // An empty file is an empty database: the server's own connect
@@ -306,15 +389,20 @@ impl World {
             reconcile: ReconcileTimings::default(),
             metrics: Metrics::prometheus(),
         };
+        let (ca, cert) = host
+            .agents
+            .then(|| plane(n::AGENT))
+            .map(|(ca, _, cert)| (ca, cert))
+            .unzip();
         let mut config = config(
             &RateLimitConfig::default(),
             AccountsConfig {
                 allow_offline: true,
                 ..AccountsConfig::default()
             },
-            None,
+            host.agents.then(control_plane),
         );
-        config.bedrock.enabled = bedrock;
+        config.bedrock.enabled = host.bedrock;
         config.chat.command_allowlist = CommandAllowlist::try_new(&["/spawn"]).unwrap();
         let passwords: Arc<dyn Passwords> = shared.passwords.clone();
         let server = Server::start_from(
@@ -322,7 +410,7 @@ impl World {
             &config,
             &SecretBox::new(Box::new([0x21; 32])),
             (ports, passwords),
-            None,
+            ca,
         )
         .await;
         let mut world = Self {
@@ -332,6 +420,8 @@ impl World {
             fake_bedrock,
             pace,
             gates: Vec::new(),
+            cert,
+            stream: None,
             file,
             hash: shared.hash.clone(),
             cast,
@@ -620,6 +710,59 @@ impl World {
         tx.commit(setup_entry()).await.unwrap();
     }
 
+    /// What the agent reports of the bot its Minecraft server sent elsewhere.
+    fn sent_elsewhere(&self) -> BotSnapshot {
+        let (host, port) = ELSEWHERE;
+        BotSnapshot {
+            bot_id: self.bot,
+            state: BotState::Failed {
+                reason: FailReason::Kicked,
+            },
+            since: at(T0),
+            last_disconnect: Some(DisconnectReason::Transferred(Transfer::read(host, port))),
+        }
+    }
+
+    /// The bot runs on the agent, whose stream holds it and has reported that
+    /// the bot's Minecraft server sent it elsewhere.
+    pub(crate) async fn bot_sent_elsewhere(&mut self) {
+        let cert = self.cert.as_ref().expect("a host with the control plane");
+        let mut tx = self.server.db.write().await.unwrap();
+        assert!(tx.bots().assign(self.bot, self.agent).await.unwrap());
+        tx.agents()
+            .insert_cert(&NewAgentCert {
+                fingerprint: cert.fingerprint,
+                agent: self.agent,
+                not_after: cert.not_after,
+                created_at: at(T0),
+            })
+            .await
+            .unwrap();
+        tx.commit(setup_entry()).await.unwrap();
+        let app = self.server.app.as_ref().expect("the world keeps its app");
+        let routes = app.grpc.as_ref().expect("a host with the control plane");
+        let registry = routes.sweep.registry.clone();
+        let stream = welcomed(&registry, self.agent, cert, 0);
+        let lease = &stream.0;
+        let holds = HoldEntry {
+            hold: Hold::Assigned,
+            since: at(T0),
+            sent: None,
+            stopping: None,
+        };
+        registry
+            .settle(
+                self.agent,
+                lease.generation(),
+                [(self.bot, holds)].into(),
+                ServerMessage::Reconcile(Vec::new()),
+            )
+            .unwrap();
+        let (verdict, _) = registry.admit(lease, &AgentMessage::Status(self.sent_elsewhere()));
+        assert!(matches!(verdict, Verdict::Held { .. }), "{verdict:?}");
+        self.stream = Some(stream);
+    }
+
     /// Disables the agent directly.
     pub(crate) async fn disable_agent(&self) {
         let mut tx = self.server.db.write().await.unwrap();
@@ -755,7 +898,14 @@ impl World {
             Bearer::Instead(token) => token.as_ref(),
         };
         match call.over {
-            Over::Api => send(&self.server.router, method, &call.path, bearer, call.body).await,
+            Over::Api => {
+                let (mut answered, body) =
+                    send(&self.server.router, method, &call.path, bearer, call.body).await;
+                if call.tells && answered.status == 200 {
+                    answered.told = Some(Told::by(&serde_json::from_slice(&body).unwrap()));
+                }
+                answered
+            }
             Over::MetricsPort => {
                 let router = self
                     .server
@@ -765,11 +915,69 @@ impl World {
                     .metrics
                     .clone()
                     .layer(MockConnectInfo(SocketAddr::new(IP, 4711)));
-                send(&router, method, &call.path, bearer, call.body).await
+                send(&router, method, &call.path, bearer, call.body).await.0
             }
-            Over::Socket => upgrade(&self.server.router, &call.path, bearer).await,
+            Over::Socket => match upgrade(&self.server.router, &call.path, bearer).await {
+                Ok(_) => Cell {
+                    status: 101,
+                    code: String::new(),
+                    told: None,
+                },
+                Err(refused) => refused,
+            },
+            Over::LiveEvent => match upgrade(&self.server.router, &call.path, bearer).await {
+                Ok((mut socket, _served)) => Cell {
+                    status: 101,
+                    code: String::new(),
+                    told: Some(self.told_live(&mut socket).await),
+                },
+                Err(refused) => refused,
+            },
         }
     }
+
+    /// What `socket` tells of the bot when its agent reports it: its frame, or
+    /// nothing until the one that comes after it, about a mode everyone sees.
+    async fn told_live(&self, socket: &mut WebSocketStream<DuplexStream>) -> Told {
+        assert_eq!(next_frame(socket).await, json!({ "type": "ready" }));
+        let events = &self
+            .server
+            .app
+            .as_ref()
+            .expect("the world keeps its app")
+            .events;
+        events.publish(LiveEvent {
+            bot: self.bot,
+            agent: self.agent,
+            generation: 1,
+            at: at(T0),
+            kind: LiveEventKind::Status(self.sent_elsewhere()),
+        });
+        events.mode(ModeEvent {
+            id: ModePreset::Afk.id(),
+            was: None,
+        });
+        let frame = next_frame(socket).await;
+        match frame["type"].as_str() {
+            Some("bot") => Told::by(&frame["bot"]),
+            Some("mode") => Told::Nothing,
+            _ => panic!("neither the bot nor the mode: {frame}"),
+        }
+    }
+}
+
+/// The next event `socket` sends, past its pings.
+async fn next_frame(socket: &mut WebSocketStream<DuplexStream>) -> Value {
+    let reading = async {
+        loop {
+            match socket.next().await.expect("the socket stays").unwrap() {
+                Message::Text(text) => return serde_json::from_str(&text).unwrap(),
+                Message::Ping(_) => {}
+                other => panic!("not an event: {other:?}"),
+            }
+        }
+    };
+    timeout(PATIENCE, reading).await.expect("an event in time")
 }
 
 /// User `n`'s ID.
@@ -814,14 +1022,15 @@ fn remove_or_leave(file: &Path) {
     let _ = std::fs::remove_file(file);
 }
 
-/// `method path` to `router` with `bearer` and the JSON `body`, if any.
+/// `method path` to `router` with `bearer` and the JSON `body`, if any: its
+/// cell, and the answer's body.
 async fn send(
     router: &Router,
     method: Method,
     path: &str,
     bearer: Option<&SecretString>,
     body: Option<Value>,
-) -> Cell {
+) -> (Cell, Vec<u8>) {
     let mut request = Request::builder().method(method).uri(path);
     if let Some(token) = bearer {
         request = request.header("authorization", format!("Bearer {}", token.expose_secret()));
@@ -835,10 +1044,12 @@ async fn send(
     let response = router.clone().oneshot(request.unwrap()).await.unwrap();
     let status = response.status().as_u16();
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    Cell {
+    let cell = Cell {
         status,
         code: code_of(&bytes),
-    }
+        told: None,
+    };
+    (cell, bytes.to_vec())
 }
 
 /// The error envelope's code in `body`, or nothing.
@@ -881,19 +1092,24 @@ impl Drop for Piped {
 }
 
 /// `GET path` to `router` as a WebSocket upgrade with `bearer`, over a
-/// served in-memory pipe: 101 once the socket opened, or the refusal.
-async fn upgrade(router: &Router, path: &str, bearer: Option<&SecretString>) -> Cell {
+/// served in-memory pipe: the open socket, answered with 101, and what serves
+/// it, or the refusal.
+async fn upgrade(
+    router: &Router,
+    path: &str,
+    bearer: Option<&SecretString>,
+) -> Result<(WebSocketStream<DuplexStream>, Piped), Cell> {
     let (connects, incoming) = mpsc::channel(1);
     let app = router.clone();
-    let _served = Piped {
+    let served = Piped {
         task: tokio::spawn(async move {
             axum::serve(PipeListener(incoming), app.into_make_service())
                 .await
                 .unwrap();
         }),
     };
-    let (client, server) = tokio::io::duplex(64 * 1024);
-    connects.send(server).await.unwrap();
+    let (client, far_end) = tokio::io::duplex(64 * 1024);
+    connects.send(far_end).await.unwrap();
     let mut request = format!("ws://127.0.0.1{path}")
         .into_client_request()
         .unwrap();
@@ -907,14 +1123,15 @@ async fn upgrade(router: &Router, path: &str, bearer: Option<&SecretString>) -> 
         .await
         .expect("the handshake in time")
     {
-        Ok((_socket, response)) => Cell {
-            status: response.status().as_u16(),
-            code: String::new(),
-        },
-        Err(WsError::Http(response)) => Cell {
+        Ok((socket, response)) => {
+            assert_eq!(response.status().as_u16(), 101);
+            Ok((socket, served))
+        }
+        Err(WsError::Http(response)) => Err(Cell {
             status: response.status().as_u16(),
             code: code_of(response.body().as_deref().unwrap_or_default()),
-        },
+            told: None,
+        }),
         Err(other) => panic!("the handshake failed: {other}"),
     }
 }

@@ -4,8 +4,9 @@
 //! protox compiles the files in pure Rust, so no system `protoc` is needed, and
 //! tonic-prost-build writes the messages, the client and the server into `OUT_DIR`.
 //! Nothing generated is committed. Every message that holds a secret is listed in
-//! `REDACTED`, and so is the one that holds a picture of where a bot is: they get no
-//! derived `Debug`, and `src/redact.rs` writes one that never prints it.
+//! `REDACTED`, and so are the one that holds a picture of where a bot is and the one
+//! that says where a server sent it: they get no derived `Debug`, and `src/redact.rs`
+//! writes one that never prints it.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -28,11 +29,12 @@ const PROTOS: [&str; 9] = [
 ];
 
 /// The messages no `Debug` prints whole, by their full protobuf name: those that hold
-/// a secret, and a view's part.
-const REDACTED: [&str; 4] = [
+/// a secret, a view's part, and where a server sent a bot.
+const REDACTED: [&str; 5] = [
     "fleet.v1.BedrockSession",
     "fleet.v1.EnrollRequest",
     "fleet.v1.OnlineSession",
+    "fleet.v1.Transfer",
     "fleet.v1.ViewPart",
 ];
 
