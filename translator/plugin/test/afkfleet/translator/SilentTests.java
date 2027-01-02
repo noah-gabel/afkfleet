@@ -117,6 +117,46 @@ final class SilentTests {
             play.passes(10);
             same("answer", last(play.told()));
         });
+        test("a correction answers a click and never what is no click: a line, a slot or a drop beside it takes none away", () -> {
+            final Map<String, Tests.Test> beside = new HashMap<>();
+            final Play[] now = {null};
+            beside.put("a line", () -> now[0].line("balance"));
+            beside.put("a slot", () -> now[0].selects(3));
+            beside.put("a drop", () -> now[0].drops(PlayerActionAction.DROP_ITEM));
+            for (final String what : beside.keySet()) {
+                for (final boolean refused : new boolean[] {false, true}) {
+                    final Play play = now[0] = Play.silent();
+                    final Stack one = play.diamonds(64);
+                    final Stack two = play.gold(5);
+                    play.gives(Map.of(0, play.gold(9)));
+                    play.opens(Map.of(0, one, 4, two));
+                    play.takes(0, one);
+                    play.asks();
+                    beside.get(what).run();
+                    play.passes(10);
+                    play.told();
+                    play.menuSlot(0, one); // the server takes the first click back
+                    play.cursor(null);
+                    play.passes(10);
+                    same(what + 1, what + play.answers());
+                    beside.get(what).run();
+                    play.late = true;
+                    play.takes(4, two);
+                    play.asks();
+                    play.passes(10);
+                    same(what + 0, what + play.answers());
+                    if (refused) {
+                        play.refuses(-3);
+                    } else {
+                        play.accepts(-3);
+                        play.menuSlot(4, two);
+                        play.cursor(null);
+                    }
+                    play.passes(10);
+                    same(what + 1, what + play.answers());
+                }
+            }
+        });
         test("what Geyser repeats of the menu behind a refusal is no answer to the click before", () -> {
             final Play play = Play.silent();
             final Stack one = play.diamonds(64);

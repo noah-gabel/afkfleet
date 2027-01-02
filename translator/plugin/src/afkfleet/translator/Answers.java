@@ -82,6 +82,8 @@ final class Answers {
     /** Where the distance doesn't answer: what Geyser has given its own word on, and how far the server's corrections count. */
     private int handed;
     private int corrected;
+    /** The acts that are clicks, as far as they have no answer: a correction is for the next of them, and never for a word. */
+    private final Deque<Integer> clicks = new ArrayDeque<>();
     /** The last click went past the cursor (Q, a number key): the menu alone is its answer. */
     private boolean pastCursor;
     /** Geyser refused a request, and now sends the cursor and the menu from its own copy. */
@@ -168,7 +170,9 @@ final class Answers {
     /** A request with so many clicks goes out. */
     void clicked(final int clicks, final boolean pastCursor) {
         this.pastCursor = pastCursor;
-        this.sent += clicks;
+        for (int click = 0; click < clicks; click++) {
+            this.clicks.add(++this.sent);
+        }
     }
 
     /** The bot's own close goes out. Its question follows right behind, as behind a click. */
@@ -179,6 +183,7 @@ final class Answers {
     /** The server has answered for the first `count` acts. What waits for more needs another question. */
     private void through(final int count) {
         this.through = Math.max(this.through, count);
+        this.nextClick();
         while (!this.waiting.isEmpty() && this.waiting.peek().behind() <= this.through) {
             final Waiting one = this.waiting.poll();
             for (int time = 0; time < one.times(); time++) {
@@ -216,7 +221,7 @@ final class Answers {
         if (refused) {
             this.echoedCursor = true;
             this.echoedMenu = true;
-            if (request != null && !this.byDistance() && this.corrected() == request.first() - 1) {
+            if (request != null && !this.byDistance() && this.nextClick() == request.first()) {
                 this.later(request.last());
             }
         }
@@ -245,9 +250,18 @@ final class Answers {
     }
 
     private void oneCorrected() {
-        if (!this.byDistance() && this.corrected() < this.handed && this.session.menu() != null) {
-            this.later(this.corrected() + 1);
+        final int click = this.nextClick();
+        if (!this.byDistance() && click != 0 && click <= this.handed && this.session.menu() != null) {
+            this.later(click);
         }
+    }
+
+    /** The first click that neither the server nor Geyser has answered, or 0. */
+    private int nextClick() {
+        while (!this.clicks.isEmpty() && this.clicks.peek() <= Math.max(this.corrected, this.through)) {
+            this.clicks.poll();
+        }
+        return this.clicks.isEmpty() ? 0 : this.clicks.peek();
     }
 
     /** A menu opens. What may still come for the last one isn't about this one. */
@@ -257,10 +271,6 @@ final class Answers {
         this.echoedCursor = false;
         this.echoedMenu = false;
         this.ask();
-    }
-
-    private int corrected() {
-        return Math.max(this.corrected, this.through);
     }
 
     /** After the packet in hand, which the answer is about. */
