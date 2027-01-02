@@ -31,6 +31,7 @@ use fleet_core::bot::{BotSnapshot, BotSpec, StickyState};
 use fleet_core::chat::ChatMessage;
 use fleet_core::id::BotId;
 use fleet_core::live::LiveParts;
+use fleet_core::live_view::Radius;
 use fleet_core::mc::{MinecraftConnector, SessionCredentialProvider};
 use fleet_core::resilience::{CircuitPolicy, RetryPolicy};
 use fleet_core::script::Stopwatch;
@@ -48,6 +49,7 @@ use crate::facts::FactsWatch;
 use crate::hangs::HangNotes;
 use crate::look::Look;
 use crate::metrics;
+use crate::view::ViewWatch;
 
 /// Everything a fleet is built from (ADR-0013).
 #[derive(Debug)]
@@ -235,6 +237,22 @@ impl Fleet {
         self.call(self.reply_timeout, |reply| Command::WatchFacts {
             id,
             parts,
+            reply,
+        })
+        .await
+    }
+
+    /// Watches what's around a bot, `radius` chunks to every side (Plan.md P18.9; ADR-0076), in
+    /// place of the bot's view's watch before it, which ends. The watch lasts until it's dropped,
+    /// over sessions and restarts, or until the bot is removed: see [`ViewWatch`].
+    ///
+    /// # Errors
+    /// [`FleetError::UnknownBot`], [`FleetError::Busy`],
+    /// [`FleetError::ShuttingDown`] or [`FleetError::TimedOut`].
+    pub async fn watch_view(&self, id: BotId, radius: Radius) -> Result<ViewWatch, FleetError> {
+        self.call(self.reply_timeout, |reply| Command::WatchView {
+            id,
+            radius,
             reply,
         })
         .await

@@ -76,6 +76,7 @@ use crate::look::{LOOK_TIMEOUT, LookError};
 use crate::metrics;
 use crate::script::{ScriptPrograms, ScriptSlot, ScriptTurns};
 use crate::snapshot::SnapshotPublisher;
+use crate::view::ViewSlot;
 
 /// Everything a [`BotActor`] is built from (ADR-0013).
 ///
@@ -113,6 +114,9 @@ pub struct BotActorParts<C, P> {
     /// a session and an actor (ADR-0063, F8). Each session's reader tells it
     /// what it sees.
     pub facts: FactsSlot,
+    /// The watch of the bot's live view, which outlives a session and an actor as well
+    /// (ADR-0076).
+    pub view: ViewSlot,
     /// The compiled scripts the fleet's bots share.
     pub programs: ScriptPrograms,
     /// The turnstile the fleet's hooks pass: how many run at once.
@@ -218,6 +222,7 @@ pub struct BotActor<C: MinecraftConnector, P> {
     queue: ChatQueue,
     script: ScriptSlot,
     facts: FactsSlot,
+    view: ViewSlot,
     programs: ScriptPrograms,
     turns: ScriptTurns,
     stopwatch: Arc<dyn Stopwatch>,
@@ -253,8 +258,9 @@ pub struct BotActor<C: MinecraftConnector, P> {
     teardowns: JoinSet<u64>,
     /// The look at what the bot sees, while one runs: at most one.
     looks: JoinSet<()>,
-    /// The reader of the session's bot for whoever watches its live facts
-    /// (ADR-0063), and the last session's until it has ended.
+    /// The readers of the session's bot for whoever watches its live facts
+    /// (ADR-0063) or its live view (ADR-0076), and the last session's until
+    /// they have ended.
     readers: JoinSet<()>,
 }
 
@@ -289,6 +295,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             tickets,
             script,
             facts,
+            view,
             programs,
             turns,
             stopwatch,
@@ -323,6 +330,7 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
             queue: ChatQueue::new(spec.id, config.chat_queue, bucket, tickets),
             script,
             facts,
+            view,
             programs,
             turns,
             stopwatch,
@@ -410,10 +418,10 @@ impl<C: MinecraftConnector, P: SessionCredentialProvider> BotActor<C, P> {
                 Input::Nothing
             }
             Some(done) = self.readers.join_next(), if !self.readers.is_empty() => {
-                // Nothing of the bot's own depends on it either: its facts are
-                // not known until its next session.
+                // Nothing of the bot's own depends on it either: its facts, or
+                // what's around it, are not known until its next session.
                 if done.as_ref().is_err_and(JoinError::is_panic) {
-                    warn!("the reader of the bot's live facts panicked");
+                    warn!("a reader of the bot for whoever watches it panicked");
                 }
                 Input::Nothing
             }
@@ -924,6 +932,7 @@ mod tests {
             tickets: ChatTickets::new(),
             script: ScriptSlot::new(),
             facts: FactsSlot::new(),
+            view: ViewSlot::new(1),
             programs: ScriptPrograms::new(),
             turns: ScriptTurns::new(),
             stopwatch: Arc::new(ManualStopwatch::standing()),
