@@ -5,7 +5,7 @@ import { type ComponentProps, useState } from "react";
 import { cx } from "./cx";
 
 const LOOK =
-  "min-w-0 rounded-lg border border-input bg-field px-2.5 text-sm control-size placeholder:text-muted-foreground disabled:opacity-50 aria-invalid:border-destructive";
+  "min-w-0 rounded-lg border border-input bg-field px-2.5 text-sm control-size can-be-off placeholder:text-muted-foreground aria-invalid:border-destructive";
 
 /** One line of text; `className` gives it its width, or the mono type for names and amounts. */
 export function TextInput({ className, ...props }: ComponentProps<"input">) {
@@ -26,8 +26,9 @@ export function PasswordInput({
         type="button"
         aria-label={toggleLabel}
         aria-pressed={shown}
+        disabled={props.disabled}
         onClick={() => setShown((now) => !now)}
-        className="absolute inset-y-0 right-0 flex w-8 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
+        className="absolute inset-y-0 right-0 flex w-8 items-center justify-center rounded-lg text-muted-foreground can-be-off hover:text-foreground"
       >
         <Icon className="size-4" aria-hidden />
       </button>

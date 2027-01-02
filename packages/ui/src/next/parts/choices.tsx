@@ -24,7 +24,7 @@ export function Switch({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!on)}
-      className="group inline-flex h-7 w-10 shrink-0 items-center rounded-pill control-size disabled:opacity-50"
+      className="group inline-flex h-7 w-10 shrink-0 items-center rounded-pill control-size can-be-off"
     >
       <span
         aria-hidden
@@ -45,8 +45,8 @@ export function Tick({
 }: Omit<ComponentProps<"input">, "type" | "className"> & { children: ReactNode }) {
   return (
     <label
-      data-disabled={disabled}
-      className="flex min-h-7 w-fit items-center gap-2 control-size data-disabled:opacity-50"
+      data-disabled={disabled === true ? true : undefined}
+      className="flex min-h-7 w-fit items-center gap-2 control-size can-be-off"
     >
       <span className="relative inline-flex size-4.5 shrink-0">
         <input
@@ -118,7 +118,7 @@ export function Choice({
       aria-pressed={chosen}
       disabled={disabled}
       onClick={onChoose}
-      className="flex w-full items-center gap-3 surface-choice p-3 text-left disabled:opacity-50"
+      className="flex w-full items-center gap-3 surface-choice p-3 text-left can-be-off"
     >
       {children}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">

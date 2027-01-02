@@ -4,7 +4,7 @@
 import type { ComponentProps } from "react";
 
 const LOOK =
-  "h-8 min-w-0 rounded-lg border border-input bg-field px-2 text-sm text-foreground control-size disabled:opacity-50 aria-invalid:border-destructive [&_option]:bg-popover [&_option]:text-popover-foreground";
+  "h-8 min-w-0 rounded-lg border border-input bg-field px-2 text-sm text-foreground control-size can-be-off aria-invalid:border-destructive [&_option]:bg-popover [&_option]:text-popover-foreground";
 
 /** A `<select>`; it goes into a Field, which names it. */
 export function Select(props: Omit<ComponentProps<"select">, "className">) {

@@ -268,6 +268,18 @@
   }
 }
 
+/*
+ * Whatever can be switched off. Then it's at this one strength, and nothing of it answers the pointer: no
+ * hover, no press, no hand over it (the user's, ADR-0083, I7). A press goes to what's around it. What isn't
+ * a control itself, as a tick's label, says `data-disabled`.
+ */
+@utility can-be-off {
+  &:is(:disabled, [data-disabled]) {
+    opacity: 65%;
+    pointer-events: none;
+  }
+}
+
 /* A control and what's drawn in it grow less than the room around them. */
 @utility control-size {
   --spacing: var(--control-spacing);
